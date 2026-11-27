@@ -63,6 +63,9 @@ func main() {
 
 	accessTTL := parseDuration(getEnv("ACCESS_TOKEN_TTL", "15m"), 15*time.Minute)
 	refreshTTL := parseDuration(getEnv("REFRESH_TOKEN_TTL", "720h"), 30*24*time.Hour)
+	inviteTTL := parseDuration(getEnv("INVITE_TOKEN_TTL", "48h"), 48*time.Hour)
+	inviteRetentionTTL := parseDuration(getEnv("INVITE_RETENTION_TTL", "168h"), 168*time.Hour)
+	invitePurgeInterval := parseDuration(getEnv("INVITE_PURGE_INTERVAL", "15m"), 15*time.Minute)
 
 	signer, err := auth.NewSignerFromBase64PEM(mustEnv("JWT_PRIVATE_KEY_B64"), getEnv("JWT_KEY_ID", "v1"), accessTTL)
 	if err != nil {
@@ -87,12 +90,14 @@ func main() {
 	iamSvc := service.NewIAMService(
 		dbBundle.Bun,
 		service.Config{
-			PublicBaseURL:  getEnv("PUBLIC_BASE_URL", "http://localhost:5173"),
-			RefreshTTL:     refreshTTL,
-			ReservedCIDRs:  reservedCIDRs,
-			SkipDNSCheck:   isTruthy(os.Getenv("SKIP_WG_DNS_CHECK")),
-			InitAdminEmail: os.Getenv("INIT_ADMIN_EMAIL"),
-			InitAdminPass:  os.Getenv("INIT_ADMIN_PASSWORD"),
+			PublicBaseURL:      getEnv("PUBLIC_BASE_URL", "http://localhost:5173"),
+			RefreshTTL:         refreshTTL,
+			InviteTTL:          inviteTTL,
+			InviteRetentionTTL: inviteRetentionTTL,
+			ReservedCIDRs:      reservedCIDRs,
+			SkipDNSCheck:       isTruthy(os.Getenv("SKIP_WG_DNS_CHECK")),
+			InitAdminEmail:     os.Getenv("INIT_ADMIN_EMAIL"),
+			InitAdminPass:      os.Getenv("INIT_ADMIN_PASSWORD"),
 		},
 		signer,
 		wgCipher,
@@ -108,6 +113,29 @@ func main() {
 		slog.Error("bootstrap_admin_failed", "error", err)
 		os.Exit(1)
 	}
+
+	go func() {
+		runPurge := func() {
+			pctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
+			if n, err := iamSvc.PurgeExpiredInvites(pctx); err != nil {
+				slog.Warn("expired_invite_purge_failed", "error", err)
+			} else if n > 0 {
+				slog.Info("expired_invite_purge_completed", "purged", n)
+			}
+		}
+		runPurge()
+		ticker := time.NewTicker(invitePurgeInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				runPurge()
+			}
+		}
+	}()
 
 	readyCheck := func(rctx context.Context) error {
 		if err := dbBundle.Pool.Ping(rctx); err != nil {

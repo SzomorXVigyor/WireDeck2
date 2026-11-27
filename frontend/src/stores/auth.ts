@@ -79,6 +79,14 @@ export const useAuthStore = defineStore('auth', () => {
     clearSession()
   }
 
+  async function deleteOwnAccount(currentPassword: string) {
+    await apiRequest<void>('/api/v1/iam/me/delete', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword }),
+    })
+    clearSession()
+  }
+
   async function forgotPassword(email: string) {
     await apiRequest<void>('/api/v1/iam/auth/forgot-password', {
       method: 'POST',
@@ -115,6 +123,7 @@ export const useAuthStore = defineStore('auth', () => {
     verifyToken,
     acceptInvite,
     changePassword,
+    deleteOwnAccount,
     forgotPassword,
     resetPassword,
     logout,

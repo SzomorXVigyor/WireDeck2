@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Mail, Plus, Trash2, X } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
+import { useAuthStore } from '../../stores/auth'
 import { useToastStore } from '../../stores/toast'
 import { validateEmail } from '../../utils/validation'
 import type { User } from '../../types/iam'
@@ -10,6 +11,7 @@ import DeleteConfirmModal from '../../components/DeleteConfirmModal.vue'
 import TablePagination from '../../components/TablePagination.vue'
 import { usePagination } from '../../composables/usePagination'
 
+const auth = useAuthStore()
 const toast = useToastStore()
 const users = ref<User[]>([])
 const usersPag = usePagination(users)
@@ -145,7 +147,7 @@ async function confirmDeleteUser() {
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
         <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">Users & Email Invites</h1>
-        <p class="mt-0.5 text-xs text-slate-400">Create users via single-use 48-hour email invitations dispatched by MailGopher.</p>
+        <p class="mt-0.5 text-xs text-slate-400">Create users via single-use 48-hour email invitations dispatched by MailGopher. Unregistered invitations are automatically removed after 168 hours without a resend.</p>
       </div>
       <button
         type="button"
@@ -187,8 +189,10 @@ async function confirmDeleteUser() {
             </button>
             <button
               type="button"
+              :disabled="u.id === auth.user?.id"
+              :title="u.id === auth.user?.id ? 'Platform Administrators cannot delete their own profile' : 'Delete user'"
               aria-label="Delete user"
-              class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
+              class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-35"
               @click="deleteUser(u)"
             >
               <Trash2 class="h-3.5 w-3.5" />
@@ -234,8 +238,9 @@ async function confirmDeleteUser() {
                   </button>
                   <button
                     type="button"
-                    class="inline-flex items-center rounded border border-rose-500/30 bg-rose-500/10 p-1 text-rose-300 transition hover:bg-rose-500/20"
-                    title="Delete user"
+                    :disabled="u.id === auth.user?.id"
+                    class="inline-flex items-center rounded border border-rose-500/30 bg-rose-500/10 p-1 text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-35"
+                    :title="u.id === auth.user?.id ? 'Platform Administrators cannot delete their own profile' : 'Delete user'"
                     aria-label="Delete user"
                     @click="deleteUser(u)"
                   >

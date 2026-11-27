@@ -348,6 +348,31 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		return &LogoutOutput{SetCookie: clearRefreshCookie()}, nil
 	})
 
+	type DeleteMyAccountInput struct {
+		Body struct {
+			CurrentPassword string `json:"currentPassword" minLength:"1" required:"true"`
+		}
+	}
+	huma.Register(userGroup, huma.Operation{
+		OperationID:   "deleteMyAccount",
+		Method:        http.MethodPost,
+		Path:          "/api/v1/iam/me/delete",
+		Summary:       "Permanently delete the current non-admin user's profile (sites remain intact for other operators and platform admins)",
+		Tags:          []string{"User"},
+		Security:      []map[string][]string{{"BearerAuth": {}}},
+		DefaultStatus: http.StatusNoContent,
+	}, func(ctx context.Context, in *DeleteMyAccountInput) (*LogoutOutput, error) {
+		claims, _ := auth.ClaimsFromContext(ctx)
+		if claims != nil && claims.IsPlatformAdmin {
+			return nil, huma.Error403Forbidden("platform administrators cannot delete their own profile")
+		}
+		uid, _ := auth.UserIDFromContext(ctx)
+		if err := svc.DeleteOwnAccount(ctx, uid, in.Body.CurrentPassword); err != nil {
+			return nil, mapError(err)
+		}
+		return &LogoutOutput{SetCookie: clearRefreshCookie()}, nil
+	})
+
 	type ListSitesOutput struct {
 		Body struct {
 			Sites []SiteDTO `json:"sites"`
@@ -631,6 +656,10 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		Security:      []map[string][]string{{"BearerAuth": {}}},
 		DefaultStatus: http.StatusNoContent,
 	}, func(ctx context.Context, in *UserIDInput) (*struct{}, error) {
+		callerID, _ := auth.UserIDFromContext(ctx)
+		if callerID == in.UserID {
+			return nil, huma.Error403Forbidden("platform administrators cannot delete their own profile")
+		}
 		if err := svc.DeleteUser(ctx, in.UserID); err != nil {
 			return nil, mapError(err)
 		}
@@ -1041,6 +1070,8 @@ func mapError(err error) error {
 		})
 	}
 	switch {
+	case errors.Is(err, service.ErrInvalidCurrentPassword):
+		return huma.Error400BadRequest(err.Error())
 	case errors.Is(err, service.ErrInvalidCredential), errors.Is(err, service.ErrInvalidToken):
 		return huma.Error401Unauthorized(err.Error())
 	case errors.Is(err, service.ErrUserDisabled), errors.Is(err, service.ErrForbidden):

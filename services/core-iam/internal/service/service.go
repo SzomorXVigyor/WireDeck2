@@ -26,25 +26,27 @@ import (
 )
 
 var (
-	ErrNotFound          = errors.New("not found")
-	ErrConflict          = errors.New("conflict")
-	ErrInvalidCredential = errors.New("invalid email or password")
-	ErrInvalidToken      = errors.New("invalid or expired token")
-	ErrForbidden         = errors.New("forbidden")
-	ErrUserDisabled      = errors.New("account is disabled or not activated")
+	ErrNotFound               = errors.New("not found")
+	ErrConflict               = errors.New("conflict")
+	ErrInvalidCredential      = errors.New("invalid email or password")
+	ErrInvalidCurrentPassword = errors.New("current password is incorrect")
+	ErrInvalidToken           = errors.New("invalid or expired token")
+	ErrForbidden              = errors.New("forbidden")
+	ErrUserDisabled           = errors.New("account is disabled or not activated")
 )
 
 var slugRe = regexp.MustCompile(`[^a-z0-9]+`)
 
 type Config struct {
-	PublicBaseURL  string
-	RefreshTTL     time.Duration
-	InviteTTL      time.Duration
-	ResetTTL       time.Duration
-	ReservedCIDRs  []netip.Prefix
-	SkipDNSCheck   bool
-	InitAdminEmail string
-	InitAdminPass  string
+	PublicBaseURL      string
+	RefreshTTL         time.Duration
+	InviteTTL          time.Duration
+	InviteRetentionTTL time.Duration
+	ResetTTL           time.Duration
+	ReservedCIDRs      []netip.Prefix
+	SkipDNSCheck       bool
+	InitAdminEmail     string
+	InitAdminPass      string
 }
 
 type IAMService struct {
@@ -74,6 +76,12 @@ func NewIAMService(
 	}
 	if cfg.InviteTTL <= 0 {
 		cfg.InviteTTL = 48 * time.Hour
+	}
+	if cfg.InviteRetentionTTL <= 0 {
+		cfg.InviteRetentionTTL = 168 * time.Hour
+	}
+	if cfg.InviteRetentionTTL < cfg.InviteTTL {
+		cfg.InviteRetentionTTL = cfg.InviteTTL
 	}
 	if cfg.ResetTTL <= 0 {
 		cfg.ResetTTL = time.Hour
@@ -597,26 +605,126 @@ func (s *IAMService) ResendInvite(ctx context.Context, userID uuid.UUID) (bool, 
 	if err != nil {
 		return false, err
 	}
+	now := time.Now().UTC()
 	ut := &models.UserToken{
 		UserID:    u.ID,
 		Type:      models.TokenTypeInvite,
 		TokenHash: hash,
-		ExpiresAt: time.Now().UTC().Add(s.cfg.InviteTTL),
+		ExpiresAt: now.Add(s.cfg.InviteTTL),
+		CreatedAt: now,
 	}
-	if _, err := s.db.NewInsert().Model(ut).Exec(ctx); err != nil {
+	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if _, err := tx.NewInsert().Model(ut).Exec(ctx); err != nil {
+			return err
+		}
+		_, err := tx.NewUpdate().Model((*models.User)(nil)).
+			Set("updated_at = ?", now).
+			Where("id = ? AND status = ?", u.ID, models.UserStatusInvited).
+			Exec(ctx)
+		return err
+	})
+	if err != nil {
 		return false, err
 	}
 	return s.sendInviteEmail(ctx, u.Email, raw), nil
 }
 
-func (s *IAMService) sendInviteEmail(ctx context.Context, email, rawToken string) bool {
+// BuildInviteEmailBody builds the invitation email body including link expiry and retention policy.
+func (s *IAMService) BuildInviteEmailBody(rawToken string) string {
 	link := fmt.Sprintf("%s/accept-invite?token=%s", strings.TrimRight(s.cfg.PublicBaseURL, "/"), rawToken)
-	body := fmt.Sprintf("Welcome to WireDeck!\n\nAn administrator has created an account for you.\nOpen the link below within 48 hours to set your password and activate your account:\n\n%s\n", link)
+	inviteHours := int(s.cfg.InviteTTL / time.Hour)
+	if inviteHours <= 0 {
+		inviteHours = 48
+	}
+	retentionHours := int(s.cfg.InviteRetentionTTL / time.Hour)
+	if retentionHours <= 0 {
+		retentionHours = 168
+	}
+	return fmt.Sprintf(
+		"Welcome to WireDeck!\n\n"+
+			"An administrator has created an account for you.\n"+
+			"Open the link below within %d hours to set your password and activate your account:\n\n"+
+			"%s\n\n"+
+			"Note: This activation link expires after %d hours. If registration is not completed or a new invitation link is not resent within %d hours, your email address and pending invitation will be automatically deleted from the system.\n",
+		inviteHours,
+		link,
+		inviteHours,
+		retentionHours,
+	)
+}
+
+func (s *IAMService) sendInviteEmail(ctx context.Context, email, rawToken string) bool {
+	body := s.BuildInviteEmailBody(rawToken)
 	if err := s.mailer.Send(ctx, []string{email}, "You are invited to WireDeck", body); err != nil {
 		slog.Warn("invite_email_failed", "email", email, "error", err)
 		return false
 	}
 	return true
+}
+
+// PurgeExpiredInvites deletes INVITED users whose latest invitation (or initial invite) is older than InviteRetentionTTL (168h).
+func (s *IAMService) PurgeExpiredInvites(ctx context.Context) (int, error) {
+	return s.PurgeExpiredInvitesAt(ctx, time.Now().UTC())
+}
+
+// PurgeExpiredInvitesAt deletes unaccepted INVITED users older than InviteRetentionTTL relative to now.
+func (s *IAMService) PurgeExpiredInvitesAt(ctx context.Context, now time.Time) (int, error) {
+	if s.db == nil {
+		return 0, nil
+	}
+	cutoff := now.UTC().Add(-s.cfg.InviteRetentionTTL)
+	var purged []struct {
+		ID    uuid.UUID `bun:"id"`
+		Email string    `bun:"email"`
+	}
+	err := s.db.NewRaw(`
+		DELETE FROM users AS u
+		WHERE u.status = ?
+		  AND COALESCE(
+		    (SELECT MAX(ut.created_at) FROM user_tokens AS ut WHERE ut.user_id = u.id AND ut.type = ?),
+		    u.created_at
+		  ) <= ?
+		RETURNING u.id, u.email
+	`, models.UserStatusInvited, models.TokenTypeInvite, cutoff).Scan(ctx, &purged)
+	if err != nil {
+		return 0, err
+	}
+	for _, p := range purged {
+		s.invalidateUserCache(ctx, p.ID)
+		slog.Info("expired_invite_purged", "user_id", p.ID, "email", p.Email)
+	}
+	return len(purged), nil
+}
+
+// DeleteOwnAccount permanently deletes the authenticated non-admin user's profile.
+// Platform Administrators cannot self-delete. Deleting a Site Operator removes only their
+// user record and memberships; sites remain intact for other Site Operators and Platform Admins.
+func (s *IAMService) DeleteOwnAccount(ctx context.Context, userID uuid.UUID, currentPassword string) error {
+	u, err := s.GetUser(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if u.IsPlatformAdmin {
+		return fmt.Errorf("%w: platform administrators cannot delete their own profile", ErrForbidden)
+	}
+	if u.Status != models.UserStatusActive || u.PasswordHash == nil {
+		return ErrUserDisabled
+	}
+	if !password.Verify(currentPassword, *u.PasswordHash) {
+		return ErrInvalidCurrentPassword
+	}
+	res, err := s.db.NewDelete().Model((*models.User)(nil)).
+		Where("id = ? AND is_platform_admin = FALSE", userID).
+		Exec(ctx)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	s.invalidateUserCache(ctx, userID)
+	slog.Info("user_self_deleted", "user_id", u.ID, "email", u.Email)
+	return nil
 }
 
 func (s *IAMService) UpdateUser(ctx context.Context, userID uuid.UUID, status *string, isPlatformAdmin *bool) (*models.User, error) {

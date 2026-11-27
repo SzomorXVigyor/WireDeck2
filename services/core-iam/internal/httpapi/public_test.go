@@ -44,6 +44,7 @@ func TestOpenAPISchemaAndAdminSeparation(t *testing.T) {
 		"/api/v1/iam/auth/accept-invite",
 		"/api/v1/iam/auth/reset-password",
 		"/api/v1/iam/me/change-password",
+		"/api/v1/iam/me/delete",
 		"/api/v1/iam/sites/{siteId}/operator/members/invite",
 		"/api/v1/iam/admin/sites/{siteId}/conf",
 		"/api/v1/iam/admin/users",
@@ -122,5 +123,29 @@ func TestOpenAPISchemaAndAdminSeparation(t *testing.T) {
 	handler.ServeHTTP(rec, badVerifyReq)
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("expected 422 for invalid verify-token type, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 7. Platform Admin cannot self-delete via /me/delete or /admin/users/{ownId}
+	adminID := uuid.New()
+	adminTok, _, err := signer.IssueAccessToken(adminID, "admin@example.com", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selfDelReq := httptest.NewRequest(http.MethodPost, "/api/v1/iam/me/delete",
+		bytes.NewBufferString(`{"currentPassword":"some-password"}`))
+	selfDelReq.Header.Set("Content-Type", "application/json")
+	selfDelReq.Header.Set("Authorization", "Bearer "+adminTok)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, selfDelReq)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for platform admin calling /me/delete, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	adminSelfDelReq := httptest.NewRequest(http.MethodDelete, "/api/v1/iam/admin/users/"+adminID.String(), nil)
+	adminSelfDelReq.Header.Set("Authorization", "Bearer "+adminTok)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, adminSelfDelReq)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for platform admin deleting own user via /admin/users/{id}, got %d: %s", rec.Code, rec.Body.String())
 	}
 }

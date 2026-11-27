@@ -108,7 +108,7 @@ async function confirmRemoveMember() {
     <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
       <h2 class="text-sm font-semibold text-white">Add or Invite Site Member</h2>
       <p class="mt-1 text-xs text-slate-400">
-        New email addresses automatically receive an account activation link via email.
+        New email addresses automatically receive a 48-hour account activation link via email. Unregistered invitations are removed after 168 hours without a resend.
       </p>
       <form novalidate class="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-start" @submit.prevent="inviteMember">
         <div class="w-full min-w-0 sm:flex-1">
