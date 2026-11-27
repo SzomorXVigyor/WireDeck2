@@ -665,7 +665,7 @@ onUnmounted(() => {
           >
             <Pause v-if="livePolling" class="h-3.5 w-3.5" />
             <Play v-else class="h-3.5 w-3.5" />
-            {{ livePolling ? 'Live 5s' : 'Paused' }}
+            {{ livePolling ? 'Live' : 'Paused' }}
           </button>
           <button
             type="button"

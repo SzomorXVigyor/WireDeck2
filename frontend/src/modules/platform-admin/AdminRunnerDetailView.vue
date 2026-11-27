@@ -206,12 +206,12 @@ onUnmounted(stopPolling)
               ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/20'
               : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
           "
-          :title="livePolling ? 'Pause 5s live refresh' : 'Resume 5s live refresh'"
+          :title="livePolling ? 'Pause live refresh' : 'Resume live refresh'"
           @click="toggleLive"
         >
           <Pause v-if="livePolling" class="h-3.5 w-3.5" />
           <Play v-else class="h-3.5 w-3.5" />
-          {{ livePolling ? 'Live 5s' : 'Paused' }}
+          {{ livePolling ? 'Live' : 'Paused' }}
         </button>
         <button
           type="button"

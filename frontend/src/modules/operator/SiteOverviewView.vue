@@ -55,7 +55,7 @@ const activeAlarms = computed(() => (site.value ? alarmStore.siteActiveCount(sit
         </div>
         <div class="mt-3.5">
           <p class="text-sm font-semibold text-white">Browser VNC</p>
-          <p class="mt-1 text-xs text-slate-400">Server-authenticated HMI access</p>
+          <p class="mt-1 text-xs text-slate-400">Secure HMI access</p>
         </div>
       </RouterLink>
 
@@ -71,8 +71,8 @@ const activeAlarms = computed(() => (site.value ? alarmStore.siteActiveCount(sit
           <ArrowRight class="h-4 w-4 text-slate-600 transition group-hover:translate-x-0.5 group-hover:text-sky-400" />
         </div>
         <div class="mt-3.5">
-          <p class="text-sm font-semibold text-white">Live WebView</p>
-          <p class="mt-1 text-xs text-slate-400">Modbus dashboards & controls</p>
+          <p class="text-sm font-semibold text-white">WebView Live</p>
+          <p class="mt-1 text-xs text-slate-400">Dashboards & controls</p>
         </div>
       </RouterLink>
 
@@ -89,7 +89,7 @@ const activeAlarms = computed(() => (site.value ? alarmStore.siteActiveCount(sit
         </div>
         <div class="mt-3.5">
           <p class="text-sm font-semibold text-white">WebView History</p>
-          <p class="mt-1 text-xs text-slate-400">TimescaleDB sensor trends</p>
+          <p class="mt-1 text-xs text-slate-400">Historical sensor trends</p>
         </div>
       </RouterLink>
 
