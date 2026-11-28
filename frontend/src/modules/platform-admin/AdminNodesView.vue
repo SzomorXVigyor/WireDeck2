@@ -96,7 +96,7 @@ onUnmounted(() => {
       </div>
       <button
         type="button"
-        class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-slate-700 bg-slate-900 px-3.5 text-xs font-medium leading-none text-slate-200 transition hover:bg-slate-800 sm:self-auto"
+        class="hidden h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-slate-700 bg-slate-900 px-3.5 text-xs font-medium leading-none text-slate-200 transition hover:bg-slate-800 md:inline-flex sm:self-auto"
         @click="loadNodes(false)"
       >
         <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
@@ -107,7 +107,7 @@ onUnmounted(() => {
     <div class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
       <!-- Mobile Cards -->
       <div class="divide-y divide-slate-800/70 md:hidden">
-        <div v-for="n in nodes" :key="n.id" class="space-y-3 p-4 text-xs">
+        <div v-for="n in nodes" :key="n.id" class="space-y-2.5 p-4 text-xs">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-1.5">
@@ -117,8 +117,7 @@ onUnmounted(() => {
                   {{ n.label }}
                 </span>
               </div>
-              <p class="mt-1 break-all font-mono text-[11px] text-slate-300">{{ n.accessHost }}</p>
-              <p v-if="n.publicHost" class="font-mono text-[10px] text-slate-500">Public: {{ n.publicHost }}</p>
+              <p class="mt-1 truncate font-mono text-[11px] text-slate-400">{{ n.accessHost }}</p>
             </div>
             <div class="flex shrink-0 flex-col items-end gap-1">
               <span
@@ -135,35 +134,30 @@ onUnmounted(() => {
               </span>
             </div>
           </div>
-          <div class="flex flex-wrap gap-1.5">
-            <span
-              v-if="n.enableVpnServers"
-              class="rounded border border-indigo-500/30 bg-indigo-500/15 px-1.5 py-0.5 font-mono text-[10px] text-indigo-200"
-            >
-              VPN Server
-            </span>
-            <span
-              v-if="n.enableTunnels"
-              class="rounded border border-sky-500/30 bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] text-sky-200"
-            >
-              Tunnel
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap gap-1.5">
+              <span
+                v-if="n.enableVpnServers"
+                class="rounded border border-indigo-500/30 bg-indigo-500/15 px-1.5 py-0.5 font-mono text-[10px] text-indigo-200"
+              >
+                VPN Server
+              </span>
+              <span
+                v-if="n.enableTunnels"
+                class="rounded border border-sky-500/30 bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] text-sky-200"
+              >
+                Tunnel
+              </span>
+            </div>
+            <span class="font-mono text-[11px] tabular-nums text-slate-300">
+              {{ n.activeVpnCount }} VPN / {{ n.activeTunnelCount }} Tunnel
             </span>
           </div>
-          <div class="grid grid-cols-2 gap-2 rounded-lg border border-slate-800/80 bg-slate-950/60 p-2.5 font-mono text-[11px]">
-            <div>
-              <p class="text-[10px] text-slate-500">VPN Port Range</p>
-              <p class="text-slate-200">{{ n.enableVpnServers ? `${n.portMin}-${n.portMax}` : '-' }}</p>
-            </div>
-            <div>
-              <p class="text-[10px] text-slate-500">Active VPNs / Tunnels</p>
-              <p class="text-slate-200">{{ n.activeVpnCount }} / {{ n.activeTunnelCount }}</p>
-            </div>
-          </div>
-          <div class="flex items-center justify-end gap-2">
+          <div class="flex items-center gap-2 pt-0.5">
             <button
               type="button"
               :disabled="togglingId === n.id"
-              class="inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[11px] font-medium transition disabled:opacity-50"
+              class="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition disabled:opacity-50"
               :class="
                 n.isActive
                   ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
@@ -178,7 +172,7 @@ onUnmounted(() => {
               type="button"
               :disabled="!canRemove(n)"
               :title="removeTooltip(n)"
-              class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 text-[11px] font-medium text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+              class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-40"
               @click="nodeToRemove = n"
             >
               <Trash2 class="h-3.5 w-3.5" />

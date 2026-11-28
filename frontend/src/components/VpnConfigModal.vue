@@ -72,10 +72,10 @@ function downloadConfig() {
           <pre class="overflow-x-auto whitespace-pre rounded-xl border border-slate-800 bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-200">{{ config.content }}</pre>
         </div>
 
-        <div class="flex flex-wrap items-center justify-end gap-2 border-t border-slate-800 px-5 py-3.5">
+        <div class="flex flex-col-reverse gap-2 border-t border-slate-800 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-end sm:px-5">
           <button
             type="button"
-            class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+            class="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700 sm:w-auto"
             @click="copyConfig"
           >
             <Check v-if="copied" class="h-3.5 w-3.5 text-emerald-400" />
@@ -84,11 +84,11 @@ function downloadConfig() {
           </button>
           <button
             type="button"
-            class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-indigo-500 px-4 text-xs font-semibold text-white transition hover:bg-indigo-400"
+            class="inline-flex h-9 w-full min-w-0 items-center justify-center gap-1.5 rounded-lg bg-indigo-500 px-4 text-xs font-semibold text-white transition hover:bg-indigo-400 sm:w-auto"
             @click="downloadConfig"
           >
-            <Download class="h-3.5 w-3.5" />
-            Download {{ config.filename }}
+            <Download class="h-3.5 w-3.5 shrink-0" />
+            <span class="truncate">Download {{ config.filename }}</span>
           </button>
         </div>
       </div>

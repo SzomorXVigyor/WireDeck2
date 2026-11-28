@@ -42,18 +42,18 @@ onMounted(() => {
         </div>
       </div>
 
-      <dl class="grid gap-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
+      <dl class="grid grid-cols-2 gap-3 text-xs sm:gap-4 lg:grid-cols-4">
         <div class="min-w-0">
           <dt class="text-slate-500">Site Slug</dt>
-          <dd class="mt-1 break-all font-mono text-slate-200">{{ site.slug }}</dd>
+          <dd class="mt-1 truncate font-mono text-slate-200">{{ site.slug }}</dd>
         </div>
         <div class="min-w-0">
           <dt class="text-slate-500">Site Role</dt>
-          <dd class="mt-1 font-mono text-slate-200">{{ site.role }}</dd>
+          <dd class="mt-1 truncate font-mono text-slate-200">{{ site.role }}</dd>
         </div>
         <div class="min-w-0">
           <dt class="text-slate-500">Handshake State</dt>
-          <dd class="mt-1 font-mono text-slate-200">{{ site.handshakeState }}</dd>
+          <dd class="mt-1 truncate font-mono text-slate-200">{{ site.handshakeState }}</dd>
         </div>
         <div class="min-w-0">
           <dt class="text-slate-500">Last Handshake</dt>

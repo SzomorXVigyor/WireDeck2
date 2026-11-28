@@ -111,7 +111,7 @@ watch(siteId, async () => {
       </div>
       <button
         type="button"
-        class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-slate-700 bg-slate-900 px-3.5 text-xs font-medium text-slate-200 hover:bg-slate-800 sm:self-auto"
+        class="hidden h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-slate-700 bg-slate-900 px-3.5 text-xs font-medium text-slate-200 hover:bg-slate-800 md:inline-flex sm:self-auto"
         @click="loadOperatorVpn(false)"
       >
         <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingVpn }" />
@@ -133,13 +133,13 @@ watch(siteId, async () => {
           <h2 class="text-sm font-semibold text-white">Endpoints</h2>
           <StatusBadge v-if="vpnDetails" :status="(vpnDetails.server.status as any) || 'UNKNOWN'" size="sm" />
         </div>
-        <p v-if="vpnDetails" class="font-mono text-[11px] text-slate-400">
+        <p v-if="vpnDetails" class="hidden font-mono text-[11px] text-slate-400 md:block">
           {{ vpnDetails.server.publicHost }}:{{ vpnDetails.server.listenPort }} | {{ vpnDetails.server.subnetCidr }} |
           {{ vpnDetails.server.connectedPeers }} / {{ vpnDetails.server.totalPeers }} online
         </p>
       </div>
 
-      <div class="flex flex-wrap items-center gap-1.5 border-b border-slate-800/70 bg-slate-950/40 px-4 py-2.5 sm:px-5">
+      <div class="no-scrollbar flex items-center gap-1.5 overflow-x-auto border-b border-slate-800/70 bg-slate-950/40 px-4 py-2.5 sm:px-5">
         <button
           v-for="tab in ([
             { id: 'ALL', label: `All (${vpnDetails?.peers.length ?? 0})` },
@@ -149,7 +149,7 @@ watch(siteId, async () => {
           ] as const)"
           :key="tab.id"
           type="button"
-          class="rounded-lg border px-2.5 py-1 text-[11px] font-medium transition"
+          class="shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition"
           :class="
             activeFilter === tab.id
               ? 'border-amber-500/50 bg-amber-500/15 text-amber-200'
@@ -161,7 +161,53 @@ watch(siteId, async () => {
         </button>
       </div>
 
-      <div class="overflow-x-auto">
+      <!-- Mobile Cards -->
+      <div class="divide-y divide-slate-800/70 md:hidden">
+        <div v-for="p in filteredPeers" :key="p.id" class="space-y-2.5 p-4 text-xs">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span
+                  class="inline-block h-2 w-2 shrink-0 rounded-full"
+                  :class="!p.isEnabled ? 'bg-rose-500' : p.connected ? 'bg-emerald-400' : 'bg-slate-600'"
+                />
+                <span class="truncate text-sm font-semibold text-white">{{ p.name }}</span>
+              </div>
+              <p v-if="p.notes" class="mt-0.5 break-words text-[11px] text-slate-400">{{ p.notes }}</p>
+            </div>
+            <span class="shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px]" :class="peerBadge(p.peerType).cls">
+              {{ peerBadge(p.peerType).label }}
+            </span>
+          </div>
+
+          <div class="flex items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-slate-950/60 px-3 py-2 font-mono text-[11px]">
+            <span class="text-slate-200">{{ p.assignedIp }}</span>
+            <span v-if="!p.isEnabled" class="text-rose-400">Disabled</span>
+            <span v-else-if="p.connected" class="text-emerald-300">
+              Online ({{ formatDurationSeconds(p.handshakeAgeSeconds || 0) }})
+            </span>
+            <span v-else class="text-slate-400">
+              {{ p.handshakeAgeSeconds !== undefined ? `${formatDurationSeconds(p.handshakeAgeSeconds)} ago` : 'Offline' }}
+            </span>
+          </div>
+
+          <button
+            v-if="p.canDownloadConfig"
+            type="button"
+            class="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-medium text-amber-200 transition hover:bg-amber-500/25"
+            @click="downloadConfig(p)"
+          >
+            <Download class="h-3.5 w-3.5" />
+            Download .conf
+          </button>
+        </div>
+        <div v-if="!loadingVpn && filteredPeers.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
+          No VPN endpoints configured yet. Contact a Platform Admin to add endpoints.
+        </div>
+      </div>
+
+      <!-- Desktop Table -->
+      <div class="hidden overflow-x-auto md:block">
         <table class="w-full text-left text-xs">
           <thead class="border-b border-slate-800 text-slate-400">
             <tr>

@@ -261,7 +261,7 @@ async function createSite() {
       </div>
       <button
         type="button"
-        class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg bg-indigo-500 px-3.5 text-xs font-semibold text-white transition hover:bg-indigo-400 sm:self-auto"
+        class="inline-flex h-9 w-full shrink-0 items-center justify-center gap-1.5 rounded-lg bg-indigo-500 px-3.5 text-xs font-semibold text-white transition hover:bg-indigo-400 sm:w-auto"
         @click="openCreateModal"
       >
         <Plus class="h-4 w-4" />
@@ -272,7 +272,7 @@ async function createSite() {
     <div class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
       <!-- Mobile Cards -->
       <div class="divide-y divide-slate-800/70 md:hidden">
-        <div v-for="s in sitesPag.paginatedItems.value" :key="s.id" class="space-y-3 p-4 text-xs">
+        <div v-for="s in sitesPag.paginatedItems.value" :key="s.id" class="space-y-2.5 p-4 text-xs">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-1.5">
@@ -289,28 +289,25 @@ async function createSite() {
                   {{ s.vpnMode === 'MANAGED' ? 'Managed VPN' : 'External WG' }}
                 </span>
               </div>
-              <p class="truncate font-mono text-[11px] text-slate-500">{{ s.slug }}</p>
+              <p v-if="s.wireguard" class="mt-0.5 truncate font-mono text-[11px] text-slate-400">
+                {{ s.wireguard.endpointHost }}:{{ s.wireguard.endpointPort }}
+              </p>
             </div>
-            <StatusBadge :status="s.status" size="sm" />
+            <StatusBadge :status="s.status" size="sm" class="shrink-0" />
           </div>
 
-          <div class="space-y-1 rounded-lg border border-slate-800/80 bg-slate-950/60 p-2.5 font-mono text-[11px] text-slate-300">
-            <p v-if="s.wireguard" class="break-all">{{ s.wireguard.endpointHost }}:{{ s.wireguard.endpointPort }}</p>
-            <p class="text-[10px] text-slate-500">{{ s.isActive ? 'ACTIVE' : 'STOPPED' }} | {{ s.handshakeState }}</p>
-          </div>
-
-          <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
             <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
               <template v-for="svc in PLATFORM_SERVICES" :key="svc.key">
                 <span v-if="s[svc.key]" class="rounded px-2 py-0.5 font-medium" :class="svc.badgeClass">
                   {{ svc.name }}
                 </span>
               </template>
-              <span v-if="!PLATFORM_SERVICES.some((svc) => s[svc.key])" class="text-slate-500">No attached services</span>
+              <span v-if="!PLATFORM_SERVICES.some((svc) => s[svc.key])" class="text-slate-500">No services</span>
             </div>
             <RouterLink
               :to="`/admin/sites/${s.id}`"
-              class="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/25"
+              class="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/25"
             >
               Manage
               <ChevronRight class="h-3.5 w-3.5" />
@@ -441,7 +438,7 @@ async function createSite() {
             <!-- VPN Provisioning Mode Switcher -->
             <div>
               <label class="mb-1.5 block text-xs text-slate-400">WireGuard Provisioning Mode</label>
-              <div class="grid grid-cols-2 gap-2">
+              <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <button
                   type="button"
                   class="flex items-start gap-2.5 rounded-xl border p-3 text-left transition"

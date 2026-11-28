@@ -71,7 +71,7 @@ onUnmounted(() => {
       </div>
       <button
         type="button"
-        class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-slate-700 bg-slate-900 px-3.5 text-xs font-medium leading-none text-slate-200 transition hover:bg-slate-800 sm:self-auto"
+        class="hidden h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-slate-700 bg-slate-900 px-3.5 text-xs font-medium leading-none text-slate-200 transition hover:bg-slate-800 md:inline-flex sm:self-auto"
         @click="loadServers(false)"
       >
         <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
@@ -82,7 +82,7 @@ onUnmounted(() => {
     <div class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
       <!-- Mobile Cards -->
       <div class="divide-y divide-slate-800/70 md:hidden">
-        <div v-for="srv in serversPag.paginatedItems.value" :key="srv.id" class="space-y-3 p-4 text-xs">
+        <div v-for="srv in serversPag.paginatedItems.value" :key="srv.id" class="space-y-2.5 p-4 text-xs">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <RouterLink
@@ -91,32 +91,31 @@ onUnmounted(() => {
               >
                 {{ srv.siteName || srv.siteId.slice(0, 8) }}
               </RouterLink>
-              <p class="mt-0.5 break-all font-mono text-[11px] text-slate-300">{{ srv.publicHost }}:{{ srv.listenPort }}</p>
-              <p class="font-mono text-[10px] text-slate-500">{{ srv.nodeName }}{{ srv.nodeLabel ? ` (${srv.nodeLabel})` : '' }} | {{ srv.subnetCidr }}</p>
+              <p class="mt-0.5 truncate font-mono text-[11px] text-slate-400">{{ srv.publicHost }}:{{ srv.listenPort }}</p>
             </div>
-            <StatusBadge :status="(srv.status as any) || 'UNKNOWN'" size="sm" />
+            <StatusBadge :status="(srv.status as any) || 'UNKNOWN'" size="sm" class="shrink-0" />
           </div>
-          <div class="grid grid-cols-2 gap-2 rounded-lg border border-slate-800/80 bg-slate-950/60 p-2.5 font-mono text-[11px]">
-            <div>
-              <p class="text-[10px] text-slate-500">Peers Online</p>
-              <p class="tabular-nums text-slate-200">{{ srv.connectedPeers }} / {{ srv.totalPeers }}</p>
-            </div>
-            <div>
-              <p class="text-[10px] text-slate-500">Transfer (RX / TX)</p>
-              <p class="tabular-nums text-slate-200">{{ formatBytes(srv.rxBytes) }} / {{ formatBytes(srv.txBytes) }}</p>
-            </div>
+          <div class="flex items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-slate-950/60 px-3 py-2 font-mono text-[11px]">
+            <span class="truncate text-slate-400">{{ srv.nodeName }}</span>
+            <span class="shrink-0 tabular-nums text-slate-200">
+              <span class="text-emerald-300">{{ srv.connectedPeers }}</span>
+              <span class="text-slate-500"> / {{ srv.totalPeers }} online</span>
+            </span>
           </div>
-          <div class="flex items-center gap-2">
+          <p v-if="srv.lastError" class="break-words rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-300">
+            {{ srv.lastError }}
+          </p>
+          <div class="flex items-center gap-2 pt-0.5">
             <RouterLink
               :to="`/admin/sites/${srv.siteId}?tab=wireguard`"
-              class="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-[11px] font-medium text-indigo-200 hover:bg-indigo-500/25"
+              class="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 hover:bg-indigo-500/25"
             >
-              <ShieldCheck class="h-3.5 w-3.5" /> Manage VPN
+              <ShieldCheck class="h-3.5 w-3.5" /> Endpoints
             </RouterLink>
             <button
               type="button"
               :disabled="!srv.isActive"
-              class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-[11px] font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+              class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
               @click="serverToRestart = srv"
             >
               <RotateCw class="h-3.5 w-3.5" /> Restart

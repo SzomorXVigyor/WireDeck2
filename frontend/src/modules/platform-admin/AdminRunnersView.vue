@@ -91,7 +91,7 @@ async function confirmRestartRunner() {
         <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">Tunnel Runners</h1>
         <p class="mt-0.5 text-xs text-slate-400">Site WireRelay tunnels across orchestrators.</p>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="hidden items-center gap-2 md:flex">
         <button
           type="button"
           class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 text-xs font-medium leading-none text-slate-200 transition hover:bg-slate-800"
@@ -106,7 +106,7 @@ async function confirmRestartRunner() {
     <div class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
       <!-- Mobile Cards -->
       <div class="divide-y divide-slate-800/70 md:hidden">
-        <div v-for="r in runnersPag.paginatedItems.value" :key="r.id" class="space-y-3 p-4 text-xs">
+        <div v-for="r in runnersPag.paginatedItems.value" :key="r.id" class="space-y-2.5 p-4 text-xs">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <RouterLink
@@ -115,21 +115,13 @@ async function confirmRestartRunner() {
               >
                 {{ siteName(r.siteId) }}
               </RouterLink>
-              <p class="mt-0.5 break-all font-mono text-[10px] text-slate-400">
-                {{ r.containerName }}
-                <span v-if="r.nodeName" class="text-slate-500"> | {{ r.nodeName }}{{ r.nodeLabel ? ` (${r.nodeLabel})` : '' }}</span>
+              <p v-if="r.nodeName" class="mt-0.5 truncate font-mono text-[11px] text-slate-400">
+                {{ r.nodeName }}
               </p>
-              <p class="mt-0.5 break-all font-mono text-[10px] text-slate-500">{{ r.image }}</p>
             </div>
-            <StatusBadge :status="r.status" size="sm" />
+            <StatusBadge :status="r.status" size="sm" class="shrink-0" />
           </div>
           <div class="grid grid-cols-2 gap-2 rounded-lg border border-slate-800/80 bg-slate-950/60 p-2.5 font-mono text-[11px]">
-            <div>
-              <p class="text-[10px] text-slate-500">Traffic (RX / TX)</p>
-              <p class="tabular-nums text-slate-200">
-                {{ r.stats ? `${formatByteRate(r.stats.rxBytesPerSec)} / ${formatByteRate(r.stats.txBytesPerSec)}` : '-' }}
-              </p>
-            </div>
             <div>
               <p class="text-[10px] text-slate-500">Streams</p>
               <p class="tabular-nums text-slate-200">
@@ -137,30 +129,25 @@ async function confirmRestartRunner() {
               </p>
             </div>
             <div>
-              <p class="text-[10px] text-slate-500">State</p>
-              <p class="text-slate-200">{{ r.desiredState }} / {{ r.observedState || 'unknown' }}</p>
-            </div>
-            <div>
               <p class="text-[10px] text-slate-500">Handshake</p>
-              <p class="tabular-nums text-slate-200">
-                {{ formatHandshakeState(r.handshakeState) }}
-                <span v-if="r.handshakeAgeSeconds !== undefined">({{ formatDurationSeconds(r.handshakeAgeSeconds) }})</span>
+              <p class="truncate tabular-nums text-slate-200">
+                {{ r.handshakeAgeSeconds !== undefined ? formatDurationSeconds(r.handshakeAgeSeconds) : formatHandshakeState(r.handshakeState) }}
               </p>
             </div>
           </div>
           <p v-if="r.lastError" class="break-words rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-300">
             {{ r.lastError }}
           </p>
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 pt-0.5">
             <RouterLink
               :to="`/admin/runners/${r.siteId}`"
-              class="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-[11px] font-medium text-indigo-200 hover:bg-indigo-500/25"
+              class="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 hover:bg-indigo-500/25"
             >
               <Activity class="h-3.5 w-3.5" /> Tunnel Metrics
             </RouterLink>
             <button
               type="button"
-              class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-[11px] font-medium text-slate-200 hover:bg-slate-700"
+              class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 hover:bg-slate-700"
               @click="runnerToRestart = r"
             >
               <RotateCw class="h-3.5 w-3.5" /> Restart
