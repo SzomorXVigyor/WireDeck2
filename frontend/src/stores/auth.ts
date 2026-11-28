@@ -55,19 +55,19 @@ export const useAuthStore = defineStore('auth', () => {
   async function verifyToken(
     token: string,
     type: 'INVITE' | 'PASSWORD_RESET',
-  ): Promise<{ valid: boolean; reason?: string }> {
-    return apiRequest<{ valid: boolean; reason?: string }>('/api/v1/iam/auth/verify-token', {
+  ): Promise<{ valid: boolean; reason?: string; email?: string }> {
+    return apiRequest<{ valid: boolean; reason?: string; email?: string }>('/api/v1/iam/auth/verify-token', {
       method: 'POST',
       skipAuth: true,
       body: JSON.stringify({ token, type }),
     })
   }
 
-  async function acceptInvite(token: string, password: string) {
+  async function acceptInvite(token: string, password: string, acceptedLegal = false) {
     await apiRequest<void>('/api/v1/iam/auth/accept-invite', {
       method: 'POST',
       skipAuth: true,
-      body: JSON.stringify({ token, password }),
+      body: JSON.stringify({ token, password, acceptedLegal }),
     })
   }
 

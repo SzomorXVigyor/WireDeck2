@@ -39,6 +39,8 @@ func TestOpenAPISchemaAndAdminSeparation(t *testing.T) {
 	}
 	paths, _ := spec["paths"].(map[string]any)
 	for _, wantPath := range []string{
+		"/api/v1/iam/legal",
+		"/api/v1/iam/legal/{doc}",
 		"/api/v1/iam/auth/login",
 		"/api/v1/iam/auth/verify-token",
 		"/api/v1/iam/auth/accept-invite",
@@ -147,5 +149,76 @@ func TestOpenAPISchemaAndAdminSeparation(t *testing.T) {
 	handler.ServeHTTP(rec, adminSelfDelReq)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 for platform admin deleting own user via /admin/users/{id}, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 8. Public legal links endpoint returns configured URLs and accept-invite enforces acceptance when configured
+	legalSvc := service.NewIAMService(nil, service.Config{
+		PrivacyPolicyURL:  "https://storage.example.com/privacy.txt",
+		TermsOfServiceURL: "https://storage.example.com/terms.txt",
+	}, signer, nil, nil, nil, nil, nil)
+	legalHandler := NewPublicRouter(legalSvc, verifier, PublicRouterOptions{EnableDocs: false, CookieSecure: false})
+
+	rec = httptest.NewRecorder()
+	legalHandler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/iam/legal", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 from /legal, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var legalBody service.LegalConfig
+	if err := json.Unmarshal(rec.Body.Bytes(), &legalBody); err != nil {
+		t.Fatalf("invalid JSON from /legal: %v", err)
+	}
+	if legalBody.PrivacyPolicyURL != "https://storage.example.com/privacy.txt" || legalBody.TermsOfServiceURL != "https://storage.example.com/terms.txt" {
+		t.Fatalf("unexpected legal config: %+v", legalBody)
+	}
+
+	unacceptedReq := httptest.NewRequest(http.MethodPost, "/api/v1/iam/auth/accept-invite",
+		bytes.NewBufferString(`{"token":"1234567890123456","password":"ValidPassword123","acceptedLegal":false}`))
+	unacceptedReq.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	legalHandler.ServeHTTP(rec, unacceptedReq)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when legal docs configured and acceptedLegal=false, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 9. Inline legal doc fetch: 404 when disabled, 200 with remote text when LegalDocsInlineView=true
+	rec = httptest.NewRecorder()
+	legalHandler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/iam/legal/privacy", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 from /legal/privacy when inlineView is disabled, got %d", rec.Code)
+	}
+
+	remoteSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte("Privacy Policy Line 1\r\nLine 2"))
+	}))
+	defer remoteSrv.Close()
+
+	inlineSvc := service.NewIAMService(nil, service.Config{
+		PrivacyPolicyURL:    remoteSrv.URL + "/privacy.txt",
+		LegalDocsInlineView: true,
+	}, signer, nil, nil, nil, nil, nil)
+	inlineHandler := NewPublicRouter(inlineSvc, verifier, PublicRouterOptions{EnableDocs: false, CookieSecure: false})
+
+	rec = httptest.NewRecorder()
+	inlineHandler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/iam/legal/privacy", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 from /legal/privacy when inlineView enabled, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var docBody service.LegalDocument
+	if err := json.Unmarshal(rec.Body.Bytes(), &docBody); err != nil {
+		t.Fatalf("invalid JSON from /legal/privacy: %v", err)
+	}
+	if docBody.Content != "Privacy Policy Line 1\nLine 2" || docBody.SourceURL != remoteSrv.URL+"/privacy.txt" {
+		t.Fatalf("unexpected inline legal doc payload: %+v", docBody)
+	}
+
+	// 10. Registration POST (accept-invite) must reject email field in request body (strict schema)
+	emailInAcceptReq := httptest.NewRequest(http.MethodPost, "/api/v1/iam/auth/accept-invite",
+		bytes.NewBufferString(`{"token":"1234567890123456","password":"ValidPassword123","email":"attacker@example.com"}`))
+	emailInAcceptReq.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, emailInAcceptReq)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 when email field is supplied to accept-invite, got %d: %s", rec.Code, rec.Body.String())
 	}
 }

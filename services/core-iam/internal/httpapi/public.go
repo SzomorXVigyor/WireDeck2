@@ -225,6 +225,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		Body struct {
 			Valid  bool   `json:"valid"`
 			Reason string `json:"reason,omitempty"`
+			Email  string `json:"email,omitempty"`
 		}
 	}
 	huma.Register(humaAPI, huma.Operation{
@@ -238,13 +239,51 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		out := &VerifyTokenOutput{}
 		out.Body.Valid = res.Valid
 		out.Body.Reason = res.Reason
+		out.Body.Email = res.Email
 		return out, nil
+	})
+
+	type LegalOutput struct {
+		Body service.LegalConfig
+	}
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "getLegalLinks",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/iam/legal",
+		Summary:     "Return configured external Privacy Policy and Terms of Service URLs",
+		Tags:        []string{"Auth"},
+	}, func(_ context.Context, _ *struct{}) (*LegalOutput, error) {
+		return &LegalOutput{Body: svc.LegalConfig()}, nil
+	})
+
+	type LegalDocInput struct {
+		Doc string `path:"doc" enum:"privacy,terms"`
+	}
+	type LegalDocOutput struct {
+		Body service.LegalDocument
+	}
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "getLegalDocument",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/iam/legal/{doc}",
+		Summary:     "Fetch configured remote legal document content for same-domain styled rendering",
+		Tags:        []string{"Auth"},
+	}, func(ctx context.Context, in *LegalDocInput) (*LegalDocOutput, error) {
+		doc, err := svc.FetchLegalDocument(ctx, in.Doc)
+		if err != nil {
+			if errors.Is(err, service.ErrNotFound) {
+				return nil, huma.Error404NotFound("legal document not available")
+			}
+			return nil, huma.Error502BadGateway(err.Error())
+		}
+		return &LegalDocOutput{Body: *doc}, nil
 	})
 
 	type AcceptInviteInput struct {
 		Body struct {
-			Token    string `json:"token" minLength:"16" required:"true"`
-			Password string `json:"password" minLength:"8" maxLength:"128" required:"true"`
+			Token         string `json:"token" minLength:"16" required:"true"`
+			Password      string `json:"password" minLength:"8" maxLength:"128" required:"true"`
+			AcceptedLegal bool   `json:"acceptedLegal,omitempty"`
 		}
 	}
 	huma.Register(humaAPI, huma.Operation{
@@ -255,7 +294,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		Tags:          []string{"Auth"},
 		DefaultStatus: http.StatusNoContent,
 	}, func(ctx context.Context, in *AcceptInviteInput) (*struct{}, error) {
-		if err := svc.AcceptInvite(ctx, in.Body.Token, in.Body.Password); err != nil {
+		if err := svc.AcceptInvite(ctx, in.Body.Token, in.Body.Password, in.Body.AcceptedLegal); err != nil {
 			return nil, mapError(err)
 		}
 		return nil, nil
@@ -1070,7 +1109,7 @@ func mapError(err error) error {
 		})
 	}
 	switch {
-	case errors.Is(err, service.ErrInvalidCurrentPassword):
+	case errors.Is(err, service.ErrInvalidCurrentPassword), errors.Is(err, service.ErrLegalAcceptanceRequired):
 		return huma.Error400BadRequest(err.Error())
 	case errors.Is(err, service.ErrInvalidCredential), errors.Is(err, service.ErrInvalidToken):
 		return huma.Error401Unauthorized(err.Error())

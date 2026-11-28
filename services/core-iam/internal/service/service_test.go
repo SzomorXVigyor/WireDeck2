@@ -40,3 +40,26 @@ func TestInviteRetentionClampedToInviteTTL(t *testing.T) {
 		t.Fatalf("expected InviteRetentionTTL clamped to InviteTTL (48h), got %v", svc.cfg.InviteRetentionTTL)
 	}
 }
+
+func TestLegalConfigSanitization(t *testing.T) {
+	svc := NewIAMService(nil, Config{
+		PrivacyPolicyURL:  " https://cdn.example.com/privacy.txt ",
+		TermsOfServiceURL: "javascript:alert(1)",
+	}, nil, nil, nil, nil, nil, nil)
+
+	lc := svc.LegalConfig()
+	if lc.PrivacyPolicyURL != "https://cdn.example.com/privacy.txt" {
+		t.Fatalf("expected valid https URL, got %q", lc.PrivacyPolicyURL)
+	}
+	if lc.TermsOfServiceURL != "" {
+		t.Fatalf("expected invalid scheme stripped to empty, got %q", lc.TermsOfServiceURL)
+	}
+	if !svc.RequiresLegalAcceptance() {
+		t.Fatal("expected RequiresLegalAcceptance() == true when at least one legal URL is configured")
+	}
+
+	emptySvc := NewIAMService(nil, Config{}, nil, nil, nil, nil, nil, nil)
+	if emptySvc.RequiresLegalAcceptance() {
+		t.Fatal("expected RequiresLegalAcceptance() == false when no legal URLs are configured")
+	}
+}

@@ -23,6 +23,12 @@ const router = createRouter({
     { path: '/forgot-password', name: 'forgot-password', component: ForgotPasswordView, meta: { public: true } },
     { path: '/reset-password', name: 'reset-password', component: ResetPasswordView, meta: { public: true } },
     { path: '/password-changed', name: 'password-changed', component: PasswordChangedView, meta: { public: true } },
+    {
+      path: '/legal/:doc(privacy|terms)',
+      name: 'legal-document',
+      component: () => import('../views/auth/LegalDocumentView.vue'),
+      meta: { public: true },
+    },
 
     // Surface 1: Site Services Shell (Site Member, Site Operator, Platform Admin)
     {

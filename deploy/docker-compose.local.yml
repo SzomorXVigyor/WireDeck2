@@ -206,6 +206,9 @@ services:
       MAILGOPHER_URL: http://mailgopher:8080
       INIT_ADMIN_EMAIL: ${INIT_ADMIN_EMAIL:-admin@wiredeck.local}
       INIT_ADMIN_PASSWORD: ${INIT_ADMIN_PASSWORD:-AdminPassword!2026}
+      PRIVACY_POLICY_URL: ${PRIVACY_POLICY_URL:-}
+      TERMS_OF_SERVICE_URL: ${TERMS_OF_SERVICE_URL:-}
+      LEGAL_DOCS_INLINE_VIEW: ${LEGAL_DOCS_INLINE_VIEW:-false}
     labels:
       traefik.enable: "true"
       traefik.docker.network: wiredeck-local-control

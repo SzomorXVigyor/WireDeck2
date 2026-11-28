@@ -18,6 +18,7 @@ const (
 	TTLWebviewRuntime  = 60 * time.Second
 	TTLVncActive       = 60 * time.Second
 	TTLAlarmPending    = 25 * time.Hour // Exceeds max hold_seconds (86400s = 24h)
+	TTLLegalDocCache   = 5 * time.Minute
 )
 
 // Key builders (centralized keyspace prevents cross-service collisions).
@@ -71,6 +72,10 @@ func KeyVncActiveSessions(siteID uuid.UUID) string {
 
 func KeyAlarmPending() string {
 	return "wd:alarm:pending"
+}
+
+func KeyLegalDocCache(doc string) string {
+	return "wd:cache:legal:" + doc
 }
 
 // --- Shared Ephemeral Runtime Models ---
