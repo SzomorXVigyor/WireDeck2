@@ -44,31 +44,38 @@ type UserSitesResponse struct {
 	SiteIDs         []uuid.UUID `json:"siteIds"`
 }
 
-// DesiredRunnerSpec is returned by core-iam GET /internal/runners/desired.
+// DesiredRunnerSpec is returned by Main Server GET /internal/nodes/{nodeName}/runners/desired.
 type DesiredRunnerSpec struct {
 	SiteID          uuid.UUID `json:"siteId"`
 	DesiredState    string    `json:"desiredState"` // RUNNING | STOPPED
 	ConfFingerprint string    `json:"confFingerprint"`
+	GRPCPort        int       `json:"grpcPort,omitempty"`
 }
 
-// RunnerConfResponse is returned by core-iam GET /internal/sites/{siteId}/runner-conf.
+// RunnerConfResponse is returned by Main Server GET /internal/sites/{siteId}/runner-conf.
 type RunnerConfResponse struct {
 	SiteID          uuid.UUID `json:"siteId"`
 	Conf            string    `json:"conf"`
 	ConfFingerprint string    `json:"confFingerprint"`
+	GRPCPort        int       `json:"grpcPort,omitempty"`
 }
 
-// EnsureRunnerRequest is sent to runner-orchestrator PUT /runners/{siteId}.
+// EnsureRunnerRequest is sent to an orchestrator PUT /runners/{siteId}.
 type EnsureRunnerRequest struct {
 	Conf            string `json:"conf"`
 	ConfFingerprint string `json:"confFingerprint"`
 	DesiredState    string `json:"desiredState"` // RUNNING | STOPPED
+	GRPCPort        int    `json:"grpcPort,omitempty"`
 }
 
 // RunnerRecord represents a runner's desired config + live observed status/stats from Valkey.
 type RunnerRecord struct {
 	ID                  uuid.UUID           `json:"id"`
 	SiteID              uuid.UUID           `json:"siteId"`
+	NodeID              *uuid.UUID          `json:"nodeId,omitempty"`
+	NodeName            string              `json:"nodeName,omitempty"`
+	NodeLabel           string              `json:"nodeLabel,omitempty"`
+	GRPCPort            int                 `json:"grpcPort,omitempty"`
 	ContainerName       string              `json:"containerName"`
 	ContainerID         string              `json:"containerId,omitempty"`
 	Image               string              `json:"image"`
@@ -124,6 +131,101 @@ type RunnerAuthResponse struct {
 	SiteID    uuid.UUID `json:"siteId"`
 	Address   string    `json:"address"`
 	AuthToken string    `json:"authToken"`
+}
+
+// VPNNodeHeartbeatRequest is sent by every orchestrator agent to Main Server
+// POST /internal/nodes/heartbeat to self-register env-defined properties and report liveness.
+type VPNNodeHeartbeatRequest struct {
+	Name              string `json:"name"`
+	Label             string `json:"label"`
+	AccessHost        string `json:"accessHost"`
+	PublicHost        string `json:"publicHost"`
+	APIURL            string `json:"apiUrl"`
+	EnableVPNServers  bool   `json:"enableVpnServers"`
+	EnableTunnels     bool   `json:"enableTunnels"`
+	PortMin           int    `json:"portMin"`
+	PortMax           int    `json:"portMax"`
+	TunnelPortMin     int    `json:"tunnelPortMin"`
+	TunnelPortMax     int    `json:"tunnelPortMax"`
+	Version           string `json:"version,omitempty"`
+	ActiveVPNCount    int    `json:"activeVpnCount"`
+	ActiveTunnelCount int    `json:"activeTunnelCount"`
+	UptimeSeconds     int64  `json:"uptimeSeconds"`
+}
+
+// DesiredVPNServerSpec is returned by core-iam GET /internal/vpn-nodes/{nodeName}/desired.
+type DesiredVPNServerSpec struct {
+	SiteID       uuid.UUID `json:"siteId"`
+	DesiredState string    `json:"desiredState"` // RUNNING | STOPPED
+	DesiredHash  string    `json:"desiredHash"`
+	ListenPort   int       `json:"listenPort"`
+}
+
+// VPNPeerSyncSpec describes an enabled WireGuard peer pushed to a VPN node / wg-agent.
+type VPNPeerSyncSpec struct {
+	PublicKey    string   `json:"publicKey"`
+	PresharedKey string   `json:"presharedKey,omitempty"`
+	AllowedIPs   []string `json:"allowedIps"`
+}
+
+// VPNServerConfPayload is the full desired WireGuard server configuration for a managed site,
+// returned by core-iam GET /internal/vpn-nodes/{nodeName}/sites/{siteId}/vpn-conf and
+// pushed to node PUT /vpn-servers/{siteId}.
+type VPNServerConfPayload struct {
+	SiteID        uuid.UUID         `json:"siteId"`
+	DesiredState  string            `json:"desiredState"` // RUNNING | STOPPED
+	DesiredHash   string            `json:"desiredHash"`
+	ListenPort    int               `json:"listenPort"`
+	SubnetCIDR    string            `json:"subnetCidr"`
+	ServerIP      string            `json:"serverIp"`
+	SystemRelayIP string            `json:"systemRelayIp"`
+	MTU           int               `json:"mtu"`
+	PrivateKey    string            `json:"privateKey"`
+	PublicKey     string            `json:"publicKey"`
+	Peers         []VPNPeerSyncSpec `json:"peers"`
+}
+
+// VPNUpsertPeerRequest is sent by core-iam to node POST /vpn-servers/{siteId}/peers
+// for live <10ms peer add/update/rotate without restarting site-vpn.
+type VPNUpsertPeerRequest struct {
+	Peer             VPNPeerSyncSpec      `json:"peer"`
+	ReplacePublicKey string               `json:"replacePublicKey,omitempty"`
+	UpdatedServer    VPNServerConfPayload `json:"updatedServer"` // Full snapshot persisted to node's local Postgres
+}
+
+// VPNRemovePeerRequest is sent by core-iam to node POST /vpn-servers/{siteId}/peers/remove.
+type VPNRemovePeerRequest struct {
+	PublicKey     string               `json:"publicKey"`
+	UpdatedServer VPNServerConfPayload `json:"updatedServer"` // Full snapshot persisted to node's local Postgres
+}
+
+// VPNServerRecord is returned by node GET /vpn-servers and GET /vpn-servers/{siteId}.
+type VPNServerRecord struct {
+	SiteID           uuid.UUID               `json:"siteId"`
+	ContainerName    string                  `json:"containerName"`
+	ContainerID      string                  `json:"containerId,omitempty"`
+	Image            string                  `json:"image"`
+	ListenPort       int                     `json:"listenPort"`
+	DesiredState     string                  `json:"desiredState"`
+	ObservedState    string                  `json:"observedState,omitempty"`
+	Configured       bool                    `json:"configured"`
+	Status           string                  `json:"status"`
+	UptimeSeconds    int64                   `json:"uptimeSeconds"`
+	RxBytes          uint64                  `json:"rxBytes"`
+	TxBytes          uint64                  `json:"txBytes"`
+	ConnectedPeers   int                     `json:"connectedPeers"`
+	TotalPeers       int                     `json:"totalPeers"`
+	Peers            []valkey.VPNPeerRuntime `json:"peers,omitempty"`
+	LastCheckedAt    *time.Time              `json:"lastCheckedAt,omitempty"`
+	LastReconciledAt *time.Time              `json:"lastReconciledAt,omitempty"`
+	LastError        string                  `json:"lastError,omitempty"`
+}
+
+// VPNNodeTelemetryBatch is pushed by orchestrator agents to Main Server POST /internal/nodes/{nodeName}/telemetry.
+type VPNNodeTelemetryBatch struct {
+	NodeName string                    `json:"nodeName"`
+	Servers  []valkey.VPNServerRuntime `json:"servers,omitempty"`
+	Runners  []valkey.RunnerRuntime    `json:"runners,omitempty"`
 }
 
 // HTTPClient is a minimal helper for authenticated internal :8081 service calls.

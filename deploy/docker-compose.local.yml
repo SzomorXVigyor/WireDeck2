@@ -260,12 +260,26 @@ services:
       VALKEY_ADDR: valkey:6379
       VALKEY_PASSWORD: ${VALKEY_PASSWORD:-localvalkeypass}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN}
-      CORE_IAM_INTERNAL_URL: http://core-iam:8081
+      MAIN_SERVER_URL: http://core-iam:8081
       WEBVIEW_INTERNAL_URL: http://webview-engine-ctrl:8081
       WEBVNC_INTERNAL_URL: http://webvnc-proxy-ctrl:8081
       DOCKER_HOST: unix:///var/run/docker.sock
       RUNNER_IMAGE: ${WIRERELAY_IMAGE_URL:-ghcr.io/szomorxvigyor/wirerelay:v1.1.0}
       RUNNER_NETWORK: wiredeck-local-runners
+      VPN_NETWORK: wiredeck-local-runners
+      WG_AGENT_IMAGE: ${WG_AGENT_IMAGE:-wiredeck-local/wg-agent:local}
+      NODE_NAME: ${NODE_NAME:-main-local}
+      NODE_LABEL: ${NODE_LABEL:-local}
+      NODE_ACCESS_HOST: runner-orchestrator-ctrl
+      NODE_PUBLIC_HOST: ${NODE_PUBLIC_HOST:-localhost}
+      NODE_API_URL: http://runner-orchestrator-ctrl:8081
+      ENABLE_VPN_SERVERS: ${ENABLE_VPN_SERVERS:-true}
+      ENABLE_TUNNELS: ${ENABLE_TUNNELS:-true}
+      VPN_PORT_MIN: ${VPN_PORT_MIN:-51820}
+      VPN_PORT_MAX: ${VPN_PORT_MAX:-51920}
+      TUNNEL_PORT_MIN: ${TUNNEL_PORT_MIN:-19000}
+      TUNNEL_PORT_MAX: ${TUNNEL_PORT_MAX:-19999}
+      TUNNEL_PUBLISH_PORTS: "false"
       RUNNER_TOKEN_ENCRYPTION_KEY: ${RUNNER_TOKEN_ENCRYPTION_KEY}
       RECONCILE_INTERVAL: 30s
       HEALTH_INTERVAL: 15s
@@ -294,6 +308,14 @@ services:
           path: ../go.mod
         - action: rebuild
           path: ../go.sum
+
+  # Build-only profile target for local wg-agent image (spawned dynamically by runner-orchestrator)
+  wg-agent-image:
+    build:
+      context: ..
+      dockerfile: services/wg-agent/Dockerfile
+    image: wiredeck-local/wg-agent:local
+    profiles: ["build-only"]
 
   webview-engine:
     build:

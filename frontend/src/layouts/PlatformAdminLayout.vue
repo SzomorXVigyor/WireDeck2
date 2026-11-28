@@ -3,11 +3,13 @@ import { useRouter } from 'vue-router'
 import {
   ArrowLeft,
   Cpu,
+  HardDrive,
   LogOut,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
   Server,
+  ShieldCheck,
   SlidersHorizontal,
   User as UserIcon,
   Users,
@@ -86,18 +88,44 @@ async function handleLogout() {
           <Users class="h-4 w-4 shrink-0" />
           <span v-if="!desktopCollapsed" class="truncate">Users & Invites</span>
         </RouterLink>
-        <RouterLink
-          to="/admin/runners"
-          title="Tunnel Runners"
-          class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
-          :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
-          active-class="bg-indigo-500/20 text-indigo-200 font-medium"
-        >
-          <Cpu class="h-4 w-4 shrink-0" />
-          <span v-if="!desktopCollapsed" class="truncate">Tunnel Runners</span>
-        </RouterLink>
 
-        <div class="mt-4 border-t border-slate-800/80 pt-4 space-y-1">
+        <div class="mt-3 border-t border-slate-800/80 pt-3 space-y-1">
+          <p v-if="!desktopCollapsed" class="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            Infrastructure
+          </p>
+          <RouterLink
+            to="/admin/nodes"
+            title="Orchestrators"
+            class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
+            :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
+            active-class="bg-indigo-500/20 text-indigo-200 font-medium"
+          >
+            <HardDrive class="h-4 w-4 shrink-0" />
+            <span v-if="!desktopCollapsed" class="truncate">Orchestrators</span>
+          </RouterLink>
+          <RouterLink
+            to="/admin/vpn-servers"
+            title="WireGuard Servers"
+            class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
+            :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
+            active-class="bg-indigo-500/20 text-indigo-200 font-medium"
+          >
+            <ShieldCheck class="h-4 w-4 shrink-0" />
+            <span v-if="!desktopCollapsed" class="truncate">WireGuard Servers</span>
+          </RouterLink>
+          <RouterLink
+            to="/admin/runners"
+            title="Tunnel Runners"
+            class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
+            :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
+            active-class="bg-indigo-500/20 text-indigo-200 font-medium"
+          >
+            <Cpu class="h-4 w-4 shrink-0" />
+            <span v-if="!desktopCollapsed" class="truncate">Tunnel Runners</span>
+          </RouterLink>
+        </div>
+
+        <div class="mt-3 border-t border-slate-800/80 pt-3 space-y-1">
           <RouterLink
             to="/admin/profile"
             title="Profile & Password"
@@ -206,16 +234,36 @@ async function handleLogout() {
               <Users class="h-4 w-4" />
               Users & Invites
             </RouterLink>
-            <RouterLink
-              to="/admin/runners"
-              class="flex min-h-[42px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
-              active-class="bg-indigo-500/20 text-indigo-200 font-medium"
-            >
-              <Cpu class="h-4 w-4" />
-              Tunnel Runners
-            </RouterLink>
 
-            <div class="mt-4 border-t border-slate-800/80 pt-4 space-y-1">
+            <div class="mt-3 border-t border-slate-800/80 pt-3 space-y-1">
+              <p class="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Infrastructure</p>
+              <RouterLink
+                to="/admin/nodes"
+                class="flex min-h-[42px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
+                active-class="bg-indigo-500/20 text-indigo-200 font-medium"
+              >
+                <HardDrive class="h-4 w-4" />
+                Orchestrators
+              </RouterLink>
+              <RouterLink
+                to="/admin/vpn-servers"
+                class="flex min-h-[42px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
+                active-class="bg-indigo-500/20 text-indigo-200 font-medium"
+              >
+                <ShieldCheck class="h-4 w-4" />
+                WireGuard Servers
+              </RouterLink>
+              <RouterLink
+                to="/admin/runners"
+                class="flex min-h-[42px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
+                active-class="bg-indigo-500/20 text-indigo-200 font-medium"
+              >
+                <Cpu class="h-4 w-4" />
+                Tunnel Runners
+              </RouterLink>
+            </div>
+
+            <div class="mt-3 border-t border-slate-800/80 pt-3 space-y-1">
               <RouterLink
                 to="/admin/profile"
                 class="flex min-h-[42px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"

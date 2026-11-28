@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"wiredeck/pkg/auth"
+	"wiredeck/pkg/internalclient"
 	"wiredeck/pkg/telemetry"
 	"wiredeck/services/core-iam/internal/service"
 )
@@ -88,6 +89,34 @@ func NewInternalRouter(svc *service.IAMService, internalToken string, readyCheck
 			writeJSON(w, http.StatusOK, res)
 		})
 
+		ir.Get("/sites/{siteId}/runner-auth", func(w http.ResponseWriter, r *http.Request) {
+			siteID, err := uuid.Parse(chi.URLParam(r, "siteId"))
+			if err != nil {
+				http.Error(w, "invalid siteId", http.StatusBadRequest)
+				return
+			}
+			res, err := svc.InternalRunnerAuth(r.Context(), siteID)
+			if err != nil {
+				if errors.Is(err, service.ErrNotFound) {
+					http.Error(w, "runner not found", http.StatusNotFound)
+					return
+				}
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			writeJSON(w, http.StatusOK, res)
+		})
+
+		ir.Post("/sites/{siteId}/drain", func(w http.ResponseWriter, r *http.Request) {
+			siteID, err := uuid.Parse(chi.URLParam(r, "siteId"))
+			if err != nil {
+				http.Error(w, "invalid siteId", http.StatusBadRequest)
+				return
+			}
+			svc.InternalDrainSite(r.Context(), siteID)
+			w.WriteHeader(http.StatusNoContent)
+		})
+
 		ir.Get("/users/{userId}/sites", func(w http.ResponseWriter, r *http.Request) {
 			userID, err := uuid.Parse(chi.URLParam(r, "userId"))
 			if err != nil {
@@ -101,6 +130,78 @@ func NewInternalRouter(svc *service.IAMService, internalToken string, readyCheck
 			}
 			writeJSON(w, http.StatusOK, res)
 		})
+
+		// --- Universal Orchestrator Node Synchronization & Telemetry ---
+		handleHeartbeat := func(w http.ResponseWriter, r *http.Request) {
+			var req internalclient.VPNNodeHeartbeatRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				http.Error(w, "invalid JSON payload", http.StatusBadRequest)
+				return
+			}
+			node, err := svc.HandleVPNNodeHeartbeat(r.Context(), req)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			writeJSON(w, http.StatusOK, node)
+		}
+		ir.Post("/nodes/heartbeat", handleHeartbeat)
+		ir.Post("/vpn-nodes/heartbeat", handleHeartbeat)
+
+		ir.Get("/nodes/{nodeName}/runners/desired", func(w http.ResponseWriter, r *http.Request) {
+			nodeName := chi.URLParam(r, "nodeName")
+			specs, err := svc.InternalDesiredRunnersForNode(r.Context(), nodeName)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			writeJSON(w, http.StatusOK, specs)
+		})
+
+		ir.Get("/vpn-nodes/{nodeName}/desired", func(w http.ResponseWriter, r *http.Request) {
+			nodeName := chi.URLParam(r, "nodeName")
+			list, err := svc.InternalVPNNodeDesired(r.Context(), nodeName)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			writeJSON(w, http.StatusOK, list)
+		})
+
+		ir.Get("/vpn-nodes/{nodeName}/sites/{siteId}/vpn-conf", func(w http.ResponseWriter, r *http.Request) {
+			nodeName := chi.URLParam(r, "nodeName")
+			siteID, err := uuid.Parse(chi.URLParam(r, "siteId"))
+			if err != nil {
+				http.Error(w, "invalid siteId", http.StatusBadRequest)
+				return
+			}
+			res, err := svc.InternalVPNNodeSiteConf(r.Context(), nodeName, siteID)
+			if err != nil {
+				if errors.Is(err, service.ErrNotFound) {
+					http.Error(w, "vpn server not found", http.StatusNotFound)
+					return
+				}
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			writeJSON(w, http.StatusOK, res)
+		})
+
+		handleTelemetry := func(w http.ResponseWriter, r *http.Request) {
+			nodeName := chi.URLParam(r, "nodeName")
+			var batch internalclient.VPNNodeTelemetryBatch
+			if err := json.NewDecoder(r.Body).Decode(&batch); err != nil {
+				http.Error(w, "invalid JSON payload", http.StatusBadRequest)
+				return
+			}
+			if err := svc.InternalVPNNodeTelemetry(r.Context(), nodeName, batch); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		}
+		ir.Post("/nodes/{nodeName}/telemetry", handleTelemetry)
+		ir.Post("/vpn-nodes/{nodeName}/telemetry", handleTelemetry)
 	})
 
 	return r

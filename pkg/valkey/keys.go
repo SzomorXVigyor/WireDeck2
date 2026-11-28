@@ -20,6 +20,8 @@ const (
 	TTLAlarmPending    = 25 * time.Hour // Exceeds max hold_seconds (86400s = 24h)
 	TTLLegalDocCache   = 5 * time.Minute
 	TTLTSDBUsageCache  = 60 * time.Second
+	TTLVPNRuntime      = 2 * time.Minute
+	TTLNodeHeartbeat   = 2 * time.Minute
 )
 
 // Key builders (centralized keyspace prevents cross-service collisions).
@@ -83,6 +85,14 @@ func KeyTSDBUsageCache() string {
 	return "wd:cache:tsdb:usage"
 }
 
+func KeyVPNRuntime(siteID uuid.UUID) string {
+	return "wd:vpn:runtime:" + siteID.String()
+}
+
+func KeyVPNNodeHeartbeat(nodeName string) string {
+	return "wd:vpn:node:hb:" + nodeName
+}
+
 // --- Shared Ephemeral Runtime Models ---
 
 // RunnerPeerStats captures per-WireGuard-peer cumulative transfer counters from WireRelay GetStats.
@@ -112,6 +122,7 @@ type RunnerStats struct {
 // Persisted exclusively in Valkey (never written periodically to PostgreSQL).
 type RunnerRuntime struct {
 	SiteID              uuid.UUID    `json:"siteId"`
+	NodeName            string       `json:"nodeName,omitempty"`
 	ContainerID         string       `json:"containerId,omitempty"`
 	ObservedState       string       `json:"observedState,omitempty"`
 	Configured          bool         `json:"configured"`
@@ -186,4 +197,47 @@ type AlarmPendingRecord struct {
 	SiteID    uuid.UUID `json:"siteId"`
 	SinceAt   time.Time `json:"sinceAt"`
 	LastValue float64   `json:"lastValue"`
+}
+
+// VPNPeerRuntime stores ephemeral per-peer WireGuard handshake and traffic counters from wg-agent.
+type VPNPeerRuntime struct {
+	PublicKey           string     `json:"publicKey"`
+	Endpoint            string     `json:"endpoint,omitempty"`
+	Connected           bool       `json:"connected"`
+	LastHandshakeAt     *time.Time `json:"lastHandshakeAt,omitempty"`
+	HandshakeAgeSeconds *int64     `json:"handshakeAgeSeconds,omitempty"`
+	RxBytes             uint64     `json:"rxBytes"`
+	TxBytes             uint64     `json:"txBytes"`
+}
+
+// VPNServerRuntime stores ephemeral live status & peer telemetry for a managed site VPN server.
+type VPNServerRuntime struct {
+	SiteID           uuid.UUID        `json:"siteId"`
+	NodeName         string           `json:"nodeName,omitempty"`
+	ContainerID      string           `json:"containerId,omitempty"`
+	ObservedState    string           `json:"observedState,omitempty"`
+	Configured       bool             `json:"configured"`
+	Status           string           `json:"status"` // ONLINE | OFFLINE | ERROR | UNKNOWN
+	UptimeSeconds    int64            `json:"uptimeSeconds"`
+	RxBytes          uint64           `json:"rxBytes"`
+	TxBytes          uint64           `json:"txBytes"`
+	ConnectedPeers   int              `json:"connectedPeers"`
+	TotalPeers       int              `json:"totalPeers"`
+	Peers            []VPNPeerRuntime `json:"peers,omitempty"`
+	LastCheckedAt    *time.Time       `json:"lastCheckedAt,omitempty"`
+	LastReconciledAt *time.Time       `json:"lastReconciledAt,omitempty"`
+	LastError        string           `json:"lastError,omitempty"`
+}
+
+// VPNNodeHeartbeat tracks live health of an orchestrator node in Valkey.
+type VPNNodeHeartbeat struct {
+	NodeName          string    `json:"nodeName"`
+	Label             string    `json:"label,omitempty"`
+	EnableVPNServers  bool      `json:"enableVpnServers"`
+	EnableTunnels     bool      `json:"enableTunnels"`
+	Version           string    `json:"version,omitempty"`
+	ActiveVPNCount    int       `json:"activeVpnCount"`
+	ActiveTunnelCount int       `json:"activeTunnelCount"`
+	UptimeSeconds     int64     `json:"uptimeSeconds"`
+	LastSeenAt        time.Time `json:"lastSeenAt"`
 }

@@ -18,6 +18,7 @@ type RunnerSpec struct {
 	Image           string
 	ConfFingerprint string
 	AuthToken       string
+	GRPCPort        int
 	DisableIPv6     bool
 }
 
@@ -29,6 +30,7 @@ type RunnerState struct {
 	Image           string
 	ConfFingerprint string
 	ConfigMode      string
+	GRPCPort        int
 	ObservedState   string // running | exited | missing | ...
 }
 

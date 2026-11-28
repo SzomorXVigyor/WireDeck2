@@ -1,6 +1,9 @@
 export type UserStatus = 'INVITED' | 'ACTIVE' | 'DISABLED'
 export type SiteRole = 'SITE_OPERATOR' | 'SITE_MEMBER'
 export type SiteStatus = 'ONLINE' | 'DEGRADED' | 'OFFLINE' | 'UNKNOWN'
+export type VpnMode = 'EXTERNAL' | 'MANAGED'
+export type VpnPeerType = 'SYSTEM_RELAY' | 'SYSTEM_ADMIN' | 'USER' | 'MANAGEMENT' | 'SITE' | 'ROUTER_4G' | 'MIKROTIK'
+export type MikrotikConfigMode = 'FULL' | 'WIREGUARD_ONLY'
 
 export interface User {
   id: string
@@ -25,6 +28,7 @@ export interface Site {
   id: string
   name: string
   slug: string
+  vpnMode?: VpnMode
   role?: SiteRole
   vncEnabled: boolean
   webviewEnabled: boolean
@@ -32,8 +36,103 @@ export interface Site {
   status: SiteStatus
   handshakeState: string
   lastHandshakeAt?: string
+  lanSubnets?: string[]
   wireguard?: WireguardMeta
   createdAt: string
+}
+
+export interface VpnNode {
+  id: string
+  name: string
+  label: string
+  accessHost: string
+  publicHost: string
+  apiUrl: string
+  enableVpnServers: boolean
+  enableTunnels: boolean
+  portMin: number
+  portMax: number
+  tunnelPortMin: number
+  tunnelPortMax: number
+  isActive: boolean
+  online: boolean
+  usedPorts: number
+  availablePorts: number
+  activeVpnCount: number
+  activeTunnelCount: number
+  version?: string
+  lastSeenAt?: string
+  createdAt: string
+}
+
+export interface MikrotikTemplateSummary {
+  key: string
+  name: string
+  deviceType: string
+  description: string
+}
+
+export interface VpnPeer {
+  id: string
+  siteId: string
+  name: string
+  peerType: VpnPeerType
+  isSystem: boolean
+  assignedIp: string
+  publicKey: string
+  isEnabled: boolean
+  mikrotikConfigMode?: MikrotikConfigMode
+  mikrotikTemplateKey?: string
+  notes?: string
+  connected: boolean
+  endpoint?: string
+  lastHandshakeAt?: string
+  handshakeAgeSeconds?: number
+  rxBytes: number
+  txBytes: number
+  canDownloadConfig: boolean
+  createdAt: string
+}
+
+export interface SiteVpnServer {
+  id: string
+  siteId: string
+  siteName?: string
+  siteSlug?: string
+  nodeId: string
+  nodeName: string
+  nodeLabel: string
+  publicHost: string
+  listenPort: number
+  subnetCidr: string
+  serverIp: string
+  mtu: number
+  publicKey: string
+  isActive: boolean
+  status: string
+  observedState?: string
+  uptimeSeconds: number
+  rxBytes: number
+  txBytes: number
+  connectedPeers: number
+  totalPeers: number
+  lastCheckedAt?: string
+  lastError?: string
+}
+
+export interface SiteVpnDetails {
+  server: SiteVpnServer
+  peers: VpnPeer[]
+}
+
+export interface VpnPeerConfigDownload {
+  peerId: string
+  peerName: string
+  peerType: VpnPeerType
+  filename: string
+  contentType: string
+  format: 'wg_conf' | 'mikrotik_rsc'
+  content: string
 }
 
 export interface SiteMember {
@@ -83,6 +182,10 @@ export interface RunnerRuntime {
 export interface RunnerRecord {
   id: string
   siteId: string
+  nodeId?: string
+  nodeName?: string
+  nodeLabel?: string
+  grpcPort?: number
   containerName: string
   containerId?: string
   image: string

@@ -23,12 +23,29 @@ import (
 	pb "wiredeck/pkg/wirerelay/v1"
 	"wiredeck/services/runner-orchestrator/internal/backend"
 	"wiredeck/services/runner-orchestrator/internal/models"
+	"wiredeck/services/runner-orchestrator/internal/vpnbackend"
 )
 
-var ErrNotFound = errors.New("runner not found")
+var (
+	ErrNotFound        = errors.New("runner not found")
+	ErrTunnelsDisabled = errors.New("tunnel orchestration is disabled on this node")
+)
 
 type Config struct {
-	RunnerImage string
+	RunnerImage        string
+	EnableTunnels      bool
+	EnableVPNServers   bool
+	WGAgentImage       string
+	NodeName           string
+	NodeLabel          string
+	NodeAccessHost     string
+	NodePublicHost     string
+	NodeAPIURL         string
+	NodePortMin        int
+	NodePortMax        int
+	TunnelPortMin      int
+	TunnelPortMax      int
+	TunnelPublishPorts bool
 }
 
 type connEntry struct {
@@ -40,11 +57,14 @@ type Service struct {
 	db          *bun.DB
 	vk          *valkey.Client
 	backend     backend.RunnerBackend
+	vpnBackend  vpnbackend.VPNBackend
 	cfg         Config
 	tokenCipher *wcrypto.Cipher
+	nodeCipher  *wcrypto.Cipher
 	coreIAM     *internalclient.HTTPClient
 	webview     *internalclient.HTTPClient
 	webvnc      *internalclient.HTTPClient
+	startedAt   time.Time
 
 	connMu sync.Mutex
 	conns  map[uuid.UUID]*connEntry
@@ -52,32 +72,48 @@ type Service struct {
 	cfgLockMu sync.Mutex
 	cfgLocks  map[uuid.UUID]*sync.Mutex
 
+	vpnLockMu sync.Mutex
+	vpnLocks  map[uuid.UUID]*sync.Mutex
+
 	rtMu    sync.RWMutex
 	runtime map[uuid.UUID]valkey.RunnerRuntime
+
+	vpnRTMu    sync.RWMutex
+	vpnRuntime map[uuid.UUID]valkey.VPNServerRuntime
 }
 
 func NewService(
 	db *bun.DB,
 	vk *valkey.Client,
 	be backend.RunnerBackend,
+	vpnBe vpnbackend.VPNBackend,
 	cfg Config,
 	tokenCipher *wcrypto.Cipher,
+	nodeCipher *wcrypto.Cipher,
 	coreIAM *internalclient.HTTPClient,
 	webview *internalclient.HTTPClient,
 	webvnc *internalclient.HTTPClient,
 ) *Service {
+	if nodeCipher == nil {
+		nodeCipher = tokenCipher
+	}
 	return &Service{
 		db:          db,
 		vk:          vk,
 		backend:     be,
+		vpnBackend:  vpnBe,
 		cfg:         cfg,
 		tokenCipher: tokenCipher,
+		nodeCipher:  nodeCipher,
 		coreIAM:     coreIAM,
 		webview:     webview,
 		webvnc:      webvnc,
+		startedAt:   time.Now().UTC(),
 		conns:       make(map[uuid.UUID]*connEntry),
 		cfgLocks:    make(map[uuid.UUID]*sync.Mutex),
+		vpnLocks:    make(map[uuid.UUID]*sync.Mutex),
 		runtime:     make(map[uuid.UUID]valkey.RunnerRuntime),
+		vpnRuntime:  make(map[uuid.UUID]valkey.VPNServerRuntime),
 	}
 }
 
@@ -103,6 +139,7 @@ func (s *Service) Close() {
 }
 
 func (s *Service) saveRuntime(ctx context.Context, rt valkey.RunnerRuntime) {
+	rt.NodeName = s.cfg.NodeName
 	s.rtMu.Lock()
 	s.runtime[rt.SiteID] = rt
 	s.rtMu.Unlock()
@@ -172,6 +209,9 @@ func (s *Service) deleteRuntime(ctx context.Context, siteID uuid.UUID) {
 }
 
 func (s *Service) EnsureRunner(ctx context.Context, siteID uuid.UUID, req internalclient.EnsureRunnerRequest) (*internalclient.RunnerRecord, error) {
+	if !s.cfg.EnableTunnels || s.backend == nil {
+		return nil, ErrTunnelsDisabled
+	}
 	desired := req.DesiredState
 	if desired != "STOPPED" {
 		desired = "RUNNING"
@@ -234,11 +274,16 @@ func (s *Service) EnsureRunner(ctx context.Context, siteID uuid.UUID, req intern
 		if !isNew && existing.ContainerID != nil {
 			prevID = *existing.ContainerID
 		}
+		grpcPort := req.GRPCPort
+		if grpcPort <= 0 && !isNew {
+			grpcPort = existing.GRPCPort
+		}
 		observed, err = s.backend.Ensure(ctx, backend.RunnerSpec{
 			SiteID:          siteID.String(),
 			Image:           s.cfg.RunnerImage,
 			ConfFingerprint: req.ConfFingerprint,
 			AuthToken:       plainToken,
+			GRPCPort:        grpcPort,
 			DisableIPv6:     true,
 		})
 		if err != nil {
@@ -263,6 +308,10 @@ func (s *Service) EnsureRunner(ctx context.Context, siteID uuid.UUID, req intern
 		cid = &idCopy
 	}
 
+	grpcPort := req.GRPCPort
+	if grpcPort <= 0 && !isNew {
+		grpcPort = existing.GRPCPort
+	}
 	rec := &models.Runner{
 		SiteID:             siteID,
 		ContainerName:      name,
@@ -270,13 +319,14 @@ func (s *Service) EnsureRunner(ctx context.Context, siteID uuid.UUID, req intern
 		Image:              s.cfg.RunnerImage,
 		ConfFingerprint:    &fp,
 		AuthTokenEncrypted: encToken,
+		GRPCPort:           grpcPort,
 		DesiredState:       desired,
 		UpdatedAt:          now,
 	}
 	if !isNew {
 		rec.ID = existing.ID
 		_, err = s.db.NewUpdate().Model(rec).
-			Column("container_id", "image", "conf_fingerprint", "auth_token_encrypted", "desired_state", "updated_at").
+			Column("container_id", "image", "conf_fingerprint", "auth_token_encrypted", "grpc_port", "desired_state", "updated_at").
 			WherePK().Exec(ctx)
 	} else {
 		rec.ID = uuid.New()
@@ -316,7 +366,7 @@ func (s *Service) EnsureRunner(ctx context.Context, siteID uuid.UUID, req intern
 		_ = s.vk.Del(ctx, valkey.KeySitesRuntime())
 	}
 
-	dto := toDTO(*rec, &rt)
+	dto := s.toDTO(*rec, &rt)
 	if lastErr != "" {
 		return &dto, fmt.Errorf("runner ensure failed: %s", lastErr)
 	}
@@ -324,6 +374,9 @@ func (s *Service) EnsureRunner(ctx context.Context, siteID uuid.UUID, req intern
 }
 
 func (s *Service) DeleteRunner(ctx context.Context, siteID uuid.UUID) error {
+	if !s.cfg.EnableTunnels || s.backend == nil {
+		return nil
+	}
 	s.drainDownstream(ctx, siteID)
 	s.dropGRPCConn(siteID)
 	if err := s.backend.Remove(ctx, siteID.String()); err != nil {
@@ -335,9 +388,12 @@ func (s *Service) DeleteRunner(ctx context.Context, siteID uuid.UUID) error {
 }
 
 func (s *Service) RestartRunner(ctx context.Context, siteID uuid.UUID) error {
+	if !s.cfg.EnableTunnels || s.backend == nil {
+		return ErrTunnelsDisabled
+	}
 	var confResp internalclient.RunnerConfResponse
 	if _, err := s.coreIAM.DoJSON(ctx, http.MethodGet, "/internal/sites/"+siteID.String()+"/runner-conf", nil, &confResp); err != nil {
-		return fmt.Errorf("fetch runner conf from core-iam: %w", err)
+		return fmt.Errorf("fetch runner conf from main server: %w", err)
 	}
 	s.drainDownstream(ctx, siteID)
 	s.dropGRPCConn(siteID)
@@ -348,6 +404,7 @@ func (s *Service) RestartRunner(ctx context.Context, siteID uuid.UUID) error {
 		Conf:            confResp.Conf,
 		ConfFingerprint: confResp.ConfFingerprint,
 		DesiredState:    "RUNNING",
+		GRPCPort:        confResp.GRPCPort,
 	})
 	return err
 }
@@ -364,7 +421,7 @@ func (s *Service) GetRunner(ctx context.Context, siteID uuid.UUID) (*internalcli
 	if rt, ok := s.getRuntime(ctx, siteID); ok {
 		rtPtr = &rt
 	}
-	dto := toDTO(*r, rtPtr)
+	dto := s.toDTO(*r, rtPtr)
 	return &dto, nil
 }
 
@@ -386,7 +443,7 @@ func (s *Service) ListRunners(ctx context.Context) ([]internalclient.RunnerRecor
 			rtCopy := rt
 			rtPtr = &rtCopy
 		}
-		out[i] = toDTO(r, rtPtr)
+		out[i] = s.toDTO(r, rtPtr)
 	}
 	return out, nil
 }
@@ -407,22 +464,27 @@ func (s *Service) GetRunnerAuth(ctx context.Context, siteID uuid.UUID) (*interna
 		}
 		tok = string(dec)
 	}
+	addr := wirerelay.RunnerAddress(siteID.String())
+	if s.cfg.TunnelPublishPorts && r.GRPCPort > 0 && s.cfg.NodeAccessHost != "" {
+		addr = fmt.Sprintf("%s:%d", s.cfg.NodeAccessHost, r.GRPCPort)
+	}
 	return &internalclient.RunnerAuthResponse{
 		SiteID:    siteID,
-		Address:   wirerelay.RunnerAddress(siteID.String()),
+		Address:   addr,
 		AuthToken: tok,
 	}, nil
 }
 
-// ReconcileOnce diffs desired site runner state from core-iam against observed Docker state,
+// ReconcileOnce diffs desired site runner state assigned to THIS node from Main Server against observed Docker state,
 // pushing WireGuard configs over authenticated gRPC after container restarts/reboots and healing drift.
 func (s *Service) ReconcileOnce(ctx context.Context) {
-	if s.coreIAM == nil || s.coreIAM.BaseURL == "" {
+	if !s.cfg.EnableTunnels || s.backend == nil || s.coreIAM == nil || s.coreIAM.BaseURL == "" {
 		return
 	}
 	var desiredList []internalclient.DesiredRunnerSpec
-	if _, err := s.coreIAM.DoJSON(ctx, http.MethodGet, "/internal/runners/desired", nil, &desiredList); err != nil {
-		slog.Warn("reconcile_fetch_desired_failed", "error", err)
+	path := "/internal/nodes/" + s.cfg.NodeName + "/runners/desired"
+	if _, err := s.coreIAM.DoJSON(ctx, http.MethodGet, path, nil, &desiredList); err != nil {
+		slog.Warn("reconcile_fetch_desired_failed", "node", s.cfg.NodeName, "error", err)
 		return
 	}
 
@@ -455,11 +517,15 @@ func (s *Service) ReconcileOnce(ctx context.Context) {
 			continue
 		}
 
-		// Desired RUNNING: heal if missing, stopped, legacy bind-mount mode, fingerprint/image drifted, or unconfigured
+		wantPort := 0
+		if s.cfg.TunnelPublishPorts && spec.GRPCPort > 0 {
+			wantPort = spec.GRPCPort
+		}
 		needsHeal := obs.ObservedState != "running" ||
 			obs.ConfFingerprint != spec.ConfFingerprint ||
 			obs.Image != s.cfg.RunnerImage ||
-			obs.ConfigMode != backend.ConfigModeGRPC
+			obs.ConfigMode != backend.ConfigModeGRPC ||
+			obs.GRPCPort != wantPort
 
 		configured := true
 		if !needsHeal {
@@ -482,17 +548,22 @@ func (s *Service) ReconcileOnce(ctx context.Context) {
 				slog.Warn("reconcile_fetch_conf_failed", "site_id", spec.SiteID, "error", err)
 				continue
 			}
+			port := spec.GRPCPort
+			if port <= 0 {
+				port = confResp.GRPCPort
+			}
 			if _, err := s.EnsureRunner(ctx, spec.SiteID, internalclient.EnsureRunnerRequest{
 				Conf:            confResp.Conf,
 				ConfFingerprint: confResp.ConfFingerprint,
 				DesiredState:    "RUNNING",
+				GRPCPort:        port,
 			}); err != nil {
 				slog.Warn("reconcile_ensure_failed", "site_id", spec.SiteID, "error", err)
 			}
 		}
 	}
 
-	// Garbage-collect orphaned containers whose site no longer exists in core-iam
+	// Garbage-collect orphaned containers whose site is no longer assigned to this node
 	observedAll, err := s.backend.List(ctx)
 	if err != nil {
 		return
@@ -510,29 +581,51 @@ func (s *Service) ReconcileOnce(ctx context.Context) {
 }
 
 // CheckHealthOnce polls GetHealth and GetStats concurrently over persistent gRPC channels across all RUNNING runners,
-// publishes live runtime snapshots to Valkey, and persists RunnerHealthEvent rows ONLY on status transitions.
+// publishes live runtime snapshots to Valkey (or Main Server telemetry API), and persists RunnerHealthEvent on transitions.
 func (s *Service) CheckHealthOnce(ctx context.Context) {
+	if !s.cfg.EnableTunnels || s.backend == nil {
+		return
+	}
 	var runners []models.Runner
 	if err := s.db.NewSelect().Model(&runners).Where("desired_state = ?", "RUNNING").Scan(ctx); err != nil {
 		slog.Warn("health_loop_list_failed", "error", err)
 		return
 	}
 
-	sem := make(chan struct{}, 16)
-	var wg sync.WaitGroup
+	var (
+		mu      sync.Mutex
+		results = make([]valkey.RunnerRuntime, 0, len(runners))
+		sem     = make(chan struct{}, 16)
+		wg      sync.WaitGroup
+	)
 	for _, r := range runners {
 		wg.Add(1)
 		sem <- struct{}{}
 		go func(runner models.Runner) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			s.checkOneRunner(ctx, runner)
+			rt := s.checkOneRunner(ctx, runner)
+			mu.Lock()
+			results = append(results, rt)
+			mu.Unlock()
 		}(r)
 	}
 	wg.Wait()
+
+	if s.vk == nil && s.coreIAM != nil && s.coreIAM.BaseURL != "" && s.cfg.NodeName != "" && len(results) > 0 {
+		pCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		defer cancel()
+		batch := internalclient.VPNNodeTelemetryBatch{
+			NodeName: s.cfg.NodeName,
+			Runners:  results,
+		}
+		if _, err := s.coreIAM.DoJSON(pCtx, http.MethodPost, "/internal/nodes/"+s.cfg.NodeName+"/telemetry", batch, nil); err != nil {
+			slog.Debug("runner_telemetry_push_failed", "node", s.cfg.NodeName, "error", err)
+		}
+	}
 }
 
-func (s *Service) checkOneRunner(ctx context.Context, r models.Runner) {
+func (s *Service) checkOneRunner(ctx context.Context, r models.Runner) valkey.RunnerRuntime {
 	prevRT, hasPrev := s.getRuntime(ctx, r.SiteID)
 	prevStatus := "UNKNOWN"
 	if hasPrev && prevRT.Status != "" {
@@ -657,6 +750,8 @@ func (s *Service) checkOneRunner(ctx context.Context, r models.Runner) {
 			"handshake_state", newHandshakeState,
 		)
 	}
+	rt.NodeName = s.cfg.NodeName
+	return rt
 }
 
 func buildRunnerStats(resp *pb.StatsResponse, prev *valkey.RunnerStats, now time.Time) *valkey.RunnerStats {
@@ -827,6 +922,15 @@ func (s *Service) dropGRPCConn(siteID uuid.UUID) {
 func (s *Service) drainDownstream(ctx context.Context, siteID uuid.UUID) {
 	drainCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	directConfigured := (s.webview != nil && s.webview.BaseURL != "") || (s.webvnc != nil && s.webvnc.BaseURL != "")
+	if !directConfigured {
+		if s.coreIAM != nil && s.coreIAM.BaseURL != "" {
+			if _, err := s.coreIAM.DoJSON(drainCtx, http.MethodPost, "/internal/sites/"+siteID.String()+"/drain", nil, nil); err != nil {
+				slog.Debug("main_server_drain_failed", "site_id", siteID, "error", err)
+			}
+		}
+		return
+	}
 	var wg sync.WaitGroup
 	for name, client := range map[string]*internalclient.HTTPClient{
 		"webview-engine": s.webview,
@@ -857,7 +961,7 @@ func mapTunnelStatus(st pb.TunnelStatus) string {
 	}
 }
 
-func toDTO(r models.Runner, rt *valkey.RunnerRuntime) internalclient.RunnerRecord {
+func (s *Service) toDTO(r models.Runner, rt *valkey.RunnerRuntime) internalclient.RunnerRecord {
 	statusStr := "UNKNOWN"
 	if r.DesiredState == "STOPPED" {
 		statusStr = "OFFLINE"
@@ -865,6 +969,9 @@ func toDTO(r models.Runner, rt *valkey.RunnerRuntime) internalclient.RunnerRecor
 	rec := internalclient.RunnerRecord{
 		ID:             r.ID,
 		SiteID:         r.SiteID,
+		NodeName:       s.cfg.NodeName,
+		NodeLabel:      s.cfg.NodeLabel,
+		GRPCPort:       r.GRPCPort,
 		ContainerName:  r.ContainerName,
 		Image:          r.Image,
 		DesiredState:   r.DesiredState,

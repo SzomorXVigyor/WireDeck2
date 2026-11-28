@@ -53,6 +53,7 @@ type SiteDTO struct {
 	ID              uuid.UUID       `json:"id"`
 	Name            string          `json:"name"`
 	Slug            string          `json:"slug"`
+	VPNMode         string          `json:"vpnMode"`
 	Role            string          `json:"role,omitempty"`
 	VncEnabled      bool            `json:"vncEnabled"`
 	WebviewEnabled  bool            `json:"webviewEnabled"`
@@ -60,16 +61,23 @@ type SiteDTO struct {
 	Status          string          `json:"status"`
 	HandshakeState  string          `json:"handshakeState"`
 	LastHandshakeAt *time.Time      `json:"lastHandshakeAt,omitempty"`
+	LanSubnets      []string        `json:"lanSubnets,omitempty"`
 	Wireguard       *wireguard.Meta `json:"wireguard,omitempty"`
 	CreatedAt       time.Time       `json:"createdAt"`
 }
 
-// toSiteDTO maps Site to DTO. WireGuard metadata is ONLY populated for Platform Admins.
+// toSiteDTO maps Site to DTO. Full WireGuard metadata is Platform Admin only;
+// allowed LAN subnets are also exposed to Site Operators for target/device endpoint forms.
 func toSiteDTO(s models.Site, role string, includeWG bool) SiteDTO {
+	vpnMode := s.VPNMode
+	if vpnMode == "" {
+		vpnMode = models.VPNModeExternal
+	}
 	dto := SiteDTO{
 		ID:              s.ID,
 		Name:            s.Name,
 		Slug:            s.Slug,
+		VPNMode:         vpnMode,
 		Role:            role,
 		VncEnabled:      s.VncEnabled,
 		WebviewEnabled:  s.WebviewEnabled,
@@ -78,6 +86,11 @@ func toSiteDTO(s models.Site, role string, includeWG bool) SiteDTO {
 		HandshakeState:  s.HandshakeState,
 		LastHandshakeAt: s.LastHandshakeAt,
 		CreatedAt:       s.CreatedAt,
+	}
+	if includeWG || role == models.RoleSiteOperator {
+		if len(s.WireguardMeta.LanSubnets) > 0 {
+			dto.LanSubnets = s.WireguardMeta.LanSubnets
+		}
 	}
 	if includeWG {
 		m := s.WireguardMeta
@@ -567,6 +580,49 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		return nil, nil
 	})
 
+	type SiteVPNDetailsOutput struct {
+		Body service.SiteVPNDetails
+	}
+	type SiteVPNPeerIDInput struct {
+		SiteID uuid.UUID `path:"siteId" format:"uuid"`
+		PeerID uuid.UUID `path:"peerId" format:"uuid"`
+	}
+	type VPNPeerConfigOutput struct {
+		Body service.VPNPeerConfigDownload
+	}
+
+	huma.Register(siteOpGroup, huma.Operation{
+		OperationID: "siteOperatorListVPNPeers",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/iam/sites/{siteId}/operator/vpn/peers",
+		Summary:     "List non-system managed VPN endpoints and live connection status (Site Operator, hidden system peers omitted)",
+		Tags:        []string{"Site Operator"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *SiteIDInput) (*SiteVPNDetailsOutput, error) {
+		details, err := svc.GetSiteVPNDetails(ctx, in.SiteID, false)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &SiteVPNDetailsOutput{Body: *details}, nil
+	})
+
+	huma.Register(siteOpGroup, huma.Operation{
+		OperationID: "siteOperatorDownloadVPNPeerConfig",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/iam/sites/{siteId}/operator/vpn/peers/{peerId}/config",
+		Summary:     "Download client .conf for USER or ROUTER_4G peers (Site Operator; MIKROTIK returns 403, hidden system peers return 404)",
+		Tags:        []string{"Site Operator"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *SiteVPNPeerIDInput) (*VPNPeerConfigOutput, error) {
+		// Strictly enforce Site Operator rules (even if a Platform Admin calls the operator route,
+		// admin uses /admin/sites/{siteId}/vpn/peers/{peerId}/config for MikroTik/System configs).
+		dl, err := svc.RenderVPNPeerConfig(ctx, in.SiteID, in.PeerID, false)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &VPNPeerConfigOutput{Body: *dl}, nil
+	})
+
 	// =========================================================================
 	// 4. Platform Admin Endpoints (/api/v1/iam/admin/*)
 	//    Sole authority for sites, site features (WebView/VNC), WireGuard configs,
@@ -734,20 +790,26 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 	}
 	type CreateSiteReq struct {
 		Body struct {
-			Name               string   `json:"name" minLength:"2" maxLength:"100" required:"true"`
-			Slug               string   `json:"slug,omitempty" maxLength:"80"`
-			WireguardConf      string   `json:"wireguardConf" minLength:"20" required:"true"`
-			OverrideAllowedIPs []string `json:"overrideAllowedIPs,omitempty"`
-			VncEnabled         bool     `json:"vncEnabled,omitempty"`
-			WebviewEnabled     bool     `json:"webviewEnabled,omitempty"`
-			Activate           bool     `json:"activate,omitempty"`
+			Name               string     `json:"name" minLength:"2" maxLength:"100" required:"true"`
+			Slug               string     `json:"slug,omitempty" maxLength:"80"`
+			VPNMode            string     `json:"vpnMode,omitempty" enum:"EXTERNAL,MANAGED"`
+			VPNNodeID          *uuid.UUID `json:"vpnNodeId,omitempty" format:"uuid"`
+			TunnelNodeID       *uuid.UUID `json:"tunnelNodeId,omitempty" format:"uuid"`
+			VPNSubnetCIDR      string     `json:"vpnSubnetCidr,omitempty" maxLength:"32"`
+			VPNListenPort      int        `json:"vpnListenPort,omitempty"`
+			VPNMTU             int        `json:"vpnMtu,omitempty"`
+			WireguardConf      string     `json:"wireguardConf,omitempty"`
+			OverrideAllowedIPs []string   `json:"overrideAllowedIPs,omitempty"`
+			VncEnabled         bool       `json:"vncEnabled,omitempty"`
+			WebviewEnabled     bool       `json:"webviewEnabled,omitempty"`
+			Activate           bool       `json:"activate,omitempty"`
 		}
 	}
 	huma.Register(platformGroup, huma.Operation{
 		OperationID:   "adminCreateSite",
 		Method:        http.MethodPost,
 		Path:          "/api/v1/iam/admin/sites",
-		Summary:       "Onboard a new site with validated WireGuard client config (Platform Admin)",
+		Summary:       "Onboard a new site (Managed VPN Server or External WireGuard client config) (Platform Admin)",
 		Tags:          []string{"Platform Admin"},
 		Security:      []map[string][]string{{"BearerAuth": {}}},
 		DefaultStatus: http.StatusCreated,
@@ -755,6 +817,12 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		site, warnings, err := svc.CreateSite(ctx, service.CreateSiteInput{
 			Name:               in.Body.Name,
 			Slug:               in.Body.Slug,
+			VPNMode:            in.Body.VPNMode,
+			VPNNodeID:          in.Body.VPNNodeID,
+			TunnelNodeID:       in.Body.TunnelNodeID,
+			VPNSubnetCIDR:      in.Body.VPNSubnetCIDR,
+			VPNListenPort:      in.Body.VPNListenPort,
+			VPNMTU:             in.Body.VPNMTU,
 			WireguardConf:      in.Body.WireguardConf,
 			OverrideAllowedIPs: in.Body.OverrideAllowedIPs,
 			VncEnabled:         in.Body.VncEnabled,
@@ -1054,6 +1122,303 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		DefaultStatus: http.StatusNoContent,
 	}, func(ctx context.Context, in *SiteIDInput) (*struct{}, error) {
 		if err := svc.RestartRunner(ctx, in.SiteID); err != nil {
+			return nil, mapError(err)
+		}
+		return nil, nil
+	})
+
+	// --- Managed VPN Nodes, MikroTik Templates & Per-Site VPN Peer Management (Platform Admin) ---
+	type ListVPNServersOutput struct {
+		Body struct {
+			Servers []service.SiteVPNServerView `json:"servers"`
+		}
+	}
+	huma.Register(platformGroup, huma.Operation{
+		OperationID: "adminListVPNServers",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/iam/admin/vpn-servers",
+		Summary:     "List all managed per-site WireGuard VPN servers with live peer counts and traffic (Platform Admin)",
+		Tags:        []string{"Platform Admin"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, _ *struct{}) (*ListVPNServersOutput, error) {
+		servers, err := svc.ListSiteVPNServers(ctx)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		out := &ListVPNServersOutput{}
+		out.Body.Servers = servers
+		return out, nil
+	})
+
+	type ListVPNNodesOutput struct {
+		Body struct {
+			Nodes []service.VPNNodeView `json:"nodes"`
+		}
+	}
+	huma.Register(platformGroup, huma.Operation{
+		OperationID: "adminListVPNNodes",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/iam/admin/vpn-nodes",
+		Summary:     "List registered orchestrator nodes (Platform Admin)",
+		Tags:        []string{"Platform Admin"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, _ *struct{}) (*ListVPNNodesOutput, error) {
+		nodes, err := svc.ListVPNNodes(ctx)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		out := &ListVPNNodesOutput{}
+		out.Body.Nodes = nodes
+		return out, nil
+	})
+
+	type UpdateVPNNodeReq struct {
+		NodeID uuid.UUID `path:"nodeId" format:"uuid"`
+		Body   struct {
+			IsActive *bool `json:"isActive,omitempty"`
+		}
+	}
+	type VPNNodeOutput struct {
+		Body service.VPNNodeView
+	}
+	huma.Register(platformGroup, huma.Operation{
+		OperationID: "adminUpdateVPNNode",
+		Method:      http.MethodPatch,
+		Path:        "/api/v1/iam/admin/vpn-nodes/{nodeId}",
+		Summary:     "Freeze or unfreeze new site placements on an orchestrator node (Platform Admin)",
+		Tags:        []string{"Platform Admin"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *UpdateVPNNodeReq) (*VPNNodeOutput, error) {
+		node, err := svc.UpdateVPNNode(ctx, in.NodeID, service.UpdateVPNNodeInput{
+			IsActive: in.Body.IsActive,
+		})
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &VPNNodeOutput{Body: *node}, nil
+	})
+
+	type VPNNodeIDInput struct {
+		NodeID uuid.UUID `path:"nodeId" format:"uuid"`
+	}
+	huma.Register(platformGroup, huma.Operation{
+		OperationID:   "adminDeleteVPNNode",
+		Method:        http.MethodDelete,
+		Path:          "/api/v1/iam/admin/vpn-nodes/{nodeId}",
+		Summary:       "Remove an offline, unused orchestrator node (Platform Admin)",
+		Tags:          []string{"Platform Admin"},
+		Security:      []map[string][]string{{"BearerAuth": {}}},
+		DefaultStatus: http.StatusNoContent,
+	}, func(ctx context.Context, in *VPNNodeIDInput) (*struct{}, error) {
+		if err := svc.DeleteVPNNode(ctx, in.NodeID); err != nil {
+			return nil, mapError(err)
+		}
+		return nil, nil
+	})
+
+	type ListMikrotikTemplatesOutput struct {
+		Body struct {
+			Templates []wireguard.MikrotikTemplateSummary `json:"templates"`
+		}
+	}
+	huma.Register(platformGroup, huma.Operation{
+		OperationID: "adminListMikrotikTemplates",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/iam/admin/mikrotik-templates",
+		Summary:     "List available hardcoded MikroTik base configuration templates (Platform Admin)",
+		Tags:        []string{"Platform Admin"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(_ context.Context, _ *struct{}) (*ListMikrotikTemplatesOutput, error) {
+		out := &ListMikrotikTemplatesOutput{}
+		out.Body.Templates = wireguard.ListMikrotikTemplates()
+		return out, nil
+	})
+
+	huma.Register(platformGroup, huma.Operation{
+		OperationID: "adminGetSiteVPN",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/iam/admin/sites/{siteId}/vpn",
+		Summary:     "Get managed VPN server status and all peers including hidden system clients (Platform Admin)",
+		Tags:        []string{"Platform Admin"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *SiteIDInput) (*SiteVPNDetailsOutput, error) {
+		details, err := svc.GetSiteVPNDetails(ctx, in.SiteID, true)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &SiteVPNDetailsOutput{Body: *details}, nil
+	})
+
+	type SetVPNActiveInput struct {
+		SiteID uuid.UUID `path:"siteId" format:"uuid"`
+		Body   struct {
+			Active bool `json:"active"`
+		}
+	}
+	huma.Register(platformGroup, huma.Operation{
+		OperationID: "adminSetSiteVPNActive",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/iam/admin/sites/{siteId}/vpn/active",
+		Summary:     "Start or stop a site's managed VPN server independently of its WebView/VNC runner (Platform Admin)",
+		Tags:        []string{"Platform Admin"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *SetVPNActiveInput) (*SiteVPNDetailsOutput, error) {
+		details, err := svc.SetSiteVPNActive(ctx, in.SiteID, in.Body.Active)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &SiteVPNDetailsOutput{Body: *details}, nil
+	})
+
+	huma.Register(platformGroup, huma.Operation{
+		OperationID:   "adminRestartSiteVPN",
+		Method:        http.MethodPost,
+		Path:          "/api/v1/iam/admin/sites/{siteId}/vpn/restart",
+		Summary:       "Restart a site's managed VPN server container on its assigned node (Platform Admin)",
+		Tags:          []string{"Platform Admin"},
+		Security:      []map[string][]string{{"BearerAuth": {}}},
+		DefaultStatus: http.StatusNoContent,
+	}, func(ctx context.Context, in *SiteIDInput) (*struct{}, error) {
+		if err := svc.RestartSiteVPN(ctx, in.SiteID); err != nil {
+			return nil, mapError(err)
+		}
+		return nil, nil
+	})
+
+	type CreateVPNPeerReq struct {
+		SiteID uuid.UUID `path:"siteId" format:"uuid"`
+		Body   struct {
+			Name                string `json:"name" minLength:"2" maxLength:"100" required:"true"`
+			PeerType            string `json:"peerType" enum:"USER,MANAGEMENT,SITE,ROUTER_4G,MIKROTIK" required:"true"`
+			AssignedIP          string `json:"assignedIp,omitempty" maxLength:"32"`
+			MikrotikConfigMode  string `json:"mikrotikConfigMode,omitempty" enum:"FULL,WIREGUARD_ONLY"`
+			MikrotikTemplateKey string `json:"mikrotikTemplateKey,omitempty" maxLength:"80"`
+			AdminPassword       string `json:"adminPassword,omitempty" maxLength:"128"`
+			Notes               string `json:"notes,omitempty" maxLength:"500"`
+		}
+	}
+	type CreateVPNPeerOutput struct {
+		Body struct {
+			Peer     service.VPNPeerView            `json:"peer"`
+			Config   *service.VPNPeerConfigDownload `json:"config,omitempty"`
+			Warnings []string                       `json:"warnings,omitempty"`
+		}
+	}
+	huma.Register(platformGroup, huma.Operation{
+		OperationID:   "adminCreateVPNPeer",
+		Method:        http.MethodPost,
+		Path:          "/api/v1/iam/admin/sites/{siteId}/vpn/peers",
+		Summary:       "Create a USER, MANAGEMENT, or SITE endpoint and push live to site-vpn (Platform Admin)",
+		Tags:          []string{"Platform Admin"},
+		Security:      []map[string][]string{{"BearerAuth": {}}},
+		DefaultStatus: http.StatusCreated,
+	}, func(ctx context.Context, in *CreateVPNPeerReq) (*CreateVPNPeerOutput, error) {
+		peer, dl, warnings, err := svc.CreateVPNPeer(ctx, in.SiteID, service.CreateVPNPeerInput{
+			Name:                in.Body.Name,
+			PeerType:            in.Body.PeerType,
+			AssignedIP:          in.Body.AssignedIP,
+			MikrotikConfigMode:  in.Body.MikrotikConfigMode,
+			MikrotikTemplateKey: in.Body.MikrotikTemplateKey,
+			AdminPassword:       in.Body.AdminPassword,
+			Notes:               in.Body.Notes,
+		})
+		if err != nil {
+			return nil, mapError(err)
+		}
+		out := &CreateVPNPeerOutput{}
+		out.Body.Peer = *peer
+		out.Body.Config = dl
+		out.Body.Warnings = warnings
+		return out, nil
+	})
+
+	type UpdateVPNPeerReq struct {
+		SiteID uuid.UUID `path:"siteId" format:"uuid"`
+		PeerID uuid.UUID `path:"peerId" format:"uuid"`
+		Body   struct {
+			Name                *string `json:"name,omitempty" minLength:"2" maxLength:"100"`
+			IsEnabled           *bool   `json:"isEnabled,omitempty"`
+			Notes               *string `json:"notes,omitempty" maxLength:"500"`
+			MikrotikConfigMode  *string `json:"mikrotikConfigMode,omitempty" enum:"FULL,WIREGUARD_ONLY"`
+			MikrotikTemplateKey *string `json:"mikrotikTemplateKey,omitempty" maxLength:"80"`
+			AdminPassword       *string `json:"adminPassword,omitempty" maxLength:"128"`
+		}
+	}
+	type UpdateVPNPeerOutput struct {
+		Body struct {
+			Peer     service.VPNPeerView `json:"peer"`
+			Warnings []string            `json:"warnings,omitempty"`
+		}
+	}
+	huma.Register(platformGroup, huma.Operation{
+		OperationID: "adminUpdateVPNPeer",
+		Method:      http.MethodPatch,
+		Path:        "/api/v1/iam/admin/sites/{siteId}/vpn/peers/{peerId}",
+		Summary:     "Update a VPN peer's metadata, enabled status (live kick/restore), or MikroTik settings (Platform Admin)",
+		Tags:        []string{"Platform Admin"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *UpdateVPNPeerReq) (*UpdateVPNPeerOutput, error) {
+		peer, warnings, err := svc.UpdateVPNPeer(ctx, in.SiteID, in.PeerID, service.UpdateVPNPeerInput{
+			Name:                in.Body.Name,
+			IsEnabled:           in.Body.IsEnabled,
+			Notes:               in.Body.Notes,
+			MikrotikConfigMode:  in.Body.MikrotikConfigMode,
+			MikrotikTemplateKey: in.Body.MikrotikTemplateKey,
+			AdminPassword:       in.Body.AdminPassword,
+		})
+		if err != nil {
+			return nil, mapError(err)
+		}
+		out := &UpdateVPNPeerOutput{}
+		out.Body.Peer = *peer
+		out.Body.Warnings = warnings
+		return out, nil
+	})
+
+	huma.Register(platformGroup, huma.Operation{
+		OperationID: "adminRotateVPNPeerKeys",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/iam/admin/sites/{siteId}/vpn/peers/{peerId}/rotate-keys",
+		Summary:     "Atomically rotate WireGuard keys and PSK for a peer (Platform Admin)",
+		Tags:        []string{"Platform Admin"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *SiteVPNPeerIDInput) (*CreateVPNPeerOutput, error) {
+		peer, dl, warnings, err := svc.RotateVPNPeerKeys(ctx, in.SiteID, in.PeerID)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		out := &CreateVPNPeerOutput{}
+		out.Body.Peer = *peer
+		out.Body.Config = dl
+		out.Body.Warnings = warnings
+		return out, nil
+	})
+
+	huma.Register(platformGroup, huma.Operation{
+		OperationID: "adminDownloadVPNPeerConfig",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/iam/admin/sites/{siteId}/vpn/peers/{peerId}/config",
+		Summary:     "Reproduce and download .conf or MikroTik .rsc configuration for any downloadable peer (Platform Admin)",
+		Tags:        []string{"Platform Admin"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *SiteVPNPeerIDInput) (*VPNPeerConfigOutput, error) {
+		dl, err := svc.RenderVPNPeerConfig(ctx, in.SiteID, in.PeerID, true)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &VPNPeerConfigOutput{Body: *dl}, nil
+	})
+
+	huma.Register(platformGroup, huma.Operation{
+		OperationID:   "adminDeleteVPNPeer",
+		Method:        http.MethodDelete,
+		Path:          "/api/v1/iam/admin/sites/{siteId}/vpn/peers/{peerId}",
+		Summary:       "Delete a non-system VPN peer and live-remove it from site-vpn (Platform Admin)",
+		Tags:          []string{"Platform Admin"},
+		Security:      []map[string][]string{{"BearerAuth": {}}},
+		DefaultStatus: http.StatusNoContent,
+	}, func(ctx context.Context, in *SiteVPNPeerIDInput) (*struct{}, error) {
+		if err := svc.DeleteVPNPeer(ctx, in.SiteID, in.PeerID); err != nil {
 			return nil, mapError(err)
 		}
 		return nil, nil

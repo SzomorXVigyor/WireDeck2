@@ -259,12 +259,26 @@ services:
       VALKEY_ADDR: valkey:6379
       VALKEY_PASSWORD: ${VALKEY_PASSWORD}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN}
-      CORE_IAM_INTERNAL_URL: http://core-iam:8081
+      MAIN_SERVER_URL: http://core-iam:8081
       WEBVIEW_INTERNAL_URL: http://webview-engine-ctrl:8081
       WEBVNC_INTERNAL_URL: http://webvnc-proxy-ctrl:8081
       DOCKER_HOST: unix:///var/run/docker.sock
       RUNNER_IMAGE: ${WIRERELAY_IMAGE_URL}
       RUNNER_NETWORK: wiredeck-runners
+      VPN_NETWORK: wiredeck-runners
+      WG_AGENT_IMAGE: ${WIREDECK_REGISTRY:-ghcr.io/szomorxvigyor/wiredeck2}/wg-agent:${WIREDECK_VERSION}
+      NODE_NAME: ${NODE_NAME:-main-staging}
+      NODE_LABEL: ${NODE_LABEL:-local}
+      NODE_ACCESS_HOST: ${NODE_ACCESS_HOST:-runner-orchestrator-ctrl}
+      NODE_PUBLIC_HOST: ${NODE_PUBLIC_HOST:-vpn1.${ROOT_DOMAIN}}
+      NODE_API_URL: http://runner-orchestrator-ctrl:8081
+      ENABLE_VPN_SERVERS: ${ENABLE_VPN_SERVERS:-true}
+      ENABLE_TUNNELS: ${ENABLE_TUNNELS:-true}
+      VPN_PORT_MIN: ${VPN_PORT_MIN:-51820}
+      VPN_PORT_MAX: ${VPN_PORT_MAX:-52820}
+      TUNNEL_PORT_MIN: ${TUNNEL_PORT_MIN:-19000}
+      TUNNEL_PORT_MAX: ${TUNNEL_PORT_MAX:-19999}
+      TUNNEL_PUBLISH_PORTS: ${TUNNEL_PUBLISH_PORTS:-false}
       RUNNER_TOKEN_ENCRYPTION_KEY: ${RUNNER_TOKEN_ENCRYPTION_KEY}
       RECONCILE_INTERVAL: 60s
       HEALTH_INTERVAL: 30s

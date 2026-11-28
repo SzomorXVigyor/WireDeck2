@@ -3,8 +3,10 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Edit3, KeyRound, Monitor, Plus, Trash2, X } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
+import { useSiteStore } from '../../stores/sites'
 import { useToastStore } from '../../stores/toast'
 import type { VncSession, VncTarget } from '../../types/vnc'
+import { subnetPlaceholderIp } from '../../utils/format'
 import { firstError, validateIpAddress, validatePort, validateRequiredText } from '../../utils/validation'
 import StatusBadge from '../../components/StatusBadge.vue'
 import NumericTextInput from '../../components/NumericTextInput.vue'
@@ -13,8 +15,13 @@ import TablePagination from '../../components/TablePagination.vue'
 import { usePagination } from '../../composables/usePagination'
 
 const route = useRoute()
+const siteStore = useSiteStore()
 const toast = useToastStore()
 const siteId = computed(() => String(route.params.siteId || ''))
+const site = computed(() => siteStore.byId(siteId.value))
+const hostPlaceholder = computed(() =>
+  subnetPlaceholderIp(site.value?.wireguard?.lanSubnets ?? site.value?.lanSubnets),
+)
 
 const targets = ref<VncTarget[]>([])
 const sessions = ref<VncSession[]>([])
@@ -66,6 +73,9 @@ function onKeydown(e: KeyboardEvent) {
 
 onMounted(() => {
   document.addEventListener('keydown', onKeydown)
+  if (siteStore.sites.length === 0) {
+    void siteStore.fetchSites()
+  }
   void loadData()
 })
 onUnmounted(() => {
@@ -391,7 +401,7 @@ function formatBytes(n: number): string {
                 <label class="mb-1 block text-xs text-slate-400">Host IP (inside site LAN)</label>
                 <input
                   v-model="formHost"
-                  placeholder="192.168.10.25"
+                  :placeholder="hostPlaceholder"
                   class="w-full rounded-lg border bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:outline-none"
                   :class="showFormErr('host') ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-amber-500'"
                   @blur="formTouched.host = true"

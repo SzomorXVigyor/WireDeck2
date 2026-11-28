@@ -14,8 +14,6 @@ import {
   Layers,
   Minus,
   Monitor,
-  Pause,
-  Play,
   Plus,
   Power,
   Radio,
@@ -42,6 +40,7 @@ import ConfirmActionModal from '../../components/ConfirmActionModal.vue'
 import CustomSelect, { type SelectOption } from '../../components/CustomSelect.vue'
 import WireguardConfEditor from '../../components/WireguardConfEditor.vue'
 import DeleteConfirmModal from '../../components/DeleteConfirmModal.vue'
+import AdminSiteVpnPanel from '../../components/AdminSiteVpnPanel.vue'
 import TablePagination from '../../components/TablePagination.vue'
 import { usePagination } from '../../composables/usePagination'
 
@@ -137,7 +136,6 @@ const alarmSummary = ref<AlarmSummary>({
 const loading = ref(true)
 const refreshing = ref(false)
 const loadError = ref<string | null>(null)
-const livePolling = ref(true)
 const nowMs = ref(Date.now())
 const copiedKey = ref<string | null>(null)
 
@@ -308,7 +306,7 @@ async function loadAll() {
 
 function startPolling() {
   stopPolling()
-  if (!livePolling.value || activeTab.value !== 'metrics') return
+  if (activeTab.value !== 'metrics') return
   pollTimer = window.setInterval(() => {
     if (!document.hidden && !refreshing.value && activeTab.value === 'metrics') {
       void loadMetrics(true)
@@ -320,16 +318,6 @@ function stopPolling() {
   if (pollTimer !== null) {
     window.clearInterval(pollTimer)
     pollTimer = null
-  }
-}
-
-function toggleLive() {
-  livePolling.value = !livePolling.value
-  if (livePolling.value) {
-    void loadMetrics(true)
-    startPolling()
-  } else {
-    stopPolling()
   }
 }
 
@@ -657,20 +645,6 @@ onUnmounted(() => {
           Operator View
         </RouterLink>
         <template v-if="activeTab === 'metrics'">
-          <button
-            type="button"
-            class="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition"
-            :class="
-              livePolling
-                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/20'
-                : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
-            "
-            @click="toggleLive"
-          >
-            <Pause v-if="livePolling" class="h-3.5 w-3.5" />
-            <Play v-else class="h-3.5 w-3.5" />
-            {{ livePolling ? 'Live' : 'Paused' }}
-          </button>
           <button
             type="button"
             class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
@@ -1192,7 +1166,10 @@ onUnmounted(() => {
       <!-- TAB 3: WIREGUARD                                                    -->
       <!-- =================================================================== -->
       <div v-else-if="activeTab === 'wireguard'" class="space-y-5">
-        <section v-if="site.wireguard" class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+        <AdminSiteVpnPanel v-if="site.vpnMode === 'MANAGED'" :site-id="site.id" />
+
+        <template v-else>
+          <section v-if="site.wireguard" class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
           <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 class="text-sm font-semibold text-white">Active WireGuard Metadata (Non-Secret)</h2>
@@ -1285,6 +1262,7 @@ onUnmounted(() => {
             </button>
           </form>
         </section>
+        </template>
       </div>
 
       <!-- =================================================================== -->

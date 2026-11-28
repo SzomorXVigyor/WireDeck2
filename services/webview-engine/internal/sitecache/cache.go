@@ -199,8 +199,15 @@ func (c *Cache) CheckAuthz(ctx context.Context, siteID, userID uuid.UUID) (*inte
 }
 
 func (c *Cache) GetRunnerAuth(ctx context.Context, siteID uuid.UUID) (string, string, error) {
+	// Route through Main Server (core-iam) so tunnels hosted on any orchestrator node resolve seamlessly.
+	if c.coreIAM != nil && c.coreIAM.BaseURL != "" {
+		var resp internalclient.RunnerAuthResponse
+		if _, err := c.coreIAM.DoJSON(ctx, http.MethodGet, "/internal/sites/"+siteID.String()+"/runner-auth", nil, &resp); err == nil {
+			return resp.Address, resp.AuthToken, nil
+		}
+	}
 	if c.orchestrator == nil || c.orchestrator.BaseURL == "" {
-		return "", "", fmt.Errorf("runner-orchestrator URL is not configured")
+		return "", "", fmt.Errorf("runner auth endpoint is not configured")
 	}
 	var resp internalclient.RunnerAuthResponse
 	if _, err := c.orchestrator.DoJSON(ctx, http.MethodGet, "/runners/"+siteID.String()+"/token", nil, &resp); err != nil {

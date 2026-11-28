@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
+import { useSiteStore } from '../../stores/sites'
 import { useToastStore } from '../../stores/toast'
 import { useWebviewStore } from '../../stores/webview'
 import type { SiteMember } from '../../types/iam'
@@ -42,7 +43,7 @@ import type {
   WebviewDevice,
   WebviewWidget,
 } from '../../types/webview'
-import { formatBytes } from '../../utils/format'
+import { formatBytes, subnetPlaceholderIp } from '../../utils/format'
 import { clampPrecision } from '../../utils/precision'
 import { resolveDashboardLayout } from '../../utils/tiles'
 import {
@@ -66,8 +67,13 @@ import WidgetEditModal, { type WidgetDraftPayload } from '../../components/webvi
 import { usePagination } from '../../composables/usePagination'
 
 const route = useRoute()
+const siteStore = useSiteStore()
 const toast = useToastStore()
 const siteId = computed(() => String(route.params.siteId || ''))
+const site = computed(() => siteStore.byId(siteId.value))
+const deviceHostPlaceholder = computed(() =>
+  subnetPlaceholderIp(site.value?.wireguard?.lanSubnets ?? site.value?.lanSubnets),
+)
 const webviewStore = useWebviewStore()
 
 const PROTOCOL_OPTIONS: SelectOption<DeviceProtocol>[] = [
@@ -695,6 +701,9 @@ function onKeydown(e: KeyboardEvent) {
 
 onMounted(() => {
   document.addEventListener('keydown', onKeydown)
+  if (siteStore.sites.length === 0) {
+    void siteStore.fetchSites()
+  }
   void loadAll()
 })
 onUnmounted(() => {
@@ -1997,7 +2006,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
               <label class="mb-1 block text-xs text-slate-400">IP Address</label>
               <input
                 v-model="devHost"
-                placeholder="172.21.0.2"
+                :placeholder="deviceHostPlaceholder"
                 class="w-full rounded-lg border bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:outline-none"
                 :class="showDevErr('host') ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-amber-500'"
                 @blur="devTouched.host = true"

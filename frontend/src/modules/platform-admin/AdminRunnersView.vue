@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { Activity, Pause, Play, RefreshCw, RotateCw } from 'lucide-vue-next'
+import { Activity, RefreshCw, RotateCw } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
 import type { RunnerRecord, Site } from '../../types/iam'
@@ -15,7 +15,6 @@ const runners = ref<RunnerRecord[]>([])
 const sitesById = ref<Record<string, Site>>({})
 const runnersPag = usePagination(runners)
 const loading = ref(false)
-const livePolling = ref(true)
 const runnerToRestart = ref<RunnerRecord | null>(null)
 const restarting = ref(false)
 
@@ -45,7 +44,6 @@ async function loadRunners(silent = false) {
 
 function startPolling() {
   stopPolling()
-  if (!livePolling.value) return
   pollTimer = window.setInterval(() => {
     if (!document.hidden) {
       void loadRunners(true)
@@ -57,16 +55,6 @@ function stopPolling() {
   if (pollTimer !== null) {
     window.clearInterval(pollTimer)
     pollTimer = null
-  }
-}
-
-function toggleLive() {
-  livePolling.value = !livePolling.value
-  if (livePolling.value) {
-    void loadRunners(true)
-    startPolling()
-  } else {
-    stopPolling()
   }
 }
 
@@ -101,25 +89,9 @@ async function confirmRestartRunner() {
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
         <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">Tunnel Runners</h1>
-        <p class="mt-0.5 text-xs text-slate-400">
-          Live WireRelay container state, throughput, stream load, and WireGuard handshake telemetry.
-        </p>
+        <p class="mt-0.5 text-xs text-slate-400">Site WireRelay tunnels across orchestrators.</p>
       </div>
       <div class="flex items-center gap-2">
-        <button
-          type="button"
-          class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-medium leading-none transition"
-          :class="
-            livePolling
-              ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/20'
-              : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
-          "
-          @click="toggleLive"
-        >
-          <Pause v-if="livePolling" class="h-3.5 w-3.5" />
-          <Play v-else class="h-3.5 w-3.5" />
-          {{ livePolling ? 'Live 10s' : 'Paused' }}
-        </button>
         <button
           type="button"
           class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 text-xs font-medium leading-none text-slate-200 transition hover:bg-slate-800"
@@ -143,7 +115,10 @@ async function confirmRestartRunner() {
               >
                 {{ siteName(r.siteId) }}
               </RouterLink>
-              <p class="mt-0.5 break-all font-mono text-[10px] text-slate-400">{{ r.containerName }}</p>
+              <p class="mt-0.5 break-all font-mono text-[10px] text-slate-400">
+                {{ r.containerName }}
+                <span v-if="r.nodeName" class="text-slate-500"> | {{ r.nodeName }}{{ r.nodeLabel ? ` (${r.nodeLabel})` : '' }}</span>
+              </p>
               <p class="mt-0.5 break-all font-mono text-[10px] text-slate-500">{{ r.image }}</p>
             </div>
             <StatusBadge :status="r.status" size="sm" />
@@ -203,6 +178,7 @@ async function confirmRestartRunner() {
           <thead class="border-b border-slate-800 text-slate-400">
             <tr>
               <th class="px-4 py-3">Site & Container</th>
+              <th class="px-4 py-3">Orchestrator</th>
               <th class="px-4 py-3">Tunnel Health</th>
               <th class="px-4 py-3 text-right">RX / TX Rate</th>
               <th class="px-4 py-3 text-right">Streams</th>
@@ -223,6 +199,10 @@ async function confirmRestartRunner() {
                 <p class="font-mono text-[10px] text-slate-500">
                   {{ r.image }} | {{ r.desiredState }} / {{ r.observedState || 'unknown' }}
                 </p>
+              </td>
+              <td class="px-4 py-3 font-mono text-[11px] text-slate-300">
+                <p>{{ r.nodeName || '-' }}</p>
+                <p v-if="r.nodeLabel" class="text-[10px] text-slate-500">{{ r.nodeLabel }}</p>
               </td>
               <td class="space-y-1 px-4 py-3">
                 <StatusBadge :status="r.status" size="sm" />
@@ -264,7 +244,7 @@ async function confirmRestartRunner() {
               </td>
             </tr>
             <tr v-if="!loading && runners.length === 0">
-              <td colspan="6" class="px-4 py-8 text-center text-slate-500">No runners provisioned yet.</td>
+              <td colspan="7" class="px-4 py-8 text-center text-slate-500">No runners provisioned yet.</td>
             </tr>
           </tbody>
         </table>

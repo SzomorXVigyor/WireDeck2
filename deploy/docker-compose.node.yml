@@ -1,0 +1,110 @@
+name: wiredeck-orchestrator-node
+
+# =============================================================================
+# WireDeck Universal Orchestrator Node
+#
+# Runs on any host reachable by the Main Server. Enable VPN servers, tunnels,
+# or both via ENABLE_VPN_SERVERS and ENABLE_TUNNELS. Persists encrypted VPN
+# desired state in its own local Postgres 18 database so managed VPN servers
+# survive host reboots and continue running even if the Main Server is offline.
+# =============================================================================
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  postgres-node:
+    image: postgres:18.7-alpine
+    container_name: wiredeck-node-postgres
+    networks: [wiredeck-node-internal]
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      POSTGRES_USER: ${NODE_DB_USER:-wiredeck_node}
+      POSTGRES_PASSWORD: ${NODE_DB_PASSWORD}
+      POSTGRES_DB: wiredeck_node
+    volumes:
+      - postgres_node_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${NODE_DB_USER:-wiredeck_node} -d wiredeck_node"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  runner-orchestrator:
+    image: ${WIREDECK_REGISTRY:-ghcr.io/szomorxvigyor/wiredeck2}/runner-orchestrator:${WIREDECK_VERSION}
+    container_name: wiredeck-node-orchestrator
+    networks:
+      wiredeck-node-internal: {}
+      wiredeck-node-workloads: {}
+    logging: *default-logging
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      # Bind orchestrator agent API to the configured host interface IP
+      - "${NODE_BIND_IP}:8081:8081"
+    environment:
+      INTERNAL_ADDR: ":8081"
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql://${NODE_DB_USER:-wiredeck_node}:${NODE_DB_PASSWORD}@postgres-node:5432/wiredeck_node?sslmode=disable
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN}
+      MAIN_SERVER_URL: ${MAIN_SERVER_URL}
+      DOCKER_HOST: unix:///var/run/docker.sock
+      NODE_NAME: ${NODE_NAME}
+      NODE_LABEL: ${NODE_LABEL:-remote}
+      NODE_BIND_IP: ${NODE_BIND_IP}
+      NODE_ACCESS_HOST: ${NODE_ACCESS_HOST}
+      NODE_PUBLIC_HOST: ${NODE_PUBLIC_HOST}
+      NODE_API_URL: http://${NODE_ACCESS_HOST}:8081
+      ENABLE_VPN_SERVERS: ${ENABLE_VPN_SERVERS:-true}
+      ENABLE_TUNNELS: ${ENABLE_TUNNELS:-false}
+      VPN_PORT_MIN: ${VPN_PORT_MIN:-51820}
+      VPN_PORT_MAX: ${VPN_PORT_MAX:-52820}
+      TUNNEL_PORT_MIN: ${TUNNEL_PORT_MIN:-19000}
+      TUNNEL_PORT_MAX: ${TUNNEL_PORT_MAX:-19999}
+      TUNNEL_PUBLISH_PORTS: ${TUNNEL_PUBLISH_PORTS:-true}
+      WG_AGENT_IMAGE: ${WIREDECK_REGISTRY:-ghcr.io/szomorxvigyor/wiredeck2}/wg-agent:${WIREDECK_VERSION}
+      RUNNER_IMAGE: ${WIRERELAY_IMAGE_URL:-ghcr.io/szomorxvigyor/wirerelay:v1.2.0}
+      RUNNER_NETWORK: wiredeck-node-workloads
+      VPN_NETWORK: wiredeck-node-workloads
+      RUNNER_TOKEN_ENCRYPTION_KEY: ${NODE_ENCRYPTION_KEY}
+      NODE_ENCRYPTION_KEY: ${NODE_ENCRYPTION_KEY}
+      RECONCILE_INTERVAL: 60s
+      HEALTH_INTERVAL: 30s
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      test: ["CMD", "/runner-orchestrator", "-healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      postgres-node:
+        condition: service_healthy
+    restart: unless-stopped
+
+networks:
+  wiredeck-node-internal:
+    name: wiredeck-node-internal
+    driver: bridge
+    internal: true
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: 172.30.250.0/24
+  wiredeck-node-workloads:
+    name: wiredeck-node-workloads
+    driver: bridge
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: 172.30.252.0/22
+
+volumes:
+  postgres_node_data:

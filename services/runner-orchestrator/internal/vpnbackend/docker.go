@@ -1,0 +1,259 @@
+package vpnbackend
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/filters"
+	"github.com/docker/docker/api/types/image"
+	"github.com/docker/docker/api/types/network"
+	"github.com/docker/docker/client"
+	"github.com/docker/docker/errdefs"
+	"github.com/docker/go-connections/nat"
+)
+
+const (
+	labelVPNManaged = "wiredeck2.vpn_managed"
+	labelVPNSiteID  = "wiredeck2.site_id"
+	labelVPNPort    = "wiredeck2.vpn_port"
+)
+
+type DockerConfig struct {
+	NetworkName string
+	BindIP      string
+}
+
+type DockerVPNBackend struct {
+	cli    *client.Client
+	cfg    DockerConfig
+	pullMu sync.Mutex
+}
+
+func NewDockerVPNBackend(cfg DockerConfig) (*DockerVPNBackend, error) {
+	cli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+	if err != nil {
+		return nil, fmt.Errorf("init docker client for vpn backend: %w", err)
+	}
+	return &DockerVPNBackend{cli: cli, cfg: cfg}, nil
+}
+
+func (d *DockerVPNBackend) Close() error {
+	return d.cli.Close()
+}
+
+func (d *DockerVPNBackend) EnsureImage(ctx context.Context, imageRef string) error {
+	ref := strings.TrimSpace(imageRef)
+	if ref == "" {
+		return fmt.Errorf("wg-agent image reference is empty")
+	}
+	if _, err := d.cli.ImageInspect(ctx, ref); err == nil {
+		return nil
+	} else if !errdefs.IsNotFound(err) {
+		return fmt.Errorf("inspect wg-agent image %s: %w", ref, err)
+	}
+
+	d.pullMu.Lock()
+	defer d.pullMu.Unlock()
+
+	if _, err := d.cli.ImageInspect(ctx, ref); err == nil {
+		return nil
+	} else if !errdefs.IsNotFound(err) {
+		return fmt.Errorf("inspect wg-agent image %s: %w", ref, err)
+	}
+
+	slog.Info("pulling_wg_agent_image", "image", ref)
+	rc, err := d.cli.ImagePull(ctx, ref, image.PullOptions{})
+	if err != nil {
+		return fmt.Errorf("pull wg-agent image %s: %w", ref, err)
+	}
+	defer rc.Close()
+
+	if _, err := io.Copy(io.Discard, rc); err != nil {
+		return fmt.Errorf("read pull stream for wg-agent image %s: %w", ref, err)
+	}
+	slog.Info("wg_agent_image_pulled", "image", ref)
+	return nil
+}
+
+// Ensure creates or starts site-vpn-<site_id>. Recreates ONLY on missing/image/port change -
+// never on peer updates (which apply live via wg-agent's HTTP API).
+func (d *DockerVPNBackend) Ensure(ctx context.Context, spec VPNServerSpec) (VPNServerState, error) {
+	name := ContainerName(spec.SiteID)
+	existing, err := d.Get(ctx, spec.SiteID)
+	if err != nil {
+		return VPNServerState{}, err
+	}
+
+	needsRecreate := existing.ObservedState == "missing" ||
+		existing.Image != spec.Image ||
+		existing.ListenPort != spec.ListenPort
+
+	if !needsRecreate {
+		if existing.ObservedState != "running" {
+			if err := d.cli.ContainerStart(ctx, existing.RuntimeID, container.StartOptions{}); err != nil {
+				return VPNServerState{}, fmt.Errorf("start existing vpn server: %w", err)
+			}
+		}
+		return d.Get(ctx, spec.SiteID)
+	}
+
+	if err := d.EnsureImage(ctx, spec.Image); err != nil {
+		return VPNServerState{}, err
+	}
+
+	if existing.ObservedState != "missing" {
+		timeoutSec := 10
+		_ = d.cli.ContainerStop(ctx, existing.RuntimeID, container.StopOptions{Timeout: &timeoutSec})
+		_ = d.cli.ContainerRemove(ctx, existing.RuntimeID, container.RemoveOptions{Force: true})
+	}
+
+	wgPort := nat.Port("51820/udp")
+	vpnBindIP := strings.TrimSpace(d.cfg.BindIP)
+	if vpnBindIP == "" {
+		vpnBindIP = "0.0.0.0"
+	}
+	pidsLimit := int64(64)
+	resp, err := d.cli.ContainerCreate(
+		ctx,
+		&container.Config{
+			Image: spec.Image,
+			Env: []string{
+				"WG_AGENT_PORT=9100",
+				"WG_INTERFACE=wg0",
+				"WG_CONTROL_IFACE=eth0",
+				"VPN_AGENT_AUTH_TOKEN=" + spec.AuthToken,
+			},
+			ExposedPorts: nat.PortSet{
+				wgPort: struct{}{},
+			},
+			Labels: map[string]string{
+				labelVPNManaged: "true",
+				labelVPNSiteID:  spec.SiteID,
+				labelVPNPort:    strconv.Itoa(spec.ListenPort),
+			},
+		},
+		&container.HostConfig{
+			CapAdd:         []string{"NET_ADMIN"},
+			ReadonlyRootfs: true,
+			SecurityOpt:    []string{"no-new-privileges:true"},
+			RestartPolicy:  container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
+			PortBindings: nat.PortMap{
+				wgPort: []nat.PortBinding{
+					{
+						HostIP:   vpnBindIP,
+						HostPort: strconv.Itoa(spec.ListenPort),
+					},
+				},
+			},
+			Sysctls: map[string]string{
+				"net.ipv4.ip_forward":              "1",
+				"net.ipv4.conf.all.send_redirects": "0",
+				"net.ipv4.conf.default.send_redirects": "0",
+			},
+			LogConfig: container.LogConfig{
+				Type: "json-file",
+				Config: map[string]string{
+					"max-size": "10m",
+					"max-file": "3",
+				},
+			},
+			Resources: container.Resources{
+				Memory:    128 * 1024 * 1024, // 128 MiB cap
+				PidsLimit: &pidsLimit,
+			},
+		},
+		&network.NetworkingConfig{
+			EndpointsConfig: map[string]*network.EndpointSettings{
+				d.cfg.NetworkName: {
+					Aliases: []string{name},
+				},
+			},
+		},
+		nil,
+		name,
+	)
+	if err != nil {
+		return VPNServerState{}, fmt.Errorf("create vpn server container: %w", err)
+	}
+
+	if err := d.cli.ContainerStart(ctx, resp.ID, container.StartOptions{}); err != nil {
+		return VPNServerState{}, fmt.Errorf("start vpn server container: %w", err)
+	}
+
+	return d.Get(ctx, spec.SiteID)
+}
+
+func (d *DockerVPNBackend) Stop(ctx context.Context, siteID string) error {
+	name := ContainerName(siteID)
+	timeoutSec := 10
+	err := d.cli.ContainerStop(ctx, name, container.StopOptions{Timeout: &timeoutSec})
+	if err != nil && !errdefs.IsNotFound(err) {
+		return err
+	}
+	return nil
+}
+
+func (d *DockerVPNBackend) Remove(ctx context.Context, siteID string) error {
+	name := ContainerName(siteID)
+	err := d.cli.ContainerRemove(ctx, name, container.RemoveOptions{Force: true})
+	if err != nil && !errdefs.IsNotFound(err) {
+		return err
+	}
+	return nil
+}
+
+func (d *DockerVPNBackend) Get(ctx context.Context, siteID string) (VPNServerState, error) {
+	name := ContainerName(siteID)
+	insp, err := d.cli.ContainerInspect(ctx, name)
+	if err != nil {
+		if errdefs.IsNotFound(err) {
+			return VPNServerState{
+				SiteID:        siteID,
+				Name:          name,
+				ObservedState: "missing",
+			}, nil
+		}
+		return VPNServerState{}, err
+	}
+	obs := "unknown"
+	if insp.State != nil {
+		obs = insp.State.Status
+	}
+	port, _ := strconv.Atoi(insp.Config.Labels[labelVPNPort])
+	return VPNServerState{
+		SiteID:        siteID,
+		Name:          name,
+		RuntimeID:     insp.ID,
+		Image:         insp.Config.Image,
+		ListenPort:    port,
+		ObservedState: obs,
+	}, nil
+}
+
+func (d *DockerVPNBackend) List(ctx context.Context) ([]VPNServerState, error) {
+	f := filters.NewArgs(filters.Arg("label", labelVPNManaged+"=true"))
+	items, err := d.cli.ContainerList(ctx, container.ListOptions{All: true, Filters: f})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]VPNServerState, 0, len(items))
+	for _, c := range items {
+		siteID := c.Labels[labelVPNSiteID]
+		port, _ := strconv.Atoi(c.Labels[labelVPNPort])
+		out = append(out, VPNServerState{
+			SiteID:        siteID,
+			Name:          ContainerName(siteID),
+			RuntimeID:     c.ID,
+			Image:         c.Image,
+			ListenPort:    port,
+			ObservedState: c.State,
+		})
+	}
+	return out, nil
+}

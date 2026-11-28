@@ -2,15 +2,10 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
-  Activity,
   AlertTriangle,
   ArrowDownLeft,
   ArrowLeft,
   ArrowUpRight,
-  Check,
-  Copy,
-  Pause,
-  Play,
   RefreshCw,
   RotateCw,
   Server,
@@ -41,8 +36,6 @@ const refreshing = ref(false)
 const restarting = ref(false)
 const showRestartConfirm = ref(false)
 const loadError = ref<string | null>(null)
-const livePolling = ref(true)
-const copiedKey = ref<string | null>(null)
 
 let pollTimer: number | null = null
 
@@ -72,7 +65,6 @@ async function loadRunner(silent = false) {
 
 function startPolling() {
   stopPolling()
-  if (!livePolling.value) return
   pollTimer = window.setInterval(() => {
     if (!document.hidden && !refreshing.value) {
       void loadRunner(true)
@@ -84,16 +76,6 @@ function stopPolling() {
   if (pollTimer !== null) {
     window.clearInterval(pollTimer)
     pollTimer = null
-  }
-}
-
-function toggleLive() {
-  livePolling.value = !livePolling.value
-  if (livePolling.value) {
-    void loadRunner(true)
-    startPolling()
-  } else {
-    stopPolling()
   }
 }
 
@@ -109,18 +91,6 @@ async function restartRunner() {
     toast.error(err, 'Failed to restart runner')
   } finally {
     restarting.value = false
-  }
-}
-
-async function copyText(val: string) {
-  try {
-    await navigator.clipboard.writeText(val)
-    copiedKey.value = val
-    window.setTimeout(() => {
-      if (copiedKey.value === val) copiedKey.value = null
-    }, 1500)
-  } catch {
-    toast.error('Clipboard access unavailable.')
   }
 }
 
@@ -182,6 +152,12 @@ onUnmounted(stopPolling)
           >
             {{ runner.desiredState }} / {{ runner.observedState || 'unknown' }}
           </span>
+          <span
+            v-if="runner?.nodeName"
+            class="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-slate-300"
+          >
+            {{ runner.nodeName }}{{ runner.nodeLabel ? ` (${runner.nodeLabel})` : '' }}
+          </span>
         </div>
 
         <p v-if="runner" class="truncate font-mono text-xs text-slate-400">
@@ -198,21 +174,6 @@ onUnmounted(stopPolling)
           <Server class="h-3.5 w-3.5 text-indigo-400" />
           Site Metrics
         </RouterLink>
-        <button
-          type="button"
-          class="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition"
-          :class="
-            livePolling
-              ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/20'
-              : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
-          "
-          :title="livePolling ? 'Pause live refresh' : 'Resume live refresh'"
-          @click="toggleLive"
-        >
-          <Pause v-if="livePolling" class="h-3.5 w-3.5" />
-          <Play v-else class="h-3.5 w-3.5" />
-          {{ livePolling ? 'Live' : 'Paused' }}
-        </button>
         <button
           type="button"
           class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
@@ -377,83 +338,6 @@ onUnmounted(stopPolling)
               {{ stats ? 'since relay start' : 'stats unavailable' }}
             </p>
           </div>
-        </div>
-      </section>
-
-      <!-- WireGuard Peer Transfer Breakdown -->
-      <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3 sm:px-5">
-          <div class="flex items-center gap-2 text-sm font-semibold text-white">
-            <Activity class="h-4 w-4 text-sky-400" />
-            WireGuard Peer Transfer
-          </div>
-          <span v-if="stats?.collectedAt" class="font-mono text-[11px] tabular-nums text-slate-500">
-            Sampled {{ formatDateTime(stats.collectedAt) }}
-          </span>
-        </div>
-
-        <div v-if="!stats" class="flex flex-col items-start justify-between gap-3 p-4 text-xs text-slate-400 sm:flex-row sm:items-center sm:p-5">
-          <div class="space-y-1">
-            <p class="font-medium text-slate-200">Live WireRelay transfer stats are not available for this runner.</p>
-            <p class="text-slate-400">
-              This happens when the runner is stopped, unreachable, or still running an older WireRelay image without the
-              <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[11px] text-slate-200">GetStats</code> RPC.
-            </p>
-          </div>
-          <button
-            v-if="runner.desiredState === 'RUNNING'"
-            type="button"
-            class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 hover:bg-slate-700"
-            :disabled="restarting"
-            @click="showRestartConfirm = true"
-          >
-            <RotateCw class="h-3.5 w-3.5" :class="{ 'animate-spin': restarting }" />
-            Recreate / Restart
-          </button>
-        </div>
-
-        <div v-else-if="!stats.peers || stats.peers.length === 0" class="px-4 py-6 text-center text-xs text-slate-500">
-          No WireGuard peers reported on interface {{ stats.interface || 'wg0' }}.
-        </div>
-
-        <div v-else class="overflow-x-auto">
-          <table class="w-full text-left text-xs">
-            <thead class="border-b border-slate-800 text-slate-400">
-              <tr>
-                <th class="px-4 py-2.5 sm:px-5">Peer Public Key</th>
-                <th class="px-4 py-2.5 text-right">RX Total</th>
-                <th class="px-4 py-2.5 text-right">TX Total</th>
-                <th class="px-4 py-2.5 text-right sm:px-5">Combined</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-800/70">
-              <tr v-for="peer in stats.peers" :key="peer.publicKey" class="hover:bg-slate-800/30">
-                <td class="px-4 py-2.5 sm:px-5">
-                  <div class="flex items-center gap-2">
-                    <span class="font-mono text-slate-200" :title="peer.publicKey">{{ peer.publicKey }}</span>
-                    <button
-                      type="button"
-                      class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-400 transition hover:bg-slate-800 hover:text-white"
-                      :title="copiedKey === peer.publicKey ? 'Copied' : 'Copy public key'"
-                      @click="copyText(peer.publicKey)"
-                    >
-                      <Check v-if="copiedKey === peer.publicKey" class="h-3.5 w-3.5 text-emerald-400" />
-                      <Copy v-else class="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </td>
-                <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-emerald-300">
-                  {{ formatBytes(peer.rxBytes) }}
-                </td>
-                <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-sky-300">
-                  {{ formatBytes(peer.txBytes) }}
-                </td>
-                <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-200 sm:px-5">
-                  {{ formatBytes(peer.rxBytes + peer.txBytes) }}
-                </td>
-              </tr>
-            </tbody>
-          </table>
         </div>
       </section>
 
