@@ -997,6 +997,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 			Site              SiteDTO                        `json:"site"`
 			Webview           *valkey.WebviewRuntime         `json:"webview,omitempty"`
 			Cache             service.SiteCacheMetrics       `json:"cache"`
+			TSDB              *service.SiteTSDBMetrics       `json:"tsdb,omitempty"`
 			VncActiveSessions []service.ActiveVncSessionView `json:"vncActiveSessions"`
 			PendingAlarms     []valkey.AlarmPendingRecord    `json:"pendingAlarms"`
 			CollectedAt       time.Time                      `json:"collectedAt"`
@@ -1006,7 +1007,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		OperationID: "adminGetSiteMetrics",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/iam/admin/sites/{siteId}/metrics",
-		Summary:     "Inspect application-level Valkey runtime metrics for a site (sessions, cache, WebView devices, VNC sessions, alarms) (Platform Admin)",
+		Summary:     "Inspect application-level Valkey runtime metrics and TimescaleDB usage for a site (Platform Admin)",
 		Tags:        []string{"Platform Admin"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *SiteIDInput) (*SiteRuntimeMetricsOutput, error) {
@@ -1018,10 +1019,29 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		out.Body.Site = toSiteDTO(m.Site, models.RoleSiteOperator, false)
 		out.Body.Webview = m.Webview
 		out.Body.Cache = m.Cache
+		out.Body.TSDB = m.TSDB
 		out.Body.VncActiveSessions = m.VncActiveSessions
 		out.Body.PendingAlarms = m.PendingAlarms
 		out.Body.CollectedAt = m.CollectedAt
 		return out, nil
+	})
+
+	type TSDBUsageOutput struct {
+		Body internalclient.TSDBUsageReport
+	}
+	huma.Register(platformGroup, huma.Operation{
+		OperationID: "adminGetTSDBUsage",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/iam/admin/tsdb/usage",
+		Summary:     "Inspect TimescaleDB storage footprint and per-site sample usage across all sites (Platform Admin)",
+		Tags:        []string{"Platform Admin"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, _ *struct{}) (*TSDBUsageOutput, error) {
+		report, err := svc.GetTSDBUsage(ctx)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &TSDBUsageOutput{Body: *report}, nil
 	})
 
 	huma.Register(platformGroup, huma.Operation{

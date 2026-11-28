@@ -19,6 +19,7 @@ const (
 	TTLVncActive       = 60 * time.Second
 	TTLAlarmPending    = 25 * time.Hour // Exceeds max hold_seconds (86400s = 24h)
 	TTLLegalDocCache   = 5 * time.Minute
+	TTLTSDBUsageCache  = 60 * time.Second
 )
 
 // Key builders (centralized keyspace prevents cross-service collisions).
@@ -76,6 +77,10 @@ func KeyAlarmPending() string {
 
 func KeyLegalDocCache(doc string) string {
 	return "wd:cache:legal:" + doc
+}
+
+func KeyTSDBUsageCache() string {
+	return "wd:cache:tsdb:usage"
 }
 
 // --- Shared Ephemeral Runtime Models ---

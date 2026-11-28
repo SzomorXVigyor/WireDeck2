@@ -1336,13 +1336,46 @@ type SiteCacheMetrics struct {
 	AuthzCacheEntries     int   `json:"authzCacheEntries"`
 }
 
+type SiteTSDBMetrics struct {
+	Available          bool `json:"available"`
+	DatabaseBytes      int64 `json:"databaseBytes"`
+	TrackedTablesBytes int64 `json:"trackedTablesBytes"`
+	internalclient.SiteTSDBUsage
+}
+
 type SiteRuntimeMetrics struct {
 	Site              models.Site                 `json:"-"`
 	Webview           *valkey.WebviewRuntime      `json:"webview,omitempty"`
 	Cache             SiteCacheMetrics            `json:"cache"`
+	TSDB              *SiteTSDBMetrics            `json:"tsdb,omitempty"`
 	VncActiveSessions []ActiveVncSessionView      `json:"vncActiveSessions"`
 	PendingAlarms     []valkey.AlarmPendingRecord `json:"pendingAlarms"`
 	CollectedAt       time.Time                   `json:"collectedAt"`
+}
+
+// GetTSDBUsage returns per-site TimescaleDB storage and sample usage (Platform Admin).
+// Reads directly from the shared 60s Valkey cache when warm, falling back to webview-engine internal API.
+func (s *IAMService) GetTSDBUsage(ctx context.Context) (*internalclient.TSDBUsageReport, error) {
+	if s.vk != nil {
+		if cached, ok, err := valkey.GetJSON[internalclient.TSDBUsageReport](ctx, s.vk, valkey.KeyTSDBUsageCache()); err == nil && ok {
+			return &cached, nil
+		}
+	}
+	if s.webview == nil || s.webview.BaseURL == "" {
+		return &internalclient.TSDBUsageReport{
+			Available:   false,
+			Sites:       []internalclient.SiteTSDBUsage{},
+			CollectedAt: time.Now().UTC(),
+		}, nil
+	}
+	var report internalclient.TSDBUsageReport
+	if _, err := s.webview.DoJSON(ctx, http.MethodGet, "/internal/history/usage", nil, &report); err != nil {
+		return nil, err
+	}
+	if report.Sites == nil {
+		report.Sites = []internalclient.SiteTSDBUsage{}
+	}
+	return &report, nil
 }
 
 // GetSiteRuntimeMetrics aggregates application-level Valkey runtime telemetry for a single site (Platform Admin).
@@ -1436,6 +1469,24 @@ func (s *IAMService) GetSiteRuntimeMetrics(ctx context.Context, siteID uuid.UUID
 				out.PendingAlarms = append(out.PendingAlarms, rec)
 			}
 		}
+	}
+
+	if report, err := s.GetTSDBUsage(ctx); err == nil && report != nil {
+		siteTSDB := &SiteTSDBMetrics{
+			Available:          report.Available,
+			DatabaseBytes:      report.DatabaseBytes,
+			TrackedTablesBytes: report.TrackedTablesBytes,
+			SiteTSDBUsage: internalclient.SiteTSDBUsage{
+				SiteID: siteID,
+			},
+		}
+		for _, item := range report.Sites {
+			if item.SiteID == siteID {
+				siteTSDB.SiteTSDBUsage = item
+				break
+			}
+		}
+		out.TSDB = siteTSDB
 	}
 
 	return out, nil

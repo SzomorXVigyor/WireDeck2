@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -46,6 +47,16 @@ func NewInternalRouter(svc *engine.Service, internalToken string, dbPing func(co
 				return
 			}
 			w.WriteHeader(http.StatusNoContent)
+		})
+
+		ir.Get("/history/usage", func(w http.ResponseWriter, req *http.Request) {
+			report, err := svc.GetTSDBUsage(req.Context())
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(report)
 		})
 	})
 

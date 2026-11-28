@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"wiredeck/pkg/internalclient"
 )
 
 var ErrHistoryUnavailable = errors.New("history time-series database is not configured")
@@ -44,6 +47,7 @@ type Store interface {
 	Query(ctx context.Context, siteID uuid.UUID, mappingIDs []uuid.UUID, from, to time.Time) (*QueryResult, error)
 	DeleteSiteHistory(ctx context.Context, siteID uuid.UUID) error
 	PruneBefore(ctx context.Context, mappingID uuid.UUID, cutoff time.Time) error
+	GetUsageReport(ctx context.Context) (*internalclient.TSDBUsageReport, error)
 	Ping(ctx context.Context) error
 	Close()
 }
@@ -243,4 +247,181 @@ func (s *TimescaleStore) PruneBefore(ctx context.Context, mappingID uuid.UUID, c
 		WHERE register_mapping_id = $1 AND time < $2
 	`, mappingID, cutoff.UTC())
 	return err
+}
+
+func (s *TimescaleStore) GetUsageReport(ctx context.Context) (*internalclient.TSDBUsageReport, error) {
+	if s == nil || s.pool == nil {
+		return &internalclient.TSDBUsageReport{
+			Available:   false,
+			Sites:       []internalclient.SiteTSDBUsage{},
+			CollectedAt: time.Now().UTC(),
+		}, nil
+	}
+
+	report := &internalclient.TSDBUsageReport{
+		Available:   true,
+		Sites:       []internalclient.SiteTSDBUsage{},
+		CollectedAt: time.Now().UTC(),
+	}
+
+	if err := s.pool.QueryRow(ctx, `
+		SELECT
+			COALESCE(pg_database_size(current_database()), 0)::bigint,
+			COALESCE(hypertable_size('platform_webview_history.data_value_histories'), 0)::bigint
+	`).Scan(&report.DatabaseBytes, &report.RawTableBytes); err != nil {
+		return nil, fmt.Errorf("query tsdb raw hypertable size: %w", err)
+	}
+
+	caggRows, err := s.pool.Query(ctx, `
+		SELECT
+			view_name,
+			COALESCE(hypertable_size(format('%I.%I', materialization_hypertable_schema, materialization_hypertable_name)), 0)::bigint
+		FROM timescaledb_information.continuous_aggregates
+		WHERE view_schema = 'platform_webview_history'
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("query tsdb continuous aggregate sizes: %w", err)
+	}
+	for caggRows.Next() {
+		var name string
+		var sz int64
+		if err := caggRows.Scan(&name, &sz); err != nil {
+			caggRows.Close()
+			return nil, fmt.Errorf("scan cagg size: %w", err)
+		}
+		switch name {
+		case "data_value_1m":
+			report.Agg1mTableBytes = sz
+		case "data_value_1h":
+			report.Agg1hTableBytes = sz
+		}
+	}
+	caggRows.Close()
+	if err := caggRows.Err(); err != nil {
+		return nil, err
+	}
+
+	report.TrackedTablesBytes = report.RawTableBytes + report.Agg1mTableBytes + report.Agg1hTableBytes
+
+	bySite := make(map[uuid.UUID]*internalclient.SiteTSDBUsage)
+	ensureSite := func(id uuid.UUID) *internalclient.SiteTSDBUsage {
+		if u, ok := bySite[id]; ok {
+			return u
+		}
+		u := &internalclient.SiteTSDBUsage{SiteID: id}
+		bySite[id] = u
+		return u
+	}
+	mergeBounds := func(u *internalclient.SiteTSDBUsage, oldest, newest *time.Time) {
+		if oldest != nil {
+			t := oldest.UTC()
+			if u.OldestSampleAt == nil || t.Before(*u.OldestSampleAt) {
+				u.OldestSampleAt = &t
+			}
+		}
+		if newest != nil {
+			t := newest.UTC()
+			if u.NewestSampleAt == nil || t.After(*u.NewestSampleAt) {
+				u.NewestSampleAt = &t
+			}
+		}
+	}
+
+	rawRows, err := s.pool.Query(ctx, `
+		SELECT site_id, COUNT(*)::bigint, MIN(time), MAX(time)
+		FROM platform_webview_history.data_value_histories
+		GROUP BY site_id
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("query tsdb raw site counts: %w", err)
+	}
+	for rawRows.Next() {
+		var sid uuid.UUID
+		var cnt int64
+		var oldest, newest *time.Time
+		if err := rawRows.Scan(&sid, &cnt, &oldest, &newest); err != nil {
+			rawRows.Close()
+			return nil, fmt.Errorf("scan raw site counts: %w", err)
+		}
+		u := ensureSite(sid)
+		u.RawSamples = cnt
+		report.TotalRawSamples += cnt
+		mergeBounds(u, oldest, newest)
+	}
+	rawRows.Close()
+	if err := rawRows.Err(); err != nil {
+		return nil, err
+	}
+
+	m1Rows, err := s.pool.Query(ctx, `
+		SELECT site_id, COUNT(*)::bigint, MIN(bucket), MAX(bucket)
+		FROM platform_webview_history.data_value_1m
+		GROUP BY site_id
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("query tsdb 1m site counts: %w", err)
+	}
+	for m1Rows.Next() {
+		var sid uuid.UUID
+		var cnt int64
+		var oldest, newest *time.Time
+		if err := m1Rows.Scan(&sid, &cnt, &oldest, &newest); err != nil {
+			m1Rows.Close()
+			return nil, fmt.Errorf("scan 1m site counts: %w", err)
+		}
+		u := ensureSite(sid)
+		u.Agg1mBuckets = cnt
+		report.TotalAgg1mBuckets += cnt
+		mergeBounds(u, oldest, newest)
+	}
+	m1Rows.Close()
+	if err := m1Rows.Err(); err != nil {
+		return nil, err
+	}
+
+	h1Rows, err := s.pool.Query(ctx, `
+		SELECT site_id, COUNT(*)::bigint, MIN(bucket), MAX(bucket)
+		FROM platform_webview_history.data_value_1h
+		GROUP BY site_id
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("query tsdb 1h site counts: %w", err)
+	}
+	for h1Rows.Next() {
+		var sid uuid.UUID
+		var cnt int64
+		var oldest, newest *time.Time
+		if err := h1Rows.Scan(&sid, &cnt, &oldest, &newest); err != nil {
+			h1Rows.Close()
+			return nil, fmt.Errorf("scan 1h site counts: %w", err)
+		}
+		u := ensureSite(sid)
+		u.Agg1hBuckets = cnt
+		report.TotalAgg1hBuckets += cnt
+		mergeBounds(u, oldest, newest)
+	}
+	h1Rows.Close()
+	if err := h1Rows.Err(); err != nil {
+		return nil, err
+	}
+
+	report.Sites = make([]internalclient.SiteTSDBUsage, 0, len(bySite))
+	for _, u := range bySite {
+		if report.TotalRawSamples > 0 && u.RawSamples > 0 {
+			u.EstimatedRawBytes = int64(math.Round(float64(report.RawTableBytes) * float64(u.RawSamples) / float64(report.TotalRawSamples)))
+		}
+		if report.TotalAgg1mBuckets > 0 && u.Agg1mBuckets > 0 {
+			u.EstimatedAgg1mBytes = int64(math.Round(float64(report.Agg1mTableBytes) * float64(u.Agg1mBuckets) / float64(report.TotalAgg1mBuckets)))
+		}
+		if report.TotalAgg1hBuckets > 0 && u.Agg1hBuckets > 0 {
+			u.EstimatedAgg1hBytes = int64(math.Round(float64(report.Agg1hTableBytes) * float64(u.Agg1hBuckets) / float64(report.TotalAgg1hBuckets)))
+		}
+		u.EstimatedTotalBytes = u.EstimatedRawBytes + u.EstimatedAgg1mBytes + u.EstimatedAgg1hBytes
+		if report.TrackedTablesBytes > 0 && u.EstimatedTotalBytes > 0 {
+			u.SharePercent = math.Round((float64(u.EstimatedTotalBytes)/float64(report.TrackedTablesBytes))*1000) / 10
+		}
+		report.Sites = append(report.Sites, *u)
+	}
+
+	return report, nil
 }

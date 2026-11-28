@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"wiredeck/pkg/internalclient"
 )
 
 type mockStore struct {
@@ -31,6 +33,9 @@ func (m *mockStore) Query(_ context.Context, _ uuid.UUID, _ []uuid.UUID, _, _ ti
 func (m *mockStore) DeleteSiteHistory(_ context.Context, _ uuid.UUID) error { return nil }
 func (m *mockStore) PruneBefore(_ context.Context, _ uuid.UUID, _ time.Time) error {
 	return nil
+}
+func (m *mockStore) GetUsageReport(_ context.Context) (*internalclient.TSDBUsageReport, error) {
+	return &internalclient.TSDBUsageReport{Available: true, Sites: []internalclient.SiteTSDBUsage{}, CollectedAt: time.Now().UTC()}, nil
 }
 func (m *mockStore) Ping(_ context.Context) error { return nil }
 func (m *mockStore) Close()                       {}

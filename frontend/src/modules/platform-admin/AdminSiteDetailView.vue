@@ -559,6 +559,10 @@ const vncCombinedBytes = computed(() =>
 )
 const totalSessions = computed(() => (webview.value?.activeWsClients ?? 0) + vncSessions.value.length)
 const cache = computed(() => data.value?.cache ?? null)
+const tsdb = computed(() => data.value?.tsdb ?? null)
+const tsdbAggBytes = computed(() =>
+  tsdb.value ? tsdb.value.estimatedAgg1mBytes + tsdb.value.estimatedAgg1hBytes : 0,
+)
 const pendingAlarmsCount = computed(() => data.value?.pendingAlarms?.length ?? 0)
 
 watch(siteId, () => {
@@ -840,6 +844,79 @@ onUnmounted(() => {
               <dt class="text-slate-500">Cached Authz Entries</dt>
               <dd class="mt-1 font-mono text-base font-semibold tabular-nums text-slate-100">
                 {{ cache.authzCacheEntries }}
+              </dd>
+            </div>
+          </dl>
+        </section>
+
+        <!-- Time-Series Database Usage (TimescaleDB) -->
+        <section v-if="tsdb" class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3 sm:px-5">
+            <div class="flex items-center gap-2 text-sm font-semibold text-white">
+              <Database class="h-4 w-4 text-sky-400" />
+              Time-Series Database (TimescaleDB)
+            </div>
+            <span class="font-mono text-[11px] tabular-nums text-slate-500">
+              <template v-if="tsdb.available">
+                {{ tsdb.activeSeries }} / {{ tsdb.configuredSeries }} active series
+              </template>
+              <template v-else>
+                TimescaleDB unavailable
+              </template>
+            </span>
+          </div>
+
+          <div v-if="!tsdb.available" class="px-4 py-5 text-center text-xs text-slate-500">
+            Time-series history database is not configured or temporarily unreachable.
+          </div>
+
+          <dl v-else class="grid divide-y divide-slate-800/70 text-xs sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
+            <div class="p-4">
+              <dt class="text-slate-500">Estimated Site Storage</dt>
+              <dd class="mt-1 font-mono text-base font-semibold tabular-nums text-white">
+                {{ formatBytes(tsdb.estimatedTotalBytes) }}
+              </dd>
+              <p class="mt-1 font-mono text-[11px] tabular-nums text-slate-500">
+                Raw {{ formatBytes(tsdb.estimatedRawBytes) }} | Agg {{ formatBytes(tsdbAggBytes) }}
+              </p>
+            </div>
+
+            <div class="border-slate-800/70 p-4 sm:border-l lg:border-l-0">
+              <dt class="text-slate-500">Raw Samples (30d)</dt>
+              <dd class="mt-1 font-mono text-base font-semibold tabular-nums text-slate-100">
+                {{ tsdb.rawSamples.toLocaleString() }}
+              </dd>
+              <p class="mt-1 font-mono text-[11px] tabular-nums text-slate-500">
+                Est. {{ formatBytes(tsdb.estimatedRawBytes) }}
+              </p>
+            </div>
+
+            <div class="border-slate-800/70 p-4 sm:border-t lg:border-t-0">
+              <dt class="text-slate-500">Aggregates (1y)</dt>
+              <dd class="mt-1 font-mono text-sm font-semibold tabular-nums text-slate-100">
+                {{ tsdb.agg1mBuckets.toLocaleString() }}
+                <span class="text-[11px] font-normal text-slate-500">1m</span>
+                |
+                {{ tsdb.agg1hBuckets.toLocaleString() }}
+                <span class="text-[11px] font-normal text-slate-500">1h</span>
+              </dd>
+              <p class="mt-1 font-mono text-[11px] tabular-nums text-slate-500">
+                Est. {{ formatBytes(tsdbAggBytes) }}
+              </p>
+            </div>
+
+            <div class="border-slate-800/70 p-4 sm:border-l sm:border-t lg:border-l-0 lg:border-t-0">
+              <dt class="text-slate-500">Archived Data Span</dt>
+              <template v-if="tsdb.oldestSampleAt && tsdb.newestSampleAt">
+                <dd class="mt-1 font-mono text-[11px] tabular-nums text-slate-200">
+                  {{ formatDateTime(tsdb.oldestSampleAt) }}
+                </dd>
+                <p class="mt-0.5 font-mono text-[11px] tabular-nums text-slate-400">
+                  to {{ formatDateTime(tsdb.newestSampleAt) }}
+                </p>
+              </template>
+              <dd v-else class="mt-1 font-mono text-xs text-slate-500">
+                No archived samples yet
               </dd>
             </div>
           </dl>

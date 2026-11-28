@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math"
 	"net/netip"
+	"sort"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/uptrace/bun"
 
 	"wiredeck/pkg/internalclient"
+	"wiredeck/pkg/valkey"
 	"wiredeck/pkg/wireguard"
 	"wiredeck/services/webview-engine/internal/alarm"
 	"wiredeck/services/webview-engine/internal/history"
@@ -41,6 +43,7 @@ type Service struct {
 	scheduler     *Scheduler
 	histStore     history.Store
 	alarmEng      *alarm.Engine
+	vk            *valkey.Client
 	devDirectDial bool
 }
 
@@ -50,6 +53,10 @@ func (s *Service) SetHistoryStore(store history.Store) {
 
 func (s *Service) SetAlarmEngine(eng *alarm.Engine) {
 	s.alarmEng = eng
+}
+
+func (s *Service) SetValkey(vk *valkey.Client) {
+	s.vk = vk
 }
 
 func NewService(
@@ -936,8 +943,83 @@ func (s *Service) DeleteSiteData(ctx context.Context, siteID uuid.UUID) error {
 	_, _ = s.db.NewDelete().Model((*models.Dashboard)(nil)).Where("site_id = ?", siteID).Exec(ctx)
 	_, _ = s.db.NewDelete().Model((*models.Device)(nil)).Where("site_id = ?", siteID).Exec(ctx)
 	_, _ = s.db.NewDelete().Model((*models.MemberPolicy)(nil)).Where("site_id = ?", siteID).Exec(ctx)
+	if s.vk != nil {
+		_ = s.vk.Del(ctx, valkey.KeyTSDBUsageCache())
+	}
 	s.reloadAsync()
 	return nil
+}
+
+// GetTSDBUsage returns the TimescaleDB footprint and per-site sample/storage usage,
+// enriched with OLTP configured history_entries counts and cached in Valkey for 60s.
+func (s *Service) GetTSDBUsage(ctx context.Context) (*internalclient.TSDBUsageReport, error) {
+	if s.vk != nil {
+		if cached, ok, err := valkey.GetJSON[internalclient.TSDBUsageReport](ctx, s.vk, valkey.KeyTSDBUsageCache()); err == nil && ok {
+			return &cached, nil
+		}
+	}
+
+	if s.histStore == nil {
+		return &internalclient.TSDBUsageReport{
+			Available:   false,
+			Sites:       []internalclient.SiteTSDBUsage{},
+			CollectedAt: time.Now().UTC(),
+		}, nil
+	}
+
+	report, err := s.histStore.GetUsageReport(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	// Merge configured/active history_entries counts per site from OLTP.
+	if s.db != nil {
+		var entryCounts []struct {
+			SiteID     uuid.UUID `bun:"site_id"`
+			Configured int       `bun:"configured"`
+			Active     int       `bun:"active"`
+		}
+		if err := s.db.NewRaw(`
+			SELECT
+				site_id,
+				COUNT(*)::int AS configured,
+				COUNT(*) FILTER (WHERE is_active)::int AS active
+			FROM history_entries
+			GROUP BY site_id
+		`).Scan(ctx, &entryCounts); err == nil {
+			idxBySite := make(map[uuid.UUID]int, len(report.Sites))
+			for i := range report.Sites {
+				idxBySite[report.Sites[i].SiteID] = i
+			}
+			for _, ec := range entryCounts {
+				if idx, ok := idxBySite[ec.SiteID]; ok {
+					report.Sites[idx].ConfiguredSeries = ec.Configured
+					report.Sites[idx].ActiveSeries = ec.Active
+				} else {
+					report.Sites = append(report.Sites, internalclient.SiteTSDBUsage{
+						SiteID:           ec.SiteID,
+						ConfiguredSeries: ec.Configured,
+						ActiveSeries:     ec.Active,
+					})
+				}
+			}
+		}
+	}
+
+	sort.Slice(report.Sites, func(i, j int) bool {
+		if report.Sites[i].EstimatedTotalBytes != report.Sites[j].EstimatedTotalBytes {
+			return report.Sites[i].EstimatedTotalBytes > report.Sites[j].EstimatedTotalBytes
+		}
+		if report.Sites[i].RawSamples != report.Sites[j].RawSamples {
+			return report.Sites[i].RawSamples > report.Sites[j].RawSamples
+		}
+		return report.Sites[i].ConfiguredSeries > report.Sites[j].ConfiguredSeries
+	})
+
+	if s.vk != nil {
+		_ = s.vk.SetJSON(ctx, valkey.KeyTSDBUsageCache(), report, valkey.TTLTSDBUsageCache)
+	}
+	return report, nil
 }
 
 // --- History Query & Per-Entry Retention (Phase 4) ---

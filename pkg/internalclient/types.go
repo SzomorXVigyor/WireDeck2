@@ -86,6 +86,38 @@ type RunnerRecord struct {
 	Stats               *valkey.RunnerStats `json:"stats,omitempty"`
 }
 
+// SiteTSDBUsage summarizes TimescaleDB storage footprint and sample volume for a single site.
+type SiteTSDBUsage struct {
+	SiteID              uuid.UUID  `json:"siteId"`
+	ConfiguredSeries    int        `json:"configuredSeries"`
+	ActiveSeries        int        `json:"activeSeries"`
+	RawSamples          int64      `json:"rawSamples"`
+	Agg1mBuckets        int64      `json:"agg1mBuckets"`
+	Agg1hBuckets        int64      `json:"agg1hBuckets"`
+	EstimatedRawBytes   int64      `json:"estimatedRawBytes"`
+	EstimatedAgg1mBytes int64      `json:"estimatedAgg1mBytes"`
+	EstimatedAgg1hBytes int64      `json:"estimatedAgg1hBytes"`
+	EstimatedTotalBytes int64      `json:"estimatedTotalBytes"`
+	SharePercent        float64    `json:"sharePercent"`
+	OldestSampleAt      *time.Time `json:"oldestSampleAt,omitempty"`
+	NewestSampleAt      *time.Time `json:"newestSampleAt,omitempty"`
+}
+
+// TSDBUsageReport summarizes total TimescaleDB usage and per-site attribution.
+type TSDBUsageReport struct {
+	Available          bool            `json:"available"`
+	DatabaseBytes      int64           `json:"databaseBytes"`
+	RawTableBytes      int64           `json:"rawTableBytes"`
+	Agg1mTableBytes    int64           `json:"agg1mTableBytes"`
+	Agg1hTableBytes    int64           `json:"agg1hTableBytes"`
+	TrackedTablesBytes int64           `json:"trackedTablesBytes"`
+	TotalRawSamples    int64           `json:"totalRawSamples"`
+	TotalAgg1mBuckets  int64           `json:"totalAgg1mBuckets"`
+	TotalAgg1hBuckets  int64           `json:"totalAgg1hBuckets"`
+	Sites              []SiteTSDBUsage `json:"sites"`
+	CollectedAt        time.Time       `json:"collectedAt"`
+}
+
 // RunnerAuthResponse is returned by runner-orchestrator GET /runners/{siteId}/token
 // so webview-engine and webvnc-proxy can authenticate to site-runner-<site_id>:9000.
 type RunnerAuthResponse struct {

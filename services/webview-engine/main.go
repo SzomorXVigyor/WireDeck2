@@ -121,6 +121,7 @@ func main() {
 	var owner ownership.Provider = ownership.SingleReplicaOwnership{}
 	scheduler = engine.NewScheduler(dbBundle.Bun, providers, cache, hub, owner, graceDur, devDirectDial)
 	svc = engine.NewService(dbBundle.Bun, providers, cache, hub, scheduler, devDirectDial)
+	svc.SetValkey(vkClient)
 
 	// Alarm engine (latch/re-arm state machine + MailGopher notifications + WS push)
 	var mailer alarm.Mailer

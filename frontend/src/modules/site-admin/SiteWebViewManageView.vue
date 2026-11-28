@@ -42,6 +42,7 @@ import type {
   WebviewDevice,
   WebviewWidget,
 } from '../../types/webview'
+import { formatBytes } from '../../utils/format'
 import { clampPrecision } from '../../utils/precision'
 import { resolveDashboardLayout } from '../../utils/tiles'
 import {
@@ -356,6 +357,36 @@ function formatPollInterval(sec: number): string {
 function formatRetention(days: number): string {
   return RETENTION_LABELS[days] || `${days} days`
 }
+
+// Estimates steady-state TimescaleDB storage (raw + 1m/1h continuous aggregates, compressed after 7 days)
+// for a single archived register key given its poll interval and retention period.
+const histStorageEstimate = computed(() => {
+  const pollSec = Math.max(1, Number(histPollSec.value) || 60)
+  const retentionDays = Math.max(1, Number(histRetentionDays.value) || 30)
+  const compressAfterDays = 7
+
+  const rawDays = Math.min(retentionDays, 30)
+  const rawSamplesPerDay = 86400 / pollSec
+  const rawUncompDays = Math.min(rawDays, compressAfterDays)
+  const rawCompDays = Math.max(0, rawDays - compressAfterDays)
+  const rawBytes = Math.round(rawSamplesPerDay * (rawUncompDays * 170 + rawCompDays * 14))
+
+  const agg1mPerDay = 86400 / Math.max(pollSec, 60)
+  const agg1hPerDay = 86400 / Math.max(pollSec, 3600)
+  const aggUncompDays = Math.min(retentionDays, compressAfterDays)
+  const aggCompDays = Math.max(0, retentionDays - compressAfterDays)
+  const aggBytes = Math.round(
+    (agg1mPerDay + agg1hPerDay) * (aggUncompDays * 240 + aggCompDays * 22),
+  )
+
+  return {
+    samplesPerDay: Math.round(rawSamplesPerDay),
+    rawDays,
+    rawBytes,
+    aggBytes,
+    totalBytes: rawBytes + aggBytes,
+  }
+})
 
 function openCreateHistoryEntry() {
   editingHistId.value = null
@@ -2213,6 +2244,26 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                 aria-label="History retention"
               />
             </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/70 px-3.5 py-2.5 text-xs">
+              <span class="inline-flex items-center gap-1.5 text-slate-400">
+                <Database class="h-3.5 w-3.5 text-sky-400" />
+                Estimated Storage
+              </span>
+              <span class="font-mono text-sm font-semibold tabular-nums text-white">
+                ~{{ formatBytes(histStorageEstimate.totalBytes) }}
+              </span>
+            </div>
+            <p class="px-0.5 text-[11px] leading-relaxed text-slate-500">
+              <template v-if="histRetentionDays > 30 && histPollSec < 60">
+                Full {{ formatPollInterval(histPollSec) }} resolution is kept for 30 days; older data up to {{ formatRetention(histRetentionDays) }} is reduced to 1 min resolution.
+              </template>
+              <template v-else>
+                Full {{ formatPollInterval(histPollSec) }} resolution is kept for the entire {{ formatRetention(histRetentionDays) }}.
+              </template>
+            </p>
           </div>
 
           <label v-if="editingHistId" class="inline-flex items-center gap-2 text-xs text-slate-300">

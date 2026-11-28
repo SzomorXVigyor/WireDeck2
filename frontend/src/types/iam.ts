@@ -163,10 +163,47 @@ export interface AlarmPendingRecord {
   lastValue: number
 }
 
+export interface SiteTSDBUsage {
+  siteId: string
+  configuredSeries: number
+  activeSeries: number
+  rawSamples: number
+  agg1mBuckets: number
+  agg1hBuckets: number
+  estimatedRawBytes: number
+  estimatedAgg1mBytes: number
+  estimatedAgg1hBytes: number
+  estimatedTotalBytes: number
+  sharePercent: number
+  oldestSampleAt?: string
+  newestSampleAt?: string
+}
+
+export interface SiteTSDBMetrics extends SiteTSDBUsage {
+  available: boolean
+  databaseBytes: number
+  trackedTablesBytes: number
+}
+
+export interface TSDBUsageReport {
+  available: boolean
+  databaseBytes: number
+  rawTableBytes: number
+  agg1mTableBytes: number
+  agg1hTableBytes: number
+  trackedTablesBytes: number
+  totalRawSamples: number
+  totalAgg1mBuckets: number
+  totalAgg1hBuckets: number
+  sites: SiteTSDBUsage[]
+  collectedAt: string
+}
+
 export interface SiteRuntimeMetricsResponse {
   site: Site
   webview?: WebviewRuntime
   cache: SiteCacheMetrics
+  tsdb?: SiteTSDBMetrics
   vncActiveSessions: VncActiveSession[]
   pendingAlarms: AlarmPendingRecord[]
   collectedAt: string
