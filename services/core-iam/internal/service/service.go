@@ -302,8 +302,70 @@ func (s *IAMService) invalidateUserCache(ctx context.Context, userID uuid.UUID) 
 	if s.vk == nil {
 		return
 	}
-	_ = s.vk.Del(ctx, valkey.KeyUserSites(userID))
+	_ = s.vk.Del(ctx, valkey.KeyUserSites(userID), valkey.KeyUserState(userID))
 	_ = s.vk.DelByPrefix(ctx, valkey.PrefixAuthzAll())
+}
+
+// ResolveLiveUserState returns the user's current status and platform-admin flag,
+// backed by a short-lived Valkey cache invalidated on every UpdateUser/DeleteUser.
+// Returns (nil, nil) only when s.db is nil (router-level unit tests without DB).
+func (s *IAMService) ResolveLiveUserState(ctx context.Context, userID uuid.UUID) (*valkey.CachedUserState, error) {
+	if s.db == nil {
+		return nil, nil
+	}
+	if s.vk != nil {
+		if cached, ok, err := valkey.GetJSON[valkey.CachedUserState](ctx, s.vk, valkey.KeyUserState(userID)); err == nil && ok {
+			return &cached, nil
+		}
+	}
+	var row struct {
+		Status          string `bun:"status"`
+		IsPlatformAdmin bool   `bun:"is_platform_admin"`
+	}
+	if err := s.db.NewSelect().
+		Table("users").
+		Column("status", "is_platform_admin").
+		Where("id = ?", userID).
+		Scan(ctx, &row); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	state := &valkey.CachedUserState{
+		Status:          row.Status,
+		IsPlatformAdmin: row.IsPlatformAdmin,
+	}
+	if s.vk != nil {
+		_ = s.vk.SetJSON(ctx, valkey.KeyUserState(userID), state, valkey.TTLUserStateCache)
+	}
+	return state, nil
+}
+
+// VerifyPlatformAdminDB performs an uncached primary-key lookup to guarantee that
+// demoted, disabled, or deleted platform admins lose admin privileges immediately.
+func (s *IAMService) VerifyPlatformAdminDB(ctx context.Context, userID uuid.UUID) error {
+	if s.db == nil {
+		return nil
+	}
+	var row struct {
+		Status          string `bun:"status"`
+		IsPlatformAdmin bool   `bun:"is_platform_admin"`
+	}
+	if err := s.db.NewSelect().
+		Table("users").
+		Column("status", "is_platform_admin").
+		Where("id = ?", userID).
+		Scan(ctx, &row); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrForbidden
+		}
+		return err
+	}
+	if row.Status != models.UserStatusActive || !row.IsPlatformAdmin {
+		return ErrForbidden
+	}
+	return nil
 }
 
 // BootstrapAdmin creates the initial platform admin idempotently if zero platform admins exist.
@@ -869,6 +931,7 @@ func (s *IAMService) UpdateUser(ctx context.Context, userID uuid.UUID, status *s
 	if err != nil {
 		return nil, err
 	}
+	wasAdmin := u.IsPlatformAdmin
 	if status != nil {
 		u.Status = *status
 	}
@@ -879,7 +942,7 @@ func (s *IAMService) UpdateUser(ctx context.Context, userID uuid.UUID, status *s
 	if _, err := s.db.NewUpdate().Model(u).Column("status", "is_platform_admin", "updated_at").WherePK().Exec(ctx); err != nil {
 		return nil, err
 	}
-	if u.Status == models.UserStatusDisabled {
+	if u.Status == models.UserStatusDisabled || (wasAdmin && !u.IsPlatformAdmin) {
 		_, _ = s.db.NewUpdate().Model((*models.RefreshToken)(nil)).
 			Set("revoked_at = ?", time.Now().UTC()).
 			Where("user_id = ? AND revoked_at IS NULL", u.ID).

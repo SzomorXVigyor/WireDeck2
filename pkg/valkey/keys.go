@@ -11,6 +11,7 @@ import (
 const (
 	TTLRunnerRuntime   = 2 * time.Minute
 	TTLAuthzCache      = 30 * time.Second
+	TTLUserStateCache  = 30 * time.Second
 	TTLUserSitesCache  = 15 * time.Second
 	TTLSitesRuntime    = 30 * time.Second
 	TTLWSTicket        = 30 * time.Second
@@ -43,6 +44,16 @@ func PrefixAuthzAll() string {
 
 func KeyUserSites(userID uuid.UUID) string {
 	return "wd:cache:user_sites:" + userID.String()
+}
+
+func KeyUserState(userID uuid.UUID) string {
+	return "wd:cache:user_state:" + userID.String()
+}
+
+// CachedUserState mirrors authoritative user status and platform-admin privilege for fast middleware checks.
+type CachedUserState struct {
+	Status          string `json:"status"`
+	IsPlatformAdmin bool   `json:"isPlatformAdmin"`
 }
 
 func PrefixUserSitesAll() string {

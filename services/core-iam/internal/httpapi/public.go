@@ -354,7 +354,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 	// 2. Authenticated User / Member Endpoints (/api/v1/iam/me/*, /sites*)
 	// =========================================================================
 	userGroup := huma.NewGroup(humaAPI)
-	userGroup.UseMiddleware(humaAuthMiddleware(humaAPI, verifier))
+	userGroup.UseMiddleware(humaAuthMiddleware(humaAPI, verifier, svc))
 
 	type MeOutput struct {
 		Body UserDTO
@@ -482,7 +482,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 	//    They CANNOT access WireGuard configs or toggle site features.
 	// =========================================================================
 	siteOpGroup := huma.NewGroup(humaAPI)
-	siteOpGroup.UseMiddleware(humaAuthMiddleware(humaAPI, verifier), humaSiteOperatorMiddleware(humaAPI, svc))
+	siteOpGroup.UseMiddleware(humaAuthMiddleware(humaAPI, verifier, svc), humaSiteOperatorMiddleware(humaAPI, svc))
 
 	type ListMembersOutput struct {
 		Body struct {
@@ -629,7 +629,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 	//    global users, SITE_OPERATOR assignments, and tunnel runners.
 	// =========================================================================
 	platformGroup := huma.NewGroup(humaAPI)
-	platformGroup.UseMiddleware(humaAuthMiddleware(humaAPI, verifier), humaPlatformAdminMiddleware(humaAPI))
+	platformGroup.UseMiddleware(humaAuthMiddleware(humaAPI, verifier, svc), humaPlatformAdminMiddleware(humaAPI, svc))
 
 	type ListUsersOutput struct {
 		Body struct {
@@ -1429,7 +1429,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 
 // --- Huma RBAC Group Middlewares ---
 
-func humaAuthMiddleware(humaAPI huma.API, verifier *auth.Verifier) func(huma.Context, func(huma.Context)) {
+func humaAuthMiddleware(humaAPI huma.API, verifier *auth.Verifier, svc *service.IAMService) func(huma.Context, func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
 		h := ctx.Header("Authorization")
 		if len(h) <= 7 || (h[:7] != "Bearer " && h[:7] != "bearer ") {
@@ -1441,16 +1441,52 @@ func humaAuthMiddleware(humaAPI huma.API, verifier *auth.Verifier) func(huma.Con
 			_ = huma.WriteErr(humaAPI, ctx, http.StatusUnauthorized, "invalid or expired access token")
 			return
 		}
+		uid, err := uuid.Parse(claims.Subject)
+		if err != nil {
+			_ = huma.WriteErr(humaAPI, ctx, http.StatusUnauthorized, "invalid token subject")
+			return
+		}
+		if svc != nil {
+			state, err := svc.ResolveLiveUserState(ctx.Context(), uid)
+			if err != nil {
+				if errors.Is(err, service.ErrNotFound) {
+					_ = huma.WriteErr(humaAPI, ctx, http.StatusUnauthorized, "user account no longer exists")
+					return
+				}
+				_ = huma.WriteErr(humaAPI, ctx, http.StatusServiceUnavailable, "authentication state temporarily unavailable")
+				return
+			}
+			if state != nil {
+				if state.Status != models.UserStatusActive {
+					_ = huma.WriteErr(humaAPI, ctx, http.StatusForbidden, "account is disabled or not activated")
+					return
+				}
+				cloned := *claims
+				cloned.IsPlatformAdmin = state.IsPlatformAdmin
+				claims = &cloned
+			}
+		}
 		next(huma.WithContext(ctx, auth.WithClaims(ctx.Context(), claims)))
 	}
 }
 
-func humaPlatformAdminMiddleware(humaAPI huma.API) func(huma.Context, func(huma.Context)) {
+func humaPlatformAdminMiddleware(humaAPI huma.API, svc *service.IAMService) func(huma.Context, func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
 		claims, ok := auth.ClaimsFromContext(ctx.Context())
-		if !ok || !claims.IsPlatformAdmin {
+		uid, uidOK := auth.UserIDFromContext(ctx.Context())
+		if !ok || !uidOK || !claims.IsPlatformAdmin {
 			_ = huma.WriteErr(humaAPI, ctx, http.StatusForbidden, "platform administrator privileges required")
 			return
+		}
+		if svc != nil {
+			if err := svc.VerifyPlatformAdminDB(ctx.Context(), uid); err != nil {
+				if errors.Is(err, service.ErrForbidden) {
+					_ = huma.WriteErr(humaAPI, ctx, http.StatusForbidden, "platform administrator privileges required")
+					return
+				}
+				_ = huma.WriteErr(humaAPI, ctx, http.StatusServiceUnavailable, "administrator verification temporarily unavailable")
+				return
+			}
 		}
 		next(ctx)
 	}
