@@ -1540,6 +1540,8 @@ func mapError(err error) error {
 		return huma.Error404NotFound(err.Error())
 	case errors.Is(err, service.ErrConflict):
 		return huma.Error409Conflict(err.Error())
+	case errors.Is(err, service.ErrTooManyRequests):
+		return huma.Error429TooManyRequests(err.Error())
 	default:
 		return huma.Error422UnprocessableEntity(err.Error())
 	}

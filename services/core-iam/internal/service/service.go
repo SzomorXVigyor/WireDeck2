@@ -36,6 +36,7 @@ var (
 	ErrInvalidToken            = errors.New("invalid or expired token")
 	ErrForbidden               = errors.New("forbidden")
 	ErrUserDisabled            = errors.New("account is disabled or not activated")
+	ErrTooManyRequests         = errors.New("too many concurrent authentication requests, please retry")
 )
 
 var slugRe = regexp.MustCompile(`[^a-z0-9]+`)
@@ -414,14 +415,24 @@ func (s *IAMService) Login(ctx context.Context, email, plainPassword, userAgent,
 	err := s.db.NewSelect().Model(u).Where("email = ?", strings.ToLower(strings.TrimSpace(email))).Scan(ctx)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
+			if derr := password.DummyVerifyContext(ctx, plainPassword); errors.Is(derr, password.ErrBusy) {
+				return nil, ErrTooManyRequests
+			}
 			return nil, ErrInvalidCredential
 		}
 		return nil, err
 	}
 	if u.Status != models.UserStatusActive || u.PasswordHash == nil {
-		return nil, ErrUserDisabled
+		if derr := password.DummyVerifyContext(ctx, plainPassword); errors.Is(derr, password.ErrBusy) {
+			return nil, ErrTooManyRequests
+		}
+		return nil, ErrInvalidCredential
 	}
-	if !password.Verify(plainPassword, *u.PasswordHash) {
+	ok, verr := password.VerifyContext(ctx, plainPassword, *u.PasswordHash)
+	if errors.Is(verr, password.ErrBusy) {
+		return nil, ErrTooManyRequests
+	}
+	if verr != nil || !ok {
 		return nil, ErrInvalidCredential
 	}
 	return s.issueSession(ctx, *u, userAgent, ip)
@@ -587,16 +598,22 @@ func (s *IAMService) AcceptInvite(ctx context.Context, rawToken, newPassword str
 	if s.RequiresLegalAcceptance() && !acceptedLegal {
 		return ErrLegalAcceptanceRequired
 	}
-	hash, err := password.Hash(newPassword)
-	if err != nil {
-		return err
+	if len(newPassword) < 8 {
+		return errors.New("password must be at least 8 characters")
 	}
 	ut := new(models.UserToken)
-	err = s.db.NewSelect().Model(ut).
+	err := s.db.NewSelect().Model(ut).
 		Where("token_hash = ? AND type = ? AND used_at IS NULL", wcrypto.HashToken(strings.TrimSpace(rawToken)), models.TokenTypeInvite).
 		Scan(ctx)
 	if err != nil || time.Now().UTC().After(ut.ExpiresAt) {
 		return ErrInvalidToken
+	}
+	hash, err := password.HashContext(ctx, newPassword)
+	if err != nil {
+		if errors.Is(err, password.ErrBusy) {
+			return ErrTooManyRequests
+		}
+		return err
 	}
 
 	now := time.Now().UTC()
@@ -633,11 +650,18 @@ func (s *IAMService) ChangePassword(ctx context.Context, userID uuid.UUID, curre
 	if u.Status != models.UserStatusActive || u.PasswordHash == nil {
 		return ErrUserDisabled
 	}
-	if !password.Verify(currentPassword, *u.PasswordHash) {
+	ok, verr := password.VerifyContext(ctx, currentPassword, *u.PasswordHash)
+	if errors.Is(verr, password.ErrBusy) {
+		return ErrTooManyRequests
+	}
+	if verr != nil || !ok {
 		return ErrInvalidCredential
 	}
-	newHash, err := password.Hash(newPassword)
+	newHash, err := password.HashContext(ctx, newPassword)
 	if err != nil {
+		if errors.Is(err, password.ErrBusy) {
+			return ErrTooManyRequests
+		}
 		return err
 	}
 	now := time.Now().UTC()
@@ -686,16 +710,22 @@ func (s *IAMService) RequestPasswordReset(ctx context.Context, email string) {
 }
 
 func (s *IAMService) ResetPassword(ctx context.Context, rawToken, newPassword string) error {
-	newHash, err := password.Hash(newPassword)
-	if err != nil {
-		return err
+	if len(newPassword) < 8 {
+		return errors.New("password must be at least 8 characters")
 	}
 	ut := new(models.UserToken)
-	err = s.db.NewSelect().Model(ut).
+	err := s.db.NewSelect().Model(ut).
 		Where("token_hash = ? AND type = ? AND used_at IS NULL", wcrypto.HashToken(rawToken), models.TokenTypePasswordReset).
 		Scan(ctx)
 	if err != nil || time.Now().UTC().After(ut.ExpiresAt) {
 		return ErrInvalidToken
+	}
+	newHash, err := password.HashContext(ctx, newPassword)
+	if err != nil {
+		if errors.Is(err, password.ErrBusy) {
+			return ErrTooManyRequests
+		}
+		return err
 	}
 
 	now := time.Now().UTC()
@@ -909,7 +939,11 @@ func (s *IAMService) DeleteOwnAccount(ctx context.Context, userID uuid.UUID, cur
 	if u.Status != models.UserStatusActive || u.PasswordHash == nil {
 		return ErrUserDisabled
 	}
-	if !password.Verify(currentPassword, *u.PasswordHash) {
+	ok, verr := password.VerifyContext(ctx, currentPassword, *u.PasswordHash)
+	if errors.Is(verr, password.ErrBusy) {
+		return ErrTooManyRequests
+	}
+	if verr != nil || !ok {
 		return ErrInvalidCurrentPassword
 	}
 	res, err := s.db.NewDelete().Model((*models.User)(nil)).
