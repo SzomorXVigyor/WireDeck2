@@ -59,9 +59,8 @@ type wsClient struct {
 	conn           *websocket.Conn
 	sendCh         chan []byte
 	cancel         context.CancelFunc
-	mu             sync.Mutex
-	subs           map[uuid.UUID]struct{}
-	pollIntervalMs int
+	subs           map[uuid.UUID]struct{} // guarded by TelemetryHub.mu
+	pollIntervalMs int                    // guarded by TelemetryHub.mu
 }
 
 // TelemetryHub manages single-use WS tickets, multiplexed browser WebSocket clients,
@@ -105,7 +104,6 @@ func (h *TelemetryHub) SiteClientStats() map[uuid.UUID]SiteClientSummary {
 	out := make(map[uuid.UUID]SiteClientSummary)
 	uniqueMappings := make(map[uuid.UUID]map[uuid.UUID]struct{})
 	for _, c := range h.clients {
-		c.mu.Lock()
 		subCount := len(c.subs)
 		pollMs := c.pollIntervalMs
 		for mid := range c.subs {
@@ -114,7 +112,6 @@ func (h *TelemetryHub) SiteClientStats() map[uuid.UUID]SiteClientSummary {
 			}
 			uniqueMappings[c.siteID][mid] = struct{}{}
 		}
-		c.mu.Unlock()
 
 		st := out[c.siteID]
 		st.Clients++
@@ -445,7 +442,6 @@ func (h *TelemetryHub) subscribeClient(c *wsClient, ids []uuid.UUID, pollInterva
 	var newlyActive []uuid.UUID
 	var missingFromLocal bool
 
-	c.mu.Lock()
 	h.mu.Lock()
 	c.pollIntervalMs = pollIntervalMs
 	for _, id := range ids {
@@ -468,7 +464,6 @@ func (h *TelemetryHub) subscribeClient(c *wsClient, ids []uuid.UUID, pollInterva
 		}
 	}
 	h.mu.Unlock()
-	c.mu.Unlock()
 
 	// Warm-hydrate any missing latest samples from Valkey (e.g. immediately after service restart).
 	if missingFromLocal && h.vk != nil {
@@ -505,7 +500,6 @@ func (h *TelemetryHub) subscribeClient(c *wsClient, ids []uuid.UUID, pollInterva
 }
 
 func (h *TelemetryHub) unsubscribeClient(c *wsClient, ids []uuid.UUID) {
-	c.mu.Lock()
 	h.mu.Lock()
 	if len(ids) == 0 {
 		for id := range c.subs {
@@ -529,7 +523,6 @@ func (h *TelemetryHub) unsubscribeClient(c *wsClient, ids []uuid.UUID) {
 		}
 	}
 	h.mu.Unlock()
-	c.mu.Unlock()
 }
 
 func (h *TelemetryHub) removeClient(c *wsClient) {

@@ -2,8 +2,10 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -68,7 +70,8 @@ type Scheduler struct {
 	deviceInFlight map[uuid.UUID]bool
 	hooks          []SampleHook
 
-	primeCh chan struct{}
+	primeCh          chan struct{}
+	lastTickUnixNano atomic.Int64
 }
 
 type backoffState struct {
@@ -257,7 +260,21 @@ func (s *Scheduler) ReloadConfig(ctx context.Context) error {
 	return nil
 }
 
+// CheckAlive verifies that the scheduler Run loop has ticked within maxStale.
+func (s *Scheduler) CheckAlive(maxStale time.Duration) error {
+	last := s.lastTickUnixNano.Load()
+	if last == 0 {
+		return nil // scheduler has not entered Run loop yet
+	}
+	age := time.Since(time.Unix(0, last))
+	if age > maxStale {
+		return fmt.Errorf("scheduler loop stalled for %s", age.Round(time.Second))
+	}
+	return nil
+}
+
 func (s *Scheduler) Run(ctx context.Context) {
+	s.lastTickUnixNano.Store(time.Now().UnixNano())
 	_ = s.ReloadConfig(ctx)
 
 	tick := time.NewTicker(250 * time.Millisecond)
@@ -279,8 +296,10 @@ func (s *Scheduler) Run(ctx context.Context) {
 			s.providers.ReapIdle()
 		case <-s.primeCh:
 			s.pollDue(ctx)
+			s.lastTickUnixNano.Store(time.Now().UnixNano())
 		case <-tick.C:
 			s.pollDue(ctx)
+			s.lastTickUnixNano.Store(time.Now().UnixNano())
 		}
 	}
 }

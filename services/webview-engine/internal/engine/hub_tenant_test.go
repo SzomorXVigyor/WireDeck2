@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"testing"
 	"time"
 
@@ -80,5 +81,56 @@ func TestTelemetryHub_CrossSiteIsolation(t *testing.T) {
 	case leaked := <-clientA.sendCh:
 		t.Fatalf("cross-site sample leaked to clientA: %s", string(leaked))
 	default:
+	}
+}
+
+func TestTelemetryHub_NoLockOrderDeadlock(t *testing.T) {
+	siteID := uuid.New()
+	m1, m2 := uuid.New(), uuid.New()
+	hub := NewTelemetryHub(30*time.Second, nil)
+
+	c := &wsClient{
+		id:     uuid.New(),
+		siteID: siteID,
+		sendCh: make(chan []byte, 64),
+		subs:   make(map[uuid.UUID]struct{}),
+	}
+	hub.mu.Lock()
+	hub.clients[c.id] = c
+	hub.mu.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		var wg sync.WaitGroup
+		wg.Add(3)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 500; i++ {
+				hub.subscribeClient(c, []uuid.UUID{m1, m2}, 1000)
+				hub.unsubscribeClient(c, []uuid.UUID{m1})
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 500; i++ {
+				_ = hub.SiteClientStats()
+				_ = hub.ActiveMappingIntervals()
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			v := 1.0
+			for i := 0; i < 500; i++ {
+				hub.Publish([]ValueSample{{SiteID: siteID, MappingID: m1, Value: &v, Quality: QualityGood, Timestamp: time.Now()}})
+			}
+		}()
+		wg.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("TelemetryHub deadlocked under concurrent SiteClientStats + subscribe/unsubscribe")
 	}
 }

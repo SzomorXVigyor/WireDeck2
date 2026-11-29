@@ -189,6 +189,9 @@ func main() {
 	}
 
 	readyCheck := func(rctx context.Context) error {
+		if err := scheduler.CheckAlive(30 * time.Second); err != nil {
+			return err
+		}
 		if err := dbBundle.Pool.Ping(rctx); err != nil {
 			return err
 		}
