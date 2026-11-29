@@ -995,7 +995,13 @@ func (s *IAMService) UpdateUser(ctx context.Context, userID uuid.UUID, status *s
 		return nil, err
 	}
 	wasAdmin := u.IsPlatformAdmin
-	if status != nil {
+	if status != nil && *status != u.Status {
+		if u.Status == models.UserStatusInvited {
+			return nil, fmt.Errorf("%w: invited user status cannot be changed until the invitation is accepted", ErrConflict)
+		}
+		if *status == models.UserStatusActive && u.PasswordHash == nil {
+			return nil, fmt.Errorf("%w: user cannot be activated without a password", ErrConflict)
+		}
 		u.Status = *status
 	}
 	if isPlatformAdmin != nil {
