@@ -246,8 +246,8 @@ services:
       WEBVNC_INTERNAL_URL: http://webvnc-proxy-ctrl:8081
       DOCKER_HOST: unix:///var/run/docker.sock
       RUNNER_IMAGE: ${WIRERELAY_IMAGE_URL}
-      RUNNER_NETWORK: ${RUNNERS_NETWORK_NAME:-wiredeck-staging-runners}
-      VPN_NETWORK: ${RUNNERS_NETWORK_NAME:-wiredeck-staging-runners}
+      RUNNER_NETWORK: wiredeck-runners
+      VPN_NETWORK: wiredeck-runners
       WIREGATE_IMAGE: ${WIREGATE_IMAGE_URL}
       NODE_NAME: ${NODE_NAME:-main-staging}
       NODE_LABEL: ${NODE_LABEL:-local}
@@ -434,12 +434,11 @@ services:
 networks:
   wiredeck-control:
     external: true
-    name: ${CONTROL_NETWORK_NAME:-wiredeck-staging-control}
+    name: wiredeck-control
   wiredeck-runners:
     external: true
-    name: ${RUNNERS_NETWORK_NAME:-wiredeck-staging-runners}
+    name: wiredeck-runners
   wiredeck-ingress:
-    name: ${INGRESS_NETWORK_NAME:-wiredeck-staging-ingress}
     driver: bridge
     ipam:
       config:
