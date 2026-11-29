@@ -221,7 +221,7 @@ services:
       traefik.http.routers.core-iam.entrypoints: websecure
       traefik.http.routers.core-iam.tls.certresolver: le
       traefik.http.routers.core-iam.priority: "10"
-      traefik.http.routers.core-iam.middlewares: security-headers@file
+      traefik.http.routers.core-iam.middlewares: security-headers@file,api-ratelimit@file
       traefik.http.services.core-iam.loadbalancer.server.port: "8080"
     healthcheck:
       test: ["CMD", "/core-iam", "-healthcheck"]
@@ -335,7 +335,7 @@ services:
       traefik.http.routers.webview.entrypoints: websecure
       traefik.http.routers.webview.tls.certresolver: le
       traefik.http.routers.webview.priority: "10"
-      traefik.http.routers.webview.middlewares: security-headers@file
+      traefik.http.routers.webview.middlewares: security-headers@file,api-ratelimit@file
       traefik.http.services.webview.loadbalancer.server.port: "8080"
     healthcheck:
       test: ["CMD", "/webview-engine", "-healthcheck"]
@@ -389,7 +389,7 @@ services:
       traefik.http.routers.webvnc.entrypoints: websecure
       traefik.http.routers.webvnc.tls.certresolver: le
       traefik.http.routers.webvnc.priority: "10"
-      traefik.http.routers.webvnc.middlewares: security-headers@file
+      traefik.http.routers.webvnc.middlewares: security-headers@file,api-ratelimit@file
       traefik.http.services.webvnc.loadbalancer.server.port: "8080"
     healthcheck:
       test: ["CMD", "/webvnc-proxy", "-healthcheck"]
