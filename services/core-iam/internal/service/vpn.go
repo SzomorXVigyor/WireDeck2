@@ -402,18 +402,11 @@ func (s *IAMService) vpnNodeClient(node *models.VPNNode) *internalclient.HTTPCli
 }
 
 func (s *IAMService) tunnelClientForSite(ctx context.Context, site *models.Site) *internalclient.HTTPClient {
-	if site != nil && site.TunnelNodeID != nil {
-		node := new(models.VPNNode)
-		if err := s.db.NewSelect().Model(node).Where("id = ?", *site.TunnelNodeID).Scan(ctx); err == nil && node.APIURL != "" {
-			return s.vpnNodeClient(node)
-		}
-	}
-	// Fallback for legacy sites without tunnel_node_id
-	if s.orchestrator != nil && s.orchestrator.BaseURL != "" {
-		return s.orchestrator
+	if site == nil || site.TunnelNodeID == nil {
+		return nil
 	}
 	node := new(models.VPNNode)
-	if err := s.db.NewSelect().Model(node).Where("is_active = TRUE AND enable_tunnels = TRUE").Order("created_at ASC").Limit(1).Scan(ctx); err == nil && node.APIURL != "" {
+	if err := s.db.NewSelect().Model(node).Where("id = ?", *site.TunnelNodeID).Scan(ctx); err == nil && node.APIURL != "" {
 		return s.vpnNodeClient(node)
 	}
 	return nil
@@ -432,8 +425,7 @@ func (s *IAMService) resolveTunnelNodeAndPortTx(ctx context.Context, tx bun.Tx, 
 			if requestedNodeID != nil && *requestedNodeID != uuid.Nil {
 				return nil, 0, errors.New("selected tunnel orchestrator not found")
 			}
-			// No orchestrator registered yet (e.g. unit test); allow creation without explicit node
-			return nil, 0, nil
+			return nil, 0, errors.New("no active tunnel orchestrator is available (register or unfreeze an orchestrator with tunnels enabled)")
 		}
 		return nil, 0, err
 	}

@@ -1922,18 +1922,8 @@ func (s *IAMService) InternalDesiredRunnersForNode(ctx context.Context, nodeName
 		return []internalclient.DesiredRunnerSpec{}, nil
 	}
 
-	// Determine whether this node is the default fallback owner for legacy sites without tunnel_node_id
-	var firstNodeID uuid.UUID
-	_ = s.db.NewSelect().Table("vpn_nodes").Column("id").Where("is_active = TRUE AND enable_tunnels = TRUE").Order("created_at ASC").Limit(1).Scan(ctx, &firstNodeID)
-
 	var sites []models.Site
-	q := s.db.NewSelect().Model(&sites)
-	if firstNodeID == node.ID {
-		q = q.Where("tunnel_node_id = ? OR tunnel_node_id IS NULL", node.ID)
-	} else {
-		q = q.Where("tunnel_node_id = ?", node.ID)
-	}
-	if err := q.Scan(ctx); err != nil {
+	if err := s.db.NewSelect().Model(&sites).Where("tunnel_node_id = ?", node.ID).Scan(ctx); err != nil {
 		return nil, err
 	}
 	out := make([]internalclient.DesiredRunnerSpec, len(sites))
