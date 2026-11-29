@@ -483,8 +483,9 @@ func (s *Service) ReconcileOnce(ctx context.Context) {
 	}
 	var desiredList []internalclient.DesiredRunnerSpec
 	path := "/internal/nodes/" + s.cfg.NodeName + "/runners/desired"
-	if _, err := s.coreIAM.DoJSON(ctx, http.MethodGet, path, nil, &desiredList); err != nil {
-		slog.Warn("reconcile_fetch_desired_failed", "node", s.cfg.NodeName, "error", err)
+	code, err := s.coreIAM.DoJSON(ctx, http.MethodGet, path, nil, &desiredList)
+	if err != nil || code != http.StatusOK {
+		slog.Warn("reconcile_fetch_desired_failed", "node", s.cfg.NodeName, "code", code, "error", err)
 		return
 	}
 
@@ -566,6 +567,13 @@ func (s *Service) ReconcileOnce(ctx context.Context) {
 	// Garbage-collect orphaned containers whose site is no longer assigned to this node
 	observedAll, err := s.backend.List(ctx)
 	if err != nil {
+		return
+	}
+	if len(desiredList) == 0 && len(observedAll) > 1 {
+		slog.Error("reconcile_refused_mass_delete",
+			"node", s.cfg.NodeName,
+			"observed_count", len(observedAll),
+		)
 		return
 	}
 	for _, obs := range observedAll {

@@ -1914,7 +1914,7 @@ func (s *IAMService) InternalDesiredRunnersForNode(ctx context.Context, nodeName
 	node := new(models.VPNNode)
 	if err := s.db.NewSelect().Model(node).Where("name = ?", strings.TrimSpace(nodeName)).Scan(ctx); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return []internalclient.DesiredRunnerSpec{}, nil
+			return nil, ErrNotFound
 		}
 		return nil, err
 	}

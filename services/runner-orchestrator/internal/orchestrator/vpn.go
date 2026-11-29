@@ -554,6 +554,17 @@ func (s *Service) SyncVPNFromMainOnce(ctx context.Context) {
 		}
 	}
 
+	// Mass-deletion safeguard: refuse to wipe >1 local VPN servers when Main returns an empty list
+	// (protects against restored stale Main DB backups or node-name drift while still allowing
+	// legitimate single-site offline deletions to converge; direct admin DELETE still works).
+	if len(desiredList) == 0 && len(localRows) > 1 {
+		slog.Error("vpn_sync_refused_mass_delete",
+			"node", s.cfg.NodeName,
+			"local_count", len(localRows),
+		)
+		return
+	}
+
 	// Only delete local sites explicitly absent from an authoritative HTTP 200 response from Main
 	for siteID := range localBySite {
 		if _, ok := desiredBySite[siteID]; !ok {

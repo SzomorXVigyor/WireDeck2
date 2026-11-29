@@ -1656,7 +1656,7 @@ func (s *IAMService) InternalVPNNodeDesired(ctx context.Context, nodeName string
 	node := new(models.VPNNode)
 	if err := s.db.NewSelect().Model(node).Where("name = ?", strings.TrimSpace(nodeName)).Scan(ctx); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return []internalclient.DesiredVPNServerSpec{}, nil
+			return nil, ErrNotFound
 		}
 		return nil, err
 	}
@@ -1668,8 +1668,8 @@ func (s *IAMService) InternalVPNNodeDesired(ctx context.Context, nodeName string
 	for _, srv := range servers {
 		payload, err := s.buildFullVPNServerPayload(ctx, &srv)
 		if err != nil {
-			slog.Warn("build_desired_vpn_hash_failed", "site_id", srv.SiteID, "error", err)
-			continue
+			slog.Error("build_desired_vpn_hash_failed", "site_id", srv.SiteID, "error", err)
+			return nil, fmt.Errorf("build desired vpn payload for site %s: %w", srv.SiteID, err)
 		}
 		out = append(out, internalclient.DesiredVPNServerSpec{
 			SiteID:       srv.SiteID,

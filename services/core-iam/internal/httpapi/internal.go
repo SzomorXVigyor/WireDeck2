@@ -152,6 +152,10 @@ func NewInternalRouter(svc *service.IAMService, internalToken string, readyCheck
 			nodeName := chi.URLParam(r, "nodeName")
 			specs, err := svc.InternalDesiredRunnersForNode(r.Context(), nodeName)
 			if err != nil {
+				if errors.Is(err, service.ErrNotFound) {
+					http.Error(w, "node not found", http.StatusNotFound)
+					return
+				}
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
@@ -162,6 +166,10 @@ func NewInternalRouter(svc *service.IAMService, internalToken string, readyCheck
 			nodeName := chi.URLParam(r, "nodeName")
 			list, err := svc.InternalVPNNodeDesired(r.Context(), nodeName)
 			if err != nil {
+				if errors.Is(err, service.ErrNotFound) {
+					http.Error(w, "node not found", http.StatusNotFound)
+					return
+				}
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
