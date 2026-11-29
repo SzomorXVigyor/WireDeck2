@@ -19,6 +19,9 @@ const (
 
 	RoleSiteOperator = "SITE_OPERATOR"
 	RoleSiteMember   = "SITE_MEMBER"
+
+	VPNModeExternal = "EXTERNAL"
+	VPNModeManaged  = "MANAGED"
 )
 
 type User struct {
@@ -69,6 +72,9 @@ type Site struct {
 	ID                     uuid.UUID      `bun:"id,pk,type:uuid,default:gen_random_uuid()"`
 	Name                   string         `bun:"name,notnull"`
 	Slug                   string         `bun:"slug,notnull,unique"`
+	VPNMode                string         `bun:"vpn_mode,notnull,default:'EXTERNAL'"`
+	TunnelNodeID           *uuid.UUID     `bun:"tunnel_node_id,type:uuid"`
+	TunnelGRPCPort         *int           `bun:"tunnel_grpc_port"`
 	WireguardConfEncrypted []byte         `bun:"wireguard_conf_encrypted,notnull"`
 	WireguardMeta          wireguard.Meta `bun:"wireguard_meta,type:jsonb,notnull"`
 	VncEnabled             bool           `bun:"vnc_enabled,notnull"`
@@ -79,6 +85,73 @@ type Site struct {
 	LastHandshakeAt        *time.Time     `bun:"-"`
 	CreatedAt              time.Time      `bun:"created_at,notnull,default:now()"`
 	UpdatedAt              time.Time      `bun:"updated_at,notnull,default:now()"`
+}
+
+type VPNNode struct {
+	bun.BaseModel `bun:"table:vpn_nodes,alias:vn"`
+
+	ID               uuid.UUID `bun:"id,pk,type:uuid,default:gen_random_uuid()"`
+	Name             string    `bun:"name,notnull,unique"`
+	Label            string    `bun:"label,notnull,default:'remote'"`
+	AccessHost       string    `bun:"access_host,notnull,default:''"`
+	PublicHost       string    `bun:"public_host,notnull"`
+	APIURL           string    `bun:"api_url,notnull"`
+	EnableVPNServers bool      `bun:"enable_vpn_servers,notnull,default:true"`
+	EnableTunnels    bool      `bun:"enable_tunnels,notnull,default:true"`
+	PortMin          int       `bun:"port_min,notnull,default:51820"`
+	PortMax          int       `bun:"port_max,notnull,default:52820"`
+	TunnelPortMin    int       `bun:"tunnel_port_min,notnull,default:19000"`
+	TunnelPortMax    int       `bun:"tunnel_port_max,notnull,default:19999"`
+	IsActive         bool      `bun:"is_active,notnull,default:true"`
+	CreatedAt        time.Time `bun:"created_at,notnull,default:now()"`
+	UpdatedAt        time.Time `bun:"updated_at,notnull,default:now()"`
+}
+
+type SiteVPNServer struct {
+	bun.BaseModel `bun:"table:site_vpn_servers,alias:svs"`
+
+	ID                  uuid.UUID `bun:"id,pk,type:uuid,default:gen_random_uuid()"`
+	SiteID              uuid.UUID `bun:"site_id,notnull,type:uuid,unique"`
+	NodeID              uuid.UUID `bun:"node_id,notnull,type:uuid"`
+	ListenPort          int       `bun:"listen_port,notnull"`
+	SubnetCIDR          string    `bun:"subnet_cidr,notnull"`
+	ServerIP            string    `bun:"server_ip,notnull"`
+	MTU                 int       `bun:"mtu,notnull,default:1420"`
+	PrivateKeyEncrypted []byte    `bun:"private_key_encrypted,notnull"`
+	PublicKey           string    `bun:"public_key,notnull"`
+	IsActive            bool      `bun:"is_active,notnull,default:true"`
+	CreatedAt           time.Time `bun:"created_at,notnull,default:now()"`
+	UpdatedAt           time.Time `bun:"updated_at,notnull,default:now()"`
+
+	Node *VPNNode `bun:"rel:belongs-to,join:node_id=id"`
+}
+
+// VPNPeerSecrets is stored as a single AES-256-GCM encrypted JSON blob in site_vpn_peers.secrets_encrypted.
+// For WIREGUARD_ONLY MikroTik peers, AdminPassword is always empty (only WireGuard keys are stored).
+type VPNPeerSecrets struct {
+	PrivateKey    string `json:"privateKey"`
+	PresharedKey  string `json:"presharedKey,omitempty"`
+	AdminPassword string `json:"adminPassword,omitempty"`
+}
+
+type SiteVPNPeer struct {
+	bun.BaseModel `bun:"table:site_vpn_peers,alias:svp"`
+
+	ID                  uuid.UUID `bun:"id,pk,type:uuid,default:gen_random_uuid()"`
+	VPNServerID         uuid.UUID `bun:"vpn_server_id,notnull,type:uuid"`
+	SiteID              uuid.UUID `bun:"site_id,notnull,type:uuid"`
+	Name                string    `bun:"name,notnull"`
+	PeerType            string    `bun:"peer_type,notnull"`
+	IsSystem            bool      `bun:"is_system,notnull,default:false"`
+	AssignedIP          string    `bun:"assigned_ip,notnull"`
+	PublicKey           string    `bun:"public_key,notnull"`
+	SecretsEncrypted    []byte    `bun:"secrets_encrypted,notnull"`
+	IsEnabled           bool      `bun:"is_enabled,notnull,default:true"`
+	MikrotikConfigMode  *string   `bun:"mikrotik_config_mode"`
+	MikrotikTemplateKey *string   `bun:"mikrotik_template_key"`
+	Notes               string    `bun:"notes,notnull,default:''"`
+	CreatedAt           time.Time `bun:"created_at,notnull,default:now()"`
+	UpdatedAt           time.Time `bun:"updated_at,notnull,default:now()"`
 }
 
 type SiteMembership struct {

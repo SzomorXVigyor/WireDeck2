@@ -111,14 +111,17 @@ export class ApiError extends Error {
 
 type TokenGetter = () => string | null
 type RefreshFn = () => Promise<string | null>
+type SessionDeadGetter = () => boolean
 
 let getAccessToken: TokenGetter = () => null
 let refreshAccessToken: RefreshFn = async () => null
+let isSessionDead: SessionDeadGetter = () => false
 let inflightRefresh: Promise<string | null> | null = null
 
-export function configureApiAuth(getter: TokenGetter, refresher: RefreshFn) {
+export function configureApiAuth(getter: TokenGetter, refresher: RefreshFn, deadGetter?: SessionDeadGetter) {
   getAccessToken = getter
   refreshAccessToken = refresher
+  isSessionDead = deadGetter || (() => false)
 }
 
 async function doRefreshOnce(): Promise<string | null> {
@@ -151,7 +154,7 @@ export async function apiRequest<T>(
     credentials: 'include', // sends HttpOnly refresh cookie automatically on /auth/*
   })
 
-  if (resp.status === 401 && !options.skipAuth && !options._retried) {
+  if (resp.status === 401 && !options.skipAuth && !options._retried && !isSessionDead()) {
     const fresh = await doRefreshOnce()
     if (fresh) {
       return apiRequest<T>(path, { ...options, _retried: true })

@@ -2,15 +2,10 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
-  Activity,
   AlertTriangle,
   ArrowDownLeft,
   ArrowLeft,
   ArrowUpRight,
-  Check,
-  Copy,
-  Pause,
-  Play,
   RefreshCw,
   RotateCw,
   Server,
@@ -41,8 +36,6 @@ const refreshing = ref(false)
 const restarting = ref(false)
 const showRestartConfirm = ref(false)
 const loadError = ref<string | null>(null)
-const livePolling = ref(true)
-const copiedKey = ref<string | null>(null)
 
 let pollTimer: number | null = null
 
@@ -72,7 +65,6 @@ async function loadRunner(silent = false) {
 
 function startPolling() {
   stopPolling()
-  if (!livePolling.value) return
   pollTimer = window.setInterval(() => {
     if (!document.hidden && !refreshing.value) {
       void loadRunner(true)
@@ -84,16 +76,6 @@ function stopPolling() {
   if (pollTimer !== null) {
     window.clearInterval(pollTimer)
     pollTimer = null
-  }
-}
-
-function toggleLive() {
-  livePolling.value = !livePolling.value
-  if (livePolling.value) {
-    void loadRunner(true)
-    startPolling()
-  } else {
-    stopPolling()
   }
 }
 
@@ -109,18 +91,6 @@ async function restartRunner() {
     toast.error(err, 'Failed to restart runner')
   } finally {
     restarting.value = false
-  }
-}
-
-async function copyText(val: string) {
-  try {
-    await navigator.clipboard.writeText(val)
-    copiedKey.value = val
-    window.setTimeout(() => {
-      if (copiedKey.value === val) copiedKey.value = null
-    }, 1500)
-  } catch {
-    toast.error('Clipboard access unavailable.')
   }
 }
 
@@ -171,51 +141,42 @@ onUnmounted(stopPolling)
           <span class="truncate font-mono text-slate-300">{{ site?.slug || siteId }}</span>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2.5">
+        <div class="flex flex-wrap items-center gap-2">
           <h1 class="truncate text-lg font-semibold tracking-tight text-white sm:text-xl">
             {{ site?.name ? `${site.name} Tunnel` : 'Site Runner Tunnel' }}
           </h1>
           <StatusBadge v-if="runner" :status="runner.status" size="sm" />
           <span
             v-if="runner"
-            class="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-300"
+            class="hidden rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-300 md:inline-flex"
           >
             {{ runner.desiredState }} / {{ runner.observedState || 'unknown' }}
           </span>
+          <span
+            v-if="runner?.nodeName"
+            class="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-slate-300"
+          >
+            {{ runner.nodeName }}<span class="hidden md:inline">{{ runner.nodeLabel ? ` (${runner.nodeLabel})` : '' }}</span>
+          </span>
         </div>
 
-        <p v-if="runner" class="truncate font-mono text-xs text-slate-400">
+        <p v-if="runner" class="hidden truncate font-mono text-xs text-slate-400 md:block">
           {{ runner.containerName }}
           <span v-if="stats?.interface" class="text-slate-500">({{ stats.interface }})</span>
         </p>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
         <RouterLink
           :to="`/admin/sites/${siteId}`"
-          class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+          class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
         >
           <Server class="h-3.5 w-3.5 text-indigo-400" />
           Site Metrics
         </RouterLink>
         <button
           type="button"
-          class="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition"
-          :class="
-            livePolling
-              ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/20'
-              : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
-          "
-          :title="livePolling ? 'Pause live refresh' : 'Resume live refresh'"
-          @click="toggleLive"
-        >
-          <Pause v-if="livePolling" class="h-3.5 w-3.5" />
-          <Play v-else class="h-3.5 w-3.5" />
-          {{ livePolling ? 'Live' : 'Paused' }}
-        </button>
-        <button
-          type="button"
-          class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+          class="hidden h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 md:inline-flex"
           :disabled="refreshing"
           @click="loadRunner(true)"
         >
@@ -224,7 +185,7 @@ onUnmounted(stopPolling)
         </button>
         <button
           type="button"
-          class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25 disabled:opacity-50"
+          class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25 disabled:opacity-50"
           :disabled="restarting || !runner"
           @click="showRestartConfirm = true"
         >
@@ -287,14 +248,14 @@ onUnmounted(stopPolling)
 
       <!-- Unified Live Tunnel Telemetry Strip -->
       <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-        <div class="grid divide-y divide-slate-800/80 sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-6 lg:divide-x">
+        <div class="grid grid-cols-2 lg:grid-cols-6 lg:divide-x lg:divide-slate-800/80">
           <!-- RX Throughput -->
-          <div class="p-4">
+          <div class="p-3.5 sm:p-4">
             <div class="flex items-center gap-1.5 text-[11px] text-slate-400">
               <ArrowDownLeft class="h-3.5 w-3.5 text-emerald-400" />
               <span>Inbound (RX)</span>
             </div>
-            <p class="mt-1.5 font-mono text-lg font-semibold tabular-nums text-white">
+            <p class="mt-1.5 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
               {{ stats ? formatByteRate(stats.rxBytesPerSec) : '-' }}
             </p>
             <p class="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">
@@ -303,12 +264,12 @@ onUnmounted(stopPolling)
           </div>
 
           <!-- TX Throughput -->
-          <div class="border-slate-800/80 p-4 sm:border-l lg:border-l-0">
+          <div class="border-l border-slate-800/80 p-3.5 sm:p-4 lg:border-l-0">
             <div class="flex items-center gap-1.5 text-[11px] text-slate-400">
               <ArrowUpRight class="h-3.5 w-3.5 text-sky-400" />
               <span>Outbound (TX)</span>
             </div>
-            <p class="mt-1.5 font-mono text-lg font-semibold tabular-nums text-white">
+            <p class="mt-1.5 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
               {{ stats ? formatByteRate(stats.txBytesPerSec) : '-' }}
             </p>
             <p class="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">
@@ -317,12 +278,12 @@ onUnmounted(stopPolling)
           </div>
 
           <!-- Active Streams -->
-          <div class="border-slate-800/80 p-4 sm:border-t lg:border-t-0">
+          <div class="border-t border-slate-800/80 p-3.5 sm:p-4 lg:border-t-0">
             <div class="flex items-center justify-between text-[11px] text-slate-400">
               <span>Active Streams</span>
               <span v-if="stats" class="font-mono tabular-nums text-slate-500">{{ streamUtilizationPct }}%</span>
             </div>
-            <p class="mt-1.5 font-mono text-lg font-semibold tabular-nums text-white">
+            <p class="mt-1.5 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
               <template v-if="stats">
                 {{ stats.activeStreams }}
                 <span class="text-xs font-normal text-slate-500">/ {{ stats.maxStreams }}</span>
@@ -339,20 +300,20 @@ onUnmounted(stopPolling)
           </div>
 
           <!-- Relay Uptime -->
-          <div class="border-slate-800/80 p-4 sm:border-l sm:border-t lg:border-l-0 lg:border-t-0">
+          <div class="border-l border-t border-slate-800/80 p-3.5 sm:p-4 lg:border-l-0 lg:border-t-0">
             <p class="text-[11px] text-slate-400">Relay Uptime</p>
-            <p class="mt-1.5 font-mono text-lg font-semibold tabular-nums text-white">
+            <p class="mt-1.5 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
               {{ stats ? formatDurationSeconds(stats.uptimeSeconds) : '-' }}
             </p>
-            <p class="mt-0.5 font-mono text-[11px] text-slate-500">
+            <p class="mt-0.5 truncate font-mono text-[11px] text-slate-500">
               gRPC {{ runner.configured ? 'configured' : 'awaiting config' }}
             </p>
           </div>
 
           <!-- Handshake Age -->
-          <div class="border-slate-800/80 p-4 sm:border-t lg:border-t-0">
+          <div class="border-t border-slate-800/80 p-3.5 sm:p-4 lg:border-t-0">
             <p class="text-[11px] text-slate-400">Handshake Age</p>
-            <p class="mt-1.5 font-mono text-lg font-semibold tabular-nums text-white">
+            <p class="mt-1.5 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
               {{ runner.handshakeAgeSeconds !== undefined ? formatDurationSeconds(runner.handshakeAgeSeconds) : '-' }}
             </p>
             <p class="mt-0.5 truncate font-mono text-[11px] text-slate-500" :title="runner.handshakeState">
@@ -361,10 +322,10 @@ onUnmounted(stopPolling)
           </div>
 
           <!-- Dial Errors & Rejected Streams -->
-          <div class="border-slate-800/80 p-4 sm:border-l sm:border-t lg:border-l-0 lg:border-t-0">
-            <p class="text-[11px] text-slate-400">Dial Errors / Rejected</p>
+          <div class="border-l border-t border-slate-800/80 p-3.5 sm:p-4 lg:border-l-0 lg:border-t-0">
+            <p class="text-[11px] text-slate-400">Errors / Rejected</p>
             <p
-              class="mt-1.5 font-mono text-lg font-semibold tabular-nums"
+              class="mt-1.5 font-mono text-base font-semibold tabular-nums sm:text-lg"
               :class="totalErrors > 0 ? 'text-amber-300' : 'text-white'"
             >
               <template v-if="stats">
@@ -373,87 +334,10 @@ onUnmounted(stopPolling)
               </template>
               <template v-else>-</template>
             </p>
-            <p class="mt-0.5 font-mono text-[11px] text-slate-500">
+            <p class="mt-0.5 truncate font-mono text-[11px] text-slate-500">
               {{ stats ? 'since relay start' : 'stats unavailable' }}
             </p>
           </div>
-        </div>
-      </section>
-
-      <!-- WireGuard Peer Transfer Breakdown -->
-      <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3 sm:px-5">
-          <div class="flex items-center gap-2 text-sm font-semibold text-white">
-            <Activity class="h-4 w-4 text-sky-400" />
-            WireGuard Peer Transfer
-          </div>
-          <span v-if="stats?.collectedAt" class="font-mono text-[11px] tabular-nums text-slate-500">
-            Sampled {{ formatDateTime(stats.collectedAt) }}
-          </span>
-        </div>
-
-        <div v-if="!stats" class="flex flex-col items-start justify-between gap-3 p-4 text-xs text-slate-400 sm:flex-row sm:items-center sm:p-5">
-          <div class="space-y-1">
-            <p class="font-medium text-slate-200">Live WireRelay transfer stats are not available for this runner.</p>
-            <p class="text-slate-400">
-              This happens when the runner is stopped, unreachable, or still running an older WireRelay image without the
-              <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[11px] text-slate-200">GetStats</code> RPC.
-            </p>
-          </div>
-          <button
-            v-if="runner.desiredState === 'RUNNING'"
-            type="button"
-            class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 hover:bg-slate-700"
-            :disabled="restarting"
-            @click="showRestartConfirm = true"
-          >
-            <RotateCw class="h-3.5 w-3.5" :class="{ 'animate-spin': restarting }" />
-            Recreate / Restart
-          </button>
-        </div>
-
-        <div v-else-if="!stats.peers || stats.peers.length === 0" class="px-4 py-6 text-center text-xs text-slate-500">
-          No WireGuard peers reported on interface {{ stats.interface || 'wg0' }}.
-        </div>
-
-        <div v-else class="overflow-x-auto">
-          <table class="w-full text-left text-xs">
-            <thead class="border-b border-slate-800 text-slate-400">
-              <tr>
-                <th class="px-4 py-2.5 sm:px-5">Peer Public Key</th>
-                <th class="px-4 py-2.5 text-right">RX Total</th>
-                <th class="px-4 py-2.5 text-right">TX Total</th>
-                <th class="px-4 py-2.5 text-right sm:px-5">Combined</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-800/70">
-              <tr v-for="peer in stats.peers" :key="peer.publicKey" class="hover:bg-slate-800/30">
-                <td class="px-4 py-2.5 sm:px-5">
-                  <div class="flex items-center gap-2">
-                    <span class="font-mono text-slate-200" :title="peer.publicKey">{{ peer.publicKey }}</span>
-                    <button
-                      type="button"
-                      class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-400 transition hover:bg-slate-800 hover:text-white"
-                      :title="copiedKey === peer.publicKey ? 'Copied' : 'Copy public key'"
-                      @click="copyText(peer.publicKey)"
-                    >
-                      <Check v-if="copiedKey === peer.publicKey" class="h-3.5 w-3.5 text-emerald-400" />
-                      <Copy v-else class="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </td>
-                <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-emerald-300">
-                  {{ formatBytes(peer.rxBytes) }}
-                </td>
-                <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-sky-300">
-                  {{ formatBytes(peer.txBytes) }}
-                </td>
-                <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-200 sm:px-5">
-                  {{ formatBytes(peer.rxBytes + peer.txBytes) }}
-                </td>
-              </tr>
-            </tbody>
-          </table>
         </div>
       </section>
 
@@ -468,17 +352,17 @@ onUnmounted(stopPolling)
             <dt class="text-slate-500">Container Name</dt>
             <dd class="mt-1 break-all font-mono text-slate-200">{{ runner.containerName }}</dd>
           </div>
-          <div class="min-w-0">
+          <div class="hidden min-w-0 md:block">
             <dt class="text-slate-500">Container ID</dt>
             <dd class="mt-1 truncate font-mono text-slate-200" :title="runner.containerId">
               {{ runner.containerId ? shortKey(runner.containerId, 12, 0) : '-' }}
             </dd>
           </div>
-          <div class="min-w-0">
+          <div class="hidden min-w-0 md:block">
             <dt class="text-slate-500">WireRelay Image</dt>
             <dd class="mt-1 break-all font-mono text-slate-200">{{ runner.image }}</dd>
           </div>
-          <div class="min-w-0">
+          <div class="hidden min-w-0 md:block">
             <dt class="text-slate-500">Config Fingerprint</dt>
             <dd class="mt-1 truncate font-mono text-slate-200" :title="runner.confFingerprint">
               {{ shortKey(runner.confFingerprint, 16, 8) }}
@@ -488,11 +372,11 @@ onUnmounted(stopPolling)
             <dt class="text-slate-500">Last Handshake</dt>
             <dd class="mt-1 font-mono tabular-nums text-slate-200">{{ formatDateTime(runner.lastHandshakeAt) }}</dd>
           </div>
-          <div class="min-w-0">
+          <div class="hidden min-w-0 md:block">
             <dt class="text-slate-500">Last Health Check</dt>
             <dd class="mt-1 font-mono tabular-nums text-slate-200">{{ formatDateTime(runner.lastCheckedAt) }}</dd>
           </div>
-          <div class="min-w-0">
+          <div class="hidden min-w-0 md:block">
             <dt class="text-slate-500">Last Reconciled</dt>
             <dd class="mt-1 font-mono tabular-nums text-slate-200">{{ formatDateTime(runner.lastReconciledAt) }}</dd>
           </div>
@@ -506,13 +390,13 @@ onUnmounted(stopPolling)
             <dt class="text-slate-500">Allowed LAN Subnets</dt>
             <dd class="mt-1 break-words font-mono text-slate-200">{{ site.wireguard.lanSubnets.join(', ') }}</dd>
           </div>
-          <div v-if="site?.wireguard" class="min-w-0">
+          <div v-if="site?.wireguard" class="hidden min-w-0 md:block">
             <dt class="text-slate-500">MTU / Keepalive</dt>
             <dd class="mt-1 font-mono tabular-nums text-slate-200">
               {{ site.wireguard.mtu || 1420 }} / {{ site.wireguard.persistentKeepalive }}s
             </dd>
           </div>
-          <div v-if="site?.wireguard" class="min-w-0">
+          <div v-if="site?.wireguard" class="hidden min-w-0 md:block">
             <dt class="text-slate-500">Platform Client Key</dt>
             <dd class="mt-1 truncate font-mono text-slate-200" :title="site.wireguard.clientPublicKey">
               {{ shortKey(site.wireguard.clientPublicKey, 14, 6) }}

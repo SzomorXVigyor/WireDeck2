@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -49,7 +50,7 @@ func toTargetDTO(t models.VncTarget) VncTargetDTO {
 
 type VncSessionDTO struct {
 	ID          uuid.UUID  `json:"id"`
-	TargetID    uuid.UUID  `json:"targetId"`
+	TargetID    *uuid.UUID `json:"targetId,omitempty"`
 	TargetName  string     `json:"targetName"`
 	UserID      uuid.UUID  `json:"userId"`
 	StartedAt   time.Time  `json:"startedAt"`
@@ -83,6 +84,8 @@ func NewPublicRouter(svc *proxy.Service, verifier *auth.Verifier, cache *sitecac
 				http.Error(w, "site VNC access denied", http.StatusForbidden)
 			case errors.Is(err, proxy.ErrNotFound):
 				http.Error(w, "VNC target not found", http.StatusNotFound)
+			case errors.Is(err, proxy.ErrSessionLimitExceeded):
+				http.Error(w, err.Error(), http.StatusTooManyRequests)
 			default:
 				http.Error(w, "failed to prepare VNC session", http.StatusInternalServerError)
 			}
@@ -304,8 +307,8 @@ func NewPublicRouter(svc *proxy.Service, verifier *auth.Verifier, cache *sitecac
 		out := &ListSessionsOutput{}
 		out.Body.Sessions = make([]VncSessionDTO, 0, len(rows))
 		for _, s := range rows {
-			tName := ""
-			if s.Target != nil {
+			tName := s.TargetName
+			if s.Target != nil && s.Target.Name != "" {
 				tName = s.Target.Name
 			}
 			reason := ""
@@ -386,9 +389,12 @@ func mapError(err error) error {
 		return huma.Error404NotFound(err.Error())
 	case errors.Is(err, proxy.ErrConflict):
 		return huma.Error409Conflict(err.Error())
-	case errors.Is(err, proxy.ErrHostOutOfSubnets):
+	case errors.Is(err, proxy.ErrSessionLimitExceeded):
+		return huma.Error429TooManyRequests(err.Error())
+	case errors.Is(err, proxy.ErrHostOutOfSubnets), api.IsValidationError(err):
 		return huma.Error422UnprocessableEntity(err.Error())
 	default:
-		return huma.Error422UnprocessableEntity(err.Error())
+		slog.Error("webvnc_unclassified_error", "error", err)
+		return huma.Error500InternalServerError("internal server error")
 	}
 }

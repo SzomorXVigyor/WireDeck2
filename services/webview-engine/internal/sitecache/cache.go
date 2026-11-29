@@ -125,6 +125,21 @@ func (c *Cache) GetRuntimeState(siteID uuid.UUID) (internalclient.SiteRuntimeSta
 	return st, ok
 }
 
+// AllSiteIDs returns a snapshot set of all site IDs known to core-iam from the last successful sync.
+// Returns (nil, false) before the first successful sync or when no sites are cached.
+func (c *Cache) AllSiteIDs() (map[uuid.UUID]struct{}, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if len(c.states) == 0 {
+		return nil, false
+	}
+	out := make(map[uuid.UUID]struct{}, len(c.states))
+	for id := range c.states {
+		out[id] = struct{}{}
+	}
+	return out, true
+}
+
 func (c *Cache) SiteName(siteID uuid.UUID) string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -199,8 +214,15 @@ func (c *Cache) CheckAuthz(ctx context.Context, siteID, userID uuid.UUID) (*inte
 }
 
 func (c *Cache) GetRunnerAuth(ctx context.Context, siteID uuid.UUID) (string, string, error) {
+	// Route through Main Server (core-iam) so tunnels hosted on any orchestrator node resolve seamlessly.
+	if c.coreIAM != nil && c.coreIAM.BaseURL != "" {
+		var resp internalclient.RunnerAuthResponse
+		if _, err := c.coreIAM.DoJSON(ctx, http.MethodGet, "/internal/sites/"+siteID.String()+"/runner-auth", nil, &resp); err == nil {
+			return resp.Address, resp.AuthToken, nil
+		}
+	}
 	if c.orchestrator == nil || c.orchestrator.BaseURL == "" {
-		return "", "", fmt.Errorf("runner-orchestrator URL is not configured")
+		return "", "", fmt.Errorf("runner auth endpoint is not configured")
 	}
 	var resp internalclient.RunnerAuthResponse
 	if _, err := c.orchestrator.DoJSON(ctx, http.MethodGet, "/runners/"+siteID.String()+"/token", nil, &resp); err != nil {

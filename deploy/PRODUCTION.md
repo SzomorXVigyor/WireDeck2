@@ -29,7 +29,7 @@ chmod 600 .env
 BASE="https://raw.githubusercontent.com/SzomorXVigyor/WireDeck2/main/deploy"
 mkdir -p traefik
 curl -fsSL "$BASE/docker-compose.staging.yml" -o docker-compose.staging.yml
-curl -fsSL "$BASE/traefik/dynamic.yml"        -o traefik/dynamic.yml
+curl -fsSL "$BASE/traefik/dynamic.staging.yml" -o traefik/dynamic.staging.yml
 curl -fsSL "$BASE/.env.staging.example"       -o .env
 chmod 600 .env
 ```
@@ -46,6 +46,7 @@ for f in \
   .env.staging.example \
   .env.local.example \
   traefik/dynamic.yml \
+  traefik/dynamic.staging.yml \
   traefik/dynamic.local.yml \
   PRODUCTION.md; do
   curl -fsSL "$BASE/$f" -o "$f"
@@ -73,7 +74,7 @@ You only need **3 files** from `deploy/` per environment:
 ├── docker-compose.staging.yml  <- deploy/docker-compose.staging.yml
 ├── .env                        <- deploy/.env.staging.example (filled with secrets)
 └── traefik/
-    └── dynamic.yml             <- deploy/traefik/dynamic.yml
+    └── dynamic.staging.yml     <- deploy/traefik/dynamic.staging.yml
 ```
 
 ### Local (Run directly from this repo)
@@ -93,14 +94,21 @@ docker network create --driver bridge --subnet=172.30.252.0/22 --ipv6=false wire
 ```
 
 ### B. Load the `wireguard` Kernel Module (Prod & Staging)
-Site runners only receive `NET_ADMIN` (not `SYS_MODULE`), so the host kernel must already have the `wireguard` module loaded:
+Site runners and managed `site-vpn` servers only receive `NET_ADMIN` (not `SYS_MODULE`), so the host kernel must already have the `wireguard` module loaded:
 ```bash
 sudo modprobe wireguard
 echo wireguard | sudo tee /etc/modules-load.d/wireguard.conf
 ```
 *(If your server is a Proxmox LXC container, run those two commands on the **Proxmox host**.)*
 
-> **No host `tmpfs` mount needed:** `runner-orchestrator` delivers each site's WireGuard config over WireRelay's authenticated gRPC `Configure` RPC. WireRelay writes only to a container-private `/run/wireguard` `tmpfs` mount during `wg-quick up` and immediately shreds the temporary file so private keys never touch host disk.
+### C. Universal Orchestrator Nodes & Managed WireGuard VPN
+- Open your configured managed VPN UDP port pool on the host firewall (default `51820:52820/udp`) and point `NODE_PUBLIC_HOST` (e.g. `vpn1.wiredeck.example.com`) to the host's public IP.
+- **Adding Additional Orchestrator Nodes:**
+  1. On the Main Server, bind `core-iam`'s `:8081` internal port on an interface reachable by your orchestrator hosts (never publicly exposed).
+  2. On each orchestrator host, deploy `deploy/docker-compose.node.yml` with `deploy/.env.node.example` — configure `NODE_NAME`, `NODE_LABEL` (e.g. `local` / `remote`), `NODE_BIND_IP`, `NODE_ACCESS_HOST`, `NODE_PUBLIC_HOST`, `MAIN_SERVER_URL`, `VPN_PORT_MIN`/`VPN_PORT_MAX`, and per-node capabilities (`ENABLE_VPN_SERVERS`, `ENABLE_TUNNELS`).
+  3. Each orchestrator acts identically as an agent: it self-registers with the Main Server, persists encrypted managed VPN configs in its own local Postgres 18 DB (surviving host reboots even when the Main Server is offline), and runs only the workloads assigned to it at site creation.
+
+> **No host `tmpfs` mount needed:** `runner-orchestrator` delivers each site's WireGuard config over WireRelay's authenticated gRPC `Configure` RPC, and `wg-agent` configures kernel `wg0` purely via stdin pipes (`read_only: true`, zero key files on disk).
 
 ---
 
@@ -128,10 +136,10 @@ If GHCR packages are private, log in once on the host:
 echo "<GITHUB_PAT_WITH_READ_PACKAGES>" | docker login ghcr.io -u <GITHUB_USERNAME> --password-stdin
 ```
 
-### WireRelay Site Runner Image (`WIRERELAY_IMAGE_URL`)
-`runner-orchestrator` automatically checks the local Docker daemon for `WIRERELAY_IMAGE_URL` on startup and before starting or upgrading any site runner container. If the image is not present locally, it pulls it automatically - no manual `docker pull` is needed for public GHCR releases (even though `docker compose pull` does not pull dynamically spawned runner containers).
+### WireRelay & WireGate Site Container Images (`WIRERELAY_IMAGE_URL`, `WIREGATE_IMAGE_URL`)
+`runner-orchestrator` automatically checks the local Docker daemon for `WIRERELAY_IMAGE_URL` and `WIREGATE_IMAGE_URL` on startup and before starting or upgrading any site runner or managed VPN server container. If an image is not present locally, it pulls it automatically - no manual `docker pull` is needed for public GHCR releases (even though `docker compose pull` does not pull dynamically spawned site containers).
 
-- **Local-only tags** (e.g. `WIRERELAY_IMAGE_URL=wirerelay:local`) are detected in the local Docker cache and used directly without attempting a registry pull.
+- **Local-only tags** (e.g. `WIRERELAY_IMAGE_URL=wirerelay:local`, `WIREGATE_IMAGE_URL=wiregate:local`) are detected in the local Docker cache and used directly without attempting a registry pull.
 
 ---
 
@@ -204,10 +212,11 @@ Staging includes **Watchtower** (`nickfedor/watchtower:1.24.1`, opt-in scoped to
 docker compose -f deploy/docker-compose.local.yml --env-file deploy/.env.local up -d --build
 # App: http://localhost:8080  |  Mailpit: http://localhost:18025
 ```
-To test a locally modified `WireRelay` build on the local stack, build it as a local tag and point `deploy/.env.local` at it:
+To test locally modified `WireRelay` or `WireGate` builds on the local stack, build them as local tags and point `deploy/.env.local` at them:
 ```bash
 docker build -t wirerelay:local ../WireRelay
-# Set WIRERELAY_IMAGE_URL=wirerelay:local in deploy/.env.local, then recreate runner-orchestrator:
+docker build -t wiregate:local ../WireGate
+# Set WIRERELAY_IMAGE_URL=wirerelay:local and WIREGATE_IMAGE_URL=wiregate:local in deploy/.env.local, then recreate runner-orchestrator:
 docker compose -f deploy/docker-compose.local.yml --env-file deploy/.env.local up -d runner-orchestrator
 ```
 

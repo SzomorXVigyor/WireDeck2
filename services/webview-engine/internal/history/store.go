@@ -233,20 +233,65 @@ func (s *TimescaleStore) Query(ctx context.Context, siteID uuid.UUID, mappingIDs
 	return &QueryResult{Resolution: resName, Series: series}, nil
 }
 
-func (s *TimescaleStore) DeleteSiteHistory(ctx context.Context, siteID uuid.UUID) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM platform_webview_history.data_value_histories WHERE site_id = $1`, siteID)
+func (s *TimescaleStore) materializationHypertables(ctx context.Context) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT materialization_hypertable_schema, materialization_hypertable_name
+		FROM timescaledb_information.continuous_aggregates
+		WHERE view_schema = 'platform_webview_history'
+	`)
 	if err != nil {
-		return fmt.Errorf("delete site history: %w", err)
+		return nil, fmt.Errorf("list continuous aggregate hypertables: %w", err)
+	}
+	defer rows.Close()
+
+	var tables []string
+	for rows.Next() {
+		var schema, name string
+		if err := rows.Scan(&schema, &name); err != nil {
+			return nil, fmt.Errorf("scan continuous aggregate hypertable: %w", err)
+		}
+		tables = append(tables, pgx.Identifier{schema, name}.Sanitize())
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return tables, nil
+}
+
+func (s *TimescaleStore) DeleteSiteHistory(ctx context.Context, siteID uuid.UUID) error {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM platform_webview_history.data_value_histories WHERE site_id = $1`, siteID); err != nil {
+		return fmt.Errorf("delete site raw history: %w", err)
+	}
+	tables, err := s.materializationHypertables(ctx)
+	if err != nil {
+		return err
+	}
+	for _, tbl := range tables {
+		if _, err := s.pool.Exec(ctx, fmt.Sprintf(`DELETE FROM %s WHERE site_id = $1`, tbl), siteID); err != nil {
+			return fmt.Errorf("delete site aggregate history (%s): %w", tbl, err)
+		}
 	}
 	return nil
 }
 
 func (s *TimescaleStore) PruneBefore(ctx context.Context, mappingID uuid.UUID, cutoff time.Time) error {
-	_, err := s.pool.Exec(ctx, `
+	utcCutoff := cutoff.UTC()
+	if _, err := s.pool.Exec(ctx, `
 		DELETE FROM platform_webview_history.data_value_histories
 		WHERE register_mapping_id = $1 AND time < $2
-	`, mappingID, cutoff.UTC())
-	return err
+	`, mappingID, utcCutoff); err != nil {
+		return err
+	}
+	tables, err := s.materializationHypertables(ctx)
+	if err != nil {
+		return err
+	}
+	for _, tbl := range tables {
+		if _, err := s.pool.Exec(ctx, fmt.Sprintf(`DELETE FROM %s WHERE register_mapping_id = $1 AND bucket < $2`, tbl), mappingID, utcCutoff); err != nil {
+			return fmt.Errorf("prune aggregate history (%s): %w", tbl, err)
+		}
+	}
+	return nil
 }
 
 func (s *TimescaleStore) GetUsageReport(ctx context.Context) (*internalclient.TSDBUsageReport, error) {

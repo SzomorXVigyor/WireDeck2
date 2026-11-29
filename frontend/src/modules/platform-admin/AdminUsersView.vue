@@ -151,7 +151,7 @@ async function confirmDeleteUser() {
       </div>
       <button
         type="button"
-        class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg bg-indigo-500 px-3.5 text-xs font-semibold text-white transition hover:bg-indigo-400 sm:self-auto"
+        class="inline-flex h-9 w-full shrink-0 items-center justify-center gap-1.5 rounded-lg bg-indigo-500 px-3.5 text-xs font-semibold text-white transition hover:bg-indigo-400 sm:w-auto"
         @click="openInviteModal"
       >
         <Plus class="h-4 w-4" />

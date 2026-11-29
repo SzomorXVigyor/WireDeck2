@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { ChevronRight, Minus, Plus, X } from 'lucide-vue-next'
+import { ChevronRight, Minus, Plus, Server, ShieldCheck, X } from 'lucide-vue-next'
 import { ApiError, apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
 import { firstError, validateCidrList, validateRequiredText, validateSlug } from '../../utils/validation'
-import type { Site } from '../../types/iam'
+import type { Site, VpnMode, VpnNode } from '../../types/iam'
 import StatusBadge from '../../components/StatusBadge.vue'
+import CustomSelect, { type SelectOption } from '../../components/CustomSelect.vue'
 import WireguardConfEditor from '../../components/WireguardConfEditor.vue'
 import TablePagination from '../../components/TablePagination.vue'
 import { usePagination } from '../../composables/usePagination'
@@ -37,6 +38,7 @@ const PLATFORM_SERVICES: PlatformServiceDef[] = [
 
 const toast = useToastStore()
 const sites = ref<Site[]>([])
+const vpnNodes = ref<VpnNode[]>([])
 const sitesPag = usePagination(sites)
 const loading = ref(false)
 
@@ -44,9 +46,40 @@ const loading = ref(false)
 const showCreate = ref(false)
 const newName = ref('')
 const newSlug = ref('')
+const newVpnMode = ref<VpnMode>('MANAGED')
+const newVpnNodeId = ref('')
+const newTunnelNodeId = ref('')
+const newVpnSubnet = ref('172.22.0.0/16')
+const newVpnPort = ref('')
+const newVpnMtu = ref('1420')
 const newConf = ref('')
 const newOverrideSubnets = ref('')
 const needsNarrowing = ref(false)
+
+const vpnCapableNodes = computed(() => vpnNodes.value.filter((n) => n.enableVpnServers))
+const tunnelCapableNodes = computed(() => vpnNodes.value.filter((n) => n.enableTunnels))
+
+const VPN_SUBNET_OPTIONS: readonly SelectOption[] = Array.from({ length: 10 }, (_, idx) => {
+  const octet = 20 + idx
+  const cidr = `172.${octet}.0.0/16`
+  return { value: cidr, label: cidr }
+})
+
+const vpnNodeOptions = computed<SelectOption[]>(() =>
+  vpnCapableNodes.value.map((n) => ({
+    value: n.id,
+    label: `${n.name} (${n.label || n.accessHost})`,
+    disabled: !n.isActive,
+  })),
+)
+
+const tunnelNodeOptions = computed<SelectOption[]>(() =>
+  tunnelCapableNodes.value.map((n) => ({
+    value: n.id,
+    label: `${n.name} (${n.label || n.accessHost})`,
+    disabled: !n.isActive,
+  })),
+)
 const newServices = ref<Record<ServiceKey, boolean>>({
   webviewEnabled: true,
   vncEnabled: true,
@@ -57,18 +90,50 @@ const creating = ref(false)
 const createSubmitted = ref(false)
 const createTouched = ref<Record<string, boolean>>({})
 
-const createErrors = computed(() => ({
-  name: validateRequiredText(newName.value, 'Site name', { min: 2, max: 100 }),
-  slug: newSlug.value.trim() ? validateSlug(newSlug.value, 'Slug') : null,
-  conf: newConf.value.trim() ? null : 'WireGuard configuration is required.',
-  subnets:
-    needsNarrowing.value && !newOverrideSubnets.value.trim()
-      ? 'Enter the site LAN subnets to narrow 0.0.0.0/0.'
-      : validateCidrList(newOverrideSubnets.value, 'LAN Subnets'),
-}))
+const createErrors = computed(() => {
+  const isManaged = newVpnMode.value === 'MANAGED'
+  return {
+    name: validateRequiredText(newName.value, 'Site name', { min: 2, max: 100 }),
+    slug: newSlug.value.trim() ? validateSlug(newSlug.value, 'Slug') : null,
+    subnet: isManaged
+      ? /^\d{1,3}\.\d{1,3}\.0\.0\/16$/.test(newVpnSubnet.value.trim())
+        ? null
+        : 'Enter a valid IPv4 /16 subnet (e.g. 172.22.0.0/16).'
+      : null,
+    conf: !isManaged && !newConf.value.trim() ? 'WireGuard configuration is required.' : null,
+    subnets: !isManaged
+      ? needsNarrowing.value && !newOverrideSubnets.value.trim()
+        ? 'Enter the site LAN subnets to narrow 0.0.0.0/0.'
+        : validateCidrList(newOverrideSubnets.value, 'LAN Subnets')
+      : null,
+  }
+})
 
-function showCreateErr(field: 'name' | 'slug' | 'conf' | 'subnets'): string | null {
+function showCreateErr(field: 'name' | 'slug' | 'subnet' | 'conf' | 'subnets'): string | null {
   return createSubmitted.value || createTouched.value[field] ? createErrors.value[field] : null
+}
+
+async function loadVpnNodes() {
+  try {
+    const res = await apiRequest<{ nodes: VpnNode[] }>('/api/v1/iam/admin/vpn-nodes')
+    vpnNodes.value = res.nodes || []
+    if (!newVpnNodeId.value && vpnCapableNodes.value.length > 0) {
+      const preferred =
+        vpnCapableNodes.value.find((n) => n.isActive && n.online) ||
+        vpnCapableNodes.value.find((n) => n.isActive) ||
+        vpnCapableNodes.value[0]
+      if (preferred) newVpnNodeId.value = preferred.id
+    }
+    if (!newTunnelNodeId.value && tunnelCapableNodes.value.length > 0) {
+      const preferred =
+        tunnelCapableNodes.value.find((n) => n.isActive && n.online) ||
+        tunnelCapableNodes.value.find((n) => n.isActive) ||
+        tunnelCapableNodes.value[0]
+      if (preferred) newTunnelNodeId.value = preferred.id
+    }
+  } catch {
+    // non-fatal
+  }
 }
 
 function openCreateModal() {
@@ -76,7 +141,12 @@ function openCreateModal() {
   createTouched.value = {}
   createWarnings.value = []
   needsNarrowing.value = false
+  newVpnMode.value = 'MANAGED'
+  newVpnSubnet.value = '172.22.0.0/16'
+  newVpnPort.value = ''
+  newVpnMtu.value = '1420'
   showCreate.value = true
+  void loadVpnNodes()
 }
 
 async function loadSites() {
@@ -100,6 +170,7 @@ function onKeydown(e: KeyboardEvent) {
 onMounted(() => {
   document.addEventListener('keydown', onKeydown)
   void loadSites()
+  void loadVpnNodes()
 })
 onUnmounted(() => {
   document.removeEventListener('keydown', onKeydown)
@@ -122,21 +193,34 @@ async function createSite() {
   createWarnings.value = []
   creating.value = true
   try {
-    const overrides = newOverrideSubnets.value
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
+    const body: Record<string, unknown> = {
+      name: newName.value.trim(),
+      slug: newSlug.value.trim() || undefined,
+      vpnMode: newVpnMode.value,
+      vncEnabled: newServices.value.vncEnabled,
+      webviewEnabled: newServices.value.webviewEnabled,
+      activate: newActivate.value,
+    }
+    if (newTunnelNodeId.value) body.tunnelNodeId = newTunnelNodeId.value
+    if (newVpnMode.value === 'MANAGED') {
+      body.vpnSubnetCidr = newVpnSubnet.value.trim()
+      if (newVpnNodeId.value) body.vpnNodeId = newVpnNodeId.value
+      const parsedPort = Number.parseInt(newVpnPort.value.trim(), 10)
+      if (!Number.isNaN(parsedPort) && parsedPort > 0) body.vpnListenPort = parsedPort
+      const parsedMtu = Number.parseInt(newVpnMtu.value.trim(), 10)
+      if (!Number.isNaN(parsedMtu) && parsedMtu >= 1280 && parsedMtu <= 1420) body.vpnMtu = parsedMtu
+    } else {
+      const overrides = newOverrideSubnets.value
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+      body.wireguardConf = newConf.value
+      if (overrides.length) body.overrideAllowedIPs = overrides
+    }
+
     const res = await apiRequest<{ site: Site; warnings?: string[] }>('/api/v1/iam/admin/sites', {
       method: 'POST',
-      body: JSON.stringify({
-        name: newName.value.trim(),
-        slug: newSlug.value.trim() || undefined,
-        wireguardConf: newConf.value,
-        ...(overrides.length ? { overrideAllowedIPs: overrides } : {}),
-        vncEnabled: newServices.value.vncEnabled,
-        webviewEnabled: newServices.value.webviewEnabled,
-        activate: newActivate.value,
-      }),
+      body: JSON.stringify(body),
     })
     createWarnings.value = res.warnings || []
     showCreate.value = false
@@ -146,6 +230,9 @@ async function createSite() {
     newOverrideSubnets.value = ''
     needsNarrowing.value = false
     toast.success(`Created site "${res.site.name}".`)
+    if (res.warnings?.length) {
+      toast.warning(res.warnings.join(' '))
+    }
     await loadSites()
   } catch (err) {
     if (err instanceof ApiError && err.isCatchAllAllowedIPs()) {
@@ -169,12 +256,12 @@ async function createSite() {
       <div>
         <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">Sites & Onboarding</h1>
         <p class="mt-0.5 text-xs text-slate-400">
-          Onboard sites or open any site to manage metrics, services, WireGuard configs, members, and lifecycle settings.
+          Onboard sites with a Managed WireGuard VPN server or an External WireGuard config, then manage endpoints, services, and metrics.
         </p>
       </div>
       <button
         type="button"
-        class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg bg-indigo-500 px-3.5 text-xs font-semibold text-white transition hover:bg-indigo-400 sm:self-auto"
+        class="inline-flex h-9 w-full shrink-0 items-center justify-center gap-1.5 rounded-lg bg-indigo-500 px-3.5 text-xs font-semibold text-white transition hover:bg-indigo-400 sm:w-auto"
         @click="openCreateModal"
       >
         <Plus class="h-4 w-4" />
@@ -185,38 +272,42 @@ async function createSite() {
     <div class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
       <!-- Mobile Cards -->
       <div class="divide-y divide-slate-800/70 md:hidden">
-        <div v-for="s in sitesPag.paginatedItems.value" :key="s.id" class="space-y-3 p-4 text-xs">
+        <div v-for="s in sitesPag.paginatedItems.value" :key="s.id" class="space-y-2.5 p-4 text-xs">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
-              <RouterLink
-                :to="`/admin/sites/${s.id}`"
-                class="block truncate text-sm font-semibold text-white transition hover:text-indigo-300"
-              >
-                {{ s.name }}
-              </RouterLink>
-              <p class="truncate font-mono text-[11px] text-slate-500">{{ s.slug }}</p>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <RouterLink
+                  :to="`/admin/sites/${s.id}`"
+                  class="truncate text-sm font-semibold text-white transition hover:text-indigo-300"
+                >
+                  {{ s.name }}
+                </RouterLink>
+                <span
+                  class="rounded px-1.5 py-0.5 font-mono text-[10px]"
+                  :class="s.vpnMode === 'MANAGED' ? 'bg-indigo-500/20 text-indigo-300' : 'bg-slate-800 text-slate-400'"
+                >
+                  {{ s.vpnMode === 'MANAGED' ? 'Managed VPN' : 'External WG' }}
+                </span>
+              </div>
+              <p v-if="s.wireguard" class="mt-0.5 truncate font-mono text-[11px] text-slate-400">
+                {{ s.wireguard.endpointHost }}:{{ s.wireguard.endpointPort }}
+              </p>
             </div>
-            <StatusBadge :status="s.status" size="sm" />
+            <StatusBadge :status="s.status" size="sm" class="shrink-0" />
           </div>
 
-          <div class="space-y-1 rounded-lg border border-slate-800/80 bg-slate-950/60 p-2.5 font-mono text-[11px] text-slate-300">
-            <p v-if="s.wireguard" class="break-all">{{ s.wireguard.endpointHost }}:{{ s.wireguard.endpointPort }}</p>
-            <p v-if="s.wireguard" class="break-words text-slate-500">{{ s.wireguard.lanSubnets.join(', ') }}</p>
-            <p class="text-[10px] text-slate-500">{{ s.isActive ? 'ACTIVE' : 'STOPPED' }} | {{ s.handshakeState }}</p>
-          </div>
-
-          <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
             <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
               <template v-for="svc in PLATFORM_SERVICES" :key="svc.key">
                 <span v-if="s[svc.key]" class="rounded px-2 py-0.5 font-medium" :class="svc.badgeClass">
                   {{ svc.name }}
                 </span>
               </template>
-              <span v-if="!PLATFORM_SERVICES.some((svc) => s[svc.key])" class="text-slate-500">No attached services</span>
+              <span v-if="!PLATFORM_SERVICES.some((svc) => s[svc.key])" class="text-slate-500">No services</span>
             </div>
             <RouterLink
               :to="`/admin/sites/${s.id}`"
-              class="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/25"
+              class="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/25"
             >
               Manage
               <ChevronRight class="h-3.5 w-3.5" />
@@ -234,7 +325,7 @@ async function createSite() {
           <thead class="border-b border-slate-800 text-slate-400">
             <tr>
               <th class="px-4 py-3">Site</th>
-              <th class="px-4 py-3">Endpoint & Subnets</th>
+              <th class="px-4 py-3">VPN Mode & Endpoint</th>
               <th class="px-4 py-3">Status</th>
               <th class="px-4 py-3">Attached Services</th>
               <th class="px-4 py-3 text-right">Actions</th>
@@ -252,8 +343,15 @@ async function createSite() {
                 <p class="font-mono text-[11px] text-slate-500">{{ s.slug }}</p>
               </td>
               <td class="px-4 py-3 font-mono text-[11px] text-slate-300">
-                <p v-if="s.wireguard">{{ s.wireguard.endpointHost }}:{{ s.wireguard.endpointPort }}</p>
-                <p v-if="s.wireguard" class="text-slate-500">{{ s.wireguard.lanSubnets.join(', ') }}</p>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span
+                    class="rounded px-1.5 py-0.5 text-[10px]"
+                    :class="s.vpnMode === 'MANAGED' ? 'bg-indigo-500/20 text-indigo-300' : 'bg-slate-800 text-slate-400'"
+                  >
+                    {{ s.vpnMode === 'MANAGED' ? 'Managed VPN' : 'External WG' }}
+                  </span>
+                  <span v-if="s.wireguard">{{ s.wireguard.endpointHost }}:{{ s.wireguard.endpointPort }}</span>
+                </div>
               </td>
               <td class="space-y-1 px-4 py-3">
                 <StatusBadge :status="s.status" size="sm" />
@@ -337,14 +435,104 @@ async function createSite() {
               </div>
             </div>
 
-            <WireguardConfEditor
-              v-model="newConf"
-              v-model:override-subnets="newOverrideSubnets"
-              :needs-narrowing="needsNarrowing"
-              :warnings="createWarnings"
-            />
-            <p v-if="showCreateErr('conf')" class="text-[11px] text-rose-400">{{ showCreateErr('conf') }}</p>
-            <p v-if="showCreateErr('subnets')" class="text-[11px] text-rose-400">{{ showCreateErr('subnets') }}</p>
+            <!-- VPN Provisioning Mode Switcher -->
+            <div>
+              <label class="mb-1.5 block text-xs text-slate-400">WireGuard Provisioning Mode</label>
+              <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <button
+                  type="button"
+                  class="flex items-start gap-2.5 rounded-xl border p-3 text-left transition"
+                  :class="
+                    newVpnMode === 'MANAGED'
+                      ? 'border-indigo-500 bg-indigo-500/15 text-white'
+                      : 'border-slate-800 bg-slate-950/70 text-slate-400 hover:text-slate-200'
+                  "
+                  @click="newVpnMode = 'MANAGED'"
+                >
+                  <Server class="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
+                  <div>
+                    <p class="text-xs font-semibold">Managed VPN Server</p>
+                    <p class="mt-0.5 text-[11px] text-slate-400">Auto-deploy wg-agent + WireRelay config</p>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  class="flex items-start gap-2.5 rounded-xl border p-3 text-left transition"
+                  :class="
+                    newVpnMode === 'EXTERNAL'
+                      ? 'border-indigo-500 bg-indigo-500/15 text-white'
+                      : 'border-slate-800 bg-slate-950/70 text-slate-400 hover:text-slate-200'
+                  "
+                  @click="newVpnMode = 'EXTERNAL'"
+                >
+                  <ShieldCheck class="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
+                  <div>
+                    <p class="text-xs font-semibold">External WireGuard</p>
+                    <p class="mt-0.5 text-[11px] text-slate-400">Upload existing client .conf file</p>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            <!-- Orchestrator Placement (separate VPN server & tunnel selection) -->
+            <div class="grid gap-3" :class="newVpnMode === 'MANAGED' ? 'sm:grid-cols-2' : 'grid-cols-1'">
+              <div v-if="newVpnMode === 'MANAGED'">
+                <label class="mb-1 block text-xs text-slate-300">VPN Server Orchestrator</label>
+                <CustomSelect
+                  v-model="newVpnNodeId"
+                  :options="vpnNodeOptions"
+                  placeholder="Select VPN orchestrator"
+                  aria-label="VPN Server Orchestrator"
+                />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs text-slate-300">Tunnel Orchestrator</label>
+                <CustomSelect
+                  v-model="newTunnelNodeId"
+                  :options="tunnelNodeOptions"
+                  placeholder="Select tunnel orchestrator"
+                  aria-label="Tunnel Orchestrator"
+                />
+              </div>
+            </div>
+
+            <!-- Managed VPN Options -->
+            <div v-if="newVpnMode === 'MANAGED'" class="space-y-3 rounded-xl border border-indigo-500/25 bg-indigo-950/15 p-3.5">
+              <div class="grid gap-3 sm:grid-cols-3">
+                <div class="sm:col-span-2">
+                  <label class="mb-1 block text-xs text-slate-300">VPN Subnet (/16)</label>
+                  <CustomSelect
+                    v-model="newVpnSubnet"
+                    :options="VPN_SUBNET_OPTIONS"
+                    :invalid="Boolean(showCreateErr('subnet'))"
+                    placeholder="Select VPN subnet"
+                    aria-label="VPN Subnet"
+                  />
+                  <p v-if="showCreateErr('subnet')" class="mt-1 text-[11px] text-rose-400">{{ showCreateErr('subnet') }}</p>
+                </div>
+                <div>
+                  <label class="mb-1 block text-xs text-slate-300">UDP Port (auto)</label>
+                  <input
+                    v-model="newVpnPort"
+                    type="number"
+                    placeholder="Auto"
+                    class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <!-- External WireGuard Upload -->
+            <template v-else>
+              <WireguardConfEditor
+                v-model="newConf"
+                v-model:override-subnets="newOverrideSubnets"
+                :needs-narrowing="needsNarrowing"
+                :warnings="createWarnings"
+              />
+              <p v-if="showCreateErr('conf')" class="text-[11px] text-rose-400">{{ showCreateErr('conf') }}</p>
+              <p v-if="showCreateErr('subnets')" class="text-[11px] text-rose-400">{{ showCreateErr('subnets') }}</p>
+            </template>
 
             <!-- Dynamic Service List -->
             <div class="space-y-2">
@@ -379,7 +567,7 @@ async function createSite() {
 
             <label class="inline-flex items-center gap-2 text-xs text-slate-200">
               <input v-model="newActivate" type="checkbox" />
-              Activate runner immediately
+              Activate WireRelay runner immediately
             </label>
 
             <div class="flex items-center justify-end gap-2 pt-2">
@@ -395,7 +583,7 @@ async function createSite() {
                 :disabled="creating"
                 class="inline-flex h-9 items-center justify-center rounded-lg bg-indigo-500 px-4 text-xs font-semibold leading-none text-white hover:bg-indigo-400 disabled:opacity-50"
               >
-                {{ creating ? 'Validating...' : 'Create Site' }}
+                {{ creating ? 'Provisioning...' : 'Create Site' }}
               </button>
             </div>
           </form>

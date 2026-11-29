@@ -139,9 +139,6 @@ services:
     command:
       - "--api.dashboard=false"
       - "--entrypoints.web.address=:80"
-      - "--providers.docker=true"
-      - "--providers.docker.exposedbydefault=false"
-      - "--providers.docker.network=wiredeck-local-control"
       - "--providers.file.filename=/etc/traefik/dynamic.yml"
       - "--providers.file.watch=true"
       - "--log.level=${LOG_LEVEL:-INFO}"
@@ -149,7 +146,6 @@ services:
       - "${LOCAL_HTTP_BIND:-0.0.0.0}:${LOCAL_HTTP_PORT:-8080}:80"
     volumes:
       - ./traefik/dynamic.local.yml:/etc/traefik/dynamic.yml:ro
-      - /var/run/docker.sock:/var/run/docker.sock:ro
     restart: unless-stopped
 
   frontend:
@@ -158,14 +154,6 @@ services:
     image: wiredeck-local/frontend:local
     container_name: wiredeck-local-frontend
     networks: [wiredeck-control]
-    labels:
-      traefik.enable: "true"
-      traefik.docker.network: wiredeck-local-control
-      traefik.http.routers.local-frontend.rule: PathPrefix(`/`)
-      traefik.http.routers.local-frontend.entrypoints: web
-      traefik.http.routers.local-frontend.priority: "1"
-      traefik.http.routers.local-frontend.middlewares: security-headers@file
-      traefik.http.services.local-frontend.loadbalancer.server.port: "80"
     restart: unless-stopped
     develop:
       watch:
@@ -182,7 +170,11 @@ services:
       dockerfile: services/core-iam/Dockerfile
     image: wiredeck-local/core-iam:local
     container_name: wiredeck-local-core-iam
-    networks: [wiredeck-control, wiredeck-ingress]
+    networks:
+      wiredeck-control:
+        aliases:
+          - core-iam-ctrl
+      wiredeck-ingress: {}
     environment:
       PUBLIC_ADDR: ":8080"
       INTERNAL_ADDR: ":8081"
@@ -209,14 +201,6 @@ services:
       PRIVACY_POLICY_URL: ${PRIVACY_POLICY_URL:-}
       TERMS_OF_SERVICE_URL: ${TERMS_OF_SERVICE_URL:-}
       LEGAL_DOCS_INLINE_VIEW: ${LEGAL_DOCS_INLINE_VIEW:-false}
-    labels:
-      traefik.enable: "true"
-      traefik.docker.network: wiredeck-local-control
-      traefik.http.routers.local-core-iam.rule: PathPrefix(`/api/v1/iam`)
-      traefik.http.routers.local-core-iam.entrypoints: web
-      traefik.http.routers.local-core-iam.priority: "10"
-      traefik.http.routers.local-core-iam.middlewares: security-headers@file
-      traefik.http.services.local-core-iam.loadbalancer.server.port: "8080"
     healthcheck:
       test: ["CMD", "/core-iam", "-healthcheck"]
       interval: 10s
@@ -260,12 +244,26 @@ services:
       VALKEY_ADDR: valkey:6379
       VALKEY_PASSWORD: ${VALKEY_PASSWORD:-localvalkeypass}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN}
-      CORE_IAM_INTERNAL_URL: http://core-iam:8081
+      MAIN_SERVER_URL: http://core-iam:8081
       WEBVIEW_INTERNAL_URL: http://webview-engine-ctrl:8081
       WEBVNC_INTERNAL_URL: http://webvnc-proxy-ctrl:8081
       DOCKER_HOST: unix:///var/run/docker.sock
-      RUNNER_IMAGE: ${WIRERELAY_IMAGE_URL:-ghcr.io/szomorxvigyor/wirerelay:v1.1.0}
+      RUNNER_IMAGE: ${WIRERELAY_IMAGE_URL:-ghcr.io/szomorxvigyor/wirerelay:v1.2.0}
       RUNNER_NETWORK: wiredeck-local-runners
+      VPN_NETWORK: wiredeck-local-runners
+      WIREGATE_IMAGE: ${WIREGATE_IMAGE_URL:-ghcr.io/szomorxvigyor/wiregate:v1.0.0}
+      NODE_NAME: ${NODE_NAME:-main-local}
+      NODE_LABEL: ${NODE_LABEL:-local}
+      NODE_ACCESS_HOST: runner-orchestrator-ctrl
+      NODE_PUBLIC_HOST: ${NODE_PUBLIC_HOST:-localhost}
+      NODE_API_URL: http://runner-orchestrator-ctrl:8081
+      ENABLE_VPN_SERVERS: ${ENABLE_VPN_SERVERS:-true}
+      ENABLE_TUNNELS: ${ENABLE_TUNNELS:-true}
+      VPN_PORT_MIN: ${VPN_PORT_MIN:-51820}
+      VPN_PORT_MAX: ${VPN_PORT_MAX:-51920}
+      TUNNEL_PORT_MIN: ${TUNNEL_PORT_MIN:-19000}
+      TUNNEL_PORT_MAX: ${TUNNEL_PORT_MAX:-19999}
+      TUNNEL_PUBLISH_PORTS: "false"
       RUNNER_TOKEN_ENCRYPTION_KEY: ${RUNNER_TOKEN_ENCRYPTION_KEY}
       RECONCILE_INTERVAL: 30s
       HEALTH_INTERVAL: 15s
@@ -301,6 +299,7 @@ services:
       dockerfile: services/webview-engine/Dockerfile
     image: wiredeck-local/webview-engine:local
     container_name: wiredeck-local-webview-engine
+    stop_grace_period: 30s
     networks:
       wiredeck-control:
         aliases:
@@ -309,6 +308,7 @@ services:
     environment:
       PUBLIC_ADDR: ":8080"
       INTERNAL_ADDR: ":8081"
+      BIND_SUBNET: ${CONTROL_NET_CIDR:-172.30.248.0/24}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       ENABLE_OPENAPI_DOCS: ${ENABLE_OPENAPI_DOCS:-true}
       DATABASE_URL: postgresql://svc_webview_engine:${WEBVIEW_DB_PASSWORD:-viewpass}@postgres-oltp:5432/wiredeck_oltp?sslmode=disable
@@ -325,14 +325,6 @@ services:
       INTERACTIVE_GRACE_MS: "30000"
       DEVICE_IDLE_TEARDOWN_MS: "300000"
       DEV_DIRECT_DIAL: ${DEV_DIRECT_DIAL:-false}
-    labels:
-      traefik.enable: "true"
-      traefik.docker.network: wiredeck-local-control
-      traefik.http.routers.local-webview.rule: PathPrefix(`/api/v1/webview`)
-      traefik.http.routers.local-webview.entrypoints: web
-      traefik.http.routers.local-webview.priority: "10"
-      traefik.http.routers.local-webview.middlewares: security-headers@file
-      traefik.http.services.local-webview.loadbalancer.server.port: "8080"
     healthcheck:
       test: ["CMD", "/webview-engine", "-healthcheck"]
       interval: 10s
@@ -365,6 +357,7 @@ services:
       dockerfile: services/webvnc-proxy/Dockerfile
     image: wiredeck-local/webvnc-proxy:local
     container_name: wiredeck-local-webvnc-proxy
+    stop_grace_period: 20s
     networks:
       wiredeck-control:
         aliases:
@@ -373,6 +366,7 @@ services:
     environment:
       PUBLIC_ADDR: ":8080"
       INTERNAL_ADDR: ":8081"
+      BIND_SUBNET: ${CONTROL_NET_CIDR:-172.30.248.0/24}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       ENABLE_OPENAPI_DOCS: ${ENABLE_OPENAPI_DOCS:-true}
       DATABASE_URL: postgresql://svc_webvnc_proxy:${WEBVNC_DB_PASSWORD:-vncpass}@postgres-oltp:5432/wiredeck_oltp?sslmode=disable
@@ -386,14 +380,6 @@ services:
       VNC_IDLE_TIMEOUT: 15m
       VNC_MAX_SESSION: 8h
       DEV_DIRECT_DIAL: ${DEV_DIRECT_DIAL:-false}
-    labels:
-      traefik.enable: "true"
-      traefik.docker.network: wiredeck-local-control
-      traefik.http.routers.local-webvnc.rule: PathPrefix(`/api/v1/vnc`)
-      traefik.http.routers.local-webvnc.entrypoints: web
-      traefik.http.routers.local-webvnc.priority: "10"
-      traefik.http.routers.local-webvnc.middlewares: security-headers@file
-      traefik.http.services.local-webvnc.loadbalancer.server.port: "8080"
     healthcheck:
       test: ["CMD", "/webvnc-proxy", "-healthcheck"]
       interval: 10s

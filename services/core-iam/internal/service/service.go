@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
+	"wiredeck/pkg/api"
 	"wiredeck/pkg/auth"
 	wcrypto "wiredeck/pkg/crypto"
 	"wiredeck/pkg/internalclient"
@@ -36,6 +37,7 @@ var (
 	ErrInvalidToken            = errors.New("invalid or expired token")
 	ErrForbidden               = errors.New("forbidden")
 	ErrUserDisabled            = errors.New("account is disabled or not activated")
+	ErrTooManyRequests         = errors.New("too many concurrent authentication requests, please retry")
 )
 
 var slugRe = regexp.MustCompile(`[^a-z0-9]+`)
@@ -53,6 +55,7 @@ type Config struct {
 	PrivacyPolicyURL    string
 	TermsOfServiceURL   string
 	LegalDocsInlineView bool
+	InternalAPIToken    string
 }
 
 type LegalConfig struct {
@@ -301,8 +304,70 @@ func (s *IAMService) invalidateUserCache(ctx context.Context, userID uuid.UUID) 
 	if s.vk == nil {
 		return
 	}
-	_ = s.vk.Del(ctx, valkey.KeyUserSites(userID))
+	_ = s.vk.Del(ctx, valkey.KeyUserSites(userID), valkey.KeyUserState(userID))
 	_ = s.vk.DelByPrefix(ctx, valkey.PrefixAuthzAll())
+}
+
+// ResolveLiveUserState returns the user's current status and platform-admin flag,
+// backed by a short-lived Valkey cache invalidated on every UpdateUser/DeleteUser.
+// Returns (nil, nil) only when s.db is nil (router-level unit tests without DB).
+func (s *IAMService) ResolveLiveUserState(ctx context.Context, userID uuid.UUID) (*valkey.CachedUserState, error) {
+	if s.db == nil {
+		return nil, nil
+	}
+	if s.vk != nil {
+		if cached, ok, err := valkey.GetJSON[valkey.CachedUserState](ctx, s.vk, valkey.KeyUserState(userID)); err == nil && ok {
+			return &cached, nil
+		}
+	}
+	var row struct {
+		Status          string `bun:"status"`
+		IsPlatformAdmin bool   `bun:"is_platform_admin"`
+	}
+	if err := s.db.NewSelect().
+		Table("users").
+		Column("status", "is_platform_admin").
+		Where("id = ?", userID).
+		Scan(ctx, &row); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	state := &valkey.CachedUserState{
+		Status:          row.Status,
+		IsPlatformAdmin: row.IsPlatformAdmin,
+	}
+	if s.vk != nil {
+		_ = s.vk.SetJSON(ctx, valkey.KeyUserState(userID), state, valkey.TTLUserStateCache)
+	}
+	return state, nil
+}
+
+// VerifyPlatformAdminDB performs an uncached primary-key lookup to guarantee that
+// demoted, disabled, or deleted platform admins lose admin privileges immediately.
+func (s *IAMService) VerifyPlatformAdminDB(ctx context.Context, userID uuid.UUID) error {
+	if s.db == nil {
+		return nil
+	}
+	var row struct {
+		Status          string `bun:"status"`
+		IsPlatformAdmin bool   `bun:"is_platform_admin"`
+	}
+	if err := s.db.NewSelect().
+		Table("users").
+		Column("status", "is_platform_admin").
+		Where("id = ?", userID).
+		Scan(ctx, &row); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrForbidden
+		}
+		return err
+	}
+	if row.Status != models.UserStatusActive || !row.IsPlatformAdmin {
+		return ErrForbidden
+	}
+	return nil
 }
 
 // BootstrapAdmin creates the initial platform admin idempotently if zero platform admins exist.
@@ -351,14 +416,24 @@ func (s *IAMService) Login(ctx context.Context, email, plainPassword, userAgent,
 	err := s.db.NewSelect().Model(u).Where("email = ?", strings.ToLower(strings.TrimSpace(email))).Scan(ctx)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
+			if derr := password.DummyVerifyContext(ctx, plainPassword); errors.Is(derr, password.ErrBusy) {
+				return nil, ErrTooManyRequests
+			}
 			return nil, ErrInvalidCredential
 		}
 		return nil, err
 	}
 	if u.Status != models.UserStatusActive || u.PasswordHash == nil {
-		return nil, ErrUserDisabled
+		if derr := password.DummyVerifyContext(ctx, plainPassword); errors.Is(derr, password.ErrBusy) {
+			return nil, ErrTooManyRequests
+		}
+		return nil, ErrInvalidCredential
 	}
-	if !password.Verify(plainPassword, *u.PasswordHash) {
+	ok, verr := password.VerifyContext(ctx, plainPassword, *u.PasswordHash)
+	if errors.Is(verr, password.ErrBusy) {
+		return nil, ErrTooManyRequests
+	}
+	if verr != nil || !ok {
 		return nil, ErrInvalidCredential
 	}
 	return s.issueSession(ctx, *u, userAgent, ip)
@@ -524,16 +599,22 @@ func (s *IAMService) AcceptInvite(ctx context.Context, rawToken, newPassword str
 	if s.RequiresLegalAcceptance() && !acceptedLegal {
 		return ErrLegalAcceptanceRequired
 	}
-	hash, err := password.Hash(newPassword)
-	if err != nil {
-		return err
+	if len(newPassword) < 8 {
+		return api.NewValidationError("password must be at least 8 characters")
 	}
 	ut := new(models.UserToken)
-	err = s.db.NewSelect().Model(ut).
+	err := s.db.NewSelect().Model(ut).
 		Where("token_hash = ? AND type = ? AND used_at IS NULL", wcrypto.HashToken(strings.TrimSpace(rawToken)), models.TokenTypeInvite).
 		Scan(ctx)
 	if err != nil || time.Now().UTC().After(ut.ExpiresAt) {
 		return ErrInvalidToken
+	}
+	hash, err := password.HashContext(ctx, newPassword)
+	if err != nil {
+		if errors.Is(err, password.ErrBusy) {
+			return ErrTooManyRequests
+		}
+		return err
 	}
 
 	now := time.Now().UTC()
@@ -570,11 +651,18 @@ func (s *IAMService) ChangePassword(ctx context.Context, userID uuid.UUID, curre
 	if u.Status != models.UserStatusActive || u.PasswordHash == nil {
 		return ErrUserDisabled
 	}
-	if !password.Verify(currentPassword, *u.PasswordHash) {
+	ok, verr := password.VerifyContext(ctx, currentPassword, *u.PasswordHash)
+	if errors.Is(verr, password.ErrBusy) {
+		return ErrTooManyRequests
+	}
+	if verr != nil || !ok {
 		return ErrInvalidCredential
 	}
-	newHash, err := password.Hash(newPassword)
+	newHash, err := password.HashContext(ctx, newPassword)
 	if err != nil {
+		if errors.Is(err, password.ErrBusy) {
+			return ErrTooManyRequests
+		}
 		return err
 	}
 	now := time.Now().UTC()
@@ -623,16 +711,22 @@ func (s *IAMService) RequestPasswordReset(ctx context.Context, email string) {
 }
 
 func (s *IAMService) ResetPassword(ctx context.Context, rawToken, newPassword string) error {
-	newHash, err := password.Hash(newPassword)
-	if err != nil {
-		return err
+	if len(newPassword) < 8 {
+		return api.NewValidationError("password must be at least 8 characters")
 	}
 	ut := new(models.UserToken)
-	err = s.db.NewSelect().Model(ut).
+	err := s.db.NewSelect().Model(ut).
 		Where("token_hash = ? AND type = ? AND used_at IS NULL", wcrypto.HashToken(rawToken), models.TokenTypePasswordReset).
 		Scan(ctx)
 	if err != nil || time.Now().UTC().After(ut.ExpiresAt) {
 		return ErrInvalidToken
+	}
+	newHash, err := password.HashContext(ctx, newPassword)
+	if err != nil {
+		if errors.Is(err, password.ErrBusy) {
+			return ErrTooManyRequests
+		}
+		return err
 	}
 
 	now := time.Now().UTC()
@@ -832,6 +926,35 @@ func (s *IAMService) PurgeExpiredInvitesAt(ctx context.Context, now time.Time) (
 	return len(purged), nil
 }
 
+// PurgeExpiredTokens prunes expired refresh tokens, refresh tokens revoked more than 7 days ago
+// (retaining recent revocations for reuse-family detection), and expired/used user tokens older than 7 days.
+func (s *IAMService) PurgeExpiredTokens(ctx context.Context) (int64, int64, error) {
+	if s.db == nil {
+		return 0, 0, nil
+	}
+	now := time.Now().UTC()
+	revokedCutoff := now.Add(-7 * 24 * time.Hour)
+
+	resRT, err := s.db.NewDelete().
+		Model((*models.RefreshToken)(nil)).
+		Where("expires_at < ? OR (revoked_at IS NOT NULL AND revoked_at < ?)", now, revokedCutoff).
+		Exec(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
+	rtDeleted, _ := resRT.RowsAffected()
+
+	resUT, err := s.db.NewDelete().
+		Model((*models.UserToken)(nil)).
+		Where("expires_at < ? OR (used_at IS NOT NULL AND used_at < ?)", revokedCutoff, revokedCutoff).
+		Exec(ctx)
+	if err != nil {
+		return rtDeleted, 0, err
+	}
+	utDeleted, _ := resUT.RowsAffected()
+	return rtDeleted, utDeleted, nil
+}
+
 // DeleteOwnAccount permanently deletes the authenticated non-admin user's profile.
 // Platform Administrators cannot self-delete. Deleting a Site Operator removes only their
 // user record and memberships; sites remain intact for other Site Operators and Platform Admins.
@@ -846,7 +969,11 @@ func (s *IAMService) DeleteOwnAccount(ctx context.Context, userID uuid.UUID, cur
 	if u.Status != models.UserStatusActive || u.PasswordHash == nil {
 		return ErrUserDisabled
 	}
-	if !password.Verify(currentPassword, *u.PasswordHash) {
+	ok, verr := password.VerifyContext(ctx, currentPassword, *u.PasswordHash)
+	if errors.Is(verr, password.ErrBusy) {
+		return ErrTooManyRequests
+	}
+	if verr != nil || !ok {
 		return ErrInvalidCurrentPassword
 	}
 	res, err := s.db.NewDelete().Model((*models.User)(nil)).
@@ -859,6 +986,7 @@ func (s *IAMService) DeleteOwnAccount(ctx context.Context, userID uuid.UUID, cur
 		return ErrNotFound
 	}
 	s.invalidateUserCache(ctx, userID)
+	s.notifyWebviewUserRevoked(ctx, userID)
 	slog.Info("user_self_deleted", "user_id", u.ID, "email", u.Email)
 	return nil
 }
@@ -868,7 +996,14 @@ func (s *IAMService) UpdateUser(ctx context.Context, userID uuid.UUID, status *s
 	if err != nil {
 		return nil, err
 	}
-	if status != nil {
+	wasAdmin := u.IsPlatformAdmin
+	if status != nil && *status != u.Status {
+		if u.Status == models.UserStatusInvited {
+			return nil, fmt.Errorf("%w: invited user status cannot be changed until the invitation is accepted", ErrConflict)
+		}
+		if *status == models.UserStatusActive && u.PasswordHash == nil {
+			return nil, fmt.Errorf("%w: user cannot be activated without a password", ErrConflict)
+		}
 		u.Status = *status
 	}
 	if isPlatformAdmin != nil {
@@ -878,13 +1013,16 @@ func (s *IAMService) UpdateUser(ctx context.Context, userID uuid.UUID, status *s
 	if _, err := s.db.NewUpdate().Model(u).Column("status", "is_platform_admin", "updated_at").WherePK().Exec(ctx); err != nil {
 		return nil, err
 	}
-	if u.Status == models.UserStatusDisabled {
+	if u.Status == models.UserStatusDisabled || (wasAdmin && !u.IsPlatformAdmin) {
 		_, _ = s.db.NewUpdate().Model((*models.RefreshToken)(nil)).
 			Set("revoked_at = ?", time.Now().UTC()).
 			Where("user_id = ? AND revoked_at IS NULL", u.ID).
 			Exec(ctx)
 	}
 	s.invalidateUserCache(ctx, u.ID)
+	if u.Status == models.UserStatusDisabled {
+		s.notifyWebviewUserRevoked(ctx, u.ID)
+	}
 	return u, nil
 }
 
@@ -897,6 +1035,7 @@ func (s *IAMService) DeleteUser(ctx context.Context, userID uuid.UUID) error {
 		return ErrNotFound
 	}
 	s.invalidateUserCache(ctx, userID)
+	s.notifyWebviewUserRevoked(ctx, userID)
 	return nil
 }
 
@@ -988,6 +1127,12 @@ func (s *IAMService) CheckSiteRole(ctx context.Context, siteID, userID uuid.UUID
 type CreateSiteInput struct {
 	Name               string
 	Slug               string
+	VPNMode            string // EXTERNAL (default) | MANAGED
+	VPNNodeID          *uuid.UUID
+	TunnelNodeID       *uuid.UUID
+	VPNSubnetCIDR      string
+	VPNListenPort      int
+	VPNMTU             int
 	WireguardConf      string
 	OverrideAllowedIPs []string
 	VncEnabled         bool
@@ -996,13 +1141,16 @@ type CreateSiteInput struct {
 }
 
 func (s *IAMService) CreateSite(ctx context.Context, in CreateSiteInput) (*models.Site, []string, error) {
+	if strings.EqualFold(strings.TrimSpace(in.VPNMode), models.VPNModeManaged) {
+		return s.createManagedSite(ctx, in)
+	}
 	parsed, err := wireguard.ParseAndNormalize(ctx, in.WireguardConf, wireguard.Options{
 		ReservedCIDRs:      s.cfg.ReservedCIDRs,
 		OverrideAllowedIPs: in.OverrideAllowedIPs,
 		SkipDNSCheck:       s.cfg.SkipDNSCheck,
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, api.WrapValidationError(err)
 	}
 	enc, err := s.wgCipher.Encrypt([]byte(parsed.NormalizedConf))
 	if err != nil {
@@ -1014,23 +1162,45 @@ func (s *IAMService) CreateSite(ctx context.Context, in CreateSiteInput) (*model
 		slug = sanitizeSlug(in.Name)
 	}
 
-	site := &models.Site{
-		ID:                     uuid.New(),
-		Name:                   strings.TrimSpace(in.Name),
-		Slug:                   slug,
-		WireguardConfEncrypted: enc,
-		WireguardMeta:          parsed.Meta,
-		VncEnabled:             in.VncEnabled,
-		WebviewEnabled:         in.WebviewEnabled,
-		IsActive:               in.Activate,
-		Status:                 "UNKNOWN",
-		HandshakeState:         "UNSPECIFIED",
-	}
-
-	if _, err := s.db.NewInsert().Model(site).Exec(ctx); err != nil {
-		if strings.Contains(err.Error(), "duplicate key") {
-			return nil, nil, ErrConflict
+	var site *models.Site
+	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		tunnelNode, grpcPort, err := s.resolveTunnelNodeAndPortTx(ctx, tx, in.TunnelNodeID)
+		if err != nil {
+			return err
 		}
+		var tunnelNodeID *uuid.UUID
+		var grpcPortPtr *int
+		if tunnelNode != nil {
+			idCopy := tunnelNode.ID
+			tunnelNodeID = &idCopy
+			pCopy := grpcPort
+			grpcPortPtr = &pCopy
+		}
+
+		site = &models.Site{
+			ID:                     uuid.New(),
+			Name:                   strings.TrimSpace(in.Name),
+			Slug:                   slug,
+			VPNMode:                models.VPNModeExternal,
+			TunnelNodeID:           tunnelNodeID,
+			TunnelGRPCPort:         grpcPortPtr,
+			WireguardConfEncrypted: enc,
+			WireguardMeta:          parsed.Meta,
+			VncEnabled:             in.VncEnabled,
+			WebviewEnabled:         in.WebviewEnabled,
+			IsActive:               in.Activate,
+			Status:                 "UNKNOWN",
+			HandshakeState:         "UNSPECIFIED",
+		}
+		if _, err := tx.NewInsert().Model(site).Exec(ctx); err != nil {
+			if strings.Contains(err.Error(), "duplicate key") {
+				return ErrConflict
+			}
+			return err
+		}
+		return nil
+	})
+	if err != nil {
 		return nil, nil, err
 	}
 
@@ -1080,13 +1250,16 @@ func (s *IAMService) UpdateSiteConf(ctx context.Context, siteID uuid.UUID, rawCo
 		}
 		return nil, nil, err
 	}
+	if site.VPNMode == models.VPNModeManaged {
+		return nil, nil, api.NewValidationError("managed VPN sites auto-generate their WireRelay config; use peer key rotation instead")
+	}
 	parsed, err := wireguard.ParseAndNormalize(ctx, rawConf, wireguard.Options{
 		ReservedCIDRs:      s.cfg.ReservedCIDRs,
 		OverrideAllowedIPs: overrideAllowedIPs,
 		SkipDNSCheck:       s.cfg.SkipDNSCheck,
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, api.WrapValidationError(err)
 	}
 	enc, err := s.wgCipher.Encrypt([]byte(parsed.NormalizedConf))
 	if err != nil {
@@ -1136,6 +1309,13 @@ func (s *IAMService) SetSiteActive(ctx context.Context, siteID uuid.UUID, active
 }
 
 func (s *IAMService) DeleteSite(ctx context.Context, siteID uuid.UUID) error {
+	// Resolve site's tunnel orchestrator client & remove managed VPN server BEFORE deleting the site row
+	site := new(models.Site)
+	_ = s.db.NewSelect().Model(site).Where("id = ?", siteID).Scan(ctx)
+	tunnelClient := s.tunnelClientForSite(ctx, site)
+
+	s.deleteManagedVPNOnSiteDelete(ctx, siteID)
+
 	res, err := s.db.NewDelete().Model((*models.Site)(nil)).Where("id = ?", siteID).Exec(ctx)
 	if err != nil {
 		return err
@@ -1153,8 +1333,8 @@ func (s *IAMService) DeleteSite(ctx context.Context, siteID uuid.UUID) error {
 		)
 	}
 	// Cascade runner removal & downstream site data cleanup (best-effort)
-	if s.orchestrator != nil && s.orchestrator.BaseURL != "" {
-		if _, err := s.orchestrator.DoJSON(ctx, http.MethodDelete, "/runners/"+siteID.String(), nil, nil); err != nil {
+	if tunnelClient != nil && tunnelClient.BaseURL != "" {
+		if _, err := tunnelClient.DoJSON(ctx, http.MethodDelete, "/runners/"+siteID.String(), nil, nil); err != nil {
 			slog.Warn("orchestrator_delete_runner_failed", "site_id", siteID, "error", err)
 		}
 	}
@@ -1203,6 +1383,7 @@ func (s *IAMService) RemoveSiteMember(ctx context.Context, siteID, userID uuid.U
 		return ErrNotFound
 	}
 	s.invalidateMembershipCache(ctx, siteID, userID)
+	s.notifyWebviewMemberRemoved(ctx, siteID, userID)
 	return nil
 }
 
@@ -1264,50 +1445,219 @@ func (s *IAMService) OperatorRemoveSiteMember(ctx context.Context, siteID, targe
 	_, err := s.db.NewDelete().Model(sm).WherePK().Exec(ctx)
 	if err == nil {
 		s.invalidateMembershipCache(ctx, siteID, targetUserID)
+		s.notifyWebviewMemberRemoved(ctx, siteID, targetUserID)
 	}
 	return err
+}
+
+func (s *IAMService) notifyWebviewMemberRemoved(ctx context.Context, siteID, userID uuid.UUID) {
+	nctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	path := fmt.Sprintf("/internal/sites/%s/members/%s", siteID.String(), userID.String())
+	for name, client := range map[string]*internalclient.HTTPClient{
+		"webview-engine": s.webview,
+		"webvnc-proxy":   s.webvnc,
+	} {
+		if client == nil || client.BaseURL == "" {
+			continue
+		}
+		if _, err := client.DoJSON(nctx, http.MethodDelete, path, nil, nil); err != nil {
+			slog.Warn("downstream_member_removed_hook_failed", "target", name, "site_id", siteID, "user_id", userID, "error", err)
+		}
+	}
+}
+
+func (s *IAMService) notifyWebviewUserRevoked(ctx context.Context, userID uuid.UUID) {
+	nctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	path := fmt.Sprintf("/internal/users/%s", userID.String())
+	for name, client := range map[string]*internalclient.HTTPClient{
+		"webview-engine": s.webview,
+		"webvnc-proxy":   s.webvnc,
+	} {
+		if client == nil || client.BaseURL == "" {
+			continue
+		}
+		if _, err := client.DoJSON(nctx, http.MethodDelete, path, nil, nil); err != nil {
+			slog.Warn("downstream_user_revoked_hook_failed", "target", name, "user_id", userID, "error", err)
+		}
+	}
 }
 
 // --- Runner Orchestrator Integration & Internal API Helpers ---
 
 func (s *IAMService) syncRunner(ctx context.Context, site *models.Site, normalizedConf string) error {
-	if s.orchestrator == nil || s.orchestrator.BaseURL == "" {
+	client := s.tunnelClientForSite(ctx, site)
+	if client == nil || client.BaseURL == "" {
 		return nil
 	}
 	desired := "STOPPED"
 	if site.IsActive {
 		desired = "RUNNING"
 	}
-	_, err := s.orchestrator.DoJSON(ctx, http.MethodPut, "/runners/"+site.ID.String(), internalclient.EnsureRunnerRequest{
+	grpcPort := 0
+	if site.TunnelGRPCPort != nil {
+		grpcPort = *site.TunnelGRPCPort
+	}
+	_, err := client.DoJSON(ctx, http.MethodPut, "/runners/"+site.ID.String(), internalclient.EnsureRunnerRequest{
 		Conf:            normalizedConf,
 		ConfFingerprint: site.WireguardMeta.ConfFingerprint,
 		DesiredState:    desired,
+		GRPCPort:        grpcPort,
 	}, nil)
 	return err
 }
 
 func (s *IAMService) ListRunners(ctx context.Context) ([]internalclient.RunnerRecord, error) {
-	if s.orchestrator == nil || s.orchestrator.BaseURL == "" {
-		return []internalclient.RunnerRecord{}, nil
+	var sites []models.Site
+	if err := s.db.NewSelect().Model(&sites).Order("created_at ASC").Scan(ctx); err != nil {
+		return nil, err
 	}
-	var out []internalclient.RunnerRecord
-	_, err := s.orchestrator.DoJSON(ctx, http.MethodGet, "/runners", nil, &out)
-	return out, err
+	var nodes []models.VPNNode
+	_ = s.db.NewSelect().Model(&nodes).Scan(ctx)
+	nodeByID := make(map[uuid.UUID]models.VPNNode, len(nodes))
+	for _, n := range nodes {
+		nodeByID[n.ID] = n
+	}
+
+	// Collect live runner records from all tunnel-enabled orchestrator nodes (best-effort)
+	bySite := make(map[uuid.UUID]internalclient.RunnerRecord, len(sites))
+	queriedURLs := make(map[string]struct{})
+	for _, n := range nodes {
+		if !n.EnableTunnels || n.APIURL == "" {
+			continue
+		}
+		queriedURLs[n.APIURL] = struct{}{}
+		var nodeRunners []internalclient.RunnerRecord
+		if _, err := s.vpnNodeClient(&n).DoJSON(ctx, http.MethodGet, "/runners", nil, &nodeRunners); err != nil {
+			slog.Debug("list_runners_node_unreachable", "node", n.Name, "error", err)
+			continue
+		}
+		for _, rec := range nodeRunners {
+			idCopy := n.ID
+			rec.NodeID = &idCopy
+			rec.NodeName = n.Name
+			rec.NodeLabel = n.Label
+			bySite[rec.SiteID] = rec
+		}
+	}
+	if s.orchestrator != nil && s.orchestrator.BaseURL != "" {
+		if _, done := queriedURLs[s.orchestrator.BaseURL]; !done {
+			var fallbackRunners []internalclient.RunnerRecord
+			if _, err := s.orchestrator.DoJSON(ctx, http.MethodGet, "/runners", nil, &fallbackRunners); err == nil {
+				for _, rec := range fallbackRunners {
+					if _, exists := bySite[rec.SiteID]; !exists {
+						bySite[rec.SiteID] = rec
+					}
+				}
+			}
+		}
+	}
+
+	out := make([]internalclient.RunnerRecord, 0, len(sites))
+	for _, site := range sites {
+		if rec, ok := bySite[site.ID]; ok {
+			if rec.NodeID == nil && site.TunnelNodeID != nil {
+				if n, ok := nodeByID[*site.TunnelNodeID]; ok {
+					idCopy := n.ID
+					rec.NodeID = &idCopy
+					rec.NodeName = n.Name
+					rec.NodeLabel = n.Label
+				}
+			}
+			if rec.GRPCPort == 0 && site.TunnelGRPCPort != nil {
+				rec.GRPCPort = *site.TunnelGRPCPort
+			}
+			out = append(out, rec)
+			continue
+		}
+		// Fallback from Main Server site metadata + Valkey telemetry (e.g. if remote orchestrator is temporarily offline)
+		desired := "STOPPED"
+		status := "OFFLINE"
+		if site.IsActive {
+			desired = "RUNNING"
+			status = "UNKNOWN"
+		}
+		rec := internalclient.RunnerRecord{
+			ID:              site.ID,
+			SiteID:          site.ID,
+			ContainerName:   fmt.Sprintf("site-runner-%s", site.ID.String()),
+			ConfFingerprint: site.WireguardMeta.ConfFingerprint,
+			DesiredState:    desired,
+			Status:          status,
+			HandshakeState:  "UNSPECIFIED",
+		}
+		if site.TunnelNodeID != nil {
+			if n, ok := nodeByID[*site.TunnelNodeID]; ok {
+				idCopy := n.ID
+				rec.NodeID = &idCopy
+				rec.NodeName = n.Name
+				rec.NodeLabel = n.Label
+			}
+		}
+		if site.TunnelGRPCPort != nil {
+			rec.GRPCPort = *site.TunnelGRPCPort
+		}
+		if s.vk != nil {
+			if rt, ok, err := valkey.GetJSON[valkey.RunnerRuntime](ctx, s.vk, valkey.KeyRunnerRuntime(site.ID)); err == nil && ok {
+				rec.ContainerID = rt.ContainerID
+				rec.ObservedState = rt.ObservedState
+				rec.Configured = rt.Configured
+				if rt.Status != "" {
+					rec.Status = rt.Status
+				}
+				if rt.HandshakeState != "" {
+					rec.HandshakeState = rt.HandshakeState
+				}
+				rec.HandshakeAgeSeconds = rt.HandshakeAgeSeconds
+				rec.LastHandshakeAt = rt.LastHandshakeAt
+				rec.LastCheckedAt = rt.LastCheckedAt
+				rec.LastReconciledAt = rt.LastReconciledAt
+				rec.LastError = rt.LastError
+				rec.Stats = rt.Stats
+			}
+		}
+		out = append(out, rec)
+	}
+	return out, nil
 }
 
 func (s *IAMService) GetRunner(ctx context.Context, siteID uuid.UUID) (*internalclient.RunnerRecord, error) {
-	if s.orchestrator == nil || s.orchestrator.BaseURL == "" {
-		return nil, ErrNotFound
-	}
-	var out internalclient.RunnerRecord
-	code, err := s.orchestrator.DoJSON(ctx, http.MethodGet, "/runners/"+siteID.String(), nil, &out)
-	if err != nil {
-		if code == http.StatusNotFound {
+	site := new(models.Site)
+	if err := s.db.NewSelect().Model(site).Where("id = ?", siteID).Scan(ctx); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, err
 	}
-	return &out, nil
+	var node *models.VPNNode
+	if site.TunnelNodeID != nil {
+		n := new(models.VPNNode)
+		if err := s.db.NewSelect().Model(n).Where("id = ?", *site.TunnelNodeID).Scan(ctx); err == nil {
+			node = n
+		}
+	}
+	client := s.tunnelClientForSite(ctx, site)
+	if client != nil && client.BaseURL != "" {
+		var out internalclient.RunnerRecord
+		code, err := client.DoJSON(ctx, http.MethodGet, "/runners/"+siteID.String(), nil, &out)
+		if err == nil {
+			if node != nil {
+				idCopy := node.ID
+				out.NodeID = &idCopy
+				out.NodeName = node.Name
+				out.NodeLabel = node.Label
+			}
+			if out.GRPCPort == 0 && site.TunnelGRPCPort != nil {
+				out.GRPCPort = *site.TunnelGRPCPort
+			}
+			return &out, nil
+		}
+		if code == http.StatusNotFound {
+			return nil, ErrNotFound
+		}
+	}
+	return nil, ErrNotFound
 }
 
 func (s *IAMService) GetSiteByID(ctx context.Context, siteID uuid.UUID) (*models.Site, error) {
@@ -1493,11 +1843,69 @@ func (s *IAMService) GetSiteRuntimeMetrics(ctx context.Context, siteID uuid.UUID
 }
 
 func (s *IAMService) RestartRunner(ctx context.Context, siteID uuid.UUID) error {
-	if s.orchestrator == nil || s.orchestrator.BaseURL == "" {
-		return errors.New("orchestrator URL not configured")
+	site := new(models.Site)
+	if err := s.db.NewSelect().Model(site).Where("id = ?", siteID).Scan(ctx); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
 	}
-	_, err := s.orchestrator.DoJSON(ctx, http.MethodPost, "/runners/"+siteID.String()+"/restart", nil, nil)
+	client := s.tunnelClientForSite(ctx, site)
+	if client == nil || client.BaseURL == "" {
+		return errors.New("tunnel orchestrator is not configured for this site")
+	}
+	_, err := client.DoJSON(ctx, http.MethodPost, "/runners/"+siteID.String()+"/restart", nil, nil)
 	return err
+}
+
+func (s *IAMService) InternalRunnerAuth(ctx context.Context, siteID uuid.UUID) (*internalclient.RunnerAuthResponse, error) {
+	site := new(models.Site)
+	if err := s.db.NewSelect().Model(site).Where("id = ?", siteID).Scan(ctx); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	client := s.tunnelClientForSite(ctx, site)
+	if client == nil || client.BaseURL == "" {
+		return nil, ErrNotFound
+	}
+	var resp internalclient.RunnerAuthResponse
+	code, err := client.DoJSON(ctx, http.MethodGet, "/runners/"+siteID.String()+"/token", nil, &resp)
+	if err != nil {
+		if code == http.StatusNotFound {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return &resp, nil
+}
+
+func (s *IAMService) InternalDrainSite(ctx context.Context, siteID uuid.UUID) {
+	drainCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	for name, client := range map[string]*internalclient.HTTPClient{
+		"webview-engine": s.webview,
+		"webvnc-proxy":   s.webvnc,
+	} {
+		if client == nil || client.BaseURL == "" {
+			continue
+		}
+		if _, err := client.DoJSON(drainCtx, http.MethodPost, "/internal/sites/"+siteID.String()+"/drain", nil, nil); err != nil {
+			slog.Debug("main_drain_downstream_failed", "target", name, "site_id", siteID, "error", err)
+		}
+	}
+}
+
+func targetLanSubnetsForSite(site *models.Site) []string {
+	if site.VPNMode == models.VPNModeManaged && len(site.WireguardMeta.LanSubnets) == 1 {
+		if pfx, err := netip.ParsePrefix(strings.TrimSpace(site.WireguardMeta.LanSubnets[0])); err == nil && pfx.Addr().Is4() && pfx.Bits() == 16 {
+			if restricted, err := wireguard.TargetDeviceSubnets(pfx); err == nil {
+				return restricted
+			}
+		}
+	}
+	return site.WireguardMeta.LanSubnets
 }
 
 func (s *IAMService) InternalAuthz(ctx context.Context, siteID, userID uuid.UUID) (*internalclient.SiteAuthzResponse, error) {
@@ -1535,7 +1943,7 @@ func (s *IAMService) InternalAuthz(ctx context.Context, siteID, userID uuid.UUID
 		Status:          site.Status,
 		VncEnabled:      site.VncEnabled,
 		WebviewEnabled:  site.WebviewEnabled,
-		LanSubnets:      site.WireguardMeta.LanSubnets,
+		LanSubnets:      targetLanSubnetsForSite(site),
 	}, nil
 }
 
@@ -1552,6 +1960,7 @@ func (s *IAMService) InternalRuntimeStates(ctx context.Context) ([]internalclien
 
 	out := make([]internalclient.SiteRuntimeState, len(sites))
 	for i, site := range sites {
+		sCopy := site
 		out[i] = internalclient.SiteRuntimeState{
 			SiteID:         site.ID,
 			Name:           site.Name,
@@ -1559,7 +1968,7 @@ func (s *IAMService) InternalRuntimeStates(ctx context.Context) ([]internalclien
 			Status:         site.Status,
 			VncEnabled:     site.VncEnabled,
 			WebviewEnabled: site.WebviewEnabled,
-			LanSubnets:     site.WireguardMeta.LanSubnets,
+			LanSubnets:     targetLanSubnetsForSite(&sCopy),
 		}
 	}
 	return out, nil
@@ -1569,7 +1978,7 @@ func (s *IAMService) InternalRuntimeStates(ctx context.Context) ([]internalclien
 func (s *IAMService) InternalUserWebviewSites(ctx context.Context, userID uuid.UUID) (*internalclient.UserSitesResponse, error) {
 	u, err := s.GetUser(ctx, userID)
 	if err != nil || u.Status != models.UserStatusActive {
-		return &internalclient.UserSitesResponse{SiteIDs: []uuid.UUID{}}, nil
+		return &internalclient.UserSitesResponse{Active: false, SiteIDs: []uuid.UUID{}}, nil
 	}
 	var ids []uuid.UUID
 	if u.IsPlatformAdmin {
@@ -1594,6 +2003,7 @@ func (s *IAMService) InternalUserWebviewSites(ctx context.Context, userID uuid.U
 		ids = []uuid.UUID{}
 	}
 	return &internalclient.UserSitesResponse{
+		Active:          true,
 		IsPlatformAdmin: u.IsPlatformAdmin,
 		SiteIDs:         ids,
 	}, nil
@@ -1610,10 +2020,51 @@ func (s *IAMService) InternalDesiredRunners(ctx context.Context) ([]internalclie
 		if site.IsActive {
 			desired = "RUNNING"
 		}
+		grpcPort := 0
+		if site.TunnelGRPCPort != nil {
+			grpcPort = *site.TunnelGRPCPort
+		}
 		out[i] = internalclient.DesiredRunnerSpec{
 			SiteID:          site.ID,
 			DesiredState:    desired,
 			ConfFingerprint: site.WireguardMeta.ConfFingerprint,
+			GRPCPort:        grpcPort,
+		}
+	}
+	return out, nil
+}
+
+func (s *IAMService) InternalDesiredRunnersForNode(ctx context.Context, nodeName string) ([]internalclient.DesiredRunnerSpec, error) {
+	node := new(models.VPNNode)
+	if err := s.db.NewSelect().Model(node).Where("name = ?", strings.TrimSpace(nodeName)).Scan(ctx); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	if !node.EnableTunnels {
+		return []internalclient.DesiredRunnerSpec{}, nil
+	}
+
+	var sites []models.Site
+	if err := s.db.NewSelect().Model(&sites).Where("tunnel_node_id = ?", node.ID).Scan(ctx); err != nil {
+		return nil, err
+	}
+	out := make([]internalclient.DesiredRunnerSpec, len(sites))
+	for i, site := range sites {
+		desired := "STOPPED"
+		if site.IsActive {
+			desired = "RUNNING"
+		}
+		grpcPort := 0
+		if site.TunnelGRPCPort != nil {
+			grpcPort = *site.TunnelGRPCPort
+		}
+		out[i] = internalclient.DesiredRunnerSpec{
+			SiteID:          site.ID,
+			DesiredState:    desired,
+			ConfFingerprint: site.WireguardMeta.ConfFingerprint,
+			GRPCPort:        grpcPort,
 		}
 	}
 	return out, nil
@@ -1631,10 +2082,15 @@ func (s *IAMService) InternalRunnerConf(ctx context.Context, siteID uuid.UUID) (
 	if err != nil {
 		return nil, err
 	}
+	grpcPort := 0
+	if site.TunnelGRPCPort != nil {
+		grpcPort = *site.TunnelGRPCPort
+	}
 	return &internalclient.RunnerConfResponse{
 		SiteID:          site.ID,
 		Conf:            string(plain),
 		ConfFingerprint: site.WireguardMeta.ConfFingerprint,
+		GRPCPort:        grpcPort,
 	}, nil
 }
 

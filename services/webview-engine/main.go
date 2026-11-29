@@ -9,11 +9,13 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/google/uuid"
 
+	"wiredeck/pkg/api"
 	"wiredeck/pkg/auth"
 	"wiredeck/pkg/db"
 	"wiredeck/pkg/internalclient"
@@ -36,8 +38,13 @@ func main() {
 	flag.Parse()
 
 	internalAddr := getEnv("INTERNAL_ADDR", ":8081")
+	bindSubnet := strings.TrimSpace(os.Getenv("BIND_SUBNET"))
 	if *healthcheck {
-		os.Exit(telemetry.RunHealthcheck("http://127.0.0.1" + normalizePort(internalAddr) + "/readyz"))
+		host := "127.0.0.1"
+		if ip, err := api.ResolveSubnetIP(bindSubnet); err == nil && ip != "" {
+			host = ip
+		}
+		os.Exit(telemetry.RunHealthcheck("http://" + host + normalizePort(internalAddr) + "/readyz"))
 	}
 
 	telemetry.SetupLogger("webview-engine", getEnv("LOG_LEVEL", "INFO"))
@@ -61,11 +68,13 @@ func main() {
 	if vkAddr := strings.TrimSpace(os.Getenv("VALKEY_ADDR")); vkAddr != "" {
 		vkClient, err = valkey.Connect(ctx, vkAddr, os.Getenv("VALKEY_PASSWORD"))
 		if err != nil {
-			slog.Error("valkey_connect_failed", "addr", vkAddr, "error", err)
-			os.Exit(1)
+			// Valkey is an optimization/ephemeral layer; continue degraded using OLTP + in-memory fallbacks.
+			slog.Error("valkey_connect_failed_continuing_degraded", "addr", vkAddr, "error", err)
+			vkClient = nil
+		} else {
+			defer vkClient.Close()
+			slog.Info("valkey_connected", "addr", vkAddr)
 		}
-		defer vkClient.Close()
-		slog.Info("valkey_connected", "addr", vkAddr)
 	}
 
 	internalToken := mustEnv("INTERNAL_API_TOKEN")
@@ -148,21 +157,49 @@ func main() {
 		alarmEng.EvaluateSample(ctx, mapping, sample.Quality, sample.Value, sample.Timestamp)
 	})
 
-	// Optional TimescaleDB history store + batched COPY ingester
+	// Optional TimescaleDB history store + batched COPY ingester.
+	// TSDB is NOT a hard boot dependency: if unreachable at startup, webview-engine still serves
+	// live telemetry and alarms while retrying TSDB connection in the background.
+	var tsdbMu sync.RWMutex
 	var tsdbStore history.Store
 	var histIngester *history.Ingester
 	if tsdbURL := strings.TrimSpace(os.Getenv("TSDB_DATABASE_URL")); tsdbURL != "" {
-		st, err := history.NewTimescaleStore(ctx, tsdbURL)
-		if err != nil {
-			slog.Error("tsdb_connect_failed", "error", err)
-			os.Exit(1)
-		}
-		tsdbStore = st
-		svc.SetHistoryStore(tsdbStore)
-
 		flushMs := time.Duration(parseIntEnv("HISTORY_FLUSH_MS", 1000)) * time.Millisecond
 		flushRows := parseIntEnv("HISTORY_FLUSH_ROWS", 500)
-		histIngester = history.NewIngester(tsdbStore, flushMs, flushRows)
+		maxBufferRows := parseIntEnv("HISTORY_MAX_BUFFER_ROWS", flushRows*20)
+		histIngester = history.NewIngesterWithCap(nil, flushMs, flushRows, maxBufferRows)
+
+		if st, err := history.NewTimescaleStore(ctx, tsdbURL); err != nil {
+			slog.Error("tsdb_connect_failed_retrying_in_background", "error", err)
+			go func() {
+				retryTick := time.NewTicker(15 * time.Second)
+				defer retryTick.Stop()
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case <-retryTick.C:
+						st, err := history.NewTimescaleStore(ctx, tsdbURL)
+						if err != nil {
+							slog.Warn("tsdb_reconnect_failed", "error", err)
+							continue
+						}
+						tsdbMu.Lock()
+						tsdbStore = st
+						tsdbMu.Unlock()
+						svc.SetHistoryStore(st)
+						histIngester.SetStore(st)
+						slog.Info("tsdb_reconnected_history_enabled")
+						return
+					}
+				}
+			}()
+		} else {
+			tsdbStore = st
+			svc.SetHistoryStore(st)
+			histIngester.SetStore(st)
+			slog.Info("tsdb_history_enabled", "flush_ms", flushMs.Milliseconds(), "flush_rows", flushRows, "max_buffer_rows", maxBufferRows)
+		}
 
 		scheduler.AddSampleHook(func(sample engine.ValueSample, _ models.RegisterMapping, he *models.HistoryEntry) {
 			if he == nil || !he.IsActive || sample.Quality != engine.QualityGood || sample.Value == nil {
@@ -170,35 +207,44 @@ func main() {
 			}
 			histIngester.Record(sample.SiteID, sample.MappingID, sample.Timestamp, *sample.Value, he.PollIntervalSeconds)
 		})
-
-		go func() {
-			pruneTick := time.NewTicker(time.Hour)
-			defer pruneTick.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-pruneTick.C:
-					svc.PruneExpiredHistory(ctx)
-				}
-			}
-		}()
-		slog.Info("tsdb_history_enabled", "flush_ms", flushMs.Milliseconds(), "flush_rows", flushRows)
 	} else {
 		slog.Warn("tsdb_history_disabled_missing_TSDB_DATABASE_URL")
 	}
 
+	// Hourly maintenance: enforce per-entry history retention and sweep orphaned site data.
+	go func() {
+		maintTick := time.NewTicker(time.Hour)
+		defer maintTick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-maintTick.C:
+				svc.PruneExpiredHistory(ctx)
+				svc.SweepOrphanedSites(ctx)
+			}
+		}
+	}()
+
 	readyCheck := func(rctx context.Context) error {
+		if err := scheduler.CheckAlive(30 * time.Second); err != nil {
+			return err
+		}
 		if err := dbBundle.Pool.Ping(rctx); err != nil {
 			return err
 		}
 		if vkClient != nil {
 			if err := vkClient.Ping(rctx); err != nil {
-				return err
+				slog.Warn("readyz_valkey_degraded", "error", err)
 			}
 		}
-		if tsdbStore != nil {
-			return tsdbStore.Ping(rctx)
+		tsdbMu.RLock()
+		st := tsdbStore
+		tsdbMu.RUnlock()
+		if st != nil {
+			if err := st.Ping(rctx); err != nil {
+				slog.Warn("readyz_tsdb_degraded", "error", err)
+			}
 		}
 		return nil
 	}
@@ -235,17 +281,28 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
+	publicLn, err := api.ListenOnSubnet(publicAddr, bindSubnet)
+	if err != nil {
+		slog.Error("public_listener_bind_failed", "addr", publicAddr, "bind_subnet", bindSubnet, "error", err)
+		os.Exit(1)
+	}
+	internalLn, err := api.ListenOnSubnet(internalAddr, bindSubnet)
+	if err != nil {
+		slog.Error("internal_listener_bind_failed", "addr", internalAddr, "bind_subnet", bindSubnet, "error", err)
+		os.Exit(1)
+	}
+
 	go func() {
-		slog.Info("public_server_listening", "addr", publicAddr)
-		if err := publicSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		slog.Info("public_server_listening", "addr", publicLn.Addr().String(), "bind_subnet", bindSubnet)
+		if err := publicSrv.Serve(publicLn); err != nil && err != http.ErrServerClosed {
 			slog.Error("public_server_error", "error", err)
 			stop()
 		}
 	}()
 
 	go func() {
-		slog.Info("internal_server_listening", "addr", internalAddr)
-		if err := internalSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		slog.Info("internal_server_listening", "addr", internalLn.Addr().String(), "bind_subnet", bindSubnet)
+		if err := internalSrv.Serve(internalLn); err != nil && err != http.ErrServerClosed {
 			slog.Error("internal_server_error", "error", err)
 			stop()
 		}
@@ -253,18 +310,35 @@ func main() {
 
 	<-ctx.Done()
 	slog.Info("shutting_down")
-	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	_ = publicSrv.Shutdown(shutCtx)
-	_ = internalSrv.Shutdown(shutCtx)
-	if alarmEng != nil {
-		alarmEng.Shutdown(shutCtx)
-	}
+
+	// Dedicated bounded context per shutdown phase (paired with stop_grace_period: 30s)
+	// so HTTP teardown cannot starve button pulse resets or the final history COPY flush.
+	httpCtx, httpCancel := context.WithTimeout(context.Background(), 8*time.Second)
+	_ = publicSrv.Shutdown(httpCtx)
+	_ = internalSrv.Shutdown(httpCtx)
+	httpCancel()
+
+	pulseCtx, pulseCancel := context.WithTimeout(context.Background(), 8*time.Second)
+	svc.WaitPulseResets(pulseCtx)
+	pulseCancel()
+
 	if histIngester != nil {
-		histIngester.Shutdown(shutCtx)
+		histCtx, histCancel := context.WithTimeout(context.Background(), 8*time.Second)
+		histIngester.Shutdown(histCtx)
+		histCancel()
 	}
-	if tsdbStore != nil {
-		tsdbStore.Close()
+
+	if alarmEng != nil {
+		alarmCtx, alarmCancel := context.WithTimeout(context.Background(), 4*time.Second)
+		alarmEng.Shutdown(alarmCtx)
+		alarmCancel()
+	}
+
+	tsdbMu.RLock()
+	st := tsdbStore
+	tsdbMu.RUnlock()
+	if st != nil {
+		st.Close()
 	}
 	slog.Info("stopped_cleanly")
 }

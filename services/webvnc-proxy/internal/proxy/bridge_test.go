@@ -1,0 +1,222 @@
+package proxy
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/google/uuid"
+
+	"wiredeck/services/webvnc-proxy/internal/models"
+)
+
+func TestHandleStream_SilentTargetCancelledByDrain(t *testing.T) {
+	// Silent TCP listener that accepts and never sends an RFB banner
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err == nil {
+			accepted <- c
+		}
+	}()
+
+	host, portStr, _ := net.SplitHostPort(ln.Addr().String())
+	var port int
+	for _, ch := range portStr {
+		port = port*10 + int(ch-'0')
+	}
+
+	svc := NewService(nil, nil, nil, Config{
+		IdleTimeout:   time.Minute,
+		MaxSession:    5 * time.Minute,
+		DevDirectDial: true,
+	})
+
+	siteID := uuid.New()
+	done := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+		if err != nil {
+			return
+		}
+		defer close(done)
+		svc.HandleStream(r.Context(), ws, &PreparedSession{
+			Ticket:    Ticket{SiteID: siteID, TargetID: uuid.New(), UserID: uuid.New()},
+			Target:    &models.VncTarget{ID: uuid.New(), SiteID: siteID, Name: "Silent", Host: host, Port: port},
+			PlainPass: "secret",
+		})
+	}))
+	defer srv.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
+	cliWS, _, err := websocket.Dial(context.Background(), wsURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cliWS.CloseNow()
+
+	// Wait until target TCP connection is established and HandleStream is blocked inside RFB handshake
+	select {
+	case c := <-accepted:
+		defer c.Close()
+	case <-time.After(2 * time.Second):
+		t.Fatal("target did not receive connection")
+	}
+
+	// DrainSite must see the in-flight handshake session and abort it immediately
+	drainCtx, drainCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer drainCancel()
+	svc.DrainSite(drainCtx, siteID, "site_drained")
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("HandleStream did not return after DrainSite")
+	}
+}
+
+func TestHandleStream_IdleTimeoutIgnoresTargetScreenTraffic(t *testing.T) {
+	// Target continuously writes framebuffer bytes while browser sends nothing.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		tick := time.NewTicker(15 * time.Millisecond)
+		defer tick.Stop()
+		for range tick.C {
+			if _, err := c.Write([]byte("framebuffer-update")); err != nil {
+				return
+			}
+		}
+	}()
+
+	host, portStr, _ := net.SplitHostPort(ln.Addr().String())
+	var port int
+	for _, ch := range portStr {
+		port = port*10 + int(ch-'0')
+	}
+
+	svc := NewService(nil, nil, nil, Config{
+		IdleTimeout:   120 * time.Millisecond,
+		MaxSession:    5 * time.Second,
+		DevDirectDial: true,
+	})
+
+	siteID := uuid.New()
+	done := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+		if err != nil {
+			return
+		}
+		defer close(done)
+		svc.HandleStream(r.Context(), ws, &PreparedSession{
+			Ticket: Ticket{SiteID: siteID, TargetID: uuid.New(), UserID: uuid.New()},
+			Target: &models.VncTarget{ID: uuid.New(), SiteID: siteID, Name: "LiveHMI", Host: host, Port: port},
+		})
+	}))
+	defer srv.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
+	cliWS, _, err := websocket.Dial(context.Background(), wsURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cliWS.CloseNow()
+
+	// Drain incoming frames on client so target->browser writes don't block, but send ZERO browser input frames.
+	go func() {
+		for {
+			if _, _, err := cliWS.Read(context.Background()); err != nil {
+				return
+			}
+		}
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("idle timeout did not fire despite zero browser input")
+	}
+}
+
+func TestSessionLimitsAndScopedDrains(t *testing.T) {
+	svc := NewService(nil, nil, nil, Config{
+		MaxSessionsPerUserPerSite: 2,
+		MaxSessionsPerSite:        3,
+	})
+	siteID := uuid.New()
+	userA := uuid.New()
+	userB := uuid.New()
+	target1 := uuid.New()
+	target2 := uuid.New()
+
+	mkSess := func(u, tgt uuid.UUID) (*activeSession, *string) {
+		var reason string
+		done := make(chan struct{})
+		return &activeSession{
+			siteID:   siteID,
+			targetID: tgt,
+			userID:   u,
+			cancel: func(r string) {
+				reason = r
+				select {
+				case <-done:
+				default:
+					close(done)
+				}
+			},
+			done: done,
+		}, &reason
+	}
+
+	s1, r1 := mkSess(userA, target1)
+	s2, r2 := mkSess(userA, target2)
+	s3, _ := mkSess(userA, target2)
+	s4, r4 := mkSess(userB, target1)
+	s5, _ := mkSess(userB, target2)
+
+	if !svc.registerSession(siteID, uuid.New(), s1) {
+		t.Fatal("session 1 should register")
+	}
+	if !svc.registerSession(siteID, uuid.New(), s2) {
+		t.Fatal("session 2 should register")
+	}
+	if svc.registerSession(siteID, uuid.New(), s3) {
+		t.Fatal("session 3 for userA should hit per-user-per-site cap (2)")
+	}
+	if !svc.registerSession(siteID, uuid.New(), s4) {
+		t.Fatal("session 4 for userB should register (site total 3)")
+	}
+	if svc.registerSession(siteID, uuid.New(), s5) {
+		t.Fatal("session 5 should hit per-site cap (3)")
+	}
+
+	// DrainTarget only cancels sessions on target1 (s1, s4)
+	svc.DrainTarget(context.Background(), siteID, target1, "target_deleted")
+	if *r1 != "target_deleted" || *r4 != "target_deleted" || *r2 != "" {
+		t.Fatalf("unexpected DrainTarget reasons: r1=%q r2=%q r4=%q", *r1, *r2, *r4)
+	}
+
+	// DrainAll cancels remaining session s2
+	svc.DrainAll(context.Background(), "proxy_shutdown")
+	if *r2 != "proxy_shutdown" {
+		t.Fatalf("expected proxy_shutdown on s2, got %q", *r2)
+	}
+}

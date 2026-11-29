@@ -101,6 +101,7 @@ func main() {
 			PrivacyPolicyURL:    os.Getenv("PRIVACY_POLICY_URL"),
 			TermsOfServiceURL:   os.Getenv("TERMS_OF_SERVICE_URL"),
 			LegalDocsInlineView: isTruthy(os.Getenv("LEGAL_DOCS_INLINE_VIEW")),
+			InternalAPIToken:    internalToken,
 		},
 		signer,
 		wgCipher,
@@ -125,6 +126,11 @@ func main() {
 				slog.Warn("expired_invite_purge_failed", "error", err)
 			} else if n > 0 {
 				slog.Info("expired_invite_purge_completed", "purged", n)
+			}
+			if rtN, utN, err := iamSvc.PurgeExpiredTokens(pctx); err != nil {
+				slog.Warn("expired_token_purge_failed", "error", err)
+			} else if rtN > 0 || utN > 0 {
+				slog.Info("expired_token_purge_completed", "refresh_tokens", rtN, "user_tokens", utN)
 			}
 		}
 		runPurge()

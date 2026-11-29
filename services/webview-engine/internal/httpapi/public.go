@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"net/http"
 	"strconv"
@@ -246,7 +247,8 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 				http.Error(w, err.Error(), http.StatusServiceUnavailable)
 				return
 			}
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			slog.Error("history_csv_export_failed", "site_id", siteID, "error", err)
+			http.Error(w, "failed to export history", http.StatusInternalServerError)
 			return
 		}
 
@@ -1035,7 +1037,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 	type ReorderDashboardsInput struct {
 		SiteID uuid.UUID `path:"siteId" format:"uuid"`
 		Body   struct {
-			DashboardIDs []uuid.UUID `json:"dashboardIds" minItems:"1"`
+			DashboardIDs []uuid.UUID `json:"dashboardIds" minItems:"1" maxItems:"500"`
 		}
 	}
 	huma.Register(opGroup, huma.Operation{
@@ -1114,7 +1116,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		SiteID      uuid.UUID `path:"siteId" format:"uuid"`
 		DashboardID uuid.UUID `path:"dashboardId" format:"uuid"`
 		Body        struct {
-			WidgetIDs []uuid.UUID `json:"widgetIds" minItems:"1"`
+			WidgetIDs []uuid.UUID `json:"widgetIds" minItems:"1" maxItems:"500"`
 		}
 	}
 	huma.Register(opGroup, huma.Operation{
@@ -1508,15 +1510,18 @@ func mapError(err error) error {
 	switch {
 	case errors.Is(err, history.ErrHistoryUnavailable):
 		return huma.Error503ServiceUnavailable(err.Error())
+	case errors.Is(err, engine.ErrDeviceCommunication):
+		return huma.Error502BadGateway("failed to communicate with device")
 	case errors.Is(err, engine.ErrNotFound):
 		return huma.Error404NotFound(err.Error())
 	case errors.Is(err, engine.ErrConflict):
 		return huma.Error409Conflict(err.Error())
-	case errors.Is(err, engine.ErrHostOutOfSubnets), errors.Is(err, engine.ErrReadOnlyMapping):
+	case errors.Is(err, engine.ErrHostOutOfSubnets), errors.Is(err, engine.ErrReadOnlyMapping), errors.Is(err, engine.ErrQuotaExceeded), api.IsValidationError(err):
 		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, engine.ErrWriteForbidden), errors.Is(err, engine.ErrForbidden):
 		return huma.Error403Forbidden(err.Error())
 	default:
-		return huma.Error400BadRequest(err.Error())
+		slog.Error("webview_unclassified_error", "error", err)
+		return huma.Error500InternalServerError("internal server error")
 	}
 }

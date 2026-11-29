@@ -3,6 +3,7 @@ import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowLeft,
+  KeyRound,
   LogOut,
   Menu,
   Monitor,
@@ -79,16 +80,6 @@ async function handleLogout() {
 
       <nav class="flex-1 overflow-y-auto p-2.5 space-y-1">
         <RouterLink
-          :to="`/sites/${siteId}/manage/tunnel`"
-          title="Tunnel Details"
-          class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
-          :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
-          active-class="bg-amber-500/15 text-amber-200 font-medium"
-        >
-          <ShieldCheck class="h-4 w-4 shrink-0" />
-          <span v-if="!desktopCollapsed" class="truncate">Tunnel Details</span>
-        </RouterLink>
-        <RouterLink
           :to="`/sites/${siteId}/manage/members`"
           title="Site Members & Invites"
           class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
@@ -120,6 +111,33 @@ async function handleLogout() {
           <Sliders class="h-4 w-4 shrink-0" />
           <span v-if="!desktopCollapsed" class="truncate">WebView & History</span>
         </RouterLink>
+
+        <div class="mt-3 border-t border-slate-800/80 pt-3 space-y-1">
+          <p v-if="!desktopCollapsed" class="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            Connectivity
+          </p>
+          <RouterLink
+            v-if="site?.vpnMode === 'MANAGED'"
+            :to="`/sites/${siteId}/manage/vpn`"
+            title="VPN Endpoints"
+            class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
+            :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
+            active-class="bg-amber-500/15 text-amber-200 font-medium"
+          >
+            <KeyRound class="h-4 w-4 shrink-0" />
+            <span v-if="!desktopCollapsed" class="truncate">VPN Endpoints</span>
+          </RouterLink>
+          <RouterLink
+            :to="`/sites/${siteId}/manage/tunnel`"
+            title="Tunnel Details"
+            class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
+            :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
+            active-class="bg-amber-500/15 text-amber-200 font-medium"
+          >
+            <ShieldCheck class="h-4 w-4 shrink-0" />
+            <span v-if="!desktopCollapsed" class="truncate">Tunnel Details</span>
+          </RouterLink>
+        </div>
       </nav>
 
       <div class="border-t border-slate-800 p-2.5 space-y-2">
@@ -192,14 +210,6 @@ async function handleLogout() {
 
           <nav class="flex-1 overflow-y-auto p-3 space-y-1">
             <RouterLink
-              :to="`/sites/${siteId}/manage/tunnel`"
-              class="flex min-h-[42px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
-              active-class="bg-amber-500/15 text-amber-200 font-medium"
-            >
-              <ShieldCheck class="h-4 w-4" />
-              Tunnel Details
-            </RouterLink>
-            <RouterLink
               :to="`/sites/${siteId}/manage/members`"
               class="flex min-h-[42px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
               active-class="bg-amber-500/15 text-amber-200 font-medium"
@@ -225,6 +235,27 @@ async function handleLogout() {
               <Sliders class="h-4 w-4" />
               WebView & History
             </RouterLink>
+
+            <div class="mt-3 border-t border-slate-800/80 pt-3 space-y-1">
+              <p class="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Connectivity</p>
+              <RouterLink
+                v-if="site?.vpnMode === 'MANAGED'"
+                :to="`/sites/${siteId}/manage/vpn`"
+                class="flex min-h-[42px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
+                active-class="bg-amber-500/15 text-amber-200 font-medium"
+              >
+                <KeyRound class="h-4 w-4" />
+                VPN Endpoints
+              </RouterLink>
+              <RouterLink
+                :to="`/sites/${siteId}/manage/tunnel`"
+                class="flex min-h-[42px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
+                active-class="bg-amber-500/15 text-amber-200 font-medium"
+              >
+                <ShieldCheck class="h-4 w-4" />
+                Tunnel Details
+              </RouterLink>
+            </div>
           </nav>
 
           <div class="border-t border-slate-800 p-3 space-y-2.5">

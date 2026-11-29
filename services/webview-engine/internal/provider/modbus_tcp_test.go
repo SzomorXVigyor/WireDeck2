@@ -147,3 +147,134 @@ func TestModbusTCPProvider_MockPLCReadWriteAndUnitMismatch(t *testing.T) {
 		t.Fatal("expected unit ID mismatch error")
 	}
 }
+
+func TestModbusTCPProvider_Float32OverflowAndWriteBounds(t *testing.T) {
+	attrs := models.ModbusTCPAttributes{
+		SlaveAddress:    1,
+		FunctionCode:    "READ_HOLDING",
+		RegisterAddress: 10,
+		DataType:        "FLOAT32",
+		WordOrder:       "BIG",
+		AccessMode:      "READ_WRITE",
+	}
+	if _, err := encodeRegisters(attrs, 1e39); err == nil {
+		t.Fatal("expected error for FLOAT32 overflow 1e39")
+	}
+	if _, err := encodeRegisters(attrs, -1e39); err == nil {
+		t.Fatal("expected error for FLOAT32 overflow -1e39")
+	}
+	if _, err := encodeRegisters(attrs, math.NaN()); err == nil {
+		t.Fatal("expected error for NaN")
+	}
+	if _, err := encodeRegisters(attrs, math.Inf(1)); err == nil {
+		t.Fatal("expected error for +Inf")
+	}
+	if regs, err := encodeRegisters(attrs, 123.5); err != nil || len(regs) != 2 {
+		t.Fatalf("expected valid FLOAT32 encoding, got regs=%v err=%v", regs, err)
+	}
+
+	p := NewModbusTCPProvider(nil, true, time.Minute)
+	norm, _, err := p.ValidateAttributes(map[string]any{
+		"slaveAddress": 1, "functionCode": "READ_HOLDING", "registerAddress": 10,
+		"dataType": "FLOAT32", "accessMode": "READ_WRITE", "writeMin": 0.0, "writeMax": 100.0,
+	})
+	if err != nil {
+		t.Fatalf("ValidateAttributes with writeMin/writeMax failed: %v", err)
+	}
+	dev := models.Device{ID: uuid.New(), SiteID: uuid.New(), Host: "127.0.0.1", Port: 1, Protocol: ProtocolModbusTCP}
+	m := models.RegisterMapping{ID: uuid.New(), ProtocolAttributes: norm}
+	if err := p.WriteOne(context.Background(), dev, m, 150.0); err == nil {
+		t.Fatal("expected error when write exceeds writeMax")
+	}
+	if err := p.WriteOne(context.Background(), dev, m, -1.0); err == nil {
+		t.Fatal("expected error when write is below writeMin")
+	}
+}
+
+func TestModbusTCPProvider_GapExceptionFallbackAndNoGapMemory(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	// Mock PLC has valid registers ONLY at addr 10 (=111) and addr 12 (=222); addr 11 is unmapped (returns 0x02).
+	var gapExceptions int
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer conn.Close()
+				for {
+					var hdr [7]byte
+					if _, err := io.ReadFull(conn, hdr[:]); err != nil {
+						return
+					}
+					txID := binary.BigEndian.Uint16(hdr[0:2])
+					length := binary.BigEndian.Uint16(hdr[4:6])
+					unitID := hdr[6]
+					pdu := make([]byte, int(length)-1)
+					if _, err := io.ReadFull(conn, pdu); err != nil {
+						return
+					}
+					if pdu[0] == fcReadHoldingRegisters {
+						start := binary.BigEndian.Uint16(pdu[1:3])
+						qty := binary.BigEndian.Uint16(pdu[3:5])
+						if start <= 11 && start+qty > 11 {
+							gapExceptions++
+							_, _ = conn.Write(buildMBAPFrame(txID, unitID, []byte{fcReadHoldingRegisters | 0x80, 0x02}))
+							continue
+						}
+						if start == 10 && qty == 1 {
+							_, _ = conn.Write(buildMBAPFrame(txID, unitID, []byte{fcReadHoldingRegisters, 2, 0, 111}))
+							continue
+						}
+						if start == 12 && qty == 1 {
+							_, _ = conn.Write(buildMBAPFrame(txID, unitID, []byte{fcReadHoldingRegisters, 2, 0, 222}))
+							continue
+						}
+						_, _ = conn.Write(buildMBAPFrame(txID, unitID, []byte{fcReadHoldingRegisters | 0x80, 0x02}))
+					}
+				}
+			}(c)
+		}
+	}()
+
+	host, portStr, _ := net.SplitHostPort(ln.Addr().String())
+	port, _ := strconv.Atoi(portStr)
+	dev := models.Device{ID: uuid.New(), SiteID: uuid.New(), Name: "StrictPLC", Host: host, Port: port, Protocol: ProtocolModbusTCP}
+	p := NewModbusTCPProvider(nil, true, time.Minute)
+	defer p.Close()
+
+	m1 := models.RegisterMapping{ID: uuid.New(), ProtocolAttributes: map[string]any{
+		"slaveAddress": 1, "functionCode": "READ_HOLDING", "registerAddress": 10, "dataType": "UINT16", "accessMode": "READ",
+	}}
+	m2 := models.RegisterMapping{ID: uuid.New(), ProtocolAttributes: map[string]any{
+		"slaveAddress": 1, "functionCode": "READ_HOLDING", "registerAddress": 12, "dataType": "UINT16", "accessMode": "READ",
+	}}
+
+	// First ReadBatch hits 0x02 across the gap, falls back to single reads, and returns GOOD for both!
+	res1, transportErr := p.ReadBatch(context.Background(), dev, []models.RegisterMapping{m1, m2})
+	if transportErr {
+		t.Fatal("unexpected transportErr on Modbus exception fallback")
+	}
+	if len(res1) != 2 || res1[0].Err != nil || res1[1].Err != nil || *res1[0].Value != 111 || *res1[1].Value != 222 {
+		t.Fatalf("expected fallback GOOD reads 111 & 222, got %+v", res1)
+	}
+	if !p.isNoGapDevice(dev.ID) {
+		t.Fatal("expected device to be remembered in noGapDevices")
+	}
+	excAfterFirst := gapExceptions
+
+	// Second ReadBatch must NOT cross the gap anymore (0 additional gap exceptions).
+	res2, transportErr := p.ReadBatch(context.Background(), dev, []models.RegisterMapping{m1, m2})
+	if transportErr || len(res2) != 2 || res2[0].Err != nil || res2[1].Err != nil {
+		t.Fatalf("second ReadBatch failed: %+v transportErr=%v", res2, transportErr)
+	}
+	if gapExceptions != excAfterFirst {
+		t.Fatalf("expected no additional gap exceptions on second poll, got %d vs %d", gapExceptions, excAfterFirst)
+	}
+}

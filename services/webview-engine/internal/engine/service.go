@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,11 +11,13 @@ import (
 	"net/netip"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
+	"wiredeck/pkg/api"
 	"wiredeck/pkg/internalclient"
 	"wiredeck/pkg/valkey"
 	"wiredeck/pkg/wireguard"
@@ -25,6 +28,16 @@ import (
 	"wiredeck/services/webview-engine/internal/sitecache"
 )
 
+const (
+	maxDevicesPerSite        = 100
+	maxMappingsPerSite       = 2000
+	maxDashboardsPerSite     = 50
+	maxWidgetsPerDashboard   = 100
+	maxAlarmRulesPerSite     = 200
+	maxHistoryEntriesPerSite = 500
+	maxJSONFieldBytes        = 16 * 1024 // 16 KiB per JSONB layout/style/extra field
+)
+
 var (
 	ErrNotFound         = errors.New("not found")
 	ErrConflict         = errors.New("entry already exists on this site")
@@ -32,7 +45,9 @@ var (
 	ErrReadOnlyMapping  = errors.New("register mapping is read-only")
 	ErrWriteForbidden   = errors.New("user does not have write permission on this site")
 	ErrInvalidTicket    = errors.New("invalid or expired WebSocket ticket")
-	ErrForbidden        = errors.New("site WebView access denied")
+	ErrForbidden           = errors.New("site WebView access denied")
+	ErrQuotaExceeded       = errors.New("site quota exceeded")
+	ErrDeviceCommunication = errors.New("failed to communicate with device")
 )
 
 type Service struct {
@@ -41,14 +56,28 @@ type Service struct {
 	cache         *sitecache.Cache
 	hub           *TelemetryHub
 	scheduler     *Scheduler
+	histMu        sync.RWMutex
 	histStore     history.Store
 	alarmEng      *alarm.Engine
 	vk            *valkey.Client
 	devDirectDial bool
+
+	pulseWG     sync.WaitGroup
+	pulseStopCh chan struct{}
+	pulseOnce   sync.Once
 }
 
 func (s *Service) SetHistoryStore(store history.Store) {
+	s.histMu.Lock()
 	s.histStore = store
+	s.histMu.Unlock()
+}
+
+func (s *Service) getHistoryStore() history.Store {
+	s.histMu.RLock()
+	st := s.histStore
+	s.histMu.RUnlock()
+	return st
 }
 
 func (s *Service) SetAlarmEngine(eng *alarm.Engine) {
@@ -67,14 +96,67 @@ func NewService(
 	scheduler *Scheduler,
 	devDirectDial bool,
 ) *Service {
-	return &Service{
+	s := &Service{
 		db:            db,
 		providers:     providers,
 		cache:         cache,
 		hub:           hub,
 		scheduler:     scheduler,
 		devDirectDial: devDirectDial,
+		pulseStopCh:   make(chan struct{}),
 	}
+	if hub != nil && db != nil {
+		hub.SetSiteMappingFilter(s.FilterSiteMappingIDs)
+	}
+	if hub != nil && cache != nil {
+		hub.SetAuthzRechecker(func(ctx context.Context, siteID, userID uuid.UUID) (bool, error) {
+			res, err := cache.CheckAuthz(ctx, siteID, userID)
+			if err != nil {
+				return false, err
+			}
+			return res.Allowed && res.IsActive && res.WebviewEnabled, nil
+		})
+	}
+	return s
+}
+
+func validateJSONSize(v any, field string, maxBytes int) error {
+	if v == nil {
+		return nil
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return api.ValidationErrorf("invalid %s JSON payload", field)
+	}
+	if len(b) > maxBytes {
+		return api.ValidationErrorf("%s exceeds maximum allowed size (%d bytes)", field, maxBytes)
+	}
+	return nil
+}
+
+// FilterSiteMappingIDs returns only the subset of ids that belong to siteID.
+func (s *Service) FilterSiteMappingIDs(ctx context.Context, siteID uuid.UUID, ids []uuid.UUID) ([]uuid.UUID, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	uniq := make([]uuid.UUID, 0, len(ids))
+	seen := make(map[uuid.UUID]struct{}, len(ids))
+	for _, id := range ids {
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		uniq = append(uniq, id)
+	}
+	var allowed []uuid.UUID
+	if err := s.db.NewSelect().
+		Table("register_mappings").
+		Column("id").
+		Where("site_id = ? AND id IN (?)", siteID, bun.In(uniq)).
+		Scan(ctx, &allowed); err != nil {
+		return nil, err
+	}
+	return allowed, nil
 }
 
 func (s *Service) reloadAsync() {
@@ -108,6 +190,13 @@ func (s *Service) CreateHistoryEntry(ctx context.Context, siteID, mappingID uuid
 	}
 	if !exists {
 		return nil, ErrNotFound
+	}
+	entryCount, err := s.db.NewSelect().Model((*models.HistoryEntry)(nil)).Where("site_id = ?", siteID).Count(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if entryCount >= maxHistoryEntriesPerSite {
+		return nil, fmt.Errorf("%w: at most %d history entries per site", ErrQuotaExceeded, maxHistoryEntriesPerSite)
 	}
 	if pollSec < 1 {
 		pollSec = 60
@@ -242,11 +331,11 @@ type CreateDeviceInput struct {
 func (s *Service) CreateDevice(ctx context.Context, in CreateDeviceInput) (*models.Device, error) {
 	name := strings.TrimSpace(in.Name)
 	if name == "" || len(name) > 100 {
-		return nil, errors.New("device name must be between 1 and 100 characters")
+		return nil, api.NewValidationError("device name must be between 1 and 100 characters")
 	}
 	host := strings.TrimSpace(in.Host)
 	if _, err := netip.ParseAddr(host); err != nil {
-		return nil, errors.New("host must be a valid IPv4 or IPv6 address")
+		return nil, api.NewValidationError("host must be a valid IPv4 or IPv6 address")
 	}
 	if !s.devDirectDial && len(in.LanSubnets) > 0 && !wireguard.ContainsHost(host, in.LanSubnets) {
 		return nil, ErrHostOutOfSubnets
@@ -256,14 +345,21 @@ func (s *Service) CreateDevice(ctx context.Context, in CreateDeviceInput) (*mode
 		proto = provider.ProtocolModbusTCP
 	}
 	if _, err := s.providers.Get(proto); err != nil {
-		return nil, err
+		return nil, api.WrapValidationError(err)
 	}
 	port := in.Port
 	if port == 0 {
 		port = 502
 	}
 	if port < 1 || port > 65535 {
-		return nil, errors.New("port must be between 1 and 65535")
+		return nil, api.NewValidationError("port must be between 1 and 65535")
+	}
+	devCount, err := s.db.NewSelect().Model((*models.Device)(nil)).Where("site_id = ?", in.SiteID).Count(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if devCount >= maxDevicesPerSite {
+		return nil, fmt.Errorf("%w: at most %d devices per site", ErrQuotaExceeded, maxDevicesPerSite)
 	}
 	now := time.Now().UTC()
 	dev := &models.Device{
@@ -307,14 +403,14 @@ func (s *Service) UpdateDevice(ctx context.Context, siteID, deviceID uuid.UUID, 
 	if in.Name != nil {
 		name := strings.TrimSpace(*in.Name)
 		if name == "" || len(name) > 100 {
-			return nil, errors.New("device name must be between 1 and 100 characters")
+			return nil, api.NewValidationError("device name must be between 1 and 100 characters")
 		}
 		dev.Name = name
 	}
 	if in.Host != nil {
 		h := strings.TrimSpace(*in.Host)
 		if _, err := netip.ParseAddr(h); err != nil {
-			return nil, errors.New("host must be a valid IPv4 or IPv6 address")
+			return nil, api.NewValidationError("host must be a valid IPv4 or IPv6 address")
 		}
 		if !s.devDirectDial && len(in.LanSubnets) > 0 && !wireguard.ContainsHost(h, in.LanSubnets) {
 			return nil, ErrHostOutOfSubnets
@@ -323,13 +419,13 @@ func (s *Service) UpdateDevice(ctx context.Context, siteID, deviceID uuid.UUID, 
 	}
 	if in.Port != nil {
 		if *in.Port < 1 || *in.Port > 65535 {
-			return nil, errors.New("port must be between 1 and 65535")
+			return nil, api.NewValidationError("port must be between 1 and 65535")
 		}
 		dev.Port = *in.Port
 	}
 	if in.Protocol != nil {
 		if _, err := s.providers.Get(*in.Protocol); err != nil {
-			return nil, err
+			return nil, api.WrapValidationError(err)
 		}
 		dev.Protocol = *in.Protocol
 	}
@@ -358,6 +454,10 @@ func (s *Service) DeleteDevice(ctx context.Context, siteID, deviceID uuid.UUID) 
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
+	// Cascade delete sets alarm_events.rule_id = NULL; reload rules synchronously so orphaned ACTIVE alarms clear immediately.
+	if s.alarmEng != nil {
+		_ = s.alarmEng.ReloadRules(ctx)
+	}
 	s.reloadAsync()
 	return nil
 }
@@ -373,7 +473,7 @@ func (s *Service) ListMappings(ctx context.Context, siteID uuid.UUID) ([]models.
 func (s *Service) CreateMapping(ctx context.Context, siteID, deviceID uuid.UUID, name string, rawAttrs map[string]any) (*models.RegisterMapping, error) {
 	trimmedName := strings.TrimSpace(name)
 	if trimmedName == "" || len(trimmedName) > 100 {
-		return nil, errors.New("register name must be between 1 and 100 characters")
+		return nil, api.NewValidationError("register name must be between 1 and 100 characters")
 	}
 	dev := new(models.Device)
 	if err := s.db.NewSelect().Model(dev).Where("id = ? AND site_id = ?", deviceID, siteID).Scan(ctx); err != nil {
@@ -384,11 +484,18 @@ func (s *Service) CreateMapping(ctx context.Context, siteID, deviceID uuid.UUID,
 	}
 	prov, err := s.providers.Get(dev.Protocol)
 	if err != nil {
-		return nil, err
+		return nil, api.WrapValidationError(err)
 	}
 	normAttrs, sum, err := prov.ValidateAttributes(rawAttrs)
 	if err != nil {
+		return nil, api.WrapValidationError(err)
+	}
+	mapCount, err := s.db.NewSelect().Model((*models.RegisterMapping)(nil)).Where("site_id = ?", siteID).Count(ctx)
+	if err != nil {
 		return nil, err
+	}
+	if mapCount >= maxMappingsPerSite {
+		return nil, fmt.Errorf("%w: at most %d register mappings per site", ErrQuotaExceeded, maxMappingsPerSite)
 	}
 
 	now := time.Now().UTC()
@@ -443,18 +550,18 @@ func (s *Service) UpdateMapping(ctx context.Context, siteID, mappingID uuid.UUID
 	if in.Name != nil {
 		trimmedName := strings.TrimSpace(*in.Name)
 		if trimmedName == "" || len(trimmedName) > 100 {
-			return nil, errors.New("register name must be between 1 and 100 characters")
+			return nil, api.NewValidationError("register name must be between 1 and 100 characters")
 		}
 		m.Name = trimmedName
 	}
 	if in.ProtocolAttributes != nil {
 		prov, err := s.providers.Get(dev.Protocol)
 		if err != nil {
-			return nil, err
+			return nil, api.WrapValidationError(err)
 		}
 		normAttrs, sum, err := prov.ValidateAttributes(in.ProtocolAttributes)
 		if err != nil {
-			return nil, err
+			return nil, api.WrapValidationError(err)
 		}
 		m.ProtocolAttributes = normAttrs
 		m.FunctionCode = sum.FunctionCode
@@ -489,6 +596,9 @@ func (s *Service) DeleteMapping(ctx context.Context, siteID, mappingID uuid.UUID
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
+	}
+	if s.alarmEng != nil {
+		_ = s.alarmEng.ReloadRules(ctx)
 	}
 	s.reloadAsync()
 	return nil
@@ -537,7 +647,7 @@ func (s *Service) ListDashboards(ctx context.Context, siteID uuid.UUID) ([]model
 func (s *Service) CreateDashboard(ctx context.Context, siteID uuid.UUID, name string, isDefault bool, pollIntervalMs int, layout map[string]any) (*models.Dashboard, error) {
 	trimmedName := strings.TrimSpace(name)
 	if trimmedName == "" || len(trimmedName) > 100 {
-		return nil, errors.New("dashboard name must be between 1 and 100 characters")
+		return nil, api.NewValidationError("dashboard name must be between 1 and 100 characters")
 	}
 	if pollIntervalMs < 1000 {
 		pollIntervalMs = 1000
@@ -547,7 +657,16 @@ func (s *Service) CreateDashboard(ctx context.Context, siteID uuid.UUID, name st
 	if layout == nil {
 		layout = map[string]any{}
 	}
-	cnt, _ := s.db.NewSelect().Model((*models.Dashboard)(nil)).Where("site_id = ?", siteID).Count(ctx)
+	if err := validateJSONSize(layout, "layout", maxJSONFieldBytes); err != nil {
+		return nil, err
+	}
+	cnt, err := s.db.NewSelect().Model((*models.Dashboard)(nil)).Where("site_id = ?", siteID).Count(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if cnt >= maxDashboardsPerSite {
+		return nil, fmt.Errorf("%w: at most %d dashboards per site", ErrQuotaExceeded, maxDashboardsPerSite)
+	}
 	now := time.Now().UTC()
 	d := &models.Dashboard{
 		ID:             uuid.New(),
@@ -560,7 +679,7 @@ func (s *Service) CreateDashboard(ctx context.Context, siteID uuid.UUID, name st
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		if isDefault {
 			if _, err := tx.NewUpdate().Model((*models.Dashboard)(nil)).
 				Set("is_default = FALSE, updated_at = ?", now).
@@ -592,7 +711,7 @@ func (s *Service) UpdateDashboard(ctx context.Context, siteID, dashboardID uuid.
 	if name != nil {
 		trimmedName := strings.TrimSpace(*name)
 		if trimmedName == "" || len(trimmedName) > 100 {
-			return nil, errors.New("dashboard name must be between 1 and 100 characters")
+			return nil, api.NewValidationError("dashboard name must be between 1 and 100 characters")
 		}
 		d.Name = trimmedName
 	}
@@ -612,6 +731,9 @@ func (s *Service) UpdateDashboard(ctx context.Context, siteID, dashboardID uuid.
 		d.PollIntervalMs = v
 	}
 	if layout != nil {
+		if err := validateJSONSize(layout, "layout", maxJSONFieldBytes); err != nil {
+			return nil, err
+		}
 		d.Layout = layout
 	}
 	now := time.Now().UTC()
@@ -669,7 +791,13 @@ func (s *Service) DeleteDashboard(ctx context.Context, siteID, dashboardID uuid.
 func validateWidgetConfig(w *models.Widget) error {
 	w.Name = strings.TrimSpace(w.Name)
 	if w.Name == "" || len(w.Name) > 100 {
-		return errors.New("tile title must be between 1 and 100 characters")
+		return api.NewValidationError("tile title must be between 1 and 100 characters")
+	}
+	if err := validateJSONSize(w.Style, "style", maxJSONFieldBytes); err != nil {
+		return err
+	}
+	if err := validateJSONSize(w.Extra, "extra", maxJSONFieldBytes); err != nil {
+		return err
 	}
 	if w.WidgetType != "graph" || w.Extra == nil {
 		return nil
@@ -677,35 +805,35 @@ func validateWidgetConfig(w *models.Widget) error {
 	if rawSeries, ok := w.Extra["series"]; ok && rawSeries != nil {
 		list, ok := rawSeries.([]any)
 		if !ok {
-			return errors.New("graph series must be a list of registers")
+			return api.NewValidationError("graph series must be a list of registers")
 		}
 		if len(list) == 0 || len(list) > 5 {
-			return errors.New("graph tile supports between 1 and 5 registers")
+			return api.NewValidationError("graph tile supports between 1 and 5 registers")
 		}
 		seen := make(map[string]struct{}, len(list))
 		for _, item := range list {
 			entry, ok := item.(map[string]any)
 			if !ok {
-				return errors.New("invalid graph series entry")
+				return api.NewValidationError("invalid graph series entry")
 			}
 			rawID, _ := entry["registerMappingId"].(string)
 			rawID = strings.TrimSpace(rawID)
 			if _, err := uuid.Parse(rawID); err != nil {
-				return errors.New("each graph series must reference a valid register")
+				return api.NewValidationError("each graph series must reference a valid register")
 			}
 			if _, dup := seen[rawID]; dup {
-				return errors.New("duplicate registers are not allowed in the same graph tile")
+				return api.NewValidationError("duplicate registers are not allowed in the same graph tile")
 			}
 			seen[rawID] = struct{}{}
 			if lbl, ok := entry["label"].(string); ok && len(strings.TrimSpace(lbl)) > 64 {
-				return errors.New("graph series label must be 64 characters or fewer")
+				return api.NewValidationError("graph series label must be 64 characters or fewer")
 			}
 			if u, ok := entry["unit"].(string); ok && len(strings.TrimSpace(u)) > 32 {
-				return errors.New("graph series unit must be 32 characters or fewer")
+				return api.NewValidationError("graph series unit must be 32 characters or fewer")
 			}
 			if rawPrec, ok := entry["precision"]; ok && rawPrec != nil {
 				if p, ok := rawPrec.(float64); !ok || math.Trunc(p) != p || p < -5 || p > 5 {
-					return errors.New("graph series precision must be an integer between -5 and 5")
+					return api.NewValidationError("graph series precision must be an integer between -5 and 5")
 				}
 			}
 		}
@@ -714,19 +842,70 @@ func validateWidgetConfig(w *models.Widget) error {
 		switch strings.TrimSpace(rawRange) {
 		case "5m", "15m", "1h", "6h", "24h", "7d":
 		default:
-			return errors.New("graph timeRange must be one of 5m, 15m, 1h, 6h, 24h, 7d")
+			return api.NewValidationError("graph timeRange must be one of 5m, 15m, 1h, 6h, 24h, 7d")
 		}
 	}
 	yMin, hasMin := w.Extra["yMin"].(float64)
 	yMax, hasMax := w.Extra["yMax"].(float64)
 	if hasMin && (math.IsNaN(yMin) || math.IsInf(yMin, 0)) {
-		return errors.New("graph Y-axis min must be a finite number")
+		return api.NewValidationError("graph Y-axis min must be a finite number")
 	}
 	if hasMax && (math.IsNaN(yMax) || math.IsInf(yMax, 0)) {
-		return errors.New("graph Y-axis max must be a finite number")
+		return api.NewValidationError("graph Y-axis max must be a finite number")
 	}
 	if hasMin && hasMax && yMin >= yMax {
-		return errors.New("graph Y-axis min must be less than max")
+		return api.NewValidationError("graph Y-axis min must be less than max")
+	}
+	return nil
+}
+
+func collectWidgetMappingIDs(w *models.Widget) ([]uuid.UUID, error) {
+	seen := make(map[uuid.UUID]struct{})
+	var ids []uuid.UUID
+	add := func(id uuid.UUID) {
+		if _, ok := seen[id]; ok {
+			return
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	if w.RegisterMappingID != nil {
+		add(*w.RegisterMappingID)
+	}
+	if w.Extra != nil {
+		if rawSeries, ok := w.Extra["series"]; ok && rawSeries != nil {
+			if list, ok := rawSeries.([]any); ok {
+				for _, item := range list {
+					if entry, ok := item.(map[string]any); ok {
+						if rawID, ok := entry["registerMappingId"].(string); ok && strings.TrimSpace(rawID) != "" {
+							parsed, err := uuid.Parse(strings.TrimSpace(rawID))
+							if err != nil {
+								return nil, api.NewValidationError("each graph series must reference a valid register")
+							}
+							add(parsed)
+						}
+					}
+				}
+			}
+		}
+	}
+	return ids, nil
+}
+
+func (s *Service) validateWidgetMappingsBelongToSite(ctx context.Context, siteID uuid.UUID, w *models.Widget) error {
+	ids, err := collectWidgetMappingIDs(w)
+	if err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	allowed, err := s.FilterSiteMappingIDs(ctx, siteID, ids)
+	if err != nil {
+		return err
+	}
+	if len(allowed) != len(ids) {
+		return api.NewValidationError("one or more referenced register mappings do not belong to this site")
 	}
 	return nil
 }
@@ -737,10 +916,19 @@ func (s *Service) CreateWidget(ctx context.Context, siteID, dashboardID uuid.UUI
 	if err != nil || !exists {
 		return nil, ErrNotFound
 	}
-	cnt, _ := s.db.NewSelect().Model((*models.Widget)(nil)).Where("dashboard_id = ?", dashboardID).Count(ctx)
+	cnt, err := s.db.NewSelect().Model((*models.Widget)(nil)).Where("dashboard_id = ?", dashboardID).Count(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if cnt >= maxWidgetsPerDashboard {
+		return nil, fmt.Errorf("%w: at most %d widgets per dashboard", ErrQuotaExceeded, maxWidgetsPerDashboard)
+	}
 	w.ID = uuid.New()
 	w.DashboardID = dashboardID
 	if err := validateWidgetConfig(w); err != nil {
+		return nil, err
+	}
+	if err := s.validateWidgetMappingsBelongToSite(ctx, siteID, w); err != nil {
 		return nil, err
 	}
 	if w.SortOrder == 0 {
@@ -774,6 +962,9 @@ func (s *Service) UpdateWidget(ctx context.Context, siteID, widgetID uuid.UUID, 
 	}
 	patch(w)
 	if err := validateWidgetConfig(w); err != nil {
+		return nil, err
+	}
+	if err := s.validateWidgetMappingsBelongToSite(ctx, siteID, w); err != nil {
 		return nil, err
 	}
 	w.UpdatedAt = time.Now().UTC()
@@ -855,7 +1046,10 @@ func (s *Service) WriteRegister(ctx context.Context, siteID, userID uuid.UUID, a
 
 	if err := prov.WriteOne(ctx, *dev, *m, value); err != nil {
 		slog.Warn("register_write_audit", "user_id", userID, "site_id", siteID, "mapping_id", mappingID, "value", value, "result", "error", "error", err.Error())
-		return fmt.Errorf("write device failed: %w", err)
+		if api.IsValidationError(err) {
+			return err
+		}
+		return fmt.Errorf("%w: %v", ErrDeviceCommunication, err)
 	}
 
 	slog.Info("register_write_audit", "user_id", userID, "site_id", siteID, "mapping_id", mappingID, "value", value, "pulse_ms", pulseMs, "result", "ok")
@@ -869,36 +1063,71 @@ func (s *Service) WriteRegister(ctx context.Context, siteID, userID uuid.UUID, a
 		Timestamp: time.Now().UTC(),
 	}})
 
-	// Server-side guaranteed pulse reset (writes 0 back after triggerTimeMs even if tab closes)
+	// Server-side guaranteed pulse reset (writes 0 back after triggerTimeMs even if tab closes or service restarts).
 	if pulseMs > 0 {
 		if pulseMs > 60000 {
 			pulseMs = 60000
 		}
 		devCopy := *dev
 		mapCopy := *m
+		s.pulseWG.Add(1)
 		go func() {
+			defer s.pulseWG.Done()
 			timer := time.NewTimer(time.Duration(pulseMs) * time.Millisecond)
 			defer timer.Stop()
-			<-timer.C
-			rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			if err := prov.WriteOne(rctx, devCopy, mapCopy, 0); err != nil {
-				slog.Warn("register_pulse_reset_failed", "site_id", siteID, "mapping_id", mappingID, "error", err.Error())
-				return
+			select {
+			case <-timer.C:
+			case <-s.pulseStopCh:
+				// Service is shutting down: reset output to 0 immediately rather than leaving it latched at 1.
 			}
-			slog.Info("register_write_audit", "user_id", userID, "site_id", siteID, "mapping_id", mappingID, "value", 0, "result", "pulse_reset_ok")
-			zero := 0.0
-			s.hub.Publish([]ValueSample{{
-				SiteID:    siteID,
-				MappingID: mappingID,
-				Value:     &zero,
-				Quality:   QualityGood,
-				Timestamp: time.Now().UTC(),
-			}})
+			backoffs := []time.Duration{500 * time.Millisecond, 1 * time.Second}
+			var lastErr error
+			for attempt := 0; attempt <= len(backoffs); attempt++ {
+				rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				lastErr = prov.WriteOne(rctx, devCopy, mapCopy, 0)
+				cancel()
+				if lastErr == nil {
+					slog.Info("register_write_audit", "user_id", userID, "site_id", siteID, "mapping_id", mappingID, "value", 0, "attempt", attempt+1, "result", "pulse_reset_ok")
+					zero := 0.0
+					s.hub.Publish([]ValueSample{{
+						SiteID:    siteID,
+						MappingID: mappingID,
+						Value:     &zero,
+						Quality:   QualityGood,
+						Timestamp: time.Now().UTC(),
+					}})
+					return
+				}
+				slog.Warn("register_pulse_reset_attempt_failed", "site_id", siteID, "mapping_id", mappingID, "attempt", attempt+1, "error", lastErr.Error())
+				if attempt < len(backoffs) {
+					time.Sleep(backoffs[attempt])
+				}
+			}
+			slog.Error("register_pulse_reset_failed_permanently", "site_id", siteID, "mapping_id", mappingID, "error", lastErr.Error())
 		}()
 	}
 
 	return nil
+}
+
+// WaitPulseResets signals any in-flight button pulse timers to immediately reset outputs to 0
+// and waits for all reset writes to finish or ctx to expire during graceful shutdown.
+func (s *Service) WaitPulseResets(ctx context.Context) {
+	s.pulseOnce.Do(func() {
+		if s.pulseStopCh != nil {
+			close(s.pulseStopCh)
+		}
+	})
+	done := make(chan struct{})
+	go func() {
+		s.pulseWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		slog.Warn("pulse_resets_shutdown_timeout")
+	}
 }
 
 // --- WebSocket Ticket Prep (Pre-upgrade Auth) ---
@@ -919,35 +1148,138 @@ func (s *Service) PrepareWS(ctx context.Context, rawTicket string) (WSTicket, er
 	return ticket, nil
 }
 
-// --- Lifecycle Drain & Site Deletion (D28) ---
+// --- Lifecycle Drain, Member Revocation & Site Deletion (D28) ---
 
 func (s *Service) DrainSite(siteID uuid.UUID) {
 	s.providers.DrainSite(siteID)
 	s.hub.DisconnectSite(siteID)
 }
 
+// HandleMemberRemoved clears any site-scoped write policy override for (siteID, userID)
+// and immediately disconnects the user's active telemetry WebSockets on that site.
+func (s *Service) HandleMemberRemoved(ctx context.Context, siteID, userID uuid.UUID) error {
+	if s.hub != nil {
+		s.hub.DisconnectUserSite(siteID, userID)
+	}
+	if s.db != nil {
+		if _, err := s.db.NewDelete().Model((*models.MemberPolicy)(nil)).
+			Where("site_id = ? AND user_id = ?", siteID, userID).
+			Exec(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// HandleUserRevoked clears all member write policy overrides for userID and disconnects all active WS sessions.
+func (s *Service) HandleUserRevoked(ctx context.Context, userID uuid.UUID) error {
+	if s.hub != nil {
+		s.hub.DisconnectUser(userID)
+	}
+	if s.db != nil {
+		if _, err := s.db.NewDelete().Model((*models.MemberPolicy)(nil)).
+			Where("user_id = ?", userID).
+			Exec(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Service) DeleteSiteData(ctx context.Context, siteID uuid.UUID) error {
 	s.DrainSite(siteID)
 	if s.alarmEng != nil {
 		s.alarmEng.PurgeSiteMemory(siteID)
+		s.alarmEng.DeleteSitePendingStates(ctx, siteID)
 	}
-	if s.histStore != nil {
-		if err := s.histStore.DeleteSiteHistory(ctx, siteID); err != nil {
-			slog.Warn("delete_site_tsdb_history_failed", "site_id", siteID, "error", err)
+	if s.db != nil {
+		if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+			for _, model := range []any{
+				(*models.AlarmEvent)(nil),
+				(*models.AlarmRule)(nil),
+				(*models.HistoryEntry)(nil),
+				(*models.Dashboard)(nil),
+				(*models.Device)(nil),
+				(*models.MemberPolicy)(nil),
+			} {
+				if _, err := tx.NewDelete().Model(model).Where("site_id = ?", siteID).Exec(ctx); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			return fmt.Errorf("delete site OLTP data: %w", err)
 		}
 	}
-	_, _ = s.db.NewDelete().Model((*models.AlarmPendingState)(nil)).Where("site_id = ?", siteID).Exec(ctx)
-	_, _ = s.db.NewDelete().Model((*models.AlarmEvent)(nil)).Where("site_id = ?", siteID).Exec(ctx)
-	_, _ = s.db.NewDelete().Model((*models.AlarmRule)(nil)).Where("site_id = ?", siteID).Exec(ctx)
-	_, _ = s.db.NewDelete().Model((*models.HistoryEntry)(nil)).Where("site_id = ?", siteID).Exec(ctx)
-	_, _ = s.db.NewDelete().Model((*models.Dashboard)(nil)).Where("site_id = ?", siteID).Exec(ctx)
-	_, _ = s.db.NewDelete().Model((*models.Device)(nil)).Where("site_id = ?", siteID).Exec(ctx)
-	_, _ = s.db.NewDelete().Model((*models.MemberPolicy)(nil)).Where("site_id = ?", siteID).Exec(ctx)
+	if histStore := s.getHistoryStore(); histStore != nil {
+		if err := histStore.DeleteSiteHistory(ctx, siteID); err != nil {
+			slog.Warn("delete_site_tsdb_history_failed", "site_id", siteID, "error", err)
+			return fmt.Errorf("delete site TSDB history: %w", err)
+		}
+	}
 	if s.vk != nil {
-		_ = s.vk.Del(ctx, valkey.KeyTSDBUsageCache())
+		_ = s.vk.Del(ctx,
+			valkey.KeyTSDBUsageCache(),
+			valkey.KeyWebviewLatest(siteID),
+			valkey.KeyWebviewRuntime(siteID),
+		)
 	}
 	s.reloadAsync()
 	return nil
+}
+
+// SweepOrphanedSites removes residual OLTP and TSDB data for sites that no longer exist in core-iam
+// (e.g. if a previous site-delete hook failed while webview-engine or TSDB was temporarily down).
+func (s *Service) SweepOrphanedSites(ctx context.Context) {
+	if s.cache == nil || s.db == nil {
+		return
+	}
+	known, ok := s.cache.AllSiteIDs()
+	if !ok {
+		return
+	}
+
+	var localIDs []uuid.UUID
+	if err := s.db.NewRaw(`
+		SELECT DISTINCT site_id FROM devices
+		UNION
+		SELECT DISTINCT site_id FROM dashboards
+		UNION
+		SELECT DISTINCT site_id FROM alarm_rules
+		UNION
+		SELECT DISTINCT site_id FROM alarm_events
+		UNION
+		SELECT DISTINCT site_id FROM history_entries
+		UNION
+		SELECT DISTINCT site_id FROM member_policies
+	`).Scan(ctx, &localIDs); err != nil {
+		slog.Warn("orphan_site_sweep_query_failed", "error", err)
+		return
+	}
+
+	candidates := make(map[uuid.UUID]struct{})
+	for _, sid := range localIDs {
+		if _, exists := known[sid]; !exists {
+			candidates[sid] = struct{}{}
+		}
+	}
+
+	if histStore := s.getHistoryStore(); histStore != nil {
+		if report, err := histStore.GetUsageReport(ctx); err == nil && report != nil {
+			for _, st := range report.Sites {
+				if _, exists := known[st.SiteID]; !exists {
+					candidates[st.SiteID] = struct{}{}
+				}
+			}
+		}
+	}
+
+	for sid := range candidates {
+		slog.Info("sweeping_orphaned_site_data", "site_id", sid)
+		if err := s.DeleteSiteData(ctx, sid); err != nil {
+			slog.Warn("sweep_orphaned_site_failed", "site_id", sid, "error", err)
+		}
+	}
 }
 
 // GetTSDBUsage returns the TimescaleDB footprint and per-site sample/storage usage,
@@ -959,7 +1291,8 @@ func (s *Service) GetTSDBUsage(ctx context.Context) (*internalclient.TSDBUsageRe
 		}
 	}
 
-	if s.histStore == nil {
+	histStore := s.getHistoryStore()
+	if histStore == nil {
 		return &internalclient.TSDBUsageReport{
 			Available:   false,
 			Sites:       []internalclient.SiteTSDBUsage{},
@@ -967,7 +1300,7 @@ func (s *Service) GetTSDBUsage(ctx context.Context) (*internalclient.TSDBUsageRe
 		}, nil
 	}
 
-	report, err := s.histStore.GetUsageReport(ctx)
+	report, err := histStore.GetUsageReport(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -1122,7 +1455,8 @@ func (s *Service) ListHistoryKeys(ctx context.Context, siteID uuid.UUID) ([]Hist
 }
 
 func (s *Service) QueryHistory(ctx context.Context, siteID uuid.UUID, mappingIDs []uuid.UUID, from, to time.Time) (*HistoryQueryResponse, error) {
-	if s.histStore == nil {
+	histStore := s.getHistoryStore()
+	if histStore == nil {
 		return nil, history.ErrHistoryUnavailable
 	}
 	keys, err := s.ListHistoryKeys(ctx, siteID)
@@ -1147,7 +1481,7 @@ func (s *Service) QueryHistory(ctx context.Context, siteID uuid.UUID, mappingIDs
 		}
 	}
 
-	res, err := s.histStore.Query(ctx, siteID, validIDs, from, to)
+	res, err := histStore.Query(ctx, siteID, validIDs, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -1177,7 +1511,8 @@ func (s *Service) QueryHistory(ctx context.Context, siteID uuid.UUID, mappingIDs
 }
 
 func (s *Service) PruneExpiredHistory(ctx context.Context) {
-	if s.histStore == nil || s.db == nil {
+	histStore := s.getHistoryStore()
+	if histStore == nil || s.db == nil {
 		return
 	}
 	var entries []models.HistoryEntry
@@ -1188,7 +1523,7 @@ func (s *Service) PruneExpiredHistory(ctx context.Context) {
 	now := time.Now().UTC()
 	for _, he := range entries {
 		cutoff := now.Add(-time.Duration(he.RetentionDays) * 24 * time.Hour)
-		if err := s.histStore.PruneBefore(ctx, he.RegisterMappingID, cutoff); err != nil {
+		if err := histStore.PruneBefore(ctx, he.RegisterMappingID, cutoff); err != nil {
 			slog.Warn("history_prune_entry_failed", "mapping_id", he.RegisterMappingID, "error", err)
 		}
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
+	"wiredeck/pkg/api"
 	wcrypto "wiredeck/pkg/crypto"
 	"wiredeck/pkg/valkey"
 	"wiredeck/pkg/wireguard"
@@ -30,18 +31,21 @@ import (
 )
 
 var (
-	ErrNotFound         = errors.New("not found")
-	ErrConflict         = errors.New("target name already exists on this site")
-	ErrHostOutOfSubnets = errors.New("target host IP is outside the site's allowed LAN subnets")
-	ErrInvalidTicket    = errors.New("invalid or expired WebSocket ticket")
-	ErrForbidden        = errors.New("site VNC access denied")
+	ErrNotFound             = errors.New("not found")
+	ErrConflict             = errors.New("target name already exists on this site")
+	ErrHostOutOfSubnets     = errors.New("target host IP is outside the site's allowed LAN subnets")
+	ErrInvalidTicket        = errors.New("invalid or expired WebSocket ticket")
+	ErrForbidden            = errors.New("site VNC access denied")
+	ErrSessionLimitExceeded = errors.New("concurrent VNC session limit reached")
 )
 
 type Config struct {
-	IdleTimeout   time.Duration
-	MaxSession    time.Duration
-	TicketTTL     time.Duration
-	DevDirectDial bool // Dev-only: bypass WireRelay gRPC and dial TCP directly
+	IdleTimeout               time.Duration
+	MaxSession                time.Duration
+	TicketTTL                 time.Duration
+	MaxSessionsPerUserPerSite int
+	MaxSessionsPerSite        int
+	DevDirectDial             bool // Dev-only: bypass WireRelay gRPC and dial TCP directly
 }
 
 type Ticket struct {
@@ -52,8 +56,13 @@ type Ticket struct {
 }
 
 type activeSession struct {
-	cancel func(reason string)
-	done   chan struct{}
+	siteID     uuid.UUID
+	targetID   uuid.UUID
+	userID     uuid.UUID
+	targetHost string
+	targetPort int
+	cancel     func(reason string)
+	done       chan struct{}
 }
 
 type Service struct {
@@ -85,6 +94,12 @@ func NewService(db *bun.DB, cipher *wcrypto.Cipher, cache *sitecache.Cache, cfg 
 	if cfg.TicketTTL <= 0 {
 		cfg.TicketTTL = 30 * time.Second
 	}
+	if cfg.MaxSessionsPerUserPerSite <= 0 {
+		cfg.MaxSessionsPerUserPerSite = 5
+	}
+	if cfg.MaxSessionsPerSite <= 0 {
+		cfg.MaxSessionsPerSite = 32
+	}
 	return &Service{
 		db:       db,
 		cipher:   cipher,
@@ -93,6 +108,17 @@ func NewService(db *bun.DB, cipher *wcrypto.Cipher, cache *sitecache.Cache, cfg 
 		tickets:  make(map[string]Ticket),
 		sessions: make(map[uuid.UUID]map[uuid.UUID]*activeSession),
 	}
+}
+
+func normalizeIPHost(raw string) string {
+	s := strings.TrimSpace(raw)
+	if idx := strings.IndexByte(s, '/'); idx > 0 {
+		s = s[:idx]
+	}
+	if addr, err := netip.ParseAddr(s); err == nil {
+		return addr.Unmap().String()
+	}
+	return s
 }
 
 // --- Target CRUD ---
@@ -118,11 +144,11 @@ type CreateTargetInput struct {
 func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (*models.VncTarget, error) {
 	name := strings.TrimSpace(in.Name)
 	if name == "" || len(name) > 100 {
-		return nil, errors.New("display name must be between 1 and 100 characters")
+		return nil, api.NewValidationError("display name must be between 1 and 100 characters")
 	}
 	host := strings.TrimSpace(in.Host)
 	if _, err := netip.ParseAddr(host); err != nil {
-		return nil, errors.New("host must be a valid IPv4 or IPv6 address")
+		return nil, api.NewValidationError("host must be a valid IPv4 or IPv6 address")
 	}
 	if !s.cfg.DevDirectDial && len(in.LanSubnets) > 0 && !wireguard.ContainsHost(host, in.LanSubnets) {
 		return nil, ErrHostOutOfSubnets
@@ -132,7 +158,7 @@ func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (*mode
 		port = 5900
 	}
 	if port < 1 || port > 65535 {
-		return nil, errors.New("port must be between 1 and 65535")
+		return nil, api.NewValidationError("port must be between 1 and 65535")
 	}
 	var encPass []byte
 	if in.Password != "" {
@@ -181,26 +207,35 @@ func (s *Service) UpdateTarget(ctx context.Context, in UpdateTargetInput) (*mode
 		}
 		return nil, err
 	}
+	endpointChanged := false
+	deactivated := false
+
 	if in.Name != nil {
 		name := strings.TrimSpace(*in.Name)
 		if name == "" || len(name) > 100 {
-			return nil, errors.New("display name must be between 1 and 100 characters")
+			return nil, api.NewValidationError("display name must be between 1 and 100 characters")
 		}
 		t.Name = name
 	}
 	if in.Host != nil {
 		h := strings.TrimSpace(*in.Host)
 		if _, err := netip.ParseAddr(h); err != nil {
-			return nil, errors.New("host must be a valid IPv4 or IPv6 address")
+			return nil, api.NewValidationError("host must be a valid IPv4 or IPv6 address")
 		}
 		if !s.cfg.DevDirectDial && len(in.LanSubnets) > 0 && !wireguard.ContainsHost(h, in.LanSubnets) {
 			return nil, ErrHostOutOfSubnets
+		}
+		if normalizeIPHost(t.Host) != normalizeIPHost(h) {
+			endpointChanged = true
 		}
 		t.Host = h
 	}
 	if in.Port != nil {
 		if *in.Port < 1 || *in.Port > 65535 {
-			return nil, errors.New("port must be between 1 and 65535")
+			return nil, api.NewValidationError("port must be between 1 and 65535")
+		}
+		if t.Port != *in.Port {
+			endpointChanged = true
 		}
 		t.Port = *in.Port
 	}
@@ -212,8 +247,14 @@ func (s *Service) UpdateTarget(ctx context.Context, in UpdateTargetInput) (*mode
 			return nil, err
 		}
 		t.PasswordEncrypted = enc
+	} else if endpointChanged && len(t.PasswordEncrypted) > 0 {
+		// Security (P2-V2): never replay a stored VNC DES credential against a new host/port.
+		t.PasswordEncrypted = nil
 	}
 	if in.IsActive != nil {
+		if t.IsActive && !*in.IsActive {
+			deactivated = true
+		}
 		t.IsActive = *in.IsActive
 	}
 	t.UpdatedAt = time.Now().UTC()
@@ -227,6 +268,13 @@ func (s *Service) UpdateTarget(ctx context.Context, in UpdateTargetInput) (*mode
 		}
 		return nil, err
 	}
+	if endpointChanged || deactivated {
+		reason := "target_changed"
+		if deactivated {
+			reason = "target_disabled"
+		}
+		go s.DrainTarget(context.Background(), in.SiteID, in.TargetID, reason)
+	}
 	return t, nil
 }
 
@@ -239,6 +287,7 @@ func (s *Service) DeleteTarget(ctx context.Context, siteID, targetID uuid.UUID) 
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
+	go s.DrainTarget(context.Background(), siteID, targetID, "target_deleted")
 	return nil
 }
 
@@ -259,6 +308,9 @@ func (s *Service) ListSessions(ctx context.Context, siteID uuid.UUID, limit int)
 // --- Single-Use WS Ticket ---
 
 func (s *Service) IssueTicket(ctx context.Context, siteID, targetID, userID uuid.UUID) (string, time.Time, error) {
+	if err := s.checkSessionLimits(siteID, userID); err != nil {
+		return "", time.Time{}, err
+	}
 	exists, err := s.db.NewSelect().Model((*models.VncTarget)(nil)).
 		Where("id = ? AND site_id = ? AND is_active = TRUE", targetID, siteID).
 		Exists(ctx)
@@ -322,15 +374,34 @@ func (s *Service) consumeTicket(ctx context.Context, raw string) (Ticket, error)
 	return t, nil
 }
 
-// --- Drain & Site Deletion ---
+// --- Startup Reaper, Periodic Revalidation, Drain & Site Deletion ---
 
-// DrainSite terminates all active VNC sessions on siteID and waits up to timeout for teardown.
-func (s *Service) DrainSite(ctx context.Context, siteID uuid.UUID, reason string) {
+// ReapStaleSessions closes any vnc_sessions rows left with ended_at IS NULL by a prior crash or restart.
+func (s *Service) ReapStaleSessions(ctx context.Context) (int64, error) {
+	if s.db == nil {
+		return 0, nil
+	}
+	res, err := s.db.NewUpdate().Model((*models.VncSession)(nil)).
+		Set("ended_at = ?", time.Now().UTC()).
+		Set("close_reason = COALESCE(close_reason, 'proxy_restart')").
+		Where("ended_at IS NULL").
+		Exec(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
+func (s *Service) drainMatching(ctx context.Context, reason string, match func(*activeSession) bool) {
 	s.sessMu.Lock()
-	m := s.sessions[siteID]
-	handles := make([]*activeSession, 0, len(m))
-	for _, h := range m {
-		handles = append(handles, h)
+	var handles []*activeSession
+	for _, m := range s.sessions {
+		for _, h := range m {
+			if match(h) {
+				handles = append(handles, h)
+			}
+		}
 	}
 	s.sessMu.Unlock()
 
@@ -346,11 +417,120 @@ func (s *Service) DrainSite(ctx context.Context, siteID uuid.UUID, reason string
 	}
 }
 
-// DeleteSiteData drains active sessions and purges all VNC targets & sessions for siteID.
+// DrainSite terminates all active VNC sessions on siteID and waits up to ctx deadline for teardown.
+func (s *Service) DrainSite(ctx context.Context, siteID uuid.UUID, reason string) {
+	s.drainMatching(ctx, reason, func(h *activeSession) bool { return h.siteID == siteID })
+}
+
+// DrainAll terminates every active VNC session across all sites (used on SIGTERM graceful shutdown).
+func (s *Service) DrainAll(ctx context.Context, reason string) {
+	s.drainMatching(ctx, reason, func(*activeSession) bool { return true })
+}
+
+// DrainTarget terminates active VNC sessions connected to a specific target.
+func (s *Service) DrainTarget(ctx context.Context, siteID, targetID uuid.UUID, reason string) {
+	s.drainMatching(ctx, reason, func(h *activeSession) bool {
+		return h.siteID == siteID && h.targetID == targetID
+	})
+}
+
+// DrainUserSite terminates active VNC sessions for a user on a specific site.
+func (s *Service) DrainUserSite(ctx context.Context, siteID, userID uuid.UUID, reason string) {
+	s.drainMatching(ctx, reason, func(h *activeSession) bool {
+		return h.siteID == siteID && h.userID == userID
+	})
+}
+
+// DrainUser terminates all active VNC sessions for a user across all sites.
+func (s *Service) DrainUser(ctx context.Context, userID uuid.UUID, reason string) {
+	s.drainMatching(ctx, reason, func(h *activeSession) bool { return h.userID == userID })
+}
+
+// RevalidateActiveSessions re-checks authorization and target state for every open VNC session
+// (called from the 15s sync loop) so revoked members, disabled users, or modified/deleted targets
+// are disconnected promptly.
+func (s *Service) RevalidateActiveSessions(ctx context.Context) {
+	s.sessMu.Lock()
+	var snap []*activeSession
+	for _, m := range s.sessions {
+		for _, h := range m {
+			snap = append(snap, h)
+		}
+	}
+	s.sessMu.Unlock()
+	if len(snap) == 0 {
+		return
+	}
+
+	// 1. Re-verify authz per unique (siteID, userID)
+	if s.cache != nil {
+		type pair struct {
+			siteID uuid.UUID
+			userID uuid.UUID
+		}
+		checked := make(map[pair]bool)
+		for _, h := range snap {
+			p := pair{siteID: h.siteID, userID: h.userID}
+			allowed, done := checked[p]
+			if !done {
+				rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				az, err := s.cache.CheckAuthz(rctx, h.siteID, h.userID)
+				cancel()
+				if err != nil {
+					// Ignore transient control-plane blips
+					continue
+				}
+				allowed = az.Allowed && az.VncEnabled && (s.cfg.DevDirectDial || az.IsActive)
+				checked[p] = allowed
+			}
+			if !allowed {
+				h.cancel("access_revoked")
+			}
+		}
+	}
+
+	// 2. Re-verify target active + host/port unchanged
+	if s.db != nil {
+		targetIDs := make([]uuid.UUID, 0, len(snap))
+		seen := make(map[uuid.UUID]struct{}, len(snap))
+		for _, h := range snap {
+			if _, ok := seen[h.targetID]; !ok {
+				seen[h.targetID] = struct{}{}
+				targetIDs = append(targetIDs, h.targetID)
+			}
+		}
+		var targets []models.VncTarget
+		qctx, qcancel := context.WithTimeout(ctx, 5*time.Second)
+		err := s.db.NewSelect().Model(&targets).Where("id IN (?)", bun.In(targetIDs)).Scan(qctx)
+		qcancel()
+		if err != nil {
+			return
+		}
+		byID := make(map[uuid.UUID]models.VncTarget, len(targets))
+		for _, t := range targets {
+			byID[t.ID] = t
+		}
+		for _, h := range snap {
+			t, ok := byID[h.targetID]
+			if !ok || !t.IsActive || normalizeIPHost(t.Host) != normalizeIPHost(h.targetHost) || t.Port != h.targetPort {
+				h.cancel("target_changed")
+			}
+		}
+	}
+}
+
+// DeleteSiteData drains active sessions and atomically purges all VNC sessions & targets for siteID.
 func (s *Service) DeleteSiteData(ctx context.Context, siteID uuid.UUID) error {
 	s.DrainSite(ctx, siteID, "site_deleted")
-	_, err := s.db.NewDelete().Model((*models.VncTarget)(nil)).Where("site_id = ?", siteID).Exec(ctx)
-	return err
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if _, err := tx.NewDelete().Model((*models.VncSession)(nil)).Where("site_id = ?", siteID).Exec(ctx); err != nil {
+			return err
+		}
+		if _, err := tx.NewDelete().Model((*models.VncTarget)(nil)).Where("site_id = ?", siteID).Exec(ctx); err != nil {
+			return err
+		}
+		return nil
+	})
 }
 
 // --- Full-Duplex WebSocket <-> WireRelay Tunnel Bridge ---
@@ -401,18 +581,23 @@ func (s *Service) PrepareStream(ctx context.Context, rawTicket string) (*Prepare
 	}, nil
 }
 
+const defaultHandshakeTimeout = 20 * time.Second
+
 func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *PreparedSession) {
 	ticket := prep.Ticket
 	target := prep.Target
 	plainPass := prep.PlainPass
 
-	// Session context bounded by max session duration and drain/disconnect signals
-	sessCtx, baseCancel := context.WithTimeout(ctx, s.cfg.MaxSession)
+	// Session context bounded by max session duration, handshake timeout, idle timeout, and drain signals
+	sessCtx, baseCancel := context.WithCancel(ctx)
 	var reasonMu sync.Mutex
-	closeReason := "client_closed"
+	closeReason := ""
 	setReason := func(r string) {
+		if r == "" {
+			return
+		}
 		reasonMu.Lock()
-		if closeReason == "client_closed" {
+		if closeReason == "" {
 			closeReason = r
 		}
 		reasonMu.Unlock()
@@ -423,16 +608,68 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 	}
 	defer baseCancel()
 
-	// Wrap WebSocket as an io.ReadWriter using coder/websocket's binary net.Conn adapter
+	if s.cfg.MaxSession > 0 {
+		maxTimer := time.AfterFunc(s.cfg.MaxSession, func() {
+			cancelWithReason("max_duration")
+		})
+		defer maxTimer.Stop()
+	}
+
+	// Register the session BEFORE dialing or handshaking so DrainSite immediately aborts
+	// hanging dials and RFB handshakes, and atomically enforce per-user/per-site session caps.
+	sessID := uuid.New()
+	doneCh := make(chan struct{})
+	if !s.registerSession(ticket.SiteID, sessID, &activeSession{
+		siteID:     ticket.SiteID,
+		targetID:   target.ID,
+		userID:     ticket.UserID,
+		targetHost: target.Host,
+		targetPort: target.Port,
+		cancel:     cancelWithReason,
+		done:       doneCh,
+	}) {
+		close(doneCh)
+		_ = ws.Close(websocket.StatusTryAgainLater, "concurrent VNC session limit reached")
+		return
+	}
+	defer func() {
+		s.unregisterSession(ticket.SiteID, sessID)
+		close(doneCh)
+	}()
+
+	// Wrap WebSocket as an io.ReadWriter using coder/websocket's binary net.Conn adapter.
+	// Use ws.CloseNow() on cancellation so a silent/dead peer never stalls teardown for the 5s WS close handshake.
 	wsConn := websocket.NetConn(sessCtx, ws, websocket.MessageBinary)
-	defer wsConn.Close()
+	stopWSClose := context.AfterFunc(sessCtx, func() { _ = ws.CloseNow() })
+	defer func() {
+		stopWSClose()
+		if sessCtx.Err() != nil {
+			_ = ws.CloseNow()
+		} else {
+			_ = wsConn.Close()
+		}
+	}()
+
+	// Bound dial + RFB handshake so a silent target or stalled browser cannot pin a WireRelay stream
+	handshakeTimeout := defaultHandshakeTimeout
+	if s.cfg.MaxSession > 0 && s.cfg.MaxSession < handshakeTimeout {
+		handshakeTimeout = s.cfg.MaxSession
+	}
+	handshakeTimer := time.AfterFunc(handshakeTimeout, func() {
+		cancelWithReason("handshake_timeout")
+	})
+	defer handshakeTimer.Stop()
 
 	// Dial remote VNC host via WireRelay gRPC TunnelStream (or direct TCP in dev mode)
 	targetRW, closeTarget, err := s.openTargetStream(sessCtx, ticket.SiteID, target.Host, target.Port)
 	if err != nil {
 		slog.Warn("vnc_target_dial_failed", "site_id", ticket.SiteID, "target_id", target.ID, "error", err)
-		rfb.WriteBrowserFailure(wsConn, false, fmt.Sprintf("Failed to reach VNC target (%s:%d): %v", target.Host, target.Port, err))
-		_ = ws.Close(websocket.StatusTryAgainLater, "failed to reach VNC target")
+		if sessCtx.Err() != nil {
+			_ = ws.CloseNow()
+		} else {
+			rfb.WriteBrowserFailure(wsConn, false, fmt.Sprintf("Failed to reach VNC target (%s:%d): %v", target.Host, target.Port, err))
+			_ = ws.Close(websocket.StatusTryAgainLater, "failed to reach VNC target")
+		}
 		return
 	}
 	defer closeTarget()
@@ -445,34 +682,37 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 	if plainPass != "" {
 		if err := rfb.ProxyHandshake(wsConn, targetRW, plainPass); err != nil {
 			slog.Warn("rfb_handshake_failed", "site_id", ticket.SiteID, "target_id", target.ID, "error", err)
-			_ = ws.Close(websocket.StatusPolicyViolation, "VNC authentication failed")
+			if sessCtx.Err() != nil {
+				_ = ws.CloseNow()
+			} else {
+				_ = ws.Close(websocket.StatusPolicyViolation, "VNC authentication failed")
+			}
+			return
+		}
+	}
+	handshakeTimer.Stop()
+
+	// Persist VncSession open row (fail closed if OLTP audit INSERT fails).
+	tid := target.ID
+	sessRow := &models.VncSession{
+		ID:         sessID,
+		SiteID:     ticket.SiteID,
+		TargetID:   &tid,
+		TargetName: target.Name,
+		UserID:     ticket.UserID,
+		StartedAt:  time.Now().UTC(),
+	}
+	if s.db != nil {
+		if _, err := s.db.NewInsert().Model(sessRow).Exec(context.Background()); err != nil {
+			slog.Error("insert_vnc_session_failed_aborting", "site_id", ticket.SiteID, "target_id", target.ID, "error", err)
+			_ = ws.Close(websocket.StatusInternalError, "failed to record VNC session")
 			return
 		}
 	}
 
-	// Persist VncSession open row
-	sessID := uuid.New()
-	sessRow := &models.VncSession{
-		ID:        sessID,
-		SiteID:    ticket.SiteID,
-		TargetID:  target.ID,
-		UserID:    ticket.UserID,
-		StartedAt: time.Now().UTC(),
-	}
-	if _, err := s.db.NewInsert().Model(sessRow).Exec(context.Background()); err != nil {
-		slog.Warn("insert_vnc_session_failed", "error", err)
-	}
-
-	doneCh := make(chan struct{})
-	s.registerSession(ticket.SiteID, sessID, &activeSession{cancel: cancelWithReason, done: doneCh})
-	defer func() {
-		s.unregisterSession(ticket.SiteID, sessID)
-		close(doneCh)
-	}()
-
 	var bytesIn, bytesOut atomic.Int64
-	lastActivity := atomic.Int64{}
-	lastActivity.Store(time.Now().UnixNano())
+	lastInputActivity := atomic.Int64{}
+	lastInputActivity.Store(time.Now().UnixNano())
 
 	publishLiveSession := func() {
 		if s.vk == nil {
@@ -487,7 +727,7 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 			TargetName:     target.Name,
 			UserID:         ticket.UserID,
 			StartedAt:      sessRow.StartedAt,
-			LastActivityAt: time.Unix(0, lastActivity.Load()).UTC(),
+			LastActivityAt: time.Unix(0, lastInputActivity.Load()).UTC(),
 			BytesIn:        bytesIn.Load(),
 			BytesOut:       bytesOut.Load(),
 			UpdatedAt:      time.Now().UTC(),
@@ -502,9 +742,14 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 		}
 	}()
 
-	// Idle timeout watchdog (D14) + live Valkey session heartbeat
+	// Idle timeout watchdog (D14) + live Valkey session heartbeat.
+	// Uses browser->target input frames ONLY so live HMI framebuffer updates never defeat idle timeout.
+	idleTickInterval := 10 * time.Second
+	if s.cfg.IdleTimeout < idleTickInterval {
+		idleTickInterval = max(s.cfg.IdleTimeout/2, 20*time.Millisecond)
+	}
 	go func() {
-		ticker := time.NewTicker(10 * time.Second)
+		ticker := time.NewTicker(idleTickInterval)
 		defer ticker.Stop()
 		for {
 			select {
@@ -512,23 +757,13 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 				return
 			case <-ticker.C:
 				publishLiveSession()
-				idle := time.Since(time.Unix(0, lastActivity.Load()))
+				idle := time.Since(time.Unix(0, lastInputActivity.Load()))
 				if idle >= s.cfg.IdleTimeout {
 					cancelWithReason("idle_timeout")
 					return
 				}
 			}
 		}
-	}()
-
-	// Tear down pipes immediately when sessCtx ends
-	go func() {
-		<-sessCtx.Done()
-		if errors.Is(sessCtx.Err(), context.DeadlineExceeded) {
-			setReason("max_duration")
-		}
-		closeTarget()
-		_ = wsConn.Close()
 	}()
 
 	var wg sync.WaitGroup
@@ -542,7 +777,7 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 			n, err := wsConn.Read(buf)
 			if n > 0 {
 				bytesIn.Add(int64(n))
-				lastActivity.Store(time.Now().UnixNano())
+				lastInputActivity.Store(time.Now().UnixNano())
 				if _, werr := targetRW.Write(buf[:n]); werr != nil {
 					cancelWithReason("target_write_error")
 					return
@@ -563,7 +798,6 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 			n, err := targetRW.Read(buf)
 			if n > 0 {
 				bytesOut.Add(int64(n))
-				lastActivity.Store(time.Now().UnixNano())
 				if _, werr := wsConn.Write(buf[:n]); werr != nil {
 					cancelWithReason("client_write_error")
 					return
@@ -577,19 +811,26 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 	}()
 
 	wg.Wait()
+	// Close target stream strictly after both pump goroutines have exited (avoids concurrent gRPC Send/CloseSend race).
+	closeTarget()
 
 	now := time.Now().UTC()
 	reasonMu.Lock()
 	finalReason := closeReason
 	reasonMu.Unlock()
+	if finalReason == "" {
+		finalReason = "client_closed"
+	}
 
-	_, err = s.db.NewUpdate().Model((*models.VncSession)(nil)).
-		Set("ended_at = ?, bytes_in = ?, bytes_out = ?, close_reason = ?",
-			now, bytesIn.Load(), bytesOut.Load(), finalReason).
-		Where("id = ?", sessID).
-		Exec(context.Background())
-	if err != nil {
-		slog.Warn("update_vnc_session_failed", "session_id", sessID, "error", err)
+	if s.db != nil {
+		_, err = s.db.NewUpdate().Model((*models.VncSession)(nil)).
+			Set("ended_at = ?, bytes_in = ?, bytes_out = ?, close_reason = ?",
+				now, bytesIn.Load(), bytesOut.Load(), finalReason).
+			Where("id = ?", sessID).
+			Exec(context.Background())
+		if err != nil {
+			slog.Warn("update_vnc_session_failed", "session_id", sessID, "error", err)
+		}
 	}
 	slog.Info("vnc_session_closed",
 		"site_id", ticket.SiteID,
@@ -601,13 +842,42 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 	)
 }
 
-func (s *Service) registerSession(siteID, sessID uuid.UUID, h *activeSession) {
+func (s *Service) checkSessionLimitsLocked(siteID, userID uuid.UUID) error {
+	m := s.sessions[siteID]
+	if s.cfg.MaxSessionsPerSite > 0 && len(m) >= s.cfg.MaxSessionsPerSite {
+		return ErrSessionLimitExceeded
+	}
+	if s.cfg.MaxSessionsPerUserPerSite > 0 {
+		userCount := 0
+		for _, h := range m {
+			if h.userID == userID {
+				userCount++
+			}
+		}
+		if userCount >= s.cfg.MaxSessionsPerUserPerSite {
+			return ErrSessionLimitExceeded
+		}
+	}
+	return nil
+}
+
+func (s *Service) checkSessionLimits(siteID, userID uuid.UUID) error {
 	s.sessMu.Lock()
 	defer s.sessMu.Unlock()
+	return s.checkSessionLimitsLocked(siteID, userID)
+}
+
+func (s *Service) registerSession(siteID, sessID uuid.UUID, h *activeSession) bool {
+	s.sessMu.Lock()
+	defer s.sessMu.Unlock()
+	if err := s.checkSessionLimitsLocked(siteID, h.userID); err != nil {
+		return false
+	}
 	if s.sessions[siteID] == nil {
 		s.sessions[siteID] = make(map[uuid.UUID]*activeSession)
 	}
 	s.sessions[siteID][sessID] = h
+	return true
 }
 
 func (s *Service) unregisterSession(siteID, sessID uuid.UUID) {
@@ -630,7 +900,15 @@ func (s *Service) openTargetStream(ctx context.Context, siteID uuid.UUID, host s
 		if err != nil {
 			return nil, nil, err
 		}
-		return conn, func() { _ = conn.Close() }, nil
+		stopClose := context.AfterFunc(ctx, func() { _ = conn.Close() })
+		var once sync.Once
+		closer := func() {
+			once.Do(func() {
+				stopClose()
+				_ = conn.Close()
+			})
+		}
+		return conn, closer, nil
 	}
 
 	runnerAuth, err := s.cache.GetRunnerAuth(ctx, siteID)
@@ -682,11 +960,16 @@ func (s *Service) openTargetStream(ctx context.Context, siteID uuid.UUID, host s
 	}
 
 	adapter := &tunnelReadWriter{stream: stream}
+	var once sync.Once
 	closer := func() {
-		_ = stream.Send(&pb.TunnelFrame{Frame: &pb.TunnelFrame_Close{Close: &pb.TunnelClose{Reason: "proxy_closed"}}})
-		_ = stream.CloseSend()
-		streamCancel()
-		_ = grpcConn.Close()
+		once.Do(func() {
+			if streamCtx.Err() == nil {
+				_ = stream.Send(&pb.TunnelFrame{Frame: &pb.TunnelFrame_Close{Close: &pb.TunnelClose{Reason: "proxy_closed"}}})
+				_ = stream.CloseSend()
+			}
+			streamCancel()
+			_ = grpcConn.Close()
+		})
 	}
 	return adapter, closer, nil
 }

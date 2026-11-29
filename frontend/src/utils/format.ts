@@ -68,3 +68,35 @@ export function shortKey(key?: string | null, head = 12, tail = 8): string {
   if (key.length <= head + tail + 3) return key
   return `${key.slice(0, head)}...${key.slice(-tail)}`
 }
+
+/**
+ * Returns a subnet-valid example IPv4 host address for endpoint/device placeholders
+ * (e.g. "172.22.0.0/16" -> "172.22.2.1", "192.168.10.0/24" -> "192.168.10.1").
+ */
+export function subnetPlaceholderIp(lanSubnets?: readonly string[] | null, fallback = '172.22.2.1'): string {
+  if (!lanSubnets || lanSubnets.length === 0) return fallback
+  for (const raw of lanSubnets) {
+    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/.exec(raw.trim())
+    if (!m) continue
+    const a = Number(m[1])
+    const b = Number(m[2])
+    const c = Number(m[3])
+    const d = Number(m[4])
+    const bits = Number(m[5])
+    if (a > 255 || b > 255 || c > 255 || d > 255 || bits < 0 || bits > 32) continue
+    const ipInt = (((a << 24) | (b << 16) | (c << 8) | d) >>> 0)
+    const mask = bits === 0 ? 0 : ((0xffffffff << (32 - bits)) >>> 0)
+    const netInt = (ipInt & mask) >>> 0
+    if (bits === 32) {
+      return `${a}.${b}.${c}.${d}`
+    }
+    if (bits <= 16) {
+      const na = (netInt >>> 24) & 255
+      const nb = (netInt >>> 16) & 255
+      return `${na}.${nb}.2.1`
+    }
+    const hostInt = (netInt + 1) >>> 0
+    return `${(hostInt >>> 24) & 255}.${(hostInt >>> 16) & 255}.${(hostInt >>> 8) & 255}.${hostInt & 255}`
+  }
+  return fallback
+}

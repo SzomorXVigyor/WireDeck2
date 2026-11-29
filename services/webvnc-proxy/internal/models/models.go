@@ -26,7 +26,8 @@ type VncSession struct {
 
 	ID          uuid.UUID  `bun:"id,pk,type:uuid,default:gen_random_uuid()"`
 	SiteID      uuid.UUID  `bun:"site_id,notnull,type:uuid"`
-	TargetID    uuid.UUID  `bun:"target_id,notnull,type:uuid"`
+	TargetID    *uuid.UUID `bun:"target_id,type:uuid"`
+	TargetName  string     `bun:"target_name,notnull,default:''"`
 	UserID      uuid.UUID  `bun:"user_id,notnull,type:uuid"`
 	StartedAt   time.Time  `bun:"started_at,notnull,default:now()"`
 	EndedAt     *time.Time `bun:"ended_at"`

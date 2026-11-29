@@ -16,9 +16,10 @@ import (
 )
 
 const (
-	QualityGood  = "GOOD"
-	QualityStale = "STALE"
-	QualityBad   = "BAD"
+	QualityGood               = "GOOD"
+	QualityStale              = "STALE"
+	QualityBad                = "BAD"
+	maxSubscriptionsPerClient = 500
 )
 
 // ValueSample represents a live telemetry reading pushed to subscribers and Phase 4 consumers.
@@ -59,17 +60,19 @@ type wsClient struct {
 	conn           *websocket.Conn
 	sendCh         chan []byte
 	cancel         context.CancelFunc
-	mu             sync.Mutex
-	subs           map[uuid.UUID]struct{}
-	pollIntervalMs int
+	revoke         func(reason string)
+	subs           map[uuid.UUID]struct{} // guarded by TelemetryHub.mu
+	pollIntervalMs int                    // guarded by TelemetryHub.mu
 }
 
 // TelemetryHub manages single-use WS tickets, multiplexed browser WebSocket clients,
 // subscription counts (driving demand-driven polling), and live ValueSample fan-out.
 type TelemetryHub struct {
-	ticketTTL   time.Duration
-	onSubChange func(siteID uuid.UUID, mappingIDs []uuid.UUID)
-	vk          *valkey.Client
+	ticketTTL          time.Duration
+	onSubChange        func(siteID uuid.UUID, mappingIDs []uuid.UUID)
+	filterSiteMappings func(ctx context.Context, siteID uuid.UUID, ids []uuid.UUID) ([]uuid.UUID, error)
+	recheckAuthz       func(ctx context.Context, siteID, userID uuid.UUID) (bool, error)
+	vk                 *valkey.Client
 
 	ticketMu sync.Mutex
 	tickets  map[string]WSTicket
@@ -85,6 +88,18 @@ func (h *TelemetryHub) SetValkey(vk *valkey.Client) {
 	h.vk = vk
 }
 
+// SetSiteMappingFilter registers a callback that filters requested subscription mapping IDs
+// down to those owned by the client's site, preventing cross-site subscription leaks and polling.
+func (h *TelemetryHub) SetSiteMappingFilter(fn func(ctx context.Context, siteID uuid.UUID, ids []uuid.UUID) ([]uuid.UUID, error)) {
+	h.filterSiteMappings = fn
+}
+
+// SetAuthzRechecker registers a callback used by ServeConn to periodically re-verify that a
+// connected WebSocket user still has active site WebView authorization.
+func (h *TelemetryHub) SetAuthzRechecker(fn func(ctx context.Context, siteID, userID uuid.UUID) (bool, error)) {
+	h.recheckAuthz = fn
+}
+
 type SiteClientSummary struct {
 	Clients            int
 	SubscribedMappings int
@@ -98,7 +113,6 @@ func (h *TelemetryHub) SiteClientStats() map[uuid.UUID]SiteClientSummary {
 	out := make(map[uuid.UUID]SiteClientSummary)
 	uniqueMappings := make(map[uuid.UUID]map[uuid.UUID]struct{})
 	for _, c := range h.clients {
-		c.mu.Lock()
 		subCount := len(c.subs)
 		pollMs := c.pollIntervalMs
 		for mid := range c.subs {
@@ -107,7 +121,6 @@ func (h *TelemetryHub) SiteClientStats() map[uuid.UUID]SiteClientSummary {
 			}
 			uniqueMappings[c.siteID][mid] = struct{}{}
 		}
-		c.mu.Unlock()
 
 		st := out[c.siteID]
 		st.Clients++
@@ -235,6 +248,9 @@ func (h *TelemetryHub) Publish(samples []ValueSample) {
 	for _, s := range samples {
 		h.latest[s.MappingID] = s
 		for _, c := range h.mappingSubs[s.MappingID] {
+			if c.siteID != s.SiteID {
+				continue
+			}
 			perClient[c] = append(perClient[c], s)
 		}
 	}
@@ -332,10 +348,60 @@ func (h *TelemetryHub) DisconnectSite(siteID uuid.UUID) {
 	}
 }
 
+// DisconnectUserSite drops active WebSocket clients for a specific user on siteID with Policy Violation (1008).
+func (h *TelemetryHub) DisconnectUserSite(siteID, userID uuid.UUID) {
+	h.mu.RLock()
+	var targets []*wsClient
+	for _, c := range h.clients {
+		if c.siteID == siteID && c.userID == userID {
+			targets = append(targets, c)
+		}
+	}
+	h.mu.RUnlock()
+
+	for _, c := range targets {
+		if c.revoke != nil {
+			c.revoke("membership revoked")
+		} else {
+			c.cancel()
+		}
+	}
+}
+
+// DisconnectUser drops all active WebSocket clients for userID across all sites with Policy Violation (1008).
+func (h *TelemetryHub) DisconnectUser(userID uuid.UUID) {
+	h.mu.RLock()
+	var targets []*wsClient
+	for _, c := range h.clients {
+		if c.userID == userID {
+			targets = append(targets, c)
+		}
+	}
+	h.mu.RUnlock()
+
+	for _, c := range targets {
+		if c.revoke != nil {
+			c.revoke("user access revoked")
+		} else {
+			c.cancel()
+		}
+	}
+}
+
 // ServeConn runs the read/write pumps for an authenticated WebSocket client until close.
 func (h *TelemetryHub) ServeConn(ctx context.Context, conn *websocket.Conn, ticket WSTicket) {
 	cctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+
+	closeStatus := websocket.StatusNormalClosure
+	closeReason := "closed"
+	var closeMu sync.Mutex
+	setCloseStatus := func(code websocket.StatusCode, reason string) {
+		closeMu.Lock()
+		closeStatus = code
+		closeReason = reason
+		closeMu.Unlock()
+	}
 
 	client := &wsClient{
 		id:          uuid.New(),
@@ -345,7 +411,11 @@ func (h *TelemetryHub) ServeConn(ctx context.Context, conn *websocket.Conn, tick
 		conn:        conn,
 		sendCh:      make(chan []byte, 64),
 		cancel:      cancel,
-		subs:        make(map[uuid.UUID]struct{}),
+		revoke: func(reason string) {
+			setCloseStatus(websocket.StatusPolicyViolation, reason)
+			cancel()
+		},
+		subs: make(map[uuid.UUID]struct{}),
 	}
 
 	h.mu.Lock()
@@ -354,10 +424,13 @@ func (h *TelemetryHub) ServeConn(ctx context.Context, conn *websocket.Conn, tick
 
 	defer func() {
 		h.removeClient(client)
-		_ = conn.Close(websocket.StatusNormalClosure, "closed")
+		closeMu.Lock()
+		st, rs := closeStatus, closeReason
+		closeMu.Unlock()
+		_ = conn.Close(st, rs)
 	}()
 
-	// Writer goroutine
+	// Writer goroutine + periodic 45s authz re-check (no max lifetime so authorized wallboards stay connected)
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
@@ -377,6 +450,35 @@ func (h *TelemetryHub) ServeConn(ctx context.Context, conn *websocket.Conn, tick
 			}
 		}
 	}()
+
+	if h.recheckAuthz != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ticker := time.NewTicker(45 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-cctx.Done():
+					return
+				case <-ticker.C:
+					rctx, rcancel := context.WithTimeout(cctx, 5*time.Second)
+					allowed, err := h.recheckAuthz(rctx, ticket.SiteID, ticket.UserID)
+					rcancel()
+					if err != nil {
+						// Ignore transient control-plane blips so healthy wallboards are not dropped
+						continue
+					}
+					if !allowed {
+						slog.Info("webview_ws_authz_revoked", "site_id", ticket.SiteID, "user_id", ticket.UserID)
+						setCloseStatus(websocket.StatusPolicyViolation, "authorization revoked")
+						cancel()
+						return
+					}
+				}
+			}
+		}()
+	}
 
 	// Reader loop (handles subscribe, unsubscribe, ping)
 	for {
@@ -412,6 +514,19 @@ func (h *TelemetryHub) subscribeClient(c *wsClient, ids []uuid.UUID, pollInterva
 	if len(ids) == 0 {
 		return
 	}
+	if h.filterSiteMappings != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		allowed, err := h.filterSiteMappings(ctx, c.siteID, ids)
+		cancel()
+		if err != nil {
+			slog.Warn("webview_ws_subscribe_filter_failed", "site_id", c.siteID, "error", err)
+			return
+		}
+		ids = allowed
+		if len(ids) == 0 {
+			return
+		}
+	}
 	if pollIntervalMs < 1000 {
 		pollIntervalMs = 1000
 	} else if pollIntervalMs > 60000 {
@@ -421,12 +536,20 @@ func (h *TelemetryHub) subscribeClient(c *wsClient, ids []uuid.UUID, pollInterva
 	var snapshot []ValueSample
 	var newlyActive []uuid.UUID
 	var missingFromLocal bool
+	var capped bool
+	accepted := make([]uuid.UUID, 0, len(ids))
 
-	c.mu.Lock()
 	h.mu.Lock()
 	c.pollIntervalMs = pollIntervalMs
 	for _, id := range ids {
-		c.subs[id] = struct{}{}
+		if _, already := c.subs[id]; !already {
+			if len(c.subs) >= maxSubscriptionsPerClient {
+				capped = true
+				continue
+			}
+			c.subs[id] = struct{}{}
+		}
+		accepted = append(accepted, id)
 		m := h.mappingSubs[id]
 		if m == nil {
 			m = make(map[uuid.UUID]*wsClient)
@@ -437,13 +560,23 @@ func (h *TelemetryHub) subscribeClient(c *wsClient, ids []uuid.UUID, pollInterva
 		}
 		m[c.id] = c
 		if s, ok := h.latest[id]; ok {
-			snapshot = append(snapshot, s)
+			if s.SiteID == c.siteID {
+				snapshot = append(snapshot, s)
+			}
 		} else {
 			missingFromLocal = true
 		}
 	}
 	h.mu.Unlock()
-	c.mu.Unlock()
+
+	if capped {
+		if raw, err := json.Marshal(wsServerMsg{Type: "error", Message: "subscription limit reached"}); err == nil {
+			select {
+			case c.sendCh <- raw:
+			default:
+			}
+		}
+	}
 
 	// Warm-hydrate any missing latest samples from Valkey (e.g. immediately after service restart).
 	if missingFromLocal && h.vk != nil {
@@ -452,11 +585,11 @@ func (h *TelemetryHub) subscribeClient(c *wsClient, ids []uuid.UUID, pollInterva
 		cancel()
 		if err == nil && len(vkLatest) > 0 {
 			h.mu.Lock()
-			for _, id := range ids {
+			for _, id := range accepted {
 				if _, ok := h.latest[id]; ok {
 					continue
 				}
-				if s, ok := vkLatest[id.String()]; ok {
+				if s, ok := vkLatest[id.String()]; ok && s.SiteID == c.siteID {
 					h.latest[id] = s
 					snapshot = append(snapshot, s)
 				}
@@ -480,7 +613,6 @@ func (h *TelemetryHub) subscribeClient(c *wsClient, ids []uuid.UUID, pollInterva
 }
 
 func (h *TelemetryHub) unsubscribeClient(c *wsClient, ids []uuid.UUID) {
-	c.mu.Lock()
 	h.mu.Lock()
 	if len(ids) == 0 {
 		for id := range c.subs {
@@ -504,7 +636,6 @@ func (h *TelemetryHub) unsubscribeClient(c *wsClient, ids []uuid.UUID) {
 		}
 	}
 	h.mu.Unlock()
-	c.mu.Unlock()
 }
 
 func (h *TelemetryHub) removeClient(c *wsClient) {

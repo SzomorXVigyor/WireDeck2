@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -14,17 +15,24 @@ import (
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/errdefs"
+	"github.com/docker/go-connections/nat"
 )
 
 const (
 	labelManaged     = "wiredeck2.managed"
+	labelNodeName    = "wiredeck2.node"
 	labelSiteID      = "wiredeck2.site_id"
 	labelFingerprint = "wiredeck2.conf_fingerprint"
+	labelTokenFP     = "wiredeck2.token_fp"
 	labelConfigMode  = "wiredeck2.config_mode"
+	labelGRPCPort    = "wiredeck2.grpc_port"
 )
 
 type DockerConfig struct {
-	NetworkName string
+	NetworkName  string
+	NodeName     string
+	PublishPorts bool
+	BindIP       string
 }
 
 type DockerBackend struct {
@@ -89,10 +97,16 @@ func (d *DockerBackend) Ensure(ctx context.Context, spec RunnerSpec) (RunnerStat
 		return RunnerState{}, err
 	}
 
+	wantPort := 0
+	if d.cfg.PublishPorts && spec.GRPCPort > 0 {
+		wantPort = spec.GRPCPort
+	}
 	needsRecreate := existing.ObservedState == "missing" ||
 		existing.Image != spec.Image ||
 		existing.ConfFingerprint != spec.ConfFingerprint ||
-		existing.ConfigMode != ConfigModeGRPC
+		(spec.TokenFingerprint != "" && existing.TokenFingerprint != spec.TokenFingerprint) ||
+		existing.ConfigMode != ConfigModeGRPC ||
+		existing.GRPCPort != wantPort
 
 	if !needsRecreate {
 		if existing.ObservedState != "running" {
@@ -128,21 +142,52 @@ func (d *DockerBackend) Ensure(ctx context.Context, spec RunnerSpec) (RunnerStat
 	}
 
 	pidsLimit := int64(128)
+	labels := map[string]string{
+		labelManaged:     "true",
+		labelSiteID:      spec.SiteID,
+		labelFingerprint: spec.ConfFingerprint,
+		labelConfigMode:  ConfigModeGRPC,
+	}
+	if d.cfg.NodeName != "" {
+		labels[labelNodeName] = d.cfg.NodeName
+	}
+	if spec.TokenFingerprint != "" {
+		labels[labelTokenFP] = spec.TokenFingerprint
+	}
+	var exposed nat.PortSet
+	var portBindings nat.PortMap
+	if wantPort > 0 {
+		grpcPort := nat.Port("9000/tcp")
+		bindIP := strings.TrimSpace(d.cfg.BindIP)
+		if bindIP == "" {
+			bindIP = "0.0.0.0"
+		}
+		exposed = nat.PortSet{grpcPort: struct{}{}}
+		portBindings = nat.PortMap{
+			grpcPort: []nat.PortBinding{
+				{
+					HostIP:   bindIP,
+					HostPort: strconv.Itoa(wantPort),
+				},
+			},
+		}
+		labels[labelGRPCPort] = strconv.Itoa(wantPort)
+	}
 	resp, err := d.cli.ContainerCreate(
 		ctx,
 		&container.Config{
-			Image: spec.Image,
-			Env:   env,
-			Labels: map[string]string{
-				labelManaged:     "true",
-				labelSiteID:      spec.SiteID,
-				labelFingerprint: spec.ConfFingerprint,
-				labelConfigMode:  ConfigModeGRPC,
-			},
+			Image:        spec.Image,
+			Env:          env,
+			ExposedPorts: exposed,
+			Labels:       labels,
 		},
 		&container.HostConfig{
+			CapDrop:       []string{"ALL"},
 			CapAdd:        []string{"NET_ADMIN"},
+			SecurityOpt:   []string{"no-new-privileges:true"},
+			Sysctls:       map[string]string{"net.ipv4.ip_forward": "0"},
 			RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
+			PortBindings:  portBindings,
 			LogConfig: container.LogConfig{
 				Type: "json-file",
 				Config: map[string]string{
@@ -217,14 +262,17 @@ func (d *DockerBackend) Get(ctx context.Context, siteID string) (RunnerState, er
 	if insp.State != nil {
 		obs = insp.State.Status
 	}
+	grpcPort, _ := strconv.Atoi(insp.Config.Labels[labelGRPCPort])
 	return RunnerState{
-		SiteID:          siteID,
-		Name:            name,
-		RuntimeID:       insp.ID,
-		Image:           insp.Config.Image,
-		ConfFingerprint: insp.Config.Labels[labelFingerprint],
-		ConfigMode:      insp.Config.Labels[labelConfigMode],
-		ObservedState:   obs,
+		SiteID:           siteID,
+		Name:             name,
+		RuntimeID:        insp.ID,
+		Image:            insp.Config.Image,
+		ConfFingerprint:  insp.Config.Labels[labelFingerprint],
+		TokenFingerprint: insp.Config.Labels[labelTokenFP],
+		ConfigMode:       insp.Config.Labels[labelConfigMode],
+		GRPCPort:         grpcPort,
+		ObservedState:    obs,
 	}, nil
 }
 
@@ -236,15 +284,24 @@ func (d *DockerBackend) List(ctx context.Context) ([]RunnerState, error) {
 	}
 	out := make([]RunnerState, 0, len(items))
 	for _, c := range items {
+		// Scope orphan GC to this orchestrator node (allowing legacy unlabeled containers on single-node upgrades).
+		if d.cfg.NodeName != "" {
+			if owner := c.Labels[labelNodeName]; owner != "" && owner != d.cfg.NodeName {
+				continue
+			}
+		}
 		siteID := c.Labels[labelSiteID]
+		grpcPort, _ := strconv.Atoi(c.Labels[labelGRPCPort])
 		out = append(out, RunnerState{
-			SiteID:          siteID,
-			Name:            ContainerName(siteID),
-			RuntimeID:       c.ID,
-			Image:           c.Image,
-			ConfFingerprint: c.Labels[labelFingerprint],
-			ConfigMode:      c.Labels[labelConfigMode],
-			ObservedState:   c.State,
+			SiteID:           siteID,
+			Name:             ContainerName(siteID),
+			RuntimeID:        c.ID,
+			Image:            c.Image,
+			ConfFingerprint:  c.Labels[labelFingerprint],
+			TokenFingerprint: c.Labels[labelTokenFP],
+			ConfigMode:       c.Labels[labelConfigMode],
+			GRPCPort:         grpcPort,
+			ObservedState:    c.State,
 		})
 	}
 	return out, nil

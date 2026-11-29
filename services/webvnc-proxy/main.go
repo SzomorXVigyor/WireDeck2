@@ -7,12 +7,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/google/uuid"
 
+	"wiredeck/pkg/api"
 	"wiredeck/pkg/auth"
 	wcrypto "wiredeck/pkg/crypto"
 	"wiredeck/pkg/db"
@@ -30,8 +32,13 @@ func main() {
 	flag.Parse()
 
 	internalAddr := getEnv("INTERNAL_ADDR", ":8081")
+	bindSubnet := strings.TrimSpace(os.Getenv("BIND_SUBNET"))
 	if *healthcheck {
-		os.Exit(telemetry.RunHealthcheck("http://127.0.0.1" + normalizePort(internalAddr) + "/readyz"))
+		host := "127.0.0.1"
+		if ip, err := api.ResolveSubnetIP(bindSubnet); err == nil && ip != "" {
+			host = ip
+		}
+		os.Exit(telemetry.RunHealthcheck("http://" + host + normalizePort(internalAddr) + "/readyz"))
 	}
 
 	telemetry.SetupLogger("webvnc-proxy", getEnv("LOG_LEVEL", "INFO"))
@@ -83,11 +90,19 @@ func main() {
 	cache.SetValkey(vkClient)
 
 	vncSvc = proxy.NewService(dbBundle.Bun, passCipher, cache, proxy.Config{
-		IdleTimeout:   parseDuration(getEnv("VNC_IDLE_TIMEOUT", "15m"), 15*time.Minute),
-		MaxSession:    parseDuration(getEnv("VNC_MAX_SESSION", "8h"), 8*time.Hour),
-		DevDirectDial: isTruthy(os.Getenv("DEV_DIRECT_DIAL")),
+		IdleTimeout:               parseDuration(getEnv("VNC_IDLE_TIMEOUT", "15m"), 15*time.Minute),
+		MaxSession:                parseDuration(getEnv("VNC_MAX_SESSION", "8h"), 8*time.Hour),
+		MaxSessionsPerUserPerSite: parseIntEnv("VNC_MAX_SESSIONS_PER_USER_SITE", 5),
+		MaxSessionsPerSite:        parseIntEnv("VNC_MAX_SESSIONS_PER_SITE", 32),
+		DevDirectDial:             isTruthy(os.Getenv("DEV_DIRECT_DIAL")),
 	})
 	vncSvc.SetValkey(vkClient)
+
+	if reaped, err := vncSvc.ReapStaleSessions(ctx); err != nil {
+		slog.Warn("reap_stale_vnc_sessions_failed", "error", err)
+	} else if reaped > 0 {
+		slog.Info("reaped_stale_vnc_sessions", "count", reaped)
+	}
 
 	readyCheck := func(rctx context.Context) error {
 		if err := dbBundle.Pool.Ping(rctx); err != nil {
@@ -99,7 +114,7 @@ func main() {
 		return nil
 	}
 
-	// 15s runtime-state poll from core-iam:8081
+	// 15s runtime-state poll from core-iam:8081 + active session authz/target revalidation
 	go func() {
 		cache.SyncRuntimeStates(ctx)
 		ticker := time.NewTicker(15 * time.Second)
@@ -110,6 +125,7 @@ func main() {
 				return
 			case <-ticker.C:
 				cache.SyncRuntimeStates(ctx)
+				vncSvc.RevalidateActiveSessions(ctx)
 			}
 		}
 	}()
@@ -128,16 +144,27 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
+	publicLn, err := api.ListenOnSubnet(publicAddr, bindSubnet)
+	if err != nil {
+		slog.Error("public_listener_bind_failed", "addr", publicAddr, "bind_subnet", bindSubnet, "error", err)
+		os.Exit(1)
+	}
+	internalLn, err := api.ListenOnSubnet(internalAddr, bindSubnet)
+	if err != nil {
+		slog.Error("internal_listener_bind_failed", "addr", internalAddr, "bind_subnet", bindSubnet, "error", err)
+		os.Exit(1)
+	}
+
 	go func() {
-		slog.Info("public_server_listening", "addr", publicAddr)
-		if err := publicSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		slog.Info("public_server_listening", "addr", publicLn.Addr().String(), "bind_subnet", bindSubnet)
+		if err := publicSrv.Serve(publicLn); err != nil && err != http.ErrServerClosed {
 			slog.Error("public_server_error", "error", err)
 			stop()
 		}
 	}()
 	go func() {
-		slog.Info("internal_server_listening", "addr", internalAddr)
-		if err := internalSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		slog.Info("internal_server_listening", "addr", internalLn.Addr().String(), "bind_subnet", bindSubnet)
+		if err := internalSrv.Serve(internalLn); err != nil && err != http.ErrServerClosed {
 			slog.Error("internal_server_error", "error", err)
 			stop()
 		}
@@ -145,11 +172,25 @@ func main() {
 
 	<-ctx.Done()
 	slog.Info("shutting_down")
-	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// Explicitly drain hijacked WebSocket VNC sessions so ended_at/bytes/close_reason are persisted cleanly.
+	drainCtx, drainCancel := context.WithTimeout(context.Background(), 8*time.Second)
+	vncSvc.DrainAll(drainCtx, "proxy_shutdown")
+	drainCancel()
+
+	shutCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	_ = publicSrv.Shutdown(shutCtx)
 	_ = internalSrv.Shutdown(shutCtx)
 	slog.Info("stopped_cleanly")
+}
+
+func parseIntEnv(k string, fallback int) int {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return fallback
 }
 
 func getEnv(k, fallback string) string {

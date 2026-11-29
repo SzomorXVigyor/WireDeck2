@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 
+	"wiredeck/pkg/api"
 	"wiredeck/pkg/wirerelay"
 	pb "wiredeck/pkg/wirerelay/v1"
 	"wiredeck/services/webview-engine/internal/models"
@@ -85,8 +86,9 @@ type ModbusTCPProvider struct {
 	devDirectDial bool
 	idleTeardown  time.Duration
 
-	mu      sync.Mutex
-	devices map[uuid.UUID]*tcpDeviceClient
+	mu           sync.Mutex
+	devices      map[uuid.UUID]*tcpDeviceClient
+	noGapDevices map[uuid.UUID]bool // devices that returned Modbus exception on gap-coalesced reads
 }
 
 func NewModbusTCPProvider(authLookup RunnerAuthLookup, devDirectDial bool, idleTeardown time.Duration) *ModbusTCPProvider {
@@ -98,6 +100,7 @@ func NewModbusTCPProvider(authLookup RunnerAuthLookup, devDirectDial bool, idleT
 		devDirectDial: devDirectDial,
 		idleTeardown:  idleTeardown,
 		devices:       make(map[uuid.UUID]*tcpDeviceClient),
+		noGapDevices:  make(map[uuid.UUID]bool),
 	}
 }
 
@@ -122,6 +125,12 @@ func (p *ModbusTCPProvider) ValidateAttributes(attrs map[string]any) (map[string
 	}
 	if parsed.Precision != nil {
 		norm["precision"] = *parsed.Precision
+	}
+	if parsed.WriteMin != nil {
+		norm["writeMin"] = *parsed.WriteMin
+	}
+	if parsed.WriteMax != nil {
+		norm["writeMax"] = *parsed.WriteMax
 	}
 	return norm, RegisterSummary{
 		FunctionCode:    parsed.FunctionCode,
@@ -207,6 +216,29 @@ func ParseModbusTCPAttributes(attrs map[string]any) (models.ModbusTCPAttributes,
 		}
 	}
 
+	var writeMinPtr, writeMaxPtr *float64
+	if rawMin, ok := attrs["writeMin"]; ok && rawMin != nil {
+		if str, isStr := rawMin.(string); !isStr || strings.TrimSpace(str) != "" {
+			v, ok := asFloat64(rawMin)
+			if !ok || math.IsNaN(v) || math.IsInf(v, 0) {
+				return models.ModbusTCPAttributes{}, fmt.Errorf("writeMin must be a finite number")
+			}
+			writeMinPtr = &v
+		}
+	}
+	if rawMax, ok := attrs["writeMax"]; ok && rawMax != nil {
+		if str, isStr := rawMax.(string); !isStr || strings.TrimSpace(str) != "" {
+			v, ok := asFloat64(rawMax)
+			if !ok || math.IsNaN(v) || math.IsInf(v, 0) {
+				return models.ModbusTCPAttributes{}, fmt.Errorf("writeMax must be a finite number")
+			}
+			writeMaxPtr = &v
+		}
+	}
+	if writeMinPtr != nil && writeMaxPtr != nil && *writeMinPtr > *writeMaxPtr {
+		return models.ModbusTCPAttributes{}, fmt.Errorf("writeMin cannot be greater than writeMax")
+	}
+
 	return models.ModbusTCPAttributes{
 		SlaveAddress:    slave,
 		FunctionCode:    fc,
@@ -216,6 +248,8 @@ func ParseModbusTCPAttributes(attrs map[string]any) (models.ModbusTCPAttributes,
 		AccessMode:      accessMode,
 		Unit:            unit,
 		Precision:       precisionPtr,
+		WriteMin:        writeMinPtr,
+		WriteMax:        writeMaxPtr,
 	}, nil
 }
 
@@ -249,18 +283,43 @@ func (p *ModbusTCPProvider) ReadOne(ctx context.Context, dev models.Device, mapp
 	return decodeValue(attrs, payload, 0)
 }
 
+func (p *ModbusTCPProvider) isNoGapDevice(deviceID uuid.UUID) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.noGapDevices[deviceID]
+}
+
+func (p *ModbusTCPProvider) markNoGapDevice(deviceID uuid.UUID) {
+	p.mu.Lock()
+	p.noGapDevices[deviceID] = true
+	p.mu.Unlock()
+}
+
 func (p *ModbusTCPProvider) ReadBatch(ctx context.Context, dev models.Device, mappings []models.RegisterMapping) ([]ReadResult, bool) {
-	batches := coalesceModbusReads(mappings)
+	allowGaps := !p.isNoGapDevice(dev.ID)
+	batches := coalesceModbusReadsWithGap(mappings, allowGaps)
 	results := make([]ReadResult, 0, len(mappings))
 	var hadTransportErr bool
 
-	for _, b := range batches {
+	failRemaining := func(fromIdx int, err error) {
+		for j := fromIdx; j < len(batches); j++ {
+			for _, item := range batches[j].items {
+				results = append(results, ReadResult{MappingID: item.mapping.ID, Err: err})
+			}
+		}
+	}
+
+	for i, b := range batches {
 		reqPDU := buildReadPDU(b.fc, b.startAddr, b.quantity)
 		respPDU, err := p.exchange(ctx, dev, b.slaveAddress, reqPDU)
 		if err != nil {
 			var modbusErr *ExceptionError
 			if !errors.As(err, &modbusErr) {
+				// Transport failure (timeout / EOF / connection refused): abort remaining batches
+				// immediately rather than burning another timeout per batch against a dead PLC.
 				hadTransportErr = true
+				failRemaining(i, err)
+				break
 			}
 			for _, item := range b.items {
 				results = append(results, ReadResult{MappingID: item.mapping.ID, Err: err})
@@ -269,6 +328,36 @@ func (p *ModbusTCPProvider) ReadBatch(ctx context.Context, dev models.Device, ma
 		}
 		payload, err := parseReadResponsePDU(b.fc, respPDU)
 		if err != nil {
+			var modbusErr *ExceptionError
+			if errors.As(err, &modbusErr) && len(b.items) > 1 {
+				// PLC rejected a coalesced multi-item span (commonly 0x02 over an unmapped gap):
+				// remember not to coalesce across gaps for this device and re-read each item singly.
+				p.markNoGapDevice(dev.ID)
+				aborted := false
+				for k, item := range b.items {
+					val, oneErr := p.ReadOne(ctx, dev, item.mapping)
+					if oneErr != nil {
+						var itemModbusErr *ExceptionError
+						if !errors.As(oneErr, &itemModbusErr) {
+							hadTransportErr = true
+							for _, rem := range b.items[k:] {
+								results = append(results, ReadResult{MappingID: rem.mapping.ID, Err: oneErr})
+							}
+							failRemaining(i+1, oneErr)
+							aborted = true
+							break
+						}
+						results = append(results, ReadResult{MappingID: item.mapping.ID, Err: oneErr})
+						continue
+					}
+					vCopy := val
+					results = append(results, ReadResult{MappingID: item.mapping.ID, Value: &vCopy})
+				}
+				if aborted {
+					break
+				}
+				continue
+			}
 			for _, item := range b.items {
 				results = append(results, ReadResult{MappingID: item.mapping.ID, Err: err})
 			}
@@ -291,14 +380,23 @@ func (p *ModbusTCPProvider) ReadBatch(ctx context.Context, dev models.Device, ma
 func (p *ModbusTCPProvider) WriteOne(ctx context.Context, dev models.Device, mapping models.RegisterMapping, value float64) error {
 	attrs, err := ParseModbusTCPAttributes(mapping.ProtocolAttributes)
 	if err != nil {
-		return err
+		return api.WrapValidationError(err)
 	}
 	if attrs.AccessMode != "READ_WRITE" {
-		return errors.New("register mapping is read-only")
+		return api.NewValidationError("register mapping is read-only")
+	}
+	if math.IsNaN(value) || math.IsInf(value, 0) {
+		return api.NewValidationError("write value must be a finite number")
+	}
+	if attrs.WriteMin != nil && value < *attrs.WriteMin {
+		return api.ValidationErrorf("value %g is below configured writeMin %g", value, *attrs.WriteMin)
+	}
+	if attrs.WriteMax != nil && value > *attrs.WriteMax {
+		return api.ValidationErrorf("value %g exceeds configured writeMax %g", value, *attrs.WriteMax)
 	}
 	fc, reqPDU, err := buildWritePDU(attrs, value)
 	if err != nil {
-		return err
+		return api.WrapValidationError(err)
 	}
 	respPDU, err := p.exchange(ctx, dev, byte(attrs.SlaveAddress), reqPDU)
 	if err != nil {
@@ -314,6 +412,7 @@ func (p *ModbusTCPProvider) DrainSite(siteID uuid.UUID) {
 		if dc.siteID == siteID {
 			list = append(list, dc)
 			delete(p.devices, id)
+			delete(p.noGapDevices, id)
 		}
 	}
 	p.mu.Unlock()
@@ -334,7 +433,10 @@ func (p *ModbusTCPProvider) ReapIdle() {
 	p.mu.Unlock()
 	for _, dc := range list {
 		if dc.lastUsed.Load() < cutoff {
-			dc.mu.Lock()
+			// Skip devices currently busy in an exchange rather than stalling the reaper.
+			if !dc.mu.TryLock() {
+				continue
+			}
 			if dc.conn != nil && dc.lastUsed.Load() < cutoff {
 				dc.closeLocked()
 			}
@@ -349,6 +451,7 @@ func (p *ModbusTCPProvider) Close() {
 	for id, dc := range p.devices {
 		list = append(list, dc)
 		delete(p.devices, id)
+		delete(p.noGapDevices, id)
 	}
 	p.mu.Unlock()
 	for _, dc := range list {
@@ -757,6 +860,9 @@ func decodeValue(attrs models.ModbusTCPAttributes, payload []byte, regOffset int
 }
 
 func buildWritePDU(attrs models.ModbusTCPAttributes, value float64) (byte, []byte, error) {
+	if math.IsNaN(value) || math.IsInf(value, 0) {
+		return 0, nil, errors.New("write value must be a finite number")
+	}
 	addr := uint16(attrs.RegisterAddress)
 
 	if attrs.FunctionCode == "READ_COIL" {
@@ -810,6 +916,9 @@ func parseWriteResponsePDU(expectedFC byte, pdu []byte) error {
 }
 
 func encodeRegisters(attrs models.ModbusTCPAttributes, val float64) ([]uint16, error) {
+	if math.IsNaN(val) || math.IsInf(val, 0) {
+		return nil, errors.New("write value must be a finite number")
+	}
 	switch attrs.DataType {
 	case "BOOL":
 		if val != 0 {
@@ -841,7 +950,14 @@ func encodeRegisters(attrs models.ModbusTCPAttributes, val float64) ([]uint16, e
 		}
 		return split32(uint32(int32(r)), attrs.WordOrder), nil
 	case "FLOAT32":
-		return split32(math.Float32bits(float32(val)), attrs.WordOrder), nil
+		if math.Abs(val) > math.MaxFloat32 {
+			return nil, fmt.Errorf("value %g out of FLOAT32 range [-%g, %g]", val, math.MaxFloat32, math.MaxFloat32)
+		}
+		f32 := float32(val)
+		if math.IsInf(float64(f32), 0) || math.IsNaN(float64(f32)) {
+			return nil, fmt.Errorf("value %g overflows IEEE-754 FLOAT32", val)
+		}
+		return split32(math.Float32bits(f32), attrs.WordOrder), nil
 	default:
 		return nil, fmt.Errorf("unsupported dataType %q", attrs.DataType)
 	}
@@ -882,6 +998,10 @@ type groupKey struct {
 }
 
 func coalesceModbusReads(mappings []models.RegisterMapping) []modbusBatch {
+	return coalesceModbusReadsWithGap(mappings, true)
+}
+
+func coalesceModbusReadsWithGap(mappings []models.RegisterMapping, allowGaps bool) []modbusBatch {
 	groups := make(map[groupKey][]batchItem)
 	for _, m := range mappings {
 		attrs, err := ParseModbusTCPAttributes(m.ProtocolAttributes)
@@ -919,6 +1039,9 @@ func coalesceModbusReads(mappings []models.RegisterMapping) []modbusBatch {
 		if isBitFC(k.fc) {
 			maxSpan = maxCoalesceBits
 			maxGap = maxCoalesceGapBits
+		}
+		if !allowGaps {
+			maxGap = 0
 		}
 
 		var cur *modbusBatch
@@ -981,6 +1104,24 @@ func asInt(v any) (int, bool) {
 	case string:
 		n, err := strconv.Atoi(t)
 		return n, err == nil
+	default:
+		return 0, false
+	}
+}
+
+func asFloat64(v any) (float64, bool) {
+	switch t := v.(type) {
+	case float64:
+		return t, true
+	case float32:
+		return float64(t), true
+	case int:
+		return float64(t), true
+	case int64:
+		return float64(t), true
+	case string:
+		f, err := strconv.ParseFloat(strings.TrimSpace(t), 64)
+		return f, err == nil
 	default:
 		return 0, false
 	}

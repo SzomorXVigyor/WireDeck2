@@ -2,8 +2,10 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -68,7 +70,9 @@ type Scheduler struct {
 	deviceInFlight map[uuid.UUID]bool
 	hooks          []SampleHook
 
-	primeCh chan struct{}
+	primeCh          chan struct{}
+	lastTickUnixNano atomic.Int64
+	reapInFlight     atomic.Bool
 }
 
 type backoffState struct {
@@ -181,15 +185,55 @@ func (s *Scheduler) PublishRuntime(ctx context.Context, vk *valkey.Client) {
 	}
 }
 
-func (s *Scheduler) NotifySubscribed(_ uuid.UUID, mappingIDs []uuid.UUID) {
+func (s *Scheduler) NotifySubscribed(siteID uuid.UUID, mappingIDs []uuid.UUID) {
 	now := time.Now()
+	shouldPrime := false
 	s.mu.Lock()
 	for _, id := range mappingIDs {
+		m, known := s.mappings[id]
+		if !known || (siteID != uuid.Nil && m.SiteID != siteID) {
+			continue
+		}
 		s.graceUntil[id] = now.Add(s.graceDuration)
-		delete(s.lastPolled, id)
+		// Respect the interactive floor so unsubscribe/subscribe loops cannot bypass rate limiting.
+		if prev, ok := s.lastPolled[id]; !ok || now.Sub(prev) >= defaultInteractiveInterval {
+			delete(s.lastPolled, id)
+			shouldPrime = true
+		}
 	}
 	s.mu.Unlock()
-	s.TriggerImmediate()
+	if shouldPrime {
+		s.TriggerImmediate()
+	}
+}
+
+// pruneStaleTracking removes expired grace window entries and deleted mapping metadata
+// so long-running deployments cannot accumulate unbounded map entries.
+func (s *Scheduler) pruneStaleTracking(now time.Time) {
+	s.mu.Lock()
+	for id, exp := range s.graceUntil {
+		_, exists := s.mappings[id]
+		if !exists || !now.Before(exp) {
+			delete(s.graceUntil, id)
+			delete(s.graceInterval, id)
+		}
+	}
+	for id := range s.graceInterval {
+		if _, ok := s.graceUntil[id]; !ok {
+			delete(s.graceInterval, id)
+		}
+	}
+	for id, ts := range s.lastPolled {
+		if _, exists := s.mappings[id]; !exists && now.Sub(ts) > s.graceDuration {
+			delete(s.lastPolled, id)
+		}
+	}
+	for devID := range s.deviceBackoff {
+		if _, exists := s.devices[devID]; !exists {
+			delete(s.deviceBackoff, devID)
+		}
+	}
+	s.mu.Unlock()
 }
 
 func (s *Scheduler) TriggerImmediate() {
@@ -257,7 +301,21 @@ func (s *Scheduler) ReloadConfig(ctx context.Context) error {
 	return nil
 }
 
+// CheckAlive verifies that the scheduler Run loop has ticked within maxStale.
+func (s *Scheduler) CheckAlive(maxStale time.Duration) error {
+	last := s.lastTickUnixNano.Load()
+	if last == 0 {
+		return nil // scheduler has not entered Run loop yet
+	}
+	age := time.Since(time.Unix(0, last))
+	if age > maxStale {
+		return fmt.Errorf("scheduler loop stalled for %s", age.Round(time.Second))
+	}
+	return nil
+}
+
 func (s *Scheduler) Run(ctx context.Context) {
+	s.lastTickUnixNano.Store(time.Now().UnixNano())
 	_ = s.ReloadConfig(ctx)
 
 	tick := time.NewTicker(250 * time.Millisecond)
@@ -276,11 +334,19 @@ func (s *Scheduler) Run(ctx context.Context) {
 				slog.Warn("scheduler_reload_failed", "error", err)
 			}
 		case <-reapTick.C:
-			s.providers.ReapIdle()
+			s.pruneStaleTracking(time.Now())
+			if s.providers != nil && s.reapInFlight.CompareAndSwap(false, true) {
+				go func() {
+					defer s.reapInFlight.Store(false)
+					s.providers.ReapIdle()
+				}()
+			}
 		case <-s.primeCh:
 			s.pollDue(ctx)
+			s.lastTickUnixNano.Store(time.Now().UnixNano())
 		case <-tick.C:
 			s.pollDue(ctx)
+			s.lastTickUnixNano.Store(time.Now().UnixNano())
 		}
 	}
 }

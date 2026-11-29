@@ -14,8 +14,6 @@ import {
   Layers,
   Minus,
   Monitor,
-  Pause,
-  Play,
   Plus,
   Power,
   Radio,
@@ -42,6 +40,7 @@ import ConfirmActionModal from '../../components/ConfirmActionModal.vue'
 import CustomSelect, { type SelectOption } from '../../components/CustomSelect.vue'
 import WireguardConfEditor from '../../components/WireguardConfEditor.vue'
 import DeleteConfirmModal from '../../components/DeleteConfirmModal.vue'
+import AdminSiteVpnPanel from '../../components/AdminSiteVpnPanel.vue'
 import TablePagination from '../../components/TablePagination.vue'
 import { usePagination } from '../../composables/usePagination'
 
@@ -137,7 +136,6 @@ const alarmSummary = ref<AlarmSummary>({
 const loading = ref(true)
 const refreshing = ref(false)
 const loadError = ref<string | null>(null)
-const livePolling = ref(true)
 const nowMs = ref(Date.now())
 const copiedKey = ref<string | null>(null)
 
@@ -308,7 +306,7 @@ async function loadAll() {
 
 function startPolling() {
   stopPolling()
-  if (!livePolling.value || activeTab.value !== 'metrics') return
+  if (activeTab.value !== 'metrics') return
   pollTimer = window.setInterval(() => {
     if (!document.hidden && !refreshing.value && activeTab.value === 'metrics') {
       void loadMetrics(true)
@@ -320,16 +318,6 @@ function stopPolling() {
   if (pollTimer !== null) {
     window.clearInterval(pollTimer)
     pollTimer = null
-  }
-}
-
-function toggleLive() {
-  livePolling.value = !livePolling.value
-  if (livePolling.value) {
-    void loadMetrics(true)
-    startPolling()
-  } else {
-    stopPolling()
   }
 }
 
@@ -614,36 +602,36 @@ onUnmounted(() => {
           <span class="truncate font-mono text-slate-300">{{ site?.slug || siteId }}</span>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2.5">
+        <div class="flex flex-wrap items-center gap-2">
           <h1 class="truncate text-lg font-semibold tracking-tight text-white sm:text-xl">
             {{ site?.name || 'Site Workspace' }}
           </h1>
           <StatusBadge v-if="site" :status="site.status" size="sm" />
           <span
             v-if="site"
-            class="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-300"
+            class="hidden rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-300 sm:inline-flex"
           >
             {{ site.isActive ? 'ACTIVE' : 'STOPPED' }}
           </span>
           <span
             v-if="site?.webviewEnabled"
-            class="rounded bg-sky-500/15 px-1.5 py-0.5 text-[11px] font-medium text-sky-300"
+            class="hidden rounded bg-sky-500/15 px-1.5 py-0.5 text-[11px] font-medium text-sky-300 sm:inline-flex"
           >
             WebView
           </span>
           <span
             v-if="site?.vncEnabled"
-            class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300"
+            class="hidden rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300 sm:inline-flex"
           >
             WebVNC
           </span>
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
         <RouterLink
           :to="`/admin/runners/${siteId}`"
-          class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25"
+          class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25"
         >
           <Cpu class="h-3.5 w-3.5" />
           Tunnel Metrics
@@ -651,7 +639,7 @@ onUnmounted(() => {
         <RouterLink
           v-if="site"
           :to="`/sites/${site.id}/overview`"
-          class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+          class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
         >
           <ExternalLink class="h-3.5 w-3.5" />
           Operator View
@@ -659,21 +647,7 @@ onUnmounted(() => {
         <template v-if="activeTab === 'metrics'">
           <button
             type="button"
-            class="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition"
-            :class="
-              livePolling
-                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/20'
-                : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
-            "
-            @click="toggleLive"
-          >
-            <Pause v-if="livePolling" class="h-3.5 w-3.5" />
-            <Play v-else class="h-3.5 w-3.5" />
-            {{ livePolling ? 'Live' : 'Paused' }}
-          </button>
-          <button
-            type="button"
-            class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+            class="hidden h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 md:inline-flex"
             :disabled="refreshing"
             @click="loadMetrics(true)"
           >
@@ -741,10 +715,10 @@ onUnmounted(() => {
       <div v-if="activeTab === 'metrics'" class="space-y-5 sm:space-y-6">
         <!-- Application-Level Summary Strip -->
         <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-          <div class="grid divide-y divide-slate-800/80 sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-5 lg:divide-x">
-            <div class="p-4">
+          <div class="grid grid-cols-2 lg:grid-cols-5 lg:divide-x lg:divide-slate-800/80">
+            <div class="p-3.5 sm:p-4">
               <p class="text-[11px] text-slate-400">Active Sessions</p>
-              <p class="mt-1.5 font-mono text-lg font-semibold tabular-nums text-white">
+              <p class="mt-1.5 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
                 {{ totalSessions }}
               </p>
               <p class="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">
@@ -752,9 +726,9 @@ onUnmounted(() => {
               </p>
             </div>
 
-            <div class="border-slate-800/80 p-4 sm:border-l lg:border-l-0">
+            <div class="border-l border-slate-800/80 p-3.5 sm:p-4 lg:border-l-0">
               <p class="text-[11px] text-slate-400">Valkey Cache</p>
-              <p class="mt-1.5 font-mono text-lg font-semibold tabular-nums text-white">
+              <p class="mt-1.5 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
                 {{ cache ? cache.webviewSampleCount : 0 }}
                 <span class="text-xs font-normal text-slate-500">samples</span>
               </p>
@@ -763,9 +737,9 @@ onUnmounted(() => {
               </p>
             </div>
 
-            <div class="border-slate-800/80 p-4 sm:border-t lg:border-t-0">
+            <div class="border-t border-slate-800/80 p-3.5 sm:p-4 lg:border-t-0">
               <p class="text-[11px] text-slate-400">WebView Devices</p>
-              <p class="mt-1.5 font-mono text-lg font-semibold tabular-nums text-white">
+              <p class="mt-1.5 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
                 {{ healthyDeviceCount }}
                 <span class="text-xs font-normal text-slate-500">/ {{ devices.length }}</span>
               </p>
@@ -777,9 +751,9 @@ onUnmounted(() => {
               </p>
             </div>
 
-            <div class="border-slate-800/80 p-4 sm:border-l sm:border-t lg:border-l-0 lg:border-t-0">
+            <div class="border-l border-t border-slate-800/80 p-3.5 sm:p-4 lg:border-l-0 lg:border-t-0">
               <p class="text-[11px] text-slate-400">VNC Sessions</p>
-              <p class="mt-1.5 font-mono text-lg font-semibold tabular-nums text-white">
+              <p class="mt-1.5 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
                 {{ vncSessions.length }}
               </p>
               <p class="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">
@@ -787,10 +761,10 @@ onUnmounted(() => {
               </p>
             </div>
 
-            <div class="border-slate-800/80 p-4 sm:col-span-2 sm:border-t lg:col-span-1 lg:border-t-0">
+            <div class="col-span-2 border-t border-slate-800/80 p-3.5 sm:p-4 lg:col-span-1 lg:border-t-0">
               <p class="text-[11px] text-slate-400">Alarms</p>
               <p
-                class="mt-1.5 font-mono text-lg font-semibold tabular-nums"
+                class="mt-1.5 font-mono text-base font-semibold tabular-nums sm:text-lg"
                 :class="alarmSummary.activeCount > 0 ? 'text-rose-300' : pendingAlarmsCount > 0 ? 'text-amber-300' : 'text-white'"
               >
                 {{ alarmSummary.activeCount }}
@@ -815,32 +789,32 @@ onUnmounted(() => {
               <Database class="h-4 w-4 text-indigo-400" />
               Valkey Cache State
             </div>
-            <span v-if="data?.collectedAt" class="font-mono text-[11px] tabular-nums text-slate-500">
+            <span v-if="data?.collectedAt" class="hidden font-mono text-[11px] tabular-nums text-slate-500 sm:inline">
               Snapshot {{ formatDateTime(data.collectedAt) }}
             </span>
           </div>
-          <dl class="grid divide-y divide-slate-800/70 text-xs sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
-            <div class="p-4">
+          <dl class="grid grid-cols-2 text-xs lg:grid-cols-4 lg:divide-x lg:divide-slate-800/70">
+            <div class="p-3.5 sm:p-4">
               <dt class="text-slate-500">Warm Register Samples</dt>
               <dd class="mt-1 font-mono text-base font-semibold tabular-nums text-white">
                 {{ cache.webviewSampleCount }}
               </dd>
             </div>
-            <div class="border-slate-800/70 p-4 sm:border-l lg:border-l-0">
-              <dt class="text-slate-500">Sample Quality Breakdown</dt>
-              <dd class="mt-1.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums">
+            <div class="border-l border-slate-800/70 p-3.5 sm:p-4 lg:border-l-0">
+              <dt class="text-slate-500">Sample Quality</dt>
+              <dd class="mt-1.5 flex flex-wrap items-center gap-1 font-mono text-[10px] tabular-nums sm:text-[11px]">
                 <span class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-300">GOOD {{ cache.goodSamples }}</span>
                 <span class="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-300">STALE {{ cache.staleSamples }}</span>
                 <span class="rounded bg-rose-500/15 px-1.5 py-0.5 text-rose-300">BAD {{ cache.badSamples }}</span>
               </dd>
             </div>
-            <div class="border-slate-800/70 p-4 sm:border-t lg:border-t-0">
+            <div class="border-t border-slate-800/70 p-3.5 sm:p-4 lg:border-t-0">
               <dt class="text-slate-500">Sample Cache TTL</dt>
               <dd class="mt-1 font-mono text-base font-semibold tabular-nums text-slate-100">
                 {{ cache.sampleCacheTtlSeconds > 0 ? formatDurationSeconds(cache.sampleCacheTtlSeconds) : 'Empty' }}
               </dd>
             </div>
-            <div class="border-slate-800/70 p-4 sm:border-l sm:border-t lg:border-l-0 lg:border-t-0">
+            <div class="border-l border-t border-slate-800/70 p-3.5 sm:p-4 lg:border-l-0 lg:border-t-0">
               <dt class="text-slate-500">Cached Authz Entries</dt>
               <dd class="mt-1 font-mono text-base font-semibold tabular-nums text-slate-100">
                 {{ cache.authzCacheEntries }}
@@ -854,14 +828,14 @@ onUnmounted(() => {
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3 sm:px-5">
             <div class="flex items-center gap-2 text-sm font-semibold text-white">
               <Database class="h-4 w-4 text-sky-400" />
-              Time-Series Database (TimescaleDB)
+              Time-Series Database
             </div>
             <span class="font-mono text-[11px] tabular-nums text-slate-500">
               <template v-if="tsdb.available">
-                {{ tsdb.activeSeries }} / {{ tsdb.configuredSeries }} active series
+                {{ tsdb.activeSeries }} / {{ tsdb.configuredSeries }} series
               </template>
               <template v-else>
-                TimescaleDB unavailable
+                Unavailable
               </template>
             </span>
           </div>
@@ -870,18 +844,18 @@ onUnmounted(() => {
             Time-series history database is not configured or temporarily unreachable.
           </div>
 
-          <dl v-else class="grid divide-y divide-slate-800/70 text-xs sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
-            <div class="p-4">
-              <dt class="text-slate-500">Estimated Site Storage</dt>
+          <dl v-else class="grid grid-cols-2 text-xs lg:grid-cols-4 lg:divide-x lg:divide-slate-800/70">
+            <div class="p-3.5 sm:p-4">
+              <dt class="text-slate-500">Estimated Storage</dt>
               <dd class="mt-1 font-mono text-base font-semibold tabular-nums text-white">
                 {{ formatBytes(tsdb.estimatedTotalBytes) }}
               </dd>
-              <p class="mt-1 font-mono text-[11px] tabular-nums text-slate-500">
+              <p class="mt-1 hidden font-mono text-[11px] tabular-nums text-slate-500 sm:block">
                 Raw {{ formatBytes(tsdb.estimatedRawBytes) }} | Agg {{ formatBytes(tsdbAggBytes) }}
               </p>
             </div>
 
-            <div class="border-slate-800/70 p-4 sm:border-l lg:border-l-0">
+            <div class="border-l border-slate-800/70 p-3.5 sm:p-4 lg:border-l-0">
               <dt class="text-slate-500">Raw Samples (30d)</dt>
               <dd class="mt-1 font-mono text-base font-semibold tabular-nums text-slate-100">
                 {{ tsdb.rawSamples.toLocaleString() }}
@@ -891,9 +865,9 @@ onUnmounted(() => {
               </p>
             </div>
 
-            <div class="border-slate-800/70 p-4 sm:border-t lg:border-t-0">
+            <div class="border-t border-slate-800/70 p-3.5 sm:p-4 lg:border-t-0">
               <dt class="text-slate-500">Aggregates (1y)</dt>
-              <dd class="mt-1 font-mono text-sm font-semibold tabular-nums text-slate-100">
+              <dd class="mt-1 font-mono text-xs font-semibold tabular-nums text-slate-100 sm:text-sm">
                 {{ tsdb.agg1mBuckets.toLocaleString() }}
                 <span class="text-[11px] font-normal text-slate-500">1m</span>
                 |
@@ -905,8 +879,8 @@ onUnmounted(() => {
               </p>
             </div>
 
-            <div class="border-slate-800/70 p-4 sm:border-l sm:border-t lg:border-l-0 lg:border-t-0">
-              <dt class="text-slate-500">Archived Data Span</dt>
+            <div class="border-l border-t border-slate-800/70 p-3.5 sm:p-4 lg:border-l-0 lg:border-t-0">
+              <dt class="text-slate-500">Archived Span</dt>
               <template v-if="tsdb.oldestSampleAt && tsdb.newestSampleAt">
                 <dd class="mt-1 font-mono text-[11px] tabular-nums text-slate-200">
                   {{ formatDateTime(tsdb.oldestSampleAt) }}
@@ -930,7 +904,7 @@ onUnmounted(() => {
               WebView Live Sessions
             </div>
             <span class="font-mono text-[11px] tabular-nums text-slate-500">
-              {{ webview?.activeWsClients ?? 0 }} clients | {{ webview?.subscribedMappings ?? 0 }} subscribed registers
+              {{ webview?.activeWsClients ?? 0 }} clients<span class="hidden sm:inline"> | {{ webview?.subscribedMappings ?? 0 }} subscribed registers</span>
             </span>
           </div>
 
@@ -942,37 +916,50 @@ onUnmounted(() => {
             No browser WebView WebSocket clients connected right now.
           </div>
 
-          <div v-else class="overflow-x-auto">
-            <table class="w-full text-left text-xs">
-              <thead class="border-b border-slate-800 text-slate-400">
-                <tr>
-                  <th class="px-4 py-2.5 sm:px-5">User</th>
-                  <th class="px-4 py-2.5">Client ID</th>
-                  <th class="px-4 py-2.5 text-right">Subscribed Regs</th>
-                  <th class="px-4 py-2.5 text-right">Poll Interval</th>
-                  <th class="px-4 py-2.5 text-right sm:px-5">Connected</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-slate-800/70">
-                <tr v-for="ws in webviewSessions" :key="ws.clientId" class="hover:bg-slate-800/30">
-                  <td class="px-4 py-2.5 font-mono text-slate-100 sm:px-5">
-                    {{ ws.userEmail || shortKey(ws.userId, 8, 4) }}
-                  </td>
-                  <td class="px-4 py-2.5 font-mono text-slate-400" :title="ws.clientId">
-                    {{ shortKey(ws.clientId, 8, 4) }}
-                  </td>
-                  <td class="px-4 py-2.5 text-right font-mono tabular-nums text-slate-200">
-                    {{ ws.subscribedCount }}
-                  </td>
-                  <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-300">
-                    {{ ws.pollIntervalMs > 0 ? `${ws.pollIntervalMs} ms` : '-' }}
-                  </td>
-                  <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-300 sm:px-5">
-                    {{ formatElapsedSince(ws.connectedAt, nowMs) }}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+          <div v-else>
+            <div class="divide-y divide-slate-800/70 md:hidden">
+              <div v-for="ws in webviewSessions" :key="ws.clientId" class="flex items-center justify-between gap-2 p-3.5 text-xs">
+                <div class="min-w-0">
+                  <p class="truncate font-mono text-slate-100">{{ ws.userEmail || shortKey(ws.userId, 8, 4) }}</p>
+                  <p class="mt-0.5 font-mono text-[11px] text-slate-400">{{ ws.subscribedCount }} regs</p>
+                </div>
+                <span class="shrink-0 font-mono text-[11px] tabular-nums text-slate-300">
+                  {{ formatElapsedSince(ws.connectedAt, nowMs) }}
+                </span>
+              </div>
+            </div>
+            <div class="hidden overflow-x-auto md:block">
+              <table class="w-full text-left text-xs">
+                <thead class="border-b border-slate-800 text-slate-400">
+                  <tr>
+                    <th class="px-4 py-2.5 sm:px-5">User</th>
+                    <th class="px-4 py-2.5">Client ID</th>
+                    <th class="px-4 py-2.5 text-right">Subscribed Regs</th>
+                    <th class="px-4 py-2.5 text-right">Poll Interval</th>
+                    <th class="px-4 py-2.5 text-right sm:px-5">Connected</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/70">
+                  <tr v-for="ws in webviewSessions" :key="ws.clientId" class="hover:bg-slate-800/30">
+                    <td class="px-4 py-2.5 font-mono text-slate-100 sm:px-5">
+                      {{ ws.userEmail || shortKey(ws.userId, 8, 4) }}
+                    </td>
+                    <td class="px-4 py-2.5 font-mono text-slate-400" :title="ws.clientId">
+                      {{ shortKey(ws.clientId, 8, 4) }}
+                    </td>
+                    <td class="px-4 py-2.5 text-right font-mono tabular-nums text-slate-200">
+                      {{ ws.subscribedCount }}
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-300">
+                      {{ ws.pollIntervalMs > 0 ? `${ws.pollIntervalMs} ms` : '-' }}
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-300 sm:px-5">
+                      {{ formatElapsedSince(ws.connectedAt, nowMs) }}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
         </section>
 
@@ -996,42 +983,57 @@ onUnmounted(() => {
             No active VNC sessions on this site right now.
           </div>
 
-          <div v-else class="overflow-x-auto">
-            <table class="w-full text-left text-xs">
-              <thead class="border-b border-slate-800 text-slate-400">
-                <tr>
-                  <th class="px-4 py-2.5 sm:px-5">Target</th>
-                  <th class="px-4 py-2.5">User</th>
-                  <th class="px-4 py-2.5 text-right">Duration</th>
-                  <th class="px-4 py-2.5 text-right">Browser -> Target</th>
-                  <th class="px-4 py-2.5 text-right">Target -> Browser</th>
-                  <th class="px-4 py-2.5 text-right sm:px-5">Last Activity</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-slate-800/70">
-                <tr v-for="sess in vncSessions" :key="sess.sessionId" class="hover:bg-slate-800/30">
-                  <td class="px-4 py-2.5 sm:px-5">
-                    <p class="font-medium text-slate-100">{{ sess.targetName }}</p>
-                    <p class="font-mono text-[10px] text-slate-500">{{ shortKey(sess.sessionId, 8, 4) }}</p>
-                  </td>
-                  <td class="px-4 py-2.5 font-mono text-slate-200">
+          <div v-else>
+            <div class="divide-y divide-slate-800/70 md:hidden">
+              <div v-for="sess in vncSessions" :key="sess.sessionId" class="flex items-center justify-between gap-2 p-3.5 text-xs">
+                <div class="min-w-0">
+                  <p class="truncate font-medium text-slate-100">{{ sess.targetName }}</p>
+                  <p class="mt-0.5 truncate font-mono text-[11px] text-slate-400">
                     {{ sess.userEmail || shortKey(sess.userId, 8, 4) }}
-                  </td>
-                  <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-200">
-                    {{ formatElapsedSince(sess.startedAt, nowMs) }}
-                  </td>
-                  <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-sky-300">
-                    {{ formatBytes(sess.bytesIn) }}
-                  </td>
-                  <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-emerald-300">
-                    {{ formatBytes(sess.bytesOut) }}
-                  </td>
-                  <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-400 sm:px-5">
-                    {{ formatElapsedSince(sess.lastActivityAt, nowMs) }} ago
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+                  </p>
+                </div>
+                <span class="shrink-0 font-mono text-[11px] tabular-nums text-slate-200">
+                  {{ formatElapsedSince(sess.startedAt, nowMs) }}
+                </span>
+              </div>
+            </div>
+            <div class="hidden overflow-x-auto md:block">
+              <table class="w-full text-left text-xs">
+                <thead class="border-b border-slate-800 text-slate-400">
+                  <tr>
+                    <th class="px-4 py-2.5 sm:px-5">Target</th>
+                    <th class="px-4 py-2.5">User</th>
+                    <th class="px-4 py-2.5 text-right">Duration</th>
+                    <th class="px-4 py-2.5 text-right">Browser -> Target</th>
+                    <th class="px-4 py-2.5 text-right">Target -> Browser</th>
+                    <th class="px-4 py-2.5 text-right sm:px-5">Last Activity</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/70">
+                  <tr v-for="sess in vncSessions" :key="sess.sessionId" class="hover:bg-slate-800/30">
+                    <td class="px-4 py-2.5 sm:px-5">
+                      <p class="font-medium text-slate-100">{{ sess.targetName }}</p>
+                      <p class="font-mono text-[10px] text-slate-500">{{ shortKey(sess.sessionId, 8, 4) }}</p>
+                    </td>
+                    <td class="px-4 py-2.5 font-mono text-slate-200">
+                      {{ sess.userEmail || shortKey(sess.userId, 8, 4) }}
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-200">
+                      {{ formatElapsedSince(sess.startedAt, nowMs) }}
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-sky-300">
+                      {{ formatBytes(sess.bytesIn) }}
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-emerald-300">
+                      {{ formatBytes(sess.bytesOut) }}
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-400 sm:px-5">
+                      {{ formatElapsedSince(sess.lastActivityAt, nowMs) }} ago
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
         </section>
 
@@ -1042,7 +1044,7 @@ onUnmounted(() => {
               <Gauge class="h-4 w-4 text-sky-400" />
               WebView Devices
             </div>
-            <span v-if="webview?.updatedAt" class="font-mono text-[11px] tabular-nums text-slate-500">
+            <span v-if="webview?.updatedAt" class="hidden font-mono text-[11px] tabular-nums text-slate-500 sm:inline">
               Updated {{ formatDateTime(webview.updatedAt) }}
             </span>
           </div>
@@ -1192,7 +1194,10 @@ onUnmounted(() => {
       <!-- TAB 3: WIREGUARD                                                    -->
       <!-- =================================================================== -->
       <div v-else-if="activeTab === 'wireguard'" class="space-y-5">
-        <section v-if="site.wireguard" class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+        <AdminSiteVpnPanel v-if="site.vpnMode === 'MANAGED'" :site-id="site.id" />
+
+        <template v-else>
+          <section v-if="site.wireguard" class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
           <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 class="text-sm font-semibold text-white">Active WireGuard Metadata (Non-Secret)</h2>
@@ -1285,6 +1290,7 @@ onUnmounted(() => {
             </button>
           </form>
         </section>
+        </template>
       </div>
 
       <!-- =================================================================== -->
@@ -1338,21 +1344,13 @@ onUnmounted(() => {
             No members explicitly assigned to this site. Platform Admins still retain operator access.
           </div>
 
-          <div v-else class="overflow-x-auto">
-            <table class="w-full text-left text-xs">
-              <thead class="border-b border-slate-800 text-slate-400">
-                <tr>
-                  <th class="px-4 py-2.5 sm:px-5">Email</th>
-                  <th class="px-4 py-2.5">Role</th>
-                  <th class="px-4 py-2.5">Account Status</th>
-                  <th class="px-4 py-2.5 text-right">Assigned</th>
-                  <th class="px-4 py-2.5 text-right sm:px-5">Actions</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-slate-800/70">
-                <tr v-for="m in siteMembersPag.paginatedItems.value" :key="m.userId" class="hover:bg-slate-800/30">
-                  <td class="px-4 py-2.5 font-mono text-slate-100 sm:px-5">{{ m.email }}</td>
-                  <td class="px-4 py-2.5">
+          <div v-else>
+            <!-- Mobile Cards -->
+            <div class="divide-y divide-slate-800/70 md:hidden">
+              <div v-for="m in siteMembersPag.paginatedItems.value" :key="m.userId" class="flex items-center justify-between gap-3 p-3.5 text-xs">
+                <div class="min-w-0">
+                  <p class="truncate font-mono text-slate-100">{{ m.email }}</p>
+                  <div class="mt-1 flex items-center gap-1.5">
                     <span
                       class="inline-flex rounded px-1.5 py-0.5 font-mono text-[10px] font-medium"
                       :class="
@@ -1363,23 +1361,62 @@ onUnmounted(() => {
                     >
                       {{ m.role }}
                     </span>
-                  </td>
-                  <td class="px-4 py-2.5 font-mono text-[11px] text-slate-400">{{ m.status }}</td>
-                  <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-400">
-                    {{ formatDateTime(m.createdAt) }}
-                  </td>
-                  <td class="px-4 py-2.5 text-right sm:px-5">
-                    <button
-                      type="button"
-                      class="text-xs font-medium text-rose-400 transition hover:text-rose-300 hover:underline"
-                      @click="removeMember(m.userId)"
-                    >
-                      Remove
-                    </button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="inline-flex h-8 shrink-0 items-center rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 text-[11px] font-medium text-rose-300 transition hover:bg-rose-500/20"
+                  @click="removeMember(m.userId)"
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+
+            <!-- Desktop Table -->
+            <div class="hidden overflow-x-auto md:block">
+              <table class="w-full text-left text-xs">
+                <thead class="border-b border-slate-800 text-slate-400">
+                  <tr>
+                    <th class="px-4 py-2.5 sm:px-5">Email</th>
+                    <th class="px-4 py-2.5">Role</th>
+                    <th class="px-4 py-2.5">Account Status</th>
+                    <th class="px-4 py-2.5 text-right">Assigned</th>
+                    <th class="px-4 py-2.5 text-right sm:px-5">Actions</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/70">
+                  <tr v-for="m in siteMembersPag.paginatedItems.value" :key="m.userId" class="hover:bg-slate-800/30">
+                    <td class="px-4 py-2.5 font-mono text-slate-100 sm:px-5">{{ m.email }}</td>
+                    <td class="px-4 py-2.5">
+                      <span
+                        class="inline-flex rounded px-1.5 py-0.5 font-mono text-[10px] font-medium"
+                        :class="
+                          m.role === 'SITE_OPERATOR'
+                            ? 'bg-indigo-500/15 text-indigo-300'
+                            : 'bg-slate-800 text-slate-300'
+                        "
+                      >
+                        {{ m.role }}
+                      </span>
+                    </td>
+                    <td class="px-4 py-2.5 font-mono text-[11px] text-slate-400">{{ m.status }}</td>
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-400">
+                      {{ formatDateTime(m.createdAt) }}
+                    </td>
+                    <td class="px-4 py-2.5 text-right sm:px-5">
+                      <button
+                        type="button"
+                        class="text-xs font-medium text-rose-400 transition hover:text-rose-300 hover:underline"
+                        @click="removeMember(m.userId)"
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
           <TablePagination
             v-model:page="siteMembersPag.page.value"

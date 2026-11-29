@@ -101,6 +101,11 @@ const router = createRouter({
           component: () => import('../modules/site-admin/SiteTunnelView.vue'),
         },
         {
+          path: 'vpn',
+          name: 'site-operator-vpn',
+          component: () => import('../modules/site-admin/SiteVpnView.vue'),
+        },
+        {
           path: 'members',
           name: 'site-operator-members',
           component: () => import('../modules/site-admin/SiteSettingsView.vue'),
@@ -149,6 +154,16 @@ const router = createRouter({
           path: 'runners/:siteId',
           name: 'admin-runner-detail',
           component: () => import('../modules/platform-admin/AdminRunnerDetailView.vue'),
+        },
+        {
+          path: 'vpn-servers',
+          name: 'admin-vpn-servers',
+          component: () => import('../modules/platform-admin/AdminVpnServersView.vue'),
+        },
+        {
+          path: 'nodes',
+          name: 'admin-nodes',
+          component: () => import('../modules/platform-admin/AdminNodesView.vue'),
         },
         {
           path: 'profile',
