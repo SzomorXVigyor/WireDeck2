@@ -925,6 +925,35 @@ func (s *IAMService) PurgeExpiredInvitesAt(ctx context.Context, now time.Time) (
 	return len(purged), nil
 }
 
+// PurgeExpiredTokens prunes expired refresh tokens, refresh tokens revoked more than 7 days ago
+// (retaining recent revocations for reuse-family detection), and expired/used user tokens older than 7 days.
+func (s *IAMService) PurgeExpiredTokens(ctx context.Context) (int64, int64, error) {
+	if s.db == nil {
+		return 0, 0, nil
+	}
+	now := time.Now().UTC()
+	revokedCutoff := now.Add(-7 * 24 * time.Hour)
+
+	resRT, err := s.db.NewDelete().
+		Model((*models.RefreshToken)(nil)).
+		Where("expires_at < ? OR (revoked_at IS NOT NULL AND revoked_at < ?)", now, revokedCutoff).
+		Exec(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
+	rtDeleted, _ := resRT.RowsAffected()
+
+	resUT, err := s.db.NewDelete().
+		Model((*models.UserToken)(nil)).
+		Where("expires_at < ? OR (used_at IS NOT NULL AND used_at < ?)", revokedCutoff, revokedCutoff).
+		Exec(ctx)
+	if err != nil {
+		return rtDeleted, 0, err
+	}
+	utDeleted, _ := resUT.RowsAffected()
+	return rtDeleted, utDeleted, nil
+}
+
 // DeleteOwnAccount permanently deletes the authenticated non-admin user's profile.
 // Platform Administrators cannot self-delete. Deleting a Site Operator removes only their
 // user record and memberships; sites remain intact for other Site Operators and Platform Admins.

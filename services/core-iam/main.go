@@ -127,6 +127,11 @@ func main() {
 			} else if n > 0 {
 				slog.Info("expired_invite_purge_completed", "purged", n)
 			}
+			if rtN, utN, err := iamSvc.PurgeExpiredTokens(pctx); err != nil {
+				slog.Warn("expired_token_purge_failed", "error", err)
+			} else if rtN > 0 || utN > 0 {
+				slog.Info("expired_token_purge_completed", "refresh_tokens", rtN, "user_tokens", utN)
+			}
 		}
 		runPurge()
 		ticker := time.NewTicker(invitePurgeInterval)
