@@ -80,9 +80,23 @@ func NewManager(runner CommandRunner, iface, ethIface string, agentPort int) *Ma
 	}
 }
 
-// ConfigureServer idempotently brings up wg0, applies the full peer set via kernel netlink (wg CLI stdin),
-// and atomically loads the L3 isolation firewall via iptables-restore.
-func (m *Manager) ConfigureServer(ctx context.Context, req vpnagent.ConfigureServerRequest) (*vpnagent.ConfigureServerResponse, error) {
+// ApplyBootstrapFirewall loads fail-closed default DROP policies for IPv4 (and best-effort IPv6)
+// at container startup before the HTTP server listens or wg0 is created.
+func (m *Manager) ApplyBootstrapFirewall(ctx context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	v4 := firewall.BuildBootstrapIPTablesRestore(m.agentPort, m.ethIface)
+	if _, err := m.runner.Run(ctx, v4, "iptables-restore"); err != nil {
+		return fmt.Errorf("apply bootstrap iptables-restore: %w", err)
+	}
+	v6 := firewall.BuildIP6TablesDropRestore()
+	_, _ = m.runner.Run(ctx, v6, "ip6tables-restore")
+	return nil
+}
+
+// ConfigureServer atomically brings up wg0, applies firewall isolation rules BEFORE bringing
+// the interface up, and reconciles the exact desired peer list in place.
+func (m *Manager) ConfigureServer(ctx context.Context, req vpnagent.ConfigureServerRequest) (resp *vpnagent.ConfigureServerResponse, retErr error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -107,19 +121,35 @@ func (m *Manager) ConfigureServer(ctx context.Context, req vpnagent.ConfigureSer
 		mtu = 1420
 	}
 
-	// 1. Ensure wg0 link exists (ignore error if it already exists)
+	// 1. Apply atomic iptables L3 isolation rules (*filter before *mangle) and IPv6 DROP
+	// BEFORE creating/raising wg0 or adding peers so traffic is never forwarded unprotected.
+	rules, err := firewall.BuildIPTablesRestore(pfx.Masked().String(), req.SystemRelayIP, listenPort, m.agentPort, m.iface, m.ethIface)
+	if err != nil {
+		return nil, fmt.Errorf("build iptables rules: %w", err)
+	}
+	if _, err := m.runner.Run(ctx, rules, "iptables-restore"); err != nil {
+		return nil, fmt.Errorf("apply iptables-restore: %w", err)
+	}
+	_, _ = m.runner.Run(ctx, firewall.BuildIP6TablesDropRestore(), "ip6tables-restore")
+
+	// If anything fails after modifying wg0 while not previously configured, ensure wg0 stays DOWN.
+	wasConfigured := m.configured
+	linkTouched := false
+	defer func() {
+		if retErr != nil && linkTouched && !wasConfigured {
+			_, _ = m.runner.Run(context.Background(), "", "ip", "link", "set", "down", "dev", m.iface)
+		}
+	}()
+
+	// 2. Ensure wg0 link exists and assign server /16 address (keep link DOWN on initial configure until key & peers are set)
 	if _, err := m.runner.Run(ctx, "", "ip", "link", "show", "dev", m.iface); err != nil {
 		if _, err := m.runner.Run(ctx, "", "ip", "link", "add", "dev", m.iface, "type", "wireguard"); err != nil {
 			return nil, fmt.Errorf("create wireguard interface: %w", err)
 		}
 	}
-
-	// 2. Assign server /16 address and MTU, bring interface UP
+	linkTouched = true
 	if _, err := m.runner.Run(ctx, "", "ip", "address", "replace", fmt.Sprintf("%s/16", srvAddr.String()), "dev", m.iface); err != nil {
 		return nil, fmt.Errorf("assign wg address: %w", err)
-	}
-	if _, err := m.runner.Run(ctx, "", "ip", "link", "set", "mtu", strconv.Itoa(mtu), "up", "dev", m.iface); err != nil {
-		return nil, fmt.Errorf("bring up wg link: %w", err)
 	}
 
 	// 3. Configure server listen port and private key purely via stdin (zero disk writes)
@@ -156,13 +186,9 @@ func (m *Manager) ConfigureServer(ctx context.Context, req vpnagent.ConfigureSer
 		}
 	}
 
-	// 5. Apply atomic iptables L3 isolation rules + TCP MSS clamping
-	rules, err := firewall.BuildIPTablesRestore(pfx.Masked().String(), req.SystemRelayIP, listenPort, m.agentPort, m.iface, m.ethIface)
-	if err != nil {
-		return nil, fmt.Errorf("build iptables rules: %w", err)
-	}
-	if _, err := m.runner.Run(ctx, rules, "iptables-restore"); err != nil {
-		return nil, fmt.Errorf("apply iptables-restore: %w", err)
+	// 5. Bring wg0 UP with desired MTU only after firewall, server key, and all peers are applied
+	if _, err := m.runner.Run(ctx, "", "ip", "link", "set", "mtu", strconv.Itoa(mtu), "up", "dev", m.iface); err != nil {
+		return nil, fmt.Errorf("bring up wg link: %w", err)
 	}
 
 	// 6. Read derived public key from kernel

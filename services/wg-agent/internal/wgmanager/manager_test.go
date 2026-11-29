@@ -44,6 +44,7 @@ func TestBuildIPTablesRestoreIsolation(t *testing.T) {
 		t.Fatalf("BuildIPTablesRestore failed: %v", err)
 	}
 	for _, want := range []string{
+		"*filter",
 		"*mangle",
 		"-A FORWARD -o wg0 -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu",
 		":INPUT DROP [0:0]",
@@ -58,6 +59,9 @@ func TestBuildIPTablesRestoreIsolation(t *testing.T) {
 		if !strings.Contains(rules, want) {
 			t.Fatalf("missing expected iptables rule %q:\n%s", want, rules)
 		}
+	}
+	if strings.Index(rules, "*filter") >= strings.Index(rules, "*mangle") {
+		t.Fatalf("*filter table must appear before *mangle table:\n%s", rules)
 	}
 }
 
@@ -86,9 +90,11 @@ func TestManagerConfigureAndPeerLifecycle(t *testing.T) {
 		t.Fatalf("unexpected configure response: %+v", resp)
 	}
 
-	// Verify stale peer was removed and private key + PSK were piped via stdin (never in args)
+	// Verify stale peer was removed, private key + PSK were piped via stdin (never in args),
+	// and firewall rules were applied BEFORE raising wg0 up or configuring peers.
 	var sawRemoveStale, sawPrivStdin, sawPSKStdin, sawIPTables bool
-	for _, c := range fr.cmds {
+	iptablesIdx, wgSetIdx, linkUpIdx := -1, -1, -1
+	for i, c := range fr.cmds {
 		argStr := strings.Join(c.args, " ")
 		if strings.Contains(argStr, "SERVER_PRIV_KEY") || strings.Contains(argStr, "RELAY_PSK") {
 			t.Fatalf("secret leaked into command arguments: %s %s", c.name, argStr)
@@ -98,17 +104,29 @@ func TestManagerConfigureAndPeerLifecycle(t *testing.T) {
 		}
 		if c.name == "wg" && strings.Contains(argStr, "private-key /dev/stdin") && strings.TrimSpace(c.stdin) == "SERVER_PRIV_KEY" {
 			sawPrivStdin = true
+			if wgSetIdx == -1 {
+				wgSetIdx = i
+			}
 		}
 		if c.name == "wg" && strings.Contains(argStr, "preshared-key /dev/stdin") && strings.TrimSpace(c.stdin) == "RELAY_PSK" {
 			sawPSKStdin = true
 		}
 		if c.name == "iptables-restore" && strings.Contains(c.stdin, ":FORWARD DROP") {
 			sawIPTables = true
+			if iptablesIdx == -1 {
+				iptablesIdx = i
+			}
+		}
+		if c.name == "ip" && strings.Contains(argStr, "link set") && strings.Contains(argStr, " up ") {
+			linkUpIdx = i
 		}
 	}
 	if !sawRemoveStale || !sawPrivStdin || !sawPSKStdin || !sawIPTables {
 		t.Fatalf("missing expected operations: removeStale=%v privStdin=%v pskStdin=%v iptables=%v",
 			sawRemoveStale, sawPrivStdin, sawPSKStdin, sawIPTables)
+	}
+	if iptablesIdx == -1 || wgSetIdx == -1 || linkUpIdx == -1 || !(iptablesIdx < wgSetIdx && wgSetIdx < linkUpIdx) {
+		t.Fatalf("invalid fail-closed ordering: iptablesIdx=%d wgSetIdx=%d linkUpIdx=%d", iptablesIdx, wgSetIdx, linkUpIdx)
 	}
 }
 

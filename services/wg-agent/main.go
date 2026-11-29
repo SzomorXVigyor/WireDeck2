@@ -46,6 +46,10 @@ func main() {
 	}
 
 	mgr := wgmanager.NewManager(wgmanager.OSRunner{}, wgIface, ethIface, agentPort)
+	if err := mgr.ApplyBootstrapFirewall(ctx); err != nil {
+		slog.Error("wg_agent_bootstrap_firewall_failed", "error", err)
+		os.Exit(1)
+	}
 
 	r := chi.NewRouter()
 	r.Use(telemetry.RequestLogger)
