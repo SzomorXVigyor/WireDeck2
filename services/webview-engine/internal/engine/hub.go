@@ -69,6 +69,7 @@ type TelemetryHub struct {
 	ticketTTL          time.Duration
 	onSubChange        func(siteID uuid.UUID, mappingIDs []uuid.UUID)
 	filterSiteMappings func(ctx context.Context, siteID uuid.UUID, ids []uuid.UUID) ([]uuid.UUID, error)
+	recheckAuthz       func(ctx context.Context, siteID, userID uuid.UUID) (bool, error)
 	vk                 *valkey.Client
 
 	ticketMu sync.Mutex
@@ -89,6 +90,12 @@ func (h *TelemetryHub) SetValkey(vk *valkey.Client) {
 // down to those owned by the client's site, preventing cross-site subscription leaks and polling.
 func (h *TelemetryHub) SetSiteMappingFilter(fn func(ctx context.Context, siteID uuid.UUID, ids []uuid.UUID) ([]uuid.UUID, error)) {
 	h.filterSiteMappings = fn
+}
+
+// SetAuthzRechecker registers a callback used by ServeConn to periodically re-verify that a
+// connected WebSocket user still has active site WebView authorization.
+func (h *TelemetryHub) SetAuthzRechecker(fn func(ctx context.Context, siteID, userID uuid.UUID) (bool, error)) {
+	h.recheckAuthz = fn
 }
 
 type SiteClientSummary struct {
@@ -359,12 +366,25 @@ func (h *TelemetryHub) ServeConn(ctx context.Context, conn *websocket.Conn, tick
 	h.clients[client.id] = client
 	h.mu.Unlock()
 
+	closeStatus := websocket.StatusNormalClosure
+	closeReason := "closed"
+	var closeMu sync.Mutex
+	setCloseStatus := func(code websocket.StatusCode, reason string) {
+		closeMu.Lock()
+		closeStatus = code
+		closeReason = reason
+		closeMu.Unlock()
+	}
+
 	defer func() {
 		h.removeClient(client)
-		_ = conn.Close(websocket.StatusNormalClosure, "closed")
+		closeMu.Lock()
+		st, rs := closeStatus, closeReason
+		closeMu.Unlock()
+		_ = conn.Close(st, rs)
 	}()
 
-	// Writer goroutine
+	// Writer goroutine + periodic 45s authz re-check (no max lifetime so authorized wallboards stay connected)
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
@@ -384,6 +404,35 @@ func (h *TelemetryHub) ServeConn(ctx context.Context, conn *websocket.Conn, tick
 			}
 		}
 	}()
+
+	if h.recheckAuthz != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ticker := time.NewTicker(45 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-cctx.Done():
+					return
+				case <-ticker.C:
+					rctx, rcancel := context.WithTimeout(cctx, 5*time.Second)
+					allowed, err := h.recheckAuthz(rctx, ticket.SiteID, ticket.UserID)
+					rcancel()
+					if err != nil {
+						// Ignore transient control-plane blips so healthy wallboards are not dropped
+						continue
+					}
+					if !allowed {
+						slog.Info("webview_ws_authz_revoked", "site_id", ticket.SiteID, "user_id", ticket.UserID)
+						setCloseStatus(websocket.StatusPolicyViolation, "authorization revoked")
+						cancel()
+						return
+					}
+				}
+			}
+		}()
+	}
 
 	// Reader loop (handles subscribe, unsubscribe, ping)
 	for {

@@ -78,6 +78,15 @@ func NewService(
 	if hub != nil && db != nil {
 		hub.SetSiteMappingFilter(s.FilterSiteMappingIDs)
 	}
+	if hub != nil && cache != nil {
+		hub.SetAuthzRechecker(func(ctx context.Context, siteID, userID uuid.UUID) (bool, error) {
+			res, err := cache.CheckAuthz(ctx, siteID, userID)
+			if err != nil {
+				return false, err
+			}
+			return res.Allowed && res.IsActive && res.WebviewEnabled, nil
+		})
+	}
 	return s
 }
 
