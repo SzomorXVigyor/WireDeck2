@@ -244,6 +244,8 @@ function bindLiveUpdates() {
         void loadAlarms(true)
       }
     })
+  } else {
+    webviewStore.disconnect()
   }
   refreshTimer = window.setInterval(() => {
     if (!document.hidden && stateFilter.value !== 'CLEARED') {
@@ -273,6 +275,9 @@ onUnmounted(() => {
   if (unsubAlarmWS) {
     unsubAlarmWS()
     unsubAlarmWS = null
+  }
+  if (routeSiteId.value) {
+    webviewStore.disconnect()
   }
   if (refreshTimer !== null) {
     window.clearInterval(refreshTimer)

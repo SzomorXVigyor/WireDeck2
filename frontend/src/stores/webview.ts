@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
-import { apiRequest } from '../services/api'
+import { ApiError, apiRequest } from '../services/api'
 import type { AlarmEvent, TelemetrySample, WebviewDashboard, WebviewWorkspace } from '../types/webview'
 import { useAlarmStore } from './alarms'
 import { useToastStore } from './toast'
@@ -28,6 +28,27 @@ export const useWebviewStore = defineStore('webview', () => {
   let intentionalClose = false
   let visibilityBound = false
   let connectionErrorNotified = false
+  let connectSeq = 0
+  let reconnectAttempt = 0
+
+  function teardownSocket(sock: WebSocket | null) {
+    if (!sock) return
+    sock.onopen = null
+    sock.onmessage = null
+    sock.onerror = null
+    sock.onclose = null
+    try {
+      sock.close()
+    } catch {
+      // ignore teardown error
+    }
+  }
+
+  function nextBackoffMs(): number {
+    const delay = Math.min(30000, 3000 * Math.pow(2, Math.min(reconnectAttempt, 4)))
+    reconnectAttempt += 1
+    return delay
+  }
 
   async function fetchSiteDashboards(siteId: string): Promise<WebviewDashboard[]> {
     if (!siteId) return []
@@ -76,19 +97,15 @@ export const useWebviewStore = defineStore('webview', () => {
 
   function disconnect() {
     intentionalClose = true
+    connectSeq += 1
+    reconnectAttempt = 0
     clearTimers()
     if (visibilityBound) {
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       visibilityBound = false
     }
-    if (ws) {
-      try {
-        ws.close()
-      } catch {
-        // ignore teardown error
-      }
-      ws = null
-    }
+    teardownSocket(ws)
+    ws = null
     activeSiteId = ''
     subscribedIds = []
     connectionErrorNotified = false
@@ -97,15 +114,10 @@ export const useWebviewStore = defineStore('webview', () => {
   }
 
   async function openSocket(siteId: string) {
+    const seq = ++connectSeq
     clearTimers()
-    if (ws) {
-      try {
-        ws.close()
-      } catch {
-        // ignore
-      }
-      ws = null
-    }
+    teardownSocket(ws)
+    ws = null
 
     connectionState.value = 'connecting'
     connectionError.value = ''
@@ -114,7 +126,7 @@ export const useWebviewStore = defineStore('webview', () => {
         `/api/v1/webview/sites/${siteId}/ws-ticket`,
         { method: 'POST' },
       )
-      if (intentionalClose || activeSiteId !== siteId) return
+      if (seq !== connectSeq || intentionalClose || activeSiteId !== siteId) return
 
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
       const url = `${proto}//${window.location.host}/api/v1/webview/stream?ticket=${encodeURIComponent(ticket.ticket)}`
@@ -122,7 +134,8 @@ export const useWebviewStore = defineStore('webview', () => {
       ws = sock
 
       sock.onopen = () => {
-        if (ws !== sock) return
+        if (ws !== sock || seq !== connectSeq) return
+        reconnectAttempt = 0
         connectionState.value = 'connected'
         connectionError.value = ''
         connectionErrorNotified = false
@@ -130,13 +143,14 @@ export const useWebviewStore = defineStore('webview', () => {
           sock.send(JSON.stringify({ type: 'subscribe', mappingIds: subscribedIds, pollIntervalMs: activePollIntervalMs }))
         }
         pingTimer = window.setInterval(() => {
-          if (sock.readyState === WebSocket.OPEN) {
+          if (ws === sock && sock.readyState === WebSocket.OPEN) {
             sock.send(JSON.stringify({ type: 'ping' }))
           }
         }, 15000)
       }
 
       sock.onmessage = (evt) => {
+        if (ws !== sock || seq !== connectSeq) return
         try {
           const msg = JSON.parse(String(evt.data)) as {
             type?: string
@@ -157,44 +171,53 @@ export const useWebviewStore = defineStore('webview', () => {
       }
 
       sock.onerror = () => {
+        if (ws !== sock || seq !== connectSeq) return
         connectionError.value = 'Telemetry WebSocket error'
       }
 
-      sock.onclose = () => {
-        if (ws === sock) {
-          ws = null
-        }
+      sock.onclose = (ev) => {
+        if (ws !== sock) return
+        ws = null
         clearTimers()
-        if (!intentionalClose && activeSiteId === siteId) {
-          connectionState.value = 'error'
-          if (!connectionErrorNotified) {
-            connectionErrorNotified = true
-            useToastStore().error(
-              connectionError.value || 'Connection to live telemetry lost. Reconnecting...',
-              'Connection Problem',
-            )
-          }
-          reconnectTimer = window.setTimeout(() => {
-            if (!intentionalClose && activeSiteId === siteId) {
-              void openSocket(siteId)
-            }
-          }, 3000)
+        if (seq !== connectSeq || intentionalClose || activeSiteId !== siteId) return
+
+        connectionState.value = 'error'
+        // Stop retrying on terminal auth/policy close codes
+        if (ev.code === 1008 || ev.code === 4001 || ev.code === 4003 || ev.code === 4004) {
+          return
         }
-      }
-    } catch (err) {
-      connectionState.value = 'error'
-      connectionError.value = err instanceof Error ? err.message : 'Failed to connect telemetry stream'
-      if (!intentionalClose && activeSiteId === siteId) {
         if (!connectionErrorNotified) {
           connectionErrorNotified = true
-          useToastStore().error(err, 'Connection Problem')
+          useToastStore().error(
+            connectionError.value || 'Connection to live telemetry lost. Reconnecting...',
+            'Connection Problem',
+          )
         }
+        const delay = nextBackoffMs()
         reconnectTimer = window.setTimeout(() => {
-          if (!intentionalClose && activeSiteId === siteId) {
+          if (seq === connectSeq && !intentionalClose && activeSiteId === siteId) {
             void openSocket(siteId)
           }
-        }, 4000)
+        }, delay)
       }
+    } catch (err) {
+      if (seq !== connectSeq || intentionalClose || activeSiteId !== siteId) return
+      connectionState.value = 'error'
+      connectionError.value = err instanceof Error ? err.message : 'Failed to connect telemetry stream'
+      // Do not loop forever on terminal authorization/not-found failures (e.g. disabled site or expired session)
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403 || err.status === 404)) {
+        return
+      }
+      if (!connectionErrorNotified) {
+        connectionErrorNotified = true
+        useToastStore().error(err, 'Connection Problem')
+      }
+      const delay = nextBackoffMs()
+      reconnectTimer = window.setTimeout(() => {
+        if (seq === connectSeq && !intentionalClose && activeSiteId === siteId) {
+          void openSocket(siteId)
+        }
+      }, delay)
     }
   }
 
