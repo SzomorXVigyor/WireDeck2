@@ -2,6 +2,7 @@ package alarm
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -12,10 +13,11 @@ import (
 )
 
 type memRepo struct {
-	mu      sync.Mutex
-	rules   []models.AlarmRule
-	events  map[uuid.UUID]models.AlarmEvent
-	pending map[uuid.UUID]models.AlarmPendingState
+	mu            sync.Mutex
+	rules         []models.AlarmRule
+	events        map[uuid.UUID]models.AlarmEvent
+	pending       map[uuid.UUID]models.AlarmPendingState
+	failPendingUp bool
 }
 
 func newMemRepo(rules ...models.AlarmRule) *memRepo {
@@ -57,6 +59,9 @@ func (m *memRepo) LoadPendingStates(context.Context) ([]models.AlarmPendingState
 func (m *memRepo) UpsertPendingState(_ context.Context, ps models.AlarmPendingState) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.failPendingUp {
+		return errors.New("valkey unavailable")
+	}
 	m.pending[ps.RuleID] = ps
 	return nil
 }
@@ -111,6 +116,39 @@ func (m *memRepo) ClearEvent(_ context.Context, eventID uuid.UUID, clearedAt tim
 		m.events[eventID] = ev
 	}
 	return nil
+}
+
+func (m *memRepo) ClearOrphanedActiveEvents(_ context.Context, clearedAt time.Time) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	activeRules := make(map[uuid.UUID]struct{}, len(m.rules))
+	for _, r := range m.rules {
+		if r.IsActive {
+			activeRules[r.ID] = struct{}{}
+		}
+	}
+	var n int64
+	for id, ev := range m.events {
+		if ev.State != models.AlarmStateActive {
+			continue
+		}
+		if ev.RuleID == nil {
+			ev.State = models.AlarmStateCleared
+			ev.ClearedAt = &clearedAt
+			ev.IsStale = false
+			m.events[id] = ev
+			n++
+			continue
+		}
+		if _, ok := activeRules[*ev.RuleID]; !ok {
+			ev.State = models.AlarmStateCleared
+			ev.ClearedAt = &clearedAt
+			ev.IsStale = false
+			m.events[id] = ev
+			n++
+		}
+	}
+	return n, nil
 }
 
 func (m *memRepo) DeleteSiteActiveEvents(_ context.Context, siteID uuid.UUID) (int64, error) {
@@ -468,5 +506,98 @@ func TestEngineTracksCurrentValueAndPeakDelta(t *testing.T) {
 	}
 	if ev.PeakDelta == nil || *ev.PeakDelta != 15 {
 		t.Fatalf("expected PeakDelta=15, got %v", ev.PeakDelta)
+	}
+}
+
+func TestAlarmHoldWorksWhenPendingStoreFails(t *testing.T) {
+	ctx := context.Background()
+	siteID := uuid.New()
+	mapID := uuid.New()
+	rule := models.AlarmRule{
+		ID:                uuid.New(),
+		SiteID:            siteID,
+		RegisterMappingID: mapID,
+		Name:              "Valkey Outage Hold Test",
+		Condition:         models.AlarmCondGT,
+		Threshold:         50,
+		HoldSeconds:       10,
+		Severity:          models.AlarmSeverityWarning,
+		IsActive:          true,
+	}
+	repo := newMemRepo(rule)
+	repo.failPendingUp = true // simulate Valkey unreachable
+
+	eng := NewEngine(repo, nil, nil, nil)
+	if err := eng.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Shutdown(ctx)
+
+	mapping := models.RegisterMapping{ID: mapID, SiteID: siteID, Name: "Pressure"}
+	t0 := time.Now().UTC()
+
+	// Violation starts while Valkey UpsertPendingState errors -> must still enter PENDING in memory
+	eng.EvaluateSample(ctx, mapping, "GOOD", ptr(60), t0)
+	if st := eng.RuleRuntimeStatus(rule.ID); st != "PENDING" {
+		t.Fatalf("expected PENDING even when Valkey fails, got %s", st)
+	}
+
+	// After hold time elapses -> must latch ACTIVE!
+	eng.EvaluateSample(ctx, mapping, "GOOD", ptr(65), t0.Add(11*time.Second))
+	if st := eng.RuleRuntimeStatus(rule.ID); st != "ACTIVE" {
+		t.Fatalf("expected ACTIVE after hold elapsed despite Valkey failure, got %s", st)
+	}
+}
+
+func TestAlarmDeactivateSyncAndEmailRateLimit(t *testing.T) {
+	ctx := context.Background()
+	siteID := uuid.New()
+	mapID := uuid.New()
+	rule := models.AlarmRule{
+		ID:                uuid.New(),
+		SiteID:            siteID,
+		RegisterMappingID: mapID,
+		Name:              "Flapping Rule",
+		Condition:         models.AlarmCondGT,
+		Threshold:         10,
+		Severity:          models.AlarmSeverityCritical,
+		NotifyEmails:      []string{"ops@example.com"},
+		NotifyOnClear:     false,
+		IsActive:          true,
+	}
+	repo := newMemRepo(rule)
+	mailer := &fakeMailer{}
+	eng := NewEngine(repo, mailer, nil, nil)
+	eng.SetEmailRateLimits(60*time.Second, 60)
+	if err := eng.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	mapping := models.RegisterMapping{ID: mapID, SiteID: siteID, Name: "Switch"}
+	t0 := time.Now().UTC()
+
+	// Flap 10 times within a second: only 1 trigger email should be enqueued due to 60s rule cooldown!
+	for i := 0; i < 10; i++ {
+		eng.EvaluateSample(ctx, mapping, "GOOD", ptr(20), t0.Add(time.Duration(i*2)*time.Millisecond))
+		eng.EvaluateSample(ctx, mapping, "GOOD", ptr(0), t0.Add(time.Duration(i*2+1)*time.Millisecond))
+	}
+
+	// Latch once more, deactivate synchronously, then immediately feed a violating sample without ReloadRules:
+	// must NOT re-latch!
+	eng.EvaluateSample(ctx, mapping, "GOOD", ptr(20), t0.Add(time.Second))
+	eng.HandleRuleDeactivated(ctx, rule.ID)
+	eng.EvaluateSample(ctx, mapping, "GOOD", ptr(25), t0.Add(2*time.Second))
+
+	if st := eng.RuleRuntimeStatus(rule.ID); st != "NORMAL" {
+		t.Fatalf("expected NORMAL after synchronous HandleRuleDeactivated, got %s", st)
+	}
+
+	eng.Shutdown(ctx)
+
+	mailer.mu.Lock()
+	sentCount := len(mailer.sent)
+	mailer.mu.Unlock()
+	if sentCount != 1 {
+		t.Fatalf("expected 1 rate-limited email across 10 rapid flaps, got %d", sentCount)
 	}
 }

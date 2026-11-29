@@ -49,6 +49,37 @@ func NewInternalRouter(svc *engine.Service, internalToken string, dbPing func(co
 			w.WriteHeader(http.StatusNoContent)
 		})
 
+		ir.Delete("/sites/{siteId}/members/{userId}", func(w http.ResponseWriter, req *http.Request) {
+			siteID, err := uuid.Parse(chi.URLParam(req, "siteId"))
+			if err != nil {
+				http.Error(w, "invalid siteId", http.StatusBadRequest)
+				return
+			}
+			userID, err := uuid.Parse(chi.URLParam(req, "userId"))
+			if err != nil {
+				http.Error(w, "invalid userId", http.StatusBadRequest)
+				return
+			}
+			if err := svc.HandleMemberRemoved(req.Context(), siteID, userID); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
+
+		ir.Delete("/users/{userId}", func(w http.ResponseWriter, req *http.Request) {
+			userID, err := uuid.Parse(chi.URLParam(req, "userId"))
+			if err != nil {
+				http.Error(w, "invalid userId", http.StatusBadRequest)
+				return
+			}
+			if err := svc.HandleUserRevoked(req.Context(), userID); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
+
 		ir.Get("/history/usage", func(w http.ResponseWriter, req *http.Request) {
 			report, err := svc.GetTSDBUsage(req.Context())
 			if err != nil {

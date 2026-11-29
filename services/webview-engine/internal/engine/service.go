@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	"net/netip"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -25,6 +27,16 @@ import (
 	"wiredeck/services/webview-engine/internal/sitecache"
 )
 
+const (
+	maxDevicesPerSite        = 100
+	maxMappingsPerSite       = 2000
+	maxDashboardsPerSite     = 50
+	maxWidgetsPerDashboard   = 100
+	maxAlarmRulesPerSite     = 200
+	maxHistoryEntriesPerSite = 500
+	maxJSONFieldBytes        = 16 * 1024 // 16 KiB per JSONB layout/style/extra field
+)
+
 var (
 	ErrNotFound         = errors.New("not found")
 	ErrConflict         = errors.New("entry already exists on this site")
@@ -33,6 +45,7 @@ var (
 	ErrWriteForbidden   = errors.New("user does not have write permission on this site")
 	ErrInvalidTicket    = errors.New("invalid or expired WebSocket ticket")
 	ErrForbidden        = errors.New("site WebView access denied")
+	ErrQuotaExceeded    = errors.New("site quota exceeded")
 )
 
 type Service struct {
@@ -41,14 +54,28 @@ type Service struct {
 	cache         *sitecache.Cache
 	hub           *TelemetryHub
 	scheduler     *Scheduler
+	histMu        sync.RWMutex
 	histStore     history.Store
 	alarmEng      *alarm.Engine
 	vk            *valkey.Client
 	devDirectDial bool
+
+	pulseWG     sync.WaitGroup
+	pulseStopCh chan struct{}
+	pulseOnce   sync.Once
 }
 
 func (s *Service) SetHistoryStore(store history.Store) {
+	s.histMu.Lock()
 	s.histStore = store
+	s.histMu.Unlock()
+}
+
+func (s *Service) getHistoryStore() history.Store {
+	s.histMu.RLock()
+	st := s.histStore
+	s.histMu.RUnlock()
+	return st
 }
 
 func (s *Service) SetAlarmEngine(eng *alarm.Engine) {
@@ -74,6 +101,7 @@ func NewService(
 		hub:           hub,
 		scheduler:     scheduler,
 		devDirectDial: devDirectDial,
+		pulseStopCh:   make(chan struct{}),
 	}
 	if hub != nil && db != nil {
 		hub.SetSiteMappingFilter(s.FilterSiteMappingIDs)
@@ -88,6 +116,20 @@ func NewService(
 		})
 	}
 	return s
+}
+
+func validateJSONSize(v any, field string, maxBytes int) error {
+	if v == nil {
+		return nil
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Errorf("invalid %s JSON payload", field)
+	}
+	if len(b) > maxBytes {
+		return fmt.Errorf("%s exceeds maximum allowed size (%d bytes)", field, maxBytes)
+	}
+	return nil
 }
 
 // FilterSiteMappingIDs returns only the subset of ids that belong to siteID.
@@ -146,6 +188,13 @@ func (s *Service) CreateHistoryEntry(ctx context.Context, siteID, mappingID uuid
 	}
 	if !exists {
 		return nil, ErrNotFound
+	}
+	entryCount, err := s.db.NewSelect().Model((*models.HistoryEntry)(nil)).Where("site_id = ?", siteID).Count(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if entryCount >= maxHistoryEntriesPerSite {
+		return nil, fmt.Errorf("%w: at most %d history entries per site", ErrQuotaExceeded, maxHistoryEntriesPerSite)
 	}
 	if pollSec < 1 {
 		pollSec = 60
@@ -303,6 +352,13 @@ func (s *Service) CreateDevice(ctx context.Context, in CreateDeviceInput) (*mode
 	if port < 1 || port > 65535 {
 		return nil, errors.New("port must be between 1 and 65535")
 	}
+	devCount, err := s.db.NewSelect().Model((*models.Device)(nil)).Where("site_id = ?", in.SiteID).Count(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if devCount >= maxDevicesPerSite {
+		return nil, fmt.Errorf("%w: at most %d devices per site", ErrQuotaExceeded, maxDevicesPerSite)
+	}
 	now := time.Now().UTC()
 	dev := &models.Device{
 		ID:        uuid.New(),
@@ -396,6 +452,10 @@ func (s *Service) DeleteDevice(ctx context.Context, siteID, deviceID uuid.UUID) 
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
+	// Cascade delete sets alarm_events.rule_id = NULL; reload rules synchronously so orphaned ACTIVE alarms clear immediately.
+	if s.alarmEng != nil {
+		_ = s.alarmEng.ReloadRules(ctx)
+	}
 	s.reloadAsync()
 	return nil
 }
@@ -427,6 +487,13 @@ func (s *Service) CreateMapping(ctx context.Context, siteID, deviceID uuid.UUID,
 	normAttrs, sum, err := prov.ValidateAttributes(rawAttrs)
 	if err != nil {
 		return nil, err
+	}
+	mapCount, err := s.db.NewSelect().Model((*models.RegisterMapping)(nil)).Where("site_id = ?", siteID).Count(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if mapCount >= maxMappingsPerSite {
+		return nil, fmt.Errorf("%w: at most %d register mappings per site", ErrQuotaExceeded, maxMappingsPerSite)
 	}
 
 	now := time.Now().UTC()
@@ -528,6 +595,9 @@ func (s *Service) DeleteMapping(ctx context.Context, siteID, mappingID uuid.UUID
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
+	if s.alarmEng != nil {
+		_ = s.alarmEng.ReloadRules(ctx)
+	}
 	s.reloadAsync()
 	return nil
 }
@@ -585,7 +655,16 @@ func (s *Service) CreateDashboard(ctx context.Context, siteID uuid.UUID, name st
 	if layout == nil {
 		layout = map[string]any{}
 	}
-	cnt, _ := s.db.NewSelect().Model((*models.Dashboard)(nil)).Where("site_id = ?", siteID).Count(ctx)
+	if err := validateJSONSize(layout, "layout", maxJSONFieldBytes); err != nil {
+		return nil, err
+	}
+	cnt, err := s.db.NewSelect().Model((*models.Dashboard)(nil)).Where("site_id = ?", siteID).Count(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if cnt >= maxDashboardsPerSite {
+		return nil, fmt.Errorf("%w: at most %d dashboards per site", ErrQuotaExceeded, maxDashboardsPerSite)
+	}
 	now := time.Now().UTC()
 	d := &models.Dashboard{
 		ID:             uuid.New(),
@@ -598,7 +677,7 @@ func (s *Service) CreateDashboard(ctx context.Context, siteID uuid.UUID, name st
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		if isDefault {
 			if _, err := tx.NewUpdate().Model((*models.Dashboard)(nil)).
 				Set("is_default = FALSE, updated_at = ?", now).
@@ -650,6 +729,9 @@ func (s *Service) UpdateDashboard(ctx context.Context, siteID, dashboardID uuid.
 		d.PollIntervalMs = v
 	}
 	if layout != nil {
+		if err := validateJSONSize(layout, "layout", maxJSONFieldBytes); err != nil {
+			return nil, err
+		}
 		d.Layout = layout
 	}
 	now := time.Now().UTC()
@@ -708,6 +790,12 @@ func validateWidgetConfig(w *models.Widget) error {
 	w.Name = strings.TrimSpace(w.Name)
 	if w.Name == "" || len(w.Name) > 100 {
 		return errors.New("tile title must be between 1 and 100 characters")
+	}
+	if err := validateJSONSize(w.Style, "style", maxJSONFieldBytes); err != nil {
+		return err
+	}
+	if err := validateJSONSize(w.Extra, "extra", maxJSONFieldBytes); err != nil {
+		return err
 	}
 	if w.WidgetType != "graph" || w.Extra == nil {
 		return nil
@@ -826,7 +914,13 @@ func (s *Service) CreateWidget(ctx context.Context, siteID, dashboardID uuid.UUI
 	if err != nil || !exists {
 		return nil, ErrNotFound
 	}
-	cnt, _ := s.db.NewSelect().Model((*models.Widget)(nil)).Where("dashboard_id = ?", dashboardID).Count(ctx)
+	cnt, err := s.db.NewSelect().Model((*models.Widget)(nil)).Where("dashboard_id = ?", dashboardID).Count(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if cnt >= maxWidgetsPerDashboard {
+		return nil, fmt.Errorf("%w: at most %d widgets per dashboard", ErrQuotaExceeded, maxWidgetsPerDashboard)
+	}
 	w.ID = uuid.New()
 	w.DashboardID = dashboardID
 	if err := validateWidgetConfig(w); err != nil {
@@ -964,36 +1058,71 @@ func (s *Service) WriteRegister(ctx context.Context, siteID, userID uuid.UUID, a
 		Timestamp: time.Now().UTC(),
 	}})
 
-	// Server-side guaranteed pulse reset (writes 0 back after triggerTimeMs even if tab closes)
+	// Server-side guaranteed pulse reset (writes 0 back after triggerTimeMs even if tab closes or service restarts).
 	if pulseMs > 0 {
 		if pulseMs > 60000 {
 			pulseMs = 60000
 		}
 		devCopy := *dev
 		mapCopy := *m
+		s.pulseWG.Add(1)
 		go func() {
+			defer s.pulseWG.Done()
 			timer := time.NewTimer(time.Duration(pulseMs) * time.Millisecond)
 			defer timer.Stop()
-			<-timer.C
-			rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			if err := prov.WriteOne(rctx, devCopy, mapCopy, 0); err != nil {
-				slog.Warn("register_pulse_reset_failed", "site_id", siteID, "mapping_id", mappingID, "error", err.Error())
-				return
+			select {
+			case <-timer.C:
+			case <-s.pulseStopCh:
+				// Service is shutting down: reset output to 0 immediately rather than leaving it latched at 1.
 			}
-			slog.Info("register_write_audit", "user_id", userID, "site_id", siteID, "mapping_id", mappingID, "value", 0, "result", "pulse_reset_ok")
-			zero := 0.0
-			s.hub.Publish([]ValueSample{{
-				SiteID:    siteID,
-				MappingID: mappingID,
-				Value:     &zero,
-				Quality:   QualityGood,
-				Timestamp: time.Now().UTC(),
-			}})
+			backoffs := []time.Duration{500 * time.Millisecond, 1 * time.Second}
+			var lastErr error
+			for attempt := 0; attempt <= len(backoffs); attempt++ {
+				rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				lastErr = prov.WriteOne(rctx, devCopy, mapCopy, 0)
+				cancel()
+				if lastErr == nil {
+					slog.Info("register_write_audit", "user_id", userID, "site_id", siteID, "mapping_id", mappingID, "value", 0, "attempt", attempt+1, "result", "pulse_reset_ok")
+					zero := 0.0
+					s.hub.Publish([]ValueSample{{
+						SiteID:    siteID,
+						MappingID: mappingID,
+						Value:     &zero,
+						Quality:   QualityGood,
+						Timestamp: time.Now().UTC(),
+					}})
+					return
+				}
+				slog.Warn("register_pulse_reset_attempt_failed", "site_id", siteID, "mapping_id", mappingID, "attempt", attempt+1, "error", lastErr.Error())
+				if attempt < len(backoffs) {
+					time.Sleep(backoffs[attempt])
+				}
+			}
+			slog.Error("register_pulse_reset_failed_permanently", "site_id", siteID, "mapping_id", mappingID, "error", lastErr.Error())
 		}()
 	}
 
 	return nil
+}
+
+// WaitPulseResets signals any in-flight button pulse timers to immediately reset outputs to 0
+// and waits for all reset writes to finish or ctx to expire during graceful shutdown.
+func (s *Service) WaitPulseResets(ctx context.Context) {
+	s.pulseOnce.Do(func() {
+		if s.pulseStopCh != nil {
+			close(s.pulseStopCh)
+		}
+	})
+	done := make(chan struct{})
+	go func() {
+		s.pulseWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		slog.Warn("pulse_resets_shutdown_timeout")
+	}
 }
 
 // --- WebSocket Ticket Prep (Pre-upgrade Auth) ---
@@ -1014,35 +1143,138 @@ func (s *Service) PrepareWS(ctx context.Context, rawTicket string) (WSTicket, er
 	return ticket, nil
 }
 
-// --- Lifecycle Drain & Site Deletion (D28) ---
+// --- Lifecycle Drain, Member Revocation & Site Deletion (D28) ---
 
 func (s *Service) DrainSite(siteID uuid.UUID) {
 	s.providers.DrainSite(siteID)
 	s.hub.DisconnectSite(siteID)
 }
 
+// HandleMemberRemoved clears any site-scoped write policy override for (siteID, userID)
+// and immediately disconnects the user's active telemetry WebSockets on that site.
+func (s *Service) HandleMemberRemoved(ctx context.Context, siteID, userID uuid.UUID) error {
+	if s.hub != nil {
+		s.hub.DisconnectUserSite(siteID, userID)
+	}
+	if s.db != nil {
+		if _, err := s.db.NewDelete().Model((*models.MemberPolicy)(nil)).
+			Where("site_id = ? AND user_id = ?", siteID, userID).
+			Exec(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// HandleUserRevoked clears all member write policy overrides for userID and disconnects all active WS sessions.
+func (s *Service) HandleUserRevoked(ctx context.Context, userID uuid.UUID) error {
+	if s.hub != nil {
+		s.hub.DisconnectUser(userID)
+	}
+	if s.db != nil {
+		if _, err := s.db.NewDelete().Model((*models.MemberPolicy)(nil)).
+			Where("user_id = ?", userID).
+			Exec(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Service) DeleteSiteData(ctx context.Context, siteID uuid.UUID) error {
 	s.DrainSite(siteID)
 	if s.alarmEng != nil {
 		s.alarmEng.PurgeSiteMemory(siteID)
+		s.alarmEng.DeleteSitePendingStates(ctx, siteID)
 	}
-	if s.histStore != nil {
-		if err := s.histStore.DeleteSiteHistory(ctx, siteID); err != nil {
-			slog.Warn("delete_site_tsdb_history_failed", "site_id", siteID, "error", err)
+	if s.db != nil {
+		if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+			for _, model := range []any{
+				(*models.AlarmEvent)(nil),
+				(*models.AlarmRule)(nil),
+				(*models.HistoryEntry)(nil),
+				(*models.Dashboard)(nil),
+				(*models.Device)(nil),
+				(*models.MemberPolicy)(nil),
+			} {
+				if _, err := tx.NewDelete().Model(model).Where("site_id = ?", siteID).Exec(ctx); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			return fmt.Errorf("delete site OLTP data: %w", err)
 		}
 	}
-	_, _ = s.db.NewDelete().Model((*models.AlarmPendingState)(nil)).Where("site_id = ?", siteID).Exec(ctx)
-	_, _ = s.db.NewDelete().Model((*models.AlarmEvent)(nil)).Where("site_id = ?", siteID).Exec(ctx)
-	_, _ = s.db.NewDelete().Model((*models.AlarmRule)(nil)).Where("site_id = ?", siteID).Exec(ctx)
-	_, _ = s.db.NewDelete().Model((*models.HistoryEntry)(nil)).Where("site_id = ?", siteID).Exec(ctx)
-	_, _ = s.db.NewDelete().Model((*models.Dashboard)(nil)).Where("site_id = ?", siteID).Exec(ctx)
-	_, _ = s.db.NewDelete().Model((*models.Device)(nil)).Where("site_id = ?", siteID).Exec(ctx)
-	_, _ = s.db.NewDelete().Model((*models.MemberPolicy)(nil)).Where("site_id = ?", siteID).Exec(ctx)
+	if histStore := s.getHistoryStore(); histStore != nil {
+		if err := histStore.DeleteSiteHistory(ctx, siteID); err != nil {
+			slog.Warn("delete_site_tsdb_history_failed", "site_id", siteID, "error", err)
+			return fmt.Errorf("delete site TSDB history: %w", err)
+		}
+	}
 	if s.vk != nil {
-		_ = s.vk.Del(ctx, valkey.KeyTSDBUsageCache())
+		_ = s.vk.Del(ctx,
+			valkey.KeyTSDBUsageCache(),
+			valkey.KeyWebviewLatest(siteID),
+			valkey.KeyWebviewRuntime(siteID),
+		)
 	}
 	s.reloadAsync()
 	return nil
+}
+
+// SweepOrphanedSites removes residual OLTP and TSDB data for sites that no longer exist in core-iam
+// (e.g. if a previous site-delete hook failed while webview-engine or TSDB was temporarily down).
+func (s *Service) SweepOrphanedSites(ctx context.Context) {
+	if s.cache == nil || s.db == nil {
+		return
+	}
+	known, ok := s.cache.AllSiteIDs()
+	if !ok {
+		return
+	}
+
+	var localIDs []uuid.UUID
+	if err := s.db.NewRaw(`
+		SELECT DISTINCT site_id FROM devices
+		UNION
+		SELECT DISTINCT site_id FROM dashboards
+		UNION
+		SELECT DISTINCT site_id FROM alarm_rules
+		UNION
+		SELECT DISTINCT site_id FROM alarm_events
+		UNION
+		SELECT DISTINCT site_id FROM history_entries
+		UNION
+		SELECT DISTINCT site_id FROM member_policies
+	`).Scan(ctx, &localIDs); err != nil {
+		slog.Warn("orphan_site_sweep_query_failed", "error", err)
+		return
+	}
+
+	candidates := make(map[uuid.UUID]struct{})
+	for _, sid := range localIDs {
+		if _, exists := known[sid]; !exists {
+			candidates[sid] = struct{}{}
+		}
+	}
+
+	if histStore := s.getHistoryStore(); histStore != nil {
+		if report, err := histStore.GetUsageReport(ctx); err == nil && report != nil {
+			for _, st := range report.Sites {
+				if _, exists := known[st.SiteID]; !exists {
+					candidates[st.SiteID] = struct{}{}
+				}
+			}
+		}
+	}
+
+	for sid := range candidates {
+		slog.Info("sweeping_orphaned_site_data", "site_id", sid)
+		if err := s.DeleteSiteData(ctx, sid); err != nil {
+			slog.Warn("sweep_orphaned_site_failed", "site_id", sid, "error", err)
+		}
+	}
 }
 
 // GetTSDBUsage returns the TimescaleDB footprint and per-site sample/storage usage,
@@ -1054,7 +1286,8 @@ func (s *Service) GetTSDBUsage(ctx context.Context) (*internalclient.TSDBUsageRe
 		}
 	}
 
-	if s.histStore == nil {
+	histStore := s.getHistoryStore()
+	if histStore == nil {
 		return &internalclient.TSDBUsageReport{
 			Available:   false,
 			Sites:       []internalclient.SiteTSDBUsage{},
@@ -1062,7 +1295,7 @@ func (s *Service) GetTSDBUsage(ctx context.Context) (*internalclient.TSDBUsageRe
 		}, nil
 	}
 
-	report, err := s.histStore.GetUsageReport(ctx)
+	report, err := histStore.GetUsageReport(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -1217,7 +1450,8 @@ func (s *Service) ListHistoryKeys(ctx context.Context, siteID uuid.UUID) ([]Hist
 }
 
 func (s *Service) QueryHistory(ctx context.Context, siteID uuid.UUID, mappingIDs []uuid.UUID, from, to time.Time) (*HistoryQueryResponse, error) {
-	if s.histStore == nil {
+	histStore := s.getHistoryStore()
+	if histStore == nil {
 		return nil, history.ErrHistoryUnavailable
 	}
 	keys, err := s.ListHistoryKeys(ctx, siteID)
@@ -1242,7 +1476,7 @@ func (s *Service) QueryHistory(ctx context.Context, siteID uuid.UUID, mappingIDs
 		}
 	}
 
-	res, err := s.histStore.Query(ctx, siteID, validIDs, from, to)
+	res, err := histStore.Query(ctx, siteID, validIDs, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -1272,7 +1506,8 @@ func (s *Service) QueryHistory(ctx context.Context, siteID uuid.UUID, mappingIDs
 }
 
 func (s *Service) PruneExpiredHistory(ctx context.Context) {
-	if s.histStore == nil || s.db == nil {
+	histStore := s.getHistoryStore()
+	if histStore == nil || s.db == nil {
 		return
 	}
 	var entries []models.HistoryEntry
@@ -1283,7 +1518,7 @@ func (s *Service) PruneExpiredHistory(ctx context.Context) {
 	now := time.Now().UTC()
 	for _, he := range entries {
 		cutoff := now.Add(-time.Duration(he.RetentionDays) * 24 * time.Hour)
-		if err := s.histStore.PruneBefore(ctx, he.RegisterMappingID, cutoff); err != nil {
+		if err := histStore.PruneBefore(ctx, he.RegisterMappingID, cutoff); err != nil {
 			slog.Warn("history_prune_entry_failed", "mapping_id", he.RegisterMappingID, "error", err)
 		}
 	}

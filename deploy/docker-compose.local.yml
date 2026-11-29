@@ -323,6 +323,7 @@ services:
       dockerfile: services/webview-engine/Dockerfile
     image: wiredeck-local/webview-engine:local
     container_name: wiredeck-local-webview-engine
+    stop_grace_period: 30s
     networks:
       wiredeck-control:
         aliases:

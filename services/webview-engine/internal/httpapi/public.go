@@ -1035,7 +1035,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 	type ReorderDashboardsInput struct {
 		SiteID uuid.UUID `path:"siteId" format:"uuid"`
 		Body   struct {
-			DashboardIDs []uuid.UUID `json:"dashboardIds" minItems:"1"`
+			DashboardIDs []uuid.UUID `json:"dashboardIds" minItems:"1" maxItems:"500"`
 		}
 	}
 	huma.Register(opGroup, huma.Operation{
@@ -1114,7 +1114,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		SiteID      uuid.UUID `path:"siteId" format:"uuid"`
 		DashboardID uuid.UUID `path:"dashboardId" format:"uuid"`
 		Body        struct {
-			WidgetIDs []uuid.UUID `json:"widgetIds" minItems:"1"`
+			WidgetIDs []uuid.UUID `json:"widgetIds" minItems:"1" maxItems:"500"`
 		}
 	}
 	huma.Register(opGroup, huma.Operation{
@@ -1512,7 +1512,7 @@ func mapError(err error) error {
 		return huma.Error404NotFound(err.Error())
 	case errors.Is(err, engine.ErrConflict):
 		return huma.Error409Conflict(err.Error())
-	case errors.Is(err, engine.ErrHostOutOfSubnets), errors.Is(err, engine.ErrReadOnlyMapping):
+	case errors.Is(err, engine.ErrHostOutOfSubnets), errors.Is(err, engine.ErrReadOnlyMapping), errors.Is(err, engine.ErrQuotaExceeded):
 		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, engine.ErrWriteForbidden), errors.Is(err, engine.ErrForbidden):
 		return huma.Error403Forbidden(err.Error())

@@ -985,6 +985,7 @@ func (s *IAMService) DeleteOwnAccount(ctx context.Context, userID uuid.UUID, cur
 		return ErrNotFound
 	}
 	s.invalidateUserCache(ctx, userID)
+	s.notifyWebviewUserRevoked(ctx, userID)
 	slog.Info("user_self_deleted", "user_id", u.ID, "email", u.Email)
 	return nil
 }
@@ -1018,6 +1019,9 @@ func (s *IAMService) UpdateUser(ctx context.Context, userID uuid.UUID, status *s
 			Exec(ctx)
 	}
 	s.invalidateUserCache(ctx, u.ID)
+	if u.Status == models.UserStatusDisabled {
+		s.notifyWebviewUserRevoked(ctx, u.ID)
+	}
 	return u, nil
 }
 
@@ -1030,6 +1034,7 @@ func (s *IAMService) DeleteUser(ctx context.Context, userID uuid.UUID) error {
 		return ErrNotFound
 	}
 	s.invalidateUserCache(ctx, userID)
+	s.notifyWebviewUserRevoked(ctx, userID)
 	return nil
 }
 
@@ -1377,6 +1382,7 @@ func (s *IAMService) RemoveSiteMember(ctx context.Context, siteID, userID uuid.U
 		return ErrNotFound
 	}
 	s.invalidateMembershipCache(ctx, siteID, userID)
+	s.notifyWebviewMemberRemoved(ctx, siteID, userID)
 	return nil
 }
 
@@ -1438,8 +1444,33 @@ func (s *IAMService) OperatorRemoveSiteMember(ctx context.Context, siteID, targe
 	_, err := s.db.NewDelete().Model(sm).WherePK().Exec(ctx)
 	if err == nil {
 		s.invalidateMembershipCache(ctx, siteID, targetUserID)
+		s.notifyWebviewMemberRemoved(ctx, siteID, targetUserID)
 	}
 	return err
+}
+
+func (s *IAMService) notifyWebviewMemberRemoved(ctx context.Context, siteID, userID uuid.UUID) {
+	if s.webview == nil || s.webview.BaseURL == "" {
+		return
+	}
+	nctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	path := fmt.Sprintf("/internal/sites/%s/members/%s", siteID.String(), userID.String())
+	if _, err := s.webview.DoJSON(nctx, http.MethodDelete, path, nil, nil); err != nil {
+		slog.Warn("webview_member_removed_hook_failed", "site_id", siteID, "user_id", userID, "error", err)
+	}
+}
+
+func (s *IAMService) notifyWebviewUserRevoked(ctx context.Context, userID uuid.UUID) {
+	if s.webview == nil || s.webview.BaseURL == "" {
+		return
+	}
+	nctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	path := fmt.Sprintf("/internal/users/%s", userID.String())
+	if _, err := s.webview.DoJSON(nctx, http.MethodDelete, path, nil, nil); err != nil {
+		slog.Warn("webview_user_revoked_hook_failed", "user_id", userID, "error", err)
+	}
 }
 
 // --- Runner Orchestrator Integration & Internal API Helpers ---

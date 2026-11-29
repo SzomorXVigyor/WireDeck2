@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"wiredeck/services/webview-engine/internal/models"
 )
 
 func TestTelemetryHub_CrossSiteIsolation(t *testing.T) {
@@ -132,5 +134,74 @@ func TestTelemetryHub_NoLockOrderDeadlock(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("TelemetryHub deadlocked under concurrent SiteClientStats + subscribe/unsubscribe")
+	}
+}
+
+func TestTelemetryHub_SubscriptionCapAndMemberDisconnect(t *testing.T) {
+	siteID := uuid.New()
+	userID := uuid.New()
+	hub := NewTelemetryHub(30*time.Second, nil)
+
+	var revokedReason string
+	c := &wsClient{
+		id:     uuid.New(),
+		userID: userID,
+		siteID: siteID,
+		sendCh: make(chan []byte, 8),
+		cancel: func() {},
+		revoke: func(reason string) { revokedReason = reason },
+		subs:   make(map[uuid.UUID]struct{}),
+	}
+	hub.mu.Lock()
+	hub.clients[c.id] = c
+	hub.mu.Unlock()
+
+	ids := make([]uuid.UUID, maxSubscriptionsPerClient+25)
+	for i := range ids {
+		ids[i] = uuid.New()
+	}
+	hub.subscribeClient(c, ids, 1000)
+
+	hub.mu.RLock()
+	subCount := len(c.subs)
+	hub.mu.RUnlock()
+	if subCount != maxSubscriptionsPerClient {
+		t.Fatalf("expected subscriptions capped at %d, got %d", maxSubscriptionsPerClient, subCount)
+	}
+
+	hub.DisconnectUserSite(siteID, userID)
+	if revokedReason == "" {
+		t.Fatal("expected DisconnectUserSite to invoke client revoke")
+	}
+}
+
+func TestScheduler_NotifySubscribedRespectsFloorAndPrunesGrace(t *testing.T) {
+	siteID := uuid.New()
+	mapID := uuid.New()
+	sched := NewScheduler(nil, nil, nil, nil, nil, 30*time.Second, true)
+	sched.mappings[mapID] = models.RegisterMapping{ID: mapID, SiteID: siteID}
+
+	// Simulate a poll 100ms ago (inside defaultInteractiveInterval=1000ms):
+	recent := time.Now().Add(-100 * time.Millisecond)
+	sched.lastPolled[mapID] = recent
+
+	sched.NotifySubscribed(siteID, []uuid.UUID{mapID})
+	if _, stillSet := sched.lastPolled[mapID]; !stillSet {
+		t.Fatal("NotifySubscribed inside 1s floor must NOT delete lastPolled")
+	}
+
+	// Unknown/foreign mapping ID must not pollute graceUntil
+	foreignID := uuid.New()
+	sched.NotifySubscribed(siteID, []uuid.UUID{foreignID})
+	if _, ok := sched.graceUntil[foreignID]; ok {
+		t.Fatal("unknown mapping ID must not be inserted into graceUntil")
+	}
+
+	// Expired grace entries must be pruned cleanly
+	sched.graceUntil[mapID] = time.Now().Add(-time.Second)
+	sched.graceInterval[mapID] = time.Second
+	sched.pruneStaleTracking(time.Now())
+	if len(sched.graceUntil) != 0 || len(sched.graceInterval) != 0 {
+		t.Fatalf("expected expired grace maps to be empty, got until=%d interval=%d", len(sched.graceUntil), len(sched.graceInterval))
 	}
 }

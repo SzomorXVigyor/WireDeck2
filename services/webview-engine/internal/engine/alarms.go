@@ -291,6 +291,13 @@ func (s *Service) CreateAlarmRule(ctx context.Context, siteID uuid.UUID, in Crea
 	if !exists {
 		return nil, ErrNotFound
 	}
+	ruleCount, err := s.db.NewSelect().Model((*models.AlarmRule)(nil)).Where("site_id = ?", siteID).Count(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if ruleCount >= maxAlarmRulesPerSite {
+		return nil, fmt.Errorf("%w: at most %d alarm rules per site", ErrQuotaExceeded, maxAlarmRulesPerSite)
+	}
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
 		return nil, fmt.Errorf("alarm rule name is required")
@@ -465,8 +472,8 @@ func (s *Service) UpdateAlarmRule(ctx context.Context, siteID, ruleID uuid.UUID,
 		if wasActive && !rule.IsActive {
 			s.alarmEng.HandleRuleDeactivated(ctx, rule.ID)
 		} else if condOrThreshChanged {
-			// Clear stale pending hold timer so the updated condition starts fresh
-			_, _ = s.db.NewDelete().Model((*models.AlarmPendingState)(nil)).Where("rule_id = ?", rule.ID).Exec(ctx)
+			// Clear stale pending hold timer in Valkey + memory so the updated condition starts fresh
+			s.alarmEng.ClearRulePending(ctx, rule.ID)
 		}
 	}
 	s.reloadAsync()

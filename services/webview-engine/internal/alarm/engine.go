@@ -35,6 +35,7 @@ type Repository interface {
 	InsertEvent(ctx context.Context, evt *models.AlarmEvent) error
 	UpdateEventMetrics(ctx context.Context, eventID uuid.UUID, lastVal float64, peakDelta float64, stale bool) error
 	ClearEvent(ctx context.Context, eventID uuid.UUID, clearedAt time.Time, clearedVal *float64) error
+	ClearOrphanedActiveEvents(ctx context.Context, clearedAt time.Time) (int64, error)
 	DeleteSiteActiveEvents(ctx context.Context, siteID uuid.UUID) (int64, error)
 	MarkEventStale(ctx context.Context, eventID uuid.UUID, stale bool) error
 	MarkSiteEventsStale(ctx context.Context, siteID uuid.UUID) ([]models.AlarmEvent, error)
@@ -148,6 +149,21 @@ func (r *BunRepository) ClearEvent(ctx context.Context, eventID uuid.UUID, clear
 	}
 	_, err := q.Where("id = ?", eventID).Exec(ctx)
 	return err
+}
+
+func (r *BunRepository) ClearOrphanedActiveEvents(ctx context.Context, clearedAt time.Time) (int64, error) {
+	res, err := r.db.NewUpdate().Model((*models.AlarmEvent)(nil)).
+		Set("state = ?", models.AlarmStateCleared).
+		Set("cleared_at = ?", clearedAt).
+		Set("is_stale = FALSE").
+		Where("state = ?", models.AlarmStateActive).
+		Where("(rule_id IS NULL OR rule_id NOT IN (SELECT id FROM alarm_rules WHERE is_active = TRUE))").
+		Exec(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
 }
 
 func (r *BunRepository) DeleteSiteActiveEvents(ctx context.Context, siteID uuid.UUID) (int64, error) {
@@ -333,8 +349,14 @@ func formatVal(v float64, unit string) string {
 	return s
 }
 
+const (
+	defaultRuleEmailCooldown  = 60 * time.Second
+	defaultSiteEmailHourlyCap = 60
+)
+
 type emailJob struct {
 	eventID      uuid.UUID
+	ruleID       uuid.UUID
 	siteID       uuid.UUID
 	recipients   []string
 	isClear      bool
@@ -362,7 +384,14 @@ type Engine struct {
 	activeByRule   map[uuid.UUID]models.AlarmEvent
 	pendingByRule  map[uuid.UUID]models.AlarmPendingState
 
+	rateMu             sync.Mutex
+	ruleEmailCooldown  time.Duration
+	siteEmailHourlyCap int
+	lastEmailByRule    map[uuid.UUID]time.Time
+	siteEmailTimes     map[uuid.UUID][]time.Time
+
 	emailCh chan emailJob
+	stopCh  chan struct{}
 	wg      sync.WaitGroup
 	started bool
 }
@@ -374,19 +403,32 @@ func NewEngine(
 	publishFn func(siteID uuid.UUID, evt models.AlarmEvent),
 ) *Engine {
 	return &Engine{
-		repo:           repo,
-		mailer:         mailer,
-		siteNameFn:     siteNameFn,
-		publishFn:      publishFn,
-		rulesByID:      make(map[uuid.UUID]models.AlarmRule),
-		rulesByMapping: make(map[uuid.UUID][]models.AlarmRule),
-		activeByRule:   make(map[uuid.UUID]models.AlarmEvent),
-		pendingByRule:  make(map[uuid.UUID]models.AlarmPendingState),
-		emailCh:        make(chan emailJob, 128),
+		repo:               repo,
+		mailer:             mailer,
+		siteNameFn:         siteNameFn,
+		publishFn:          publishFn,
+		rulesByID:          make(map[uuid.UUID]models.AlarmRule),
+		rulesByMapping:     make(map[uuid.UUID][]models.AlarmRule),
+		activeByRule:       make(map[uuid.UUID]models.AlarmEvent),
+		pendingByRule:      make(map[uuid.UUID]models.AlarmPendingState),
+		ruleEmailCooldown:  defaultRuleEmailCooldown,
+		siteEmailHourlyCap: defaultSiteEmailHourlyCap,
+		lastEmailByRule:    make(map[uuid.UUID]time.Time),
+		siteEmailTimes:     make(map[uuid.UUID][]time.Time),
+		emailCh:            make(chan emailJob, 128),
+		stopCh:             make(chan struct{}),
 	}
 }
 
-// Start rehydrates active rules, active latched events, and pending hold timers from OLTP,
+// SetEmailRateLimits overrides per-rule re-notification cooldown and per-site hourly email cap (0 disables).
+func (e *Engine) SetEmailRateLimits(ruleCooldown time.Duration, siteHourlyCap int) {
+	e.rateMu.Lock()
+	e.ruleEmailCooldown = ruleCooldown
+	e.siteEmailHourlyCap = siteHourlyCap
+	e.rateMu.Unlock()
+}
+
+// Start rehydrates active rules, active latched events, and pending hold timers from OLTP/Valkey,
 // and starts the async MailGopher notification worker.
 func (e *Engine) Start(ctx context.Context) error {
 	rules, err := e.repo.LoadActiveRules(ctx)
@@ -399,7 +441,9 @@ func (e *Engine) Start(ctx context.Context) error {
 	}
 	pending, err := e.repo.LoadPendingStates(ctx)
 	if err != nil {
-		return fmt.Errorf("load alarm pending states: %w", err)
+		// Valkey may be temporarily unreachable at boot; proceed with empty pending map rather than failing startup.
+		slog.Warn("alarm_load_pending_failed_continuing_degraded", "error", err)
+		pending = nil
 	}
 
 	e.mu.Lock()
@@ -412,7 +456,9 @@ func (e *Engine) Start(ctx context.Context) error {
 	}
 	e.pendingByRule = make(map[uuid.UUID]models.AlarmPendingState, len(pending))
 	for _, ps := range pending {
-		e.pendingByRule[ps.RuleID] = ps
+		if _, ok := e.rulesByID[ps.RuleID]; ok {
+			e.pendingByRule[ps.RuleID] = ps
+		}
 	}
 	if !e.started {
 		e.started = true
@@ -420,6 +466,8 @@ func (e *Engine) Start(ctx context.Context) error {
 		go e.emailWorker()
 	}
 	e.mu.Unlock()
+
+	e.reconcileOrphanedActiveEvents(ctx)
 
 	slog.Info("alarm_engine_started", "rules", len(rules), "active_events", len(events), "pending_holds", len(pending))
 	return nil
@@ -433,6 +481,7 @@ func (e *Engine) Shutdown(ctx context.Context) {
 		return
 	}
 	e.started = false
+	close(e.stopCh)
 	close(e.emailCh)
 	e.mu.Unlock()
 
@@ -455,7 +504,75 @@ func (e *Engine) ReloadRules(ctx context.Context) error {
 	e.mu.Lock()
 	e.setRulesLocked(rules)
 	e.mu.Unlock()
+
+	e.reconcileOrphanedActiveEvents(ctx)
 	return nil
+}
+
+// reconcileOrphanedActiveEvents clears any ACTIVE alarm events whose rule was deleted or disabled
+// (including cascading deletes of devices/mappings that set alarm_events.rule_id = NULL).
+func (e *Engine) reconcileOrphanedActiveEvents(ctx context.Context) {
+	now := time.Now().UTC()
+
+	var orphanedActive []models.AlarmEvent
+	var orphanedPending []uuid.UUID
+	e.mu.Lock()
+	for ruleID, ev := range e.activeByRule {
+		if _, ok := e.rulesByID[ruleID]; !ok {
+			orphanedActive = append(orphanedActive, ev)
+			delete(e.activeByRule, ruleID)
+		}
+	}
+	for ruleID := range e.pendingByRule {
+		if _, ok := e.rulesByID[ruleID]; !ok {
+			orphanedPending = append(orphanedPending, ruleID)
+			delete(e.pendingByRule, ruleID)
+		}
+	}
+	e.mu.Unlock()
+
+	for _, ruleID := range orphanedPending {
+		_ = e.repo.DeletePendingState(ctx, ruleID)
+	}
+	for _, ev := range orphanedActive {
+		if err := e.repo.ClearEvent(ctx, ev.ID, now, nil); err != nil {
+			slog.Warn("alarm_clear_orphaned_event_failed", "event_id", ev.ID, "error", err)
+			continue
+		}
+		ev.State = models.AlarmStateCleared
+		ev.ClearedAt = &now
+		ev.IsStale = false
+		e.emit(ev.SiteID, ev)
+	}
+	if n, err := e.repo.ClearOrphanedActiveEvents(ctx, now); err != nil {
+		slog.Warn("alarm_clear_orphaned_db_events_failed", "error", err)
+	} else if n > 0 {
+		slog.Info("alarm_cleared_orphaned_active_events", "count", n)
+	}
+}
+
+// ClearRulePending cancels any in-flight pending hold timer for ruleID (used when rule condition/threshold changes).
+func (e *Engine) ClearRulePending(ctx context.Context, ruleID uuid.UUID) {
+	e.mu.Lock()
+	delete(e.pendingByRule, ruleID)
+	e.mu.Unlock()
+	if err := e.repo.DeletePendingState(ctx, ruleID); err != nil {
+		slog.Warn("alarm_delete_pending_failed", "rule_id", ruleID, "error", err)
+	}
+}
+
+// DeleteSitePendingStates removes all pending hold timers for a site from Valkey and memory.
+func (e *Engine) DeleteSitePendingStates(ctx context.Context, siteID uuid.UUID) {
+	e.mu.Lock()
+	for id, ps := range e.pendingByRule {
+		if ps.SiteID == siteID {
+			delete(e.pendingByRule, id)
+		}
+	}
+	e.mu.Unlock()
+	if err := e.repo.DeleteSitePendingStates(ctx, siteID); err != nil {
+		slog.Warn("alarm_delete_site_pending_failed", "site_id", siteID, "error", err)
+	}
 }
 
 func (e *Engine) setRulesLocked(rules []models.AlarmRule) {
@@ -574,6 +691,7 @@ func (e *Engine) evaluateRuleSample(ctx context.Context, rule models.AlarmRule, 
 			if rule.NotifyOnClear && len(rule.NotifyEmails) > 0 {
 				e.enqueueEmail(emailJob{
 					eventID:      activeEvt.ID,
+					ruleID:       rule.ID,
 					siteID:       rule.SiteID,
 					recipients:   append([]string(nil), rule.NotifyEmails...),
 					isClear:      true,
@@ -648,9 +766,10 @@ func (e *Engine) evaluateRuleSample(ctx context.Context, rule models.AlarmRule, 
 				SinceAt:   ts,
 				LastValue: val,
 			}
+			// Persist to Valkey on a best-effort basis; ALWAYS record in memory so hold-time
+			// alarms still fire even when Valkey is temporarily unreachable.
 			if err := e.repo.UpsertPendingState(ctx, ps); err != nil {
 				slog.Warn("alarm_upsert_pending_failed", "rule_id", rule.ID, "error", err)
-				return
 			}
 			e.mu.Lock()
 			e.pendingByRule[rule.ID] = ps
@@ -708,6 +827,7 @@ func (e *Engine) evaluateRuleSample(ctx context.Context, rule models.AlarmRule, 
 	if len(rule.NotifyEmails) > 0 {
 		e.enqueueEmail(emailJob{
 			eventID:      evt.ID,
+			ruleID:       rule.ID,
 			siteID:       rule.SiteID,
 			recipients:   append([]string(nil), rule.NotifyEmails...),
 			isClear:      false,
@@ -751,9 +871,26 @@ func (e *Engine) FreezeSiteOffline(ctx context.Context, siteID uuid.UUID) {
 	}
 }
 
-// HandleRuleDeactivated clears pending holds and auto-clears any open ACTIVE event when a rule is disabled or deleted.
+// HandleRuleDeactivated synchronously removes the rule from evaluation maps, clears pending holds,
+// and auto-clears any open ACTIVE event when a rule is disabled or deleted.
 func (e *Engine) HandleRuleDeactivated(ctx context.Context, ruleID uuid.UUID) {
 	e.mu.Lock()
+	if r, ok := e.rulesByID[ruleID]; ok {
+		delete(e.rulesByID, ruleID)
+		if list := e.rulesByMapping[r.RegisterMappingID]; len(list) > 0 {
+			kept := make([]models.AlarmRule, 0, len(list)-1)
+			for _, item := range list {
+				if item.ID != ruleID {
+					kept = append(kept, item)
+				}
+			}
+			if len(kept) == 0 {
+				delete(e.rulesByMapping, r.RegisterMappingID)
+			} else {
+				e.rulesByMapping[r.RegisterMappingID] = kept
+			}
+		}
+	}
 	_, hasPending := e.pendingByRule[ruleID]
 	delete(e.pendingByRule, ruleID)
 	activeEvt, hasActive := e.activeByRule[ruleID]
@@ -863,6 +1000,38 @@ func (e *Engine) emit(siteID uuid.UUID, evt models.AlarmEvent) {
 	}
 }
 
+func (e *Engine) allowEmail(job emailJob, now time.Time) bool {
+	e.rateMu.Lock()
+	defer e.rateMu.Unlock()
+
+	if !job.isClear && e.ruleEmailCooldown > 0 && job.ruleID != uuid.Nil {
+		if last, ok := e.lastEmailByRule[job.ruleID]; ok && now.Sub(last) < e.ruleEmailCooldown {
+			return false
+		}
+	}
+
+	if e.siteEmailHourlyCap > 0 {
+		cutoff := now.Add(-time.Hour)
+		history := e.siteEmailTimes[job.siteID]
+		kept := history[:0]
+		for _, t := range history {
+			if t.After(cutoff) {
+				kept = append(kept, t)
+			}
+		}
+		if len(kept) >= e.siteEmailHourlyCap {
+			e.siteEmailTimes[job.siteID] = kept
+			return false
+		}
+		e.siteEmailTimes[job.siteID] = append(kept, now)
+	}
+
+	if !job.isClear && job.ruleID != uuid.Nil {
+		e.lastEmailByRule[job.ruleID] = now
+	}
+	return true
+}
+
 func (e *Engine) enqueueEmail(job emailJob) {
 	if e.mailer == nil || len(job.recipients) == 0 {
 		return
@@ -871,6 +1040,10 @@ func (e *Engine) enqueueEmail(job emailJob) {
 	running := e.started
 	e.mu.RUnlock()
 	if !running {
+		return
+	}
+	if !e.allowEmail(job, time.Now().UTC()) {
+		slog.Warn("alarm_email_rate_limited", "event_id", job.eventID, "rule_id", job.ruleID, "site_id", job.siteID, "is_clear", job.isClear)
 		return
 	}
 	select {
@@ -882,6 +1055,7 @@ func (e *Engine) enqueueEmail(job emailJob) {
 
 func (e *Engine) emailWorker() {
 	defer e.wg.Done()
+	backoffs := []time.Duration{1 * time.Second, 3 * time.Second}
 	for job := range e.emailCh {
 		siteName := job.siteID.String()[:8]
 		if e.siteNameFn != nil {
@@ -917,9 +1091,22 @@ func (e *Engine) emailWorker() {
 			)
 		}
 
-		sendCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		err := e.mailer.Send(sendCtx, job.recipients, subject, body)
-		cancel()
+		var err error
+		for attempt := 0; attempt <= len(backoffs); attempt++ {
+			sendCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			err = e.mailer.Send(sendCtx, job.recipients, subject, body)
+			cancel()
+			if err == nil || attempt == len(backoffs) {
+				break
+			}
+			timer := time.NewTimer(backoffs[attempt])
+			select {
+			case <-e.stopCh:
+				timer.Stop()
+				attempt = len(backoffs)
+			case <-timer.C:
+			}
+		}
 
 		if !job.isClear {
 			updCtx, updCancel := context.WithTimeout(context.Background(), 5*time.Second)

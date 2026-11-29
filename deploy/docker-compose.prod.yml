@@ -301,6 +301,7 @@ services:
   webview-engine:
     image: ${WIREDECK_REGISTRY:-ghcr.io/szomorxvigyor/wiredeck2}/webview-engine:${WIREDECK_VERSION}
     container_name: wiredeck-webview-engine
+    stop_grace_period: 30s
     networks:
       wiredeck-control:
         aliases:
