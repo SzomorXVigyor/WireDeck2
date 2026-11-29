@@ -69,7 +69,7 @@ services:
       TUNNEL_PORT_MIN: ${TUNNEL_PORT_MIN:-19000}
       TUNNEL_PORT_MAX: ${TUNNEL_PORT_MAX:-19999}
       TUNNEL_PUBLISH_PORTS: ${TUNNEL_PUBLISH_PORTS:-true}
-      WG_AGENT_IMAGE: ${WIREDECK_REGISTRY:-ghcr.io/szomorxvigyor/wiredeck2}/wg-agent:${WIREDECK_VERSION}
+      WIREGATE_IMAGE: ${WIREGATE_IMAGE_URL:-ghcr.io/szomorxvigyor/wiregate:v1.0.0}
       RUNNER_IMAGE: ${WIRERELAY_IMAGE_URL:-ghcr.io/szomorxvigyor/wirerelay:v1.2.0}
       RUNNER_NETWORK: wiredeck-node-workloads
       VPN_NETWORK: wiredeck-node-workloads

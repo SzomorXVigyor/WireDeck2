@@ -112,7 +112,7 @@ func main() {
 	}
 
 	var dockerVPNBackend *vpnbackend.DockerVPNBackend
-	wgAgentImage := strings.TrimSpace(os.Getenv("WG_AGENT_IMAGE"))
+	wgAgentImage := firstNonEmpty(os.Getenv("WIREGATE_IMAGE"), os.Getenv("WG_AGENT_IMAGE"))
 	if enableVPNServers && wgAgentImage != "" {
 		dockerVPNBackend, err = vpnbackend.NewDockerVPNBackend(vpnbackend.DockerConfig{
 			NetworkName: vpnNetwork,

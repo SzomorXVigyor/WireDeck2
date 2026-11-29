@@ -94,9 +94,6 @@ jobs:
           - name: runner-orchestrator
             context: .
             file: services/runner-orchestrator/Dockerfile
-          - name: wg-agent
-            context: .
-            file: services/wg-agent/Dockerfile
           - name: webview-engine
             context: .
             file: services/webview-engine/Dockerfile
@@ -147,9 +144,6 @@ jobs:
           - name: runner-orchestrator
             context: .
             file: services/runner-orchestrator/Dockerfile
-          - name: wg-agent
-            context: .
-            file: services/wg-agent/Dockerfile
           - name: webview-engine
             context: .
             file: services/webview-engine/Dockerfile
@@ -229,7 +223,6 @@ jobs:
           |---|---|
           | Core IAM | \`${REGISTRY}/${OWNER}/wiredeck2/core-iam:${VER}\` |
           | Runner Orchestrator | \`${REGISTRY}/${OWNER}/wiredeck2/runner-orchestrator:${VER}\` |
-          | WG Agent (Managed VPN) | \`${REGISTRY}/${OWNER}/wiredeck2/wg-agent:${VER}\` |
           | WebView Engine | \`${REGISTRY}/${OWNER}/wiredeck2/webview-engine:${VER}\` |
           | WebVNC Proxy | \`${REGISTRY}/${OWNER}/wiredeck2/webvnc-proxy:${VER}\` |
           | Frontend | \`${REGISTRY}/${OWNER}/wiredeck2/frontend:${VER}\` |

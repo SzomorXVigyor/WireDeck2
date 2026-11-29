@@ -248,10 +248,10 @@ services:
       WEBVIEW_INTERNAL_URL: http://webview-engine-ctrl:8081
       WEBVNC_INTERNAL_URL: http://webvnc-proxy-ctrl:8081
       DOCKER_HOST: unix:///var/run/docker.sock
-      RUNNER_IMAGE: ${WIRERELAY_IMAGE_URL:-ghcr.io/szomorxvigyor/wirerelay:v1.1.0}
+      RUNNER_IMAGE: ${WIRERELAY_IMAGE_URL:-ghcr.io/szomorxvigyor/wirerelay:v1.2.0}
       RUNNER_NETWORK: wiredeck-local-runners
       VPN_NETWORK: wiredeck-local-runners
-      WG_AGENT_IMAGE: ${WG_AGENT_IMAGE:-wiredeck-local/wg-agent:local}
+      WIREGATE_IMAGE: ${WIREGATE_IMAGE_URL:-ghcr.io/szomorxvigyor/wiregate:v1.0.0}
       NODE_NAME: ${NODE_NAME:-main-local}
       NODE_LABEL: ${NODE_LABEL:-local}
       NODE_ACCESS_HOST: runner-orchestrator-ctrl
@@ -292,14 +292,6 @@ services:
           path: ../go.mod
         - action: rebuild
           path: ../go.sum
-
-  # Build-only profile target for local wg-agent image (spawned dynamically by runner-orchestrator)
-  wg-agent-image:
-    build:
-      context: ..
-      dockerfile: services/wg-agent/Dockerfile
-    image: wiredeck-local/wg-agent:local
-    profiles: ["build-only"]
 
   webview-engine:
     build:

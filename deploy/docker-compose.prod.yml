@@ -244,7 +244,7 @@ services:
       RUNNER_IMAGE: ${WIRERELAY_IMAGE_URL}
       RUNNER_NETWORK: wiredeck-runners
       VPN_NETWORK: wiredeck-runners
-      WG_AGENT_IMAGE: ${WIREDECK_REGISTRY:-ghcr.io/szomorxvigyor/wiredeck2}/wg-agent:${WIREDECK_VERSION}
+      WIREGATE_IMAGE: ${WIREGATE_IMAGE_URL}
       NODE_NAME: ${NODE_NAME:-main-node}
       NODE_LABEL: ${NODE_LABEL:-local}
       NODE_ACCESS_HOST: ${NODE_ACCESS_HOST:-runner-orchestrator-ctrl}
