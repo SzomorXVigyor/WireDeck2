@@ -8,3 +8,61 @@ http:
         contentSecurityPolicy: "default-src 'self'; script-src 'self'; connect-src 'self' ws: wss: http: https:; img-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; base-uri 'self'; form-action 'self'; frame-ancestors 'none';"
         customResponseHeaders:
           X-Frame-Options: "DENY"
+
+  routers:
+    local-core-iam:
+      rule: 'PathPrefix(`/api/v1/iam`)'
+      entryPoints:
+        - web
+      priority: 10
+      middlewares:
+        - security-headers
+      service: core-iam
+
+    local-webview:
+      rule: 'PathPrefix(`/api/v1/webview`)'
+      entryPoints:
+        - web
+      priority: 10
+      middlewares:
+        - security-headers
+      service: webview
+
+    local-webvnc:
+      rule: 'PathPrefix(`/api/v1/vnc`)'
+      entryPoints:
+        - web
+      priority: 10
+      middlewares:
+        - security-headers
+      service: webvnc
+
+    local-frontend:
+      rule: 'PathPrefix(`/`)'
+      entryPoints:
+        - web
+      priority: 1
+      middlewares:
+        - security-headers
+      service: frontend
+
+  services:
+    frontend:
+      loadBalancer:
+        servers:
+          - url: "http://frontend:80"
+
+    core-iam:
+      loadBalancer:
+        servers:
+          - url: "http://core-iam-ctrl:8080"
+
+    webview:
+      loadBalancer:
+        servers:
+          - url: "http://webview-engine-ctrl:8080"
+
+    webvnc:
+      loadBalancer:
+        servers:
+          - url: "http://webvnc-proxy-ctrl:8080"

@@ -60,6 +60,24 @@ func TestSubnet16AndDeviceRangeCIDRs(t *testing.T) {
 	if ContainsHost("172.23.0.1", cidrs) {
 		t.Fatal("host outside /16 should NOT be contained in DeviceRangeCIDRs")
 	}
+
+	targetSubnets, err := TargetDeviceSubnets(pfx)
+	if err != nil {
+		t.Fatalf("TargetDeviceSubnets failed: %v", err)
+	}
+	for _, blocked := range []string{"172.22.0.1", "172.22.0.2", "172.22.0.3", "172.22.0.10", "172.22.0.254"} {
+		if ContainsHost(blocked, targetSubnets) {
+			t.Fatalf("user/system IP %s MUST be excluded from TargetDeviceSubnets", blocked)
+		}
+	}
+	for _, allowed := range []string{"172.22.1.1", "172.22.1.254", "172.22.2.1", "172.22.50.10", "172.22.255.254"} {
+		if !ContainsHost(allowed, targetSubnets) {
+			t.Fatalf("management/site IP %s SHOULD be contained in TargetDeviceSubnets", allowed)
+		}
+	}
+	if ContainsHost("172.23.1.1", targetSubnets) {
+		t.Fatal("host outside /16 must NOT be contained in TargetDeviceSubnets")
+	}
 }
 
 func TestAllocateAndValidatePeerIPs(t *testing.T) {

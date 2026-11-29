@@ -1897,6 +1897,17 @@ func (s *IAMService) InternalDrainSite(ctx context.Context, siteID uuid.UUID) {
 	}
 }
 
+func targetLanSubnetsForSite(site *models.Site) []string {
+	if site.VPNMode == models.VPNModeManaged && len(site.WireguardMeta.LanSubnets) == 1 {
+		if pfx, err := netip.ParsePrefix(strings.TrimSpace(site.WireguardMeta.LanSubnets[0])); err == nil && pfx.Addr().Is4() && pfx.Bits() == 16 {
+			if restricted, err := wireguard.TargetDeviceSubnets(pfx); err == nil {
+				return restricted
+			}
+		}
+	}
+	return site.WireguardMeta.LanSubnets
+}
+
 func (s *IAMService) InternalAuthz(ctx context.Context, siteID, userID uuid.UUID) (*internalclient.SiteAuthzResponse, error) {
 	u, err := s.GetUser(ctx, userID)
 	if err != nil || u.Status != models.UserStatusActive {
@@ -1932,7 +1943,7 @@ func (s *IAMService) InternalAuthz(ctx context.Context, siteID, userID uuid.UUID
 		Status:          site.Status,
 		VncEnabled:      site.VncEnabled,
 		WebviewEnabled:  site.WebviewEnabled,
-		LanSubnets:      site.WireguardMeta.LanSubnets,
+		LanSubnets:      targetLanSubnetsForSite(site),
 	}, nil
 }
 
@@ -1949,6 +1960,7 @@ func (s *IAMService) InternalRuntimeStates(ctx context.Context) ([]internalclien
 
 	out := make([]internalclient.SiteRuntimeState, len(sites))
 	for i, site := range sites {
+		sCopy := site
 		out[i] = internalclient.SiteRuntimeState{
 			SiteID:         site.ID,
 			Name:           site.Name,
@@ -1956,7 +1968,7 @@ func (s *IAMService) InternalRuntimeStates(ctx context.Context) ([]internalclien
 			Status:         site.Status,
 			VncEnabled:     site.VncEnabled,
 			WebviewEnabled: site.WebviewEnabled,
-			LanSubnets:     site.WireguardMeta.LanSubnets,
+			LanSubnets:     targetLanSubnetsForSite(&sCopy),
 		}
 	}
 	return out, nil

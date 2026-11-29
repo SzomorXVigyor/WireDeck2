@@ -3,6 +3,7 @@ package wgmanager
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"fmt"
 	"net/netip"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"wiredeck/pkg/api"
 	"wiredeck/pkg/vpnagent"
 	"wiredeck/services/wg-agent/internal/firewall"
 )
@@ -45,16 +47,18 @@ func (OSRunner) Run(ctx context.Context, stdin string, name string, args ...stri
 // Manager controls the kernel WireGuard interface (wg0) and iptables isolation inside a site-vpn container.
 // Zero private keys or configs are ever written to disk; all secrets are piped strictly via stdin.
 type Manager struct {
-	mu           sync.Mutex
-	runner       CommandRunner
-	iface        string
-	ethIface     string
-	agentPort    int
-	startedAt    time.Time
-	configured   bool
-	publicKey    string
-	listenPort   int
-	nowFn        func() time.Time
+	mu             sync.Mutex
+	runner         CommandRunner
+	iface          string
+	ethIface       string
+	orchestratorIP string
+	agentPort      int
+	startedAt      time.Time
+	configured     bool
+	subnet         netip.Prefix
+	publicKey      string
+	listenPort     int
+	nowFn          func() time.Time
 }
 
 func NewManager(runner CommandRunner, iface, ethIface string, agentPort int) *Manager {
@@ -80,12 +84,19 @@ func NewManager(runner CommandRunner, iface, ethIface string, agentPort int) *Ma
 	}
 }
 
+// SetOrchestratorIP restricts wg-agent HTTP control INPUT rules strictly to the orchestrator's IPv4 address on eth0.
+func (m *Manager) SetOrchestratorIP(ip string) {
+	m.mu.Lock()
+	m.orchestratorIP = strings.TrimSpace(ip)
+	m.mu.Unlock()
+}
+
 // ApplyBootstrapFirewall loads fail-closed default DROP policies for IPv4 (and best-effort IPv6)
 // at container startup before the HTTP server listens or wg0 is created.
 func (m *Manager) ApplyBootstrapFirewall(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	v4 := firewall.BuildBootstrapIPTablesRestore(m.agentPort, m.ethIface)
+	v4 := firewall.BuildBootstrapIPTablesRestore(m.agentPort, m.ethIface, m.orchestratorIP)
 	if _, err := m.runner.Run(ctx, v4, "iptables-restore"); err != nil {
 		return fmt.Errorf("apply bootstrap iptables-restore: %w", err)
 	}
@@ -102,15 +113,24 @@ func (m *Manager) ConfigureServer(ctx context.Context, req vpnagent.ConfigureSer
 
 	priv := strings.TrimSpace(req.PrivateKey)
 	if priv == "" {
-		return nil, fmt.Errorf("privateKey is required")
+		return nil, api.NewValidationError("privateKey is required")
+	}
+	if err := validateWGKey(priv, "privateKey"); err != nil {
+		return nil, err
 	}
 	pfx, err := netip.ParsePrefix(strings.TrimSpace(req.SubnetCIDR))
 	if err != nil || !pfx.Addr().Is4() || pfx.Bits() != 16 {
-		return nil, fmt.Errorf("subnetCidr must be an IPv4 /16 prefix")
+		return nil, api.NewValidationError("subnetCidr must be an IPv4 /16 prefix")
 	}
+	maskedSubnet := pfx.Masked()
 	srvAddr, err := netip.ParseAddr(strings.TrimSpace(req.ServerIP))
-	if err != nil || !srvAddr.Is4() || !pfx.Masked().Contains(srvAddr) {
-		return nil, fmt.Errorf("serverIp %q must be inside %s", req.ServerIP, pfx.Masked())
+	if err != nil || !srvAddr.Is4() || !maskedSubnet.Contains(srvAddr) {
+		return nil, api.ValidationErrorf("serverIp %q must be inside %s", req.ServerIP, maskedSubnet)
+	}
+	for _, p := range req.Peers {
+		if err := validatePeerSpec(p, maskedSubnet); err != nil {
+			return nil, err
+		}
 	}
 	listenPort := req.ListenPort
 	if listenPort < 1 || listenPort > 65535 {
@@ -123,9 +143,9 @@ func (m *Manager) ConfigureServer(ctx context.Context, req vpnagent.ConfigureSer
 
 	// 1. Apply atomic iptables L3 isolation rules (*filter before *mangle) and IPv6 DROP
 	// BEFORE creating/raising wg0 or adding peers so traffic is never forwarded unprotected.
-	rules, err := firewall.BuildIPTablesRestore(pfx.Masked().String(), req.SystemRelayIP, listenPort, m.agentPort, m.iface, m.ethIface)
+	rules, err := firewall.BuildIPTablesRestore(maskedSubnet.String(), req.SystemRelayIP, listenPort, m.agentPort, m.iface, m.ethIface, m.orchestratorIP)
 	if err != nil {
-		return nil, fmt.Errorf("build iptables rules: %w", err)
+		return nil, api.WrapValidationError(err)
 	}
 	if _, err := m.runner.Run(ctx, rules, "iptables-restore"); err != nil {
 		return nil, fmt.Errorf("apply iptables-restore: %w", err)
@@ -181,7 +201,7 @@ func (m *Manager) ConfigureServer(ctx context.Context, req vpnagent.ConfigureSer
 		}
 	}
 	for _, p := range req.Peers {
-		if err := m.applyPeerLocked(ctx, p); err != nil {
+		if err := m.applyPeerLocked(ctx, p, maskedSubnet); err != nil {
 			return nil, err
 		}
 	}
@@ -198,6 +218,7 @@ func (m *Manager) ConfigureServer(ctx context.Context, req vpnagent.ConfigureSer
 	}
 	m.publicKey = strings.TrimSpace(pubOut)
 	m.listenPort = listenPort
+	m.subnet = maskedSubnet
 	m.configured = true
 
 	return &vpnagent.ConfigureServerResponse{
@@ -215,12 +236,18 @@ func (m *Manager) UpsertPeer(ctx context.Context, req vpnagent.UpsertPeerRequest
 	if !m.configured {
 		return fmt.Errorf("vpn server interface %s is not configured yet", m.iface)
 	}
+	if err := validatePeerSpec(req.Peer, m.subnet); err != nil {
+		return err
+	}
 	replacePK := strings.TrimSpace(req.ReplacePublicKey)
 	newPK := strings.TrimSpace(req.Peer.PublicKey)
 	if replacePK != "" && replacePK != newPK {
+		if err := validateWGKey(replacePK, "replacePublicKey"); err != nil {
+			return err
+		}
 		_, _ = m.runner.Run(ctx, "", "wg", "set", m.iface, "peer", replacePK, "remove")
 	}
-	return m.applyPeerLocked(ctx, req.Peer)
+	return m.applyPeerLocked(ctx, req.Peer, m.subnet)
 }
 
 // RemovePeer live-removes a peer public key from kernel wg0.
@@ -231,22 +258,59 @@ func (m *Manager) RemovePeer(ctx context.Context, publicKey string) error {
 		return nil
 	}
 	pk := strings.TrimSpace(publicKey)
-	if pk == "" {
-		return fmt.Errorf("publicKey is required")
+	if err := validateWGKey(pk, "publicKey"); err != nil {
+		return err
 	}
 	_, err := m.runner.Run(ctx, "", "wg", "set", m.iface, "peer", pk, "remove")
 	return err
 }
 
-func (m *Manager) applyPeerLocked(ctx context.Context, p vpnagent.PeerSpec) error {
-	pk := strings.TrimSpace(p.PublicKey)
-	if pk == "" {
-		return fmt.Errorf("peer publicKey is required")
+func validateWGKey(raw, field string) error {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return api.ValidationErrorf("%s is required", field)
+	}
+	b, err := base64.StdEncoding.DecodeString(s)
+	if err != nil || len(b) != 32 {
+		return api.ValidationErrorf("%s must be a valid 32-byte base64 WireGuard key", field)
+	}
+	return nil
+}
+
+func validatePeerSpec(p vpnagent.PeerSpec, subnet netip.Prefix) error {
+	if err := validateWGKey(p.PublicKey, "peer publicKey"); err != nil {
+		return err
+	}
+	if strings.TrimSpace(p.PresharedKey) != "" {
+		if err := validateWGKey(p.PresharedKey, "peer presharedKey"); err != nil {
+			return err
+		}
 	}
 	if len(p.AllowedIPs) == 0 {
-		return fmt.Errorf("peer %s requires at least one allowedIp", pk)
+		return api.NewValidationError("peer requires at least one allowedIp")
 	}
-	allowed := strings.Join(p.AllowedIPs, ",")
+	for _, raw := range p.AllowedIPs {
+		cp, err := netip.ParsePrefix(strings.TrimSpace(raw))
+		if err != nil || !cp.Addr().Is4() {
+			return api.ValidationErrorf("invalid IPv4 allowedIp %q", raw)
+		}
+		if subnet.IsValid() && (cp.Bits() < subnet.Bits() || !subnet.Contains(cp.Masked().Addr())) {
+			return api.ValidationErrorf("peer allowedIp %q is outside VPN subnet %s", raw, subnet)
+		}
+	}
+	return nil
+}
+
+func (m *Manager) applyPeerLocked(ctx context.Context, p vpnagent.PeerSpec, subnet netip.Prefix) error {
+	if err := validatePeerSpec(p, subnet); err != nil {
+		return err
+	}
+	pk := strings.TrimSpace(p.PublicKey)
+	cleaned := make([]string, 0, len(p.AllowedIPs))
+	for _, raw := range p.AllowedIPs {
+		cleaned = append(cleaned, strings.TrimSpace(raw))
+	}
+	allowed := strings.Join(cleaned, ",")
 	psk := strings.TrimSpace(p.PresharedKey)
 	if psk != "" {
 		_, err := m.runner.Run(ctx, psk+"\n", "wg", "set", m.iface, "peer", pk, "preshared-key", "/dev/stdin", "allowed-ips", allowed)

@@ -2,13 +2,23 @@ package wgmanager
 
 import (
 	"context"
+	"encoding/base64"
 	"strings"
 	"testing"
 	"time"
 
+	"wiredeck/pkg/api"
 	"wiredeck/pkg/vpnagent"
 	"wiredeck/services/wg-agent/internal/firewall"
 )
+
+func testWGKey(fill byte) string {
+	b := make([]byte, 32)
+	for i := range b {
+		b[i] = fill + byte(i)
+	}
+	return base64.StdEncoding.EncodeToString(b)
+}
 
 type fakeCmd struct {
 	name  string
@@ -39,7 +49,7 @@ func (f *fakeRunner) Run(_ context.Context, stdin string, name string, args ...s
 }
 
 func TestBuildIPTablesRestoreIsolation(t *testing.T) {
-	rules, err := firewall.BuildIPTablesRestore("172.22.0.0/16", "172.22.0.2", 51820, 9100, "wg0", "eth0")
+	rules, err := firewall.BuildIPTablesRestore("172.22.0.0/16", "172.22.0.2", 51820, 9100, "wg0", "eth0", "172.30.252.2")
 	if err != nil {
 		t.Fatalf("BuildIPTablesRestore failed: %v", err)
 	}
@@ -50,7 +60,7 @@ func TestBuildIPTablesRestoreIsolation(t *testing.T) {
 		":INPUT DROP [0:0]",
 		":FORWARD DROP [0:0]",
 		"-A INPUT -i eth0 -p udp --dport 51820 -j ACCEPT",
-		"-A INPUT -i eth0 -p tcp --dport 9100 -j ACCEPT",
+		"-A INPUT -i eth0 -s 172.30.252.2/32 -p tcp --dport 9100 -j ACCEPT",
 		"-A INPUT -i wg0 -s 172.22.0.0/24 -p icmp --icmp-type echo-request -j ACCEPT",
 		"-A FORWARD -i wg0 -o wg0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT",
 		"-A FORWARD -i wg0 -o wg0 -s 172.22.0.0/24 -d 172.22.0.0/24 -j DROP",
@@ -60,33 +70,42 @@ func TestBuildIPTablesRestoreIsolation(t *testing.T) {
 			t.Fatalf("missing expected iptables rule %q:\n%s", want, rules)
 		}
 	}
+	if strings.Contains(rules, "-A INPUT -i eth0 -p tcp --dport 9100 -j ACCEPT") {
+		t.Fatalf("unscoped :9100 INPUT rule should not appear when orchestratorIP is set:\n%s", rules)
+	}
 	if strings.Index(rules, "*filter") >= strings.Index(rules, "*mangle") {
 		t.Fatalf("*filter table must appear before *mangle table:\n%s", rules)
 	}
 }
 
 func TestManagerConfigureAndPeerLifecycle(t *testing.T) {
+	serverPriv := testWGKey(1)
+	serverPub := testWGKey(2)
+	relayPub := testWGKey(3)
+	relayPSK := testWGKey(4)
+	stalePub := testWGKey(5)
+
 	fr := &fakeRunner{
-		peersOut:  "STALE_PUB_KEY\n",
-		pubKeyOut: "SERVER_PUB_KEY",
+		peersOut:  stalePub + "\n",
+		pubKeyOut: serverPub,
 	}
 	mgr := NewManager(fr, "wg0", "eth0", 9100)
 
 	resp, err := mgr.ConfigureServer(context.Background(), vpnagent.ConfigureServerRequest{
-		PrivateKey:    "SERVER_PRIV_KEY",
+		PrivateKey:    serverPriv,
 		ListenPort:    51820,
 		SubnetCIDR:    "172.22.0.0/16",
 		ServerIP:      "172.22.0.1",
 		SystemRelayIP: "172.22.0.2",
 		MTU:           1420,
 		Peers: []vpnagent.PeerSpec{
-			{PublicKey: "RELAY_PUB", PresharedKey: "RELAY_PSK", AllowedIPs: []string{"172.22.0.2/32"}},
+			{PublicKey: relayPub, PresharedKey: relayPSK, AllowedIPs: []string{"172.22.0.2/32"}},
 		},
 	})
 	if err != nil {
 		t.Fatalf("ConfigureServer failed: %v", err)
 	}
-	if !resp.Applied || resp.PublicKey != "SERVER_PUB_KEY" || resp.PeerCount != 1 {
+	if !resp.Applied || resp.PublicKey != serverPub || resp.PeerCount != 1 {
 		t.Fatalf("unexpected configure response: %+v", resp)
 	}
 
@@ -96,19 +115,19 @@ func TestManagerConfigureAndPeerLifecycle(t *testing.T) {
 	iptablesIdx, wgSetIdx, linkUpIdx := -1, -1, -1
 	for i, c := range fr.cmds {
 		argStr := strings.Join(c.args, " ")
-		if strings.Contains(argStr, "SERVER_PRIV_KEY") || strings.Contains(argStr, "RELAY_PSK") {
+		if strings.Contains(argStr, serverPriv) || strings.Contains(argStr, relayPSK) {
 			t.Fatalf("secret leaked into command arguments: %s %s", c.name, argStr)
 		}
-		if c.name == "wg" && strings.Contains(argStr, "STALE_PUB_KEY remove") {
+		if c.name == "wg" && strings.Contains(argStr, stalePub+" remove") {
 			sawRemoveStale = true
 		}
-		if c.name == "wg" && strings.Contains(argStr, "private-key /dev/stdin") && strings.TrimSpace(c.stdin) == "SERVER_PRIV_KEY" {
+		if c.name == "wg" && strings.Contains(argStr, "private-key /dev/stdin") && strings.TrimSpace(c.stdin) == serverPriv {
 			sawPrivStdin = true
 			if wgSetIdx == -1 {
 				wgSetIdx = i
 			}
 		}
-		if c.name == "wg" && strings.Contains(argStr, "preshared-key /dev/stdin") && strings.TrimSpace(c.stdin) == "RELAY_PSK" {
+		if c.name == "wg" && strings.Contains(argStr, "preshared-key /dev/stdin") && strings.TrimSpace(c.stdin) == relayPSK {
 			sawPSKStdin = true
 		}
 		if c.name == "iptables-restore" && strings.Contains(c.stdin, ":FORWARD DROP") {
@@ -127,6 +146,32 @@ func TestManagerConfigureAndPeerLifecycle(t *testing.T) {
 	}
 	if iptablesIdx == -1 || wgSetIdx == -1 || linkUpIdx == -1 || !(iptablesIdx < wgSetIdx && wgSetIdx < linkUpIdx) {
 		t.Fatalf("invalid fail-closed ordering: iptablesIdx=%d wgSetIdx=%d linkUpIdx=%d", iptablesIdx, wgSetIdx, linkUpIdx)
+	}
+
+	// Verify out-of-subnet AllowedIPs and malformed keys are rejected as validation errors.
+	if err := mgr.UpsertPeer(context.Background(), vpnagent.UpsertPeerRequest{
+		Peer: vpnagent.PeerSpec{
+			PublicKey:  testWGKey(6),
+			AllowedIPs: []string{"0.0.0.0/0"},
+		},
+	}); !api.IsValidationError(err) {
+		t.Fatalf("expected validation error for 0.0.0.0/0 AllowedIPs, got: %v", err)
+	}
+	if err := mgr.UpsertPeer(context.Background(), vpnagent.UpsertPeerRequest{
+		Peer: vpnagent.PeerSpec{
+			PublicKey:  testWGKey(6),
+			AllowedIPs: []string{"10.0.0.1/32"},
+		},
+	}); !api.IsValidationError(err) {
+		t.Fatalf("expected validation error for out-of-subnet AllowedIPs, got: %v", err)
+	}
+	if err := mgr.UpsertPeer(context.Background(), vpnagent.UpsertPeerRequest{
+		Peer: vpnagent.PeerSpec{
+			PublicKey:  "not-a-valid-wg-key",
+			AllowedIPs: []string{"172.22.0.10/32"},
+		},
+	}); !api.IsValidationError(err) {
+		t.Fatalf("expected validation error for malformed public key, got: %v", err)
 	}
 }
 

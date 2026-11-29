@@ -29,7 +29,7 @@ chmod 600 .env
 BASE="https://raw.githubusercontent.com/SzomorXVigyor/WireDeck2/main/deploy"
 mkdir -p traefik
 curl -fsSL "$BASE/docker-compose.staging.yml" -o docker-compose.staging.yml
-curl -fsSL "$BASE/traefik/dynamic.yml"        -o traefik/dynamic.yml
+curl -fsSL "$BASE/traefik/dynamic.staging.yml" -o traefik/dynamic.staging.yml
 curl -fsSL "$BASE/.env.staging.example"       -o .env
 chmod 600 .env
 ```
@@ -46,6 +46,7 @@ for f in \
   .env.staging.example \
   .env.local.example \
   traefik/dynamic.yml \
+  traefik/dynamic.staging.yml \
   traefik/dynamic.local.yml \
   PRODUCTION.md; do
   curl -fsSL "$BASE/$f" -o "$f"
@@ -73,7 +74,7 @@ You only need **3 files** from `deploy/` per environment:
 ├── docker-compose.staging.yml  <- deploy/docker-compose.staging.yml
 ├── .env                        <- deploy/.env.staging.example (filled with secrets)
 └── traefik/
-    └── dynamic.yml             <- deploy/traefik/dynamic.yml
+    └── dynamic.staging.yml     <- deploy/traefik/dynamic.staging.yml
 ```
 
 ### Local (Run directly from this repo)

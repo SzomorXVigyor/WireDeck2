@@ -28,3 +28,84 @@ http:
         sourceCriterion:
           ipStrategy:
             depth: 0
+
+  routers:
+    core-iam-auth:
+      rule: 'Host(`{{ env "ROOT_DOMAIN" }}`) && PathPrefix(`/api/v1/iam/auth`)'
+      entryPoints:
+        - websecure
+      priority: 20
+      middlewares:
+        - security-headers
+        - auth-ratelimit
+      tls:
+        certResolver: le
+      service: core-iam
+
+    core-iam:
+      rule: 'Host(`{{ env "ROOT_DOMAIN" }}`) && PathPrefix(`/api/v1/iam`)'
+      entryPoints:
+        - websecure
+      priority: 10
+      middlewares:
+        - security-headers
+        - api-ratelimit
+      tls:
+        certResolver: le
+      service: core-iam
+
+    webview:
+      rule: 'Host(`{{ env "ROOT_DOMAIN" }}`) && PathPrefix(`/api/v1/webview`)'
+      entryPoints:
+        - websecure
+      priority: 10
+      middlewares:
+        - security-headers
+        - api-ratelimit
+      tls:
+        certResolver: le
+      service: webview
+
+    webvnc:
+      rule: 'Host(`{{ env "ROOT_DOMAIN" }}`) && PathPrefix(`/api/v1/vnc`)'
+      entryPoints:
+        - websecure
+      priority: 10
+      middlewares:
+        - security-headers
+        - api-ratelimit
+      tls:
+        certResolver: le
+      service: webvnc
+
+    frontend:
+      rule: 'Host(`{{ env "ROOT_DOMAIN" }}`)'
+      entryPoints:
+        - websecure
+      priority: 1
+      middlewares:
+        - security-headers
+      tls:
+        certResolver: le
+      service: frontend
+
+  services:
+    frontend:
+      loadBalancer:
+        servers:
+          - url: "http://frontend:80"
+
+    core-iam:
+      loadBalancer:
+        servers:
+          - url: "http://core-iam-ctrl:8080"
+
+    webview:
+      loadBalancer:
+        servers:
+          - url: "http://webview-engine-ctrl:8080"
+
+    webvnc:
+      loadBalancer:
+        servers:
+          - url: "http://webvnc-proxy-ctrl:8080"

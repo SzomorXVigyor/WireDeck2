@@ -14,24 +14,26 @@ const (
 // RunnerSpec is completely backend-agnostic (docs/k8s-host.md section 3.1):
 // no container IDs, no host paths, no IPs.
 type RunnerSpec struct {
-	SiteID          string
-	Image           string
-	ConfFingerprint string
-	AuthToken       string
-	GRPCPort        int
-	DisableIPv6     bool
+	SiteID           string
+	Image            string
+	ConfFingerprint  string
+	AuthToken        string
+	TokenFingerprint string
+	GRPCPort         int
+	DisableIPv6      bool
 }
 
 // RunnerState represents the observed runtime state of a site runner.
 type RunnerState struct {
-	SiteID          string
-	Name            string
-	RuntimeID       string
-	Image           string
-	ConfFingerprint string
-	ConfigMode      string
-	GRPCPort        int
-	ObservedState   string // running | exited | missing | ...
+	SiteID           string
+	Name             string
+	RuntimeID        string
+	Image            string
+	ConfFingerprint  string
+	TokenFingerprint string
+	ConfigMode       string
+	GRPCPort         int
+	ObservedState    string // running | exited | missing | ...
 }
 
 // RunnerBackend is the K8s-portability seam implemented by DockerBackend in v1

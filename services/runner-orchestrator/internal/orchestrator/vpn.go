@@ -136,17 +136,45 @@ func (s *Service) EnsureVPNServer(ctx context.Context, siteID uuid.UUID, payload
 	if !s.cfg.EnableVPNServers || s.vpnBackend == nil {
 		return nil, ErrVPNDisabled
 	}
+	unlock := s.lockVPNConfig(siteID)
+	defer unlock()
+
 	payload.SiteID = siteID
 	if err := s.saveNodeVPNDesired(ctx, payload); err != nil {
 		return nil, err
 	}
-	return s.applyVPNServer(ctx, payload)
+	return s.applyVPNServerLocked(ctx, payload)
 }
 
-func (s *Service) applyVPNServer(ctx context.Context, payload internalclient.VPNServerConfPayload) (*internalclient.VPNServerRecord, error) {
-	siteID := payload.SiteID
+// applyVPNServerFromDB acquires the per-site VPN config lock, reloads the freshest desired snapshot
+// from local Postgres (preventing stale-snapshot overwrites), and applies it to the container/wg-agent.
+func (s *Service) applyVPNServerFromDB(ctx context.Context, siteID uuid.UUID) (*internalclient.VPNServerRecord, error) {
 	unlock := s.lockVPNConfig(siteID)
 	defer unlock()
+
+	payload, err := s.loadNodeVPNDesired(ctx, siteID)
+	if err != nil {
+		// Recovery for rotated NODE_ENCRYPTION_KEY or restored node DB: re-fetch from Main Server if reachable.
+		if !errors.Is(err, ErrNotFound) && s.coreIAM != nil && s.coreIAM.BaseURL != "" && s.cfg.NodeName != "" {
+			var fetched internalclient.VPNServerConfPayload
+			if _, fetchErr := s.coreIAM.DoJSON(ctx, http.MethodGet, "/internal/vpn-nodes/"+s.cfg.NodeName+"/sites/"+siteID.String()+"/vpn-conf", nil, &fetched); fetchErr == nil {
+				fetched.SiteID = siteID
+				if saveErr := s.saveNodeVPNDesired(ctx, fetched); saveErr == nil {
+					slog.Info("vpn_local_conf_recovered_from_main", "site_id", siteID)
+					payload = &fetched
+					err = nil
+				}
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	return s.applyVPNServerLocked(ctx, *payload)
+}
+
+func (s *Service) applyVPNServerLocked(ctx context.Context, payload internalclient.VPNServerConfPayload) (*internalclient.VPNServerRecord, error) {
+	siteID := payload.SiteID
 
 	desired := payload.DesiredState
 	if desired != "STOPPED" {
@@ -193,10 +221,11 @@ func (s *Service) applyVPNServer(ctx context.Context, payload internalclient.VPN
 		observed, _ = s.vpnBackend.Get(ctx, siteID.String())
 	} else {
 		observed, err = s.vpnBackend.Ensure(ctx, vpnbackend.VPNServerSpec{
-			SiteID:     siteID.String(),
-			Image:      s.cfg.WGAgentImage,
-			ListenPort: payload.ListenPort,
-			AuthToken:  plainToken,
+			SiteID:           siteID.String(),
+			Image:            s.cfg.WGAgentImage,
+			ListenPort:       payload.ListenPort,
+			AuthToken:        plainToken,
+			TokenFingerprint: tokenFingerprint(plainToken),
 		})
 		if err != nil {
 			lastErr = err.Error()
@@ -330,6 +359,9 @@ func (s *Service) UpsertVPNPeer(ctx context.Context, siteID uuid.UUID, req inter
 	if !s.cfg.EnableVPNServers || s.vpnBackend == nil {
 		return ErrVPNDisabled
 	}
+	unlock := s.lockVPNConfig(siteID)
+	defer unlock()
+
 	req.UpdatedServer.SiteID = siteID
 	if err := s.saveNodeVPNDesired(ctx, req.UpdatedServer); err != nil {
 		return err
@@ -341,7 +373,7 @@ func (s *Service) UpsertVPNPeer(ctx context.Context, siteID uuid.UUID, req inter
 	vs, token, err := s.loadVPNServerWithToken(ctx, siteID)
 	if err != nil {
 		// Container not provisioned yet - fall back to full apply
-		_, applyErr := s.applyVPNServer(ctx, req.UpdatedServer)
+		_, applyErr := s.applyVPNServerLocked(ctx, req.UpdatedServer)
 		return applyErr
 	}
 
@@ -357,7 +389,7 @@ func (s *Service) UpsertVPNPeer(ctx context.Context, siteID uuid.UUID, req inter
 	if err != nil {
 		// If wg-agent restarted and lost state, heal with full ConfigureServer
 		slog.Warn("live_peer_upsert_failed_reconfiguring", "site_id", siteID, "error", err)
-		_, applyErr := s.applyVPNServer(ctx, req.UpdatedServer)
+		_, applyErr := s.applyVPNServerLocked(ctx, req.UpdatedServer)
 		return applyErr
 	}
 	// Update fingerprint in vpn_servers tracking table
@@ -373,6 +405,9 @@ func (s *Service) RemoveVPNPeer(ctx context.Context, siteID uuid.UUID, req inter
 	if !s.cfg.EnableVPNServers || s.vpnBackend == nil {
 		return ErrVPNDisabled
 	}
+	unlock := s.lockVPNConfig(siteID)
+	defer unlock()
+
 	req.UpdatedServer.SiteID = siteID
 	if err := s.saveNodeVPNDesired(ctx, req.UpdatedServer); err != nil {
 		return err
@@ -387,7 +422,7 @@ func (s *Service) RemoveVPNPeer(ctx context.Context, siteID uuid.UUID, req inter
 	client := vpnagent.NewClient(vpnagent.AgentAddress(vs.ContainerName), token, 8*time.Second)
 	if err := client.RemovePeer(ctx, req.PublicKey); err != nil {
 		slog.Warn("live_peer_remove_failed_reconfiguring", "site_id", siteID, "error", err)
-		_, applyErr := s.applyVPNServer(ctx, req.UpdatedServer)
+		_, applyErr := s.applyVPNServerLocked(ctx, req.UpdatedServer)
 		return applyErr
 	}
 	fp := req.UpdatedServer.DesiredHash
@@ -402,6 +437,9 @@ func (s *Service) RestartVPNServer(ctx context.Context, siteID uuid.UUID) error 
 	if !s.cfg.EnableVPNServers || s.vpnBackend == nil {
 		return ErrVPNDisabled
 	}
+	unlock := s.lockVPNConfig(siteID)
+	defer unlock()
+
 	payload, err := s.loadNodeVPNDesired(ctx, siteID)
 	if err != nil {
 		return err
@@ -410,7 +448,7 @@ func (s *Service) RestartVPNServer(ctx context.Context, siteID uuid.UUID) error 
 		slog.Warn("vpn_stop_before_restart_failed", "site_id", siteID, "error", err)
 	}
 	payload.DesiredState = "RUNNING"
-	_, err = s.applyVPNServer(ctx, *payload)
+	_, err = s.applyVPNServerLocked(ctx, *payload)
 	return err
 }
 
@@ -419,6 +457,9 @@ func (s *Service) DeleteVPNServer(ctx context.Context, siteID uuid.UUID) error {
 	if !s.cfg.EnableVPNServers || s.vpnBackend == nil {
 		return nil
 	}
+	unlock := s.lockVPNConfig(siteID)
+	defer unlock()
+
 	if err := s.vpnBackend.Remove(ctx, siteID.String()); err != nil {
 		slog.Warn("vpn_backend_remove_failed", "site_id", siteID, "error", err)
 	}
@@ -542,15 +583,22 @@ func (s *Service) SyncVPNFromMainOnce(ctx context.Context) {
 		desiredBySite[spec.SiteID] = spec
 		loc, exists := localBySite[spec.SiteID]
 		if exists && loc.DesiredHash == spec.DesiredHash && loc.DesiredState == spec.DesiredState && loc.ListenPort == spec.ListenPort {
-			continue
+			// Verify local encrypted snapshot still decrypts cleanly (auto-recovers after NODE_ENCRYPTION_KEY rotation).
+			if _, decErr := s.decryptNodeVPNRow(&loc); decErr == nil {
+				continue
+			}
+			slog.Warn("vpn_sync_local_decrypt_failed_refetching", "site_id", spec.SiteID)
 		}
 		var fullConf internalclient.VPNServerConfPayload
 		if _, err := s.coreIAM.DoJSON(ctx, http.MethodGet, "/internal/vpn-nodes/"+s.cfg.NodeName+"/sites/"+spec.SiteID.String()+"/vpn-conf", nil, &fullConf); err != nil {
 			slog.Warn("vpn_sync_fetch_conf_failed", "site_id", spec.SiteID, "error", err)
 			continue
 		}
-		if err := s.saveNodeVPNDesired(ctx, fullConf); err != nil {
-			slog.Warn("vpn_sync_save_local_failed", "site_id", spec.SiteID, "error", err)
+		unlock := s.lockVPNConfig(spec.SiteID)
+		saveErr := s.saveNodeVPNDesired(ctx, fullConf)
+		unlock()
+		if saveErr != nil {
+			slog.Warn("vpn_sync_save_local_failed", "site_id", spec.SiteID, "error", saveErr)
 		}
 	}
 
@@ -632,12 +680,9 @@ func (s *Service) ReconcileVPNLocalOnce(ctx context.Context) {
 
 		if needsHeal {
 			slog.Info("vpn_reconcile_healing", "site_id", row.SiteID, "observed", obs.ObservedState)
-			payload, err := s.decryptNodeVPNRow(&row)
-			if err != nil {
-				slog.Error("vpn_reconcile_decrypt_failed", "site_id", row.SiteID, "error", err)
-				continue
-			}
-			if _, err := s.applyVPNServer(ctx, *payload); err != nil {
+			// Lock and reload the freshest desired payload from DB so concurrent peer removals
+			// can never be overwritten by an older reconcile snapshot.
+			if _, err := s.applyVPNServerFromDB(ctx, row.SiteID); err != nil {
 				slog.Warn("vpn_reconcile_apply_failed", "site_id", row.SiteID, "error", err)
 			}
 		}
@@ -735,9 +780,10 @@ func (s *Service) checkOneVPNServer(ctx context.Context, vs models.VPNServer) va
 	cancel()
 
 	// Fast-path self-healing: if container restarted on its own and lost in-memory wg0 config,
-	// immediately restore from local Postgres (works even if Main is offline!).
+	// immediately restore from local Postgres under per-site lock (works even if Main is offline!).
 	if err == nil && !st.Configured {
 		slog.Info("vpn_health_detected_unconfigured_agent", "site_id", vs.SiteID)
+		unlock := s.lockVPNConfig(vs.SiteID)
 		if payload, loadErr := s.loadNodeVPNDesired(ctx, vs.SiteID); loadErr == nil {
 			if cfgErr := s.configureWGAgentWithRetry(ctx, vs.SiteID, *payload, string(decTok)); cfgErr == nil {
 				reCtx, reCancel := context.WithTimeout(ctx, 5*time.Second)
@@ -745,6 +791,7 @@ func (s *Service) checkOneVPNServer(ctx context.Context, vs models.VPNServer) va
 				reCancel()
 			}
 		}
+		unlock()
 	}
 
 	if err != nil {

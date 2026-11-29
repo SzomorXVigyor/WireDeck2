@@ -1443,35 +1443,41 @@ func (s *IAMService) RotateVPNPeerKeys(ctx context.Context, siteID, peerID uuid.
 	return nil, dl, warnings, ErrNotFound
 }
 
-func (s *IAMService) DeleteVPNPeer(ctx context.Context, siteID, peerID uuid.UUID) error {
+func (s *IAMService) DeleteVPNPeer(ctx context.Context, siteID, peerID uuid.UUID) ([]string, error) {
 	srv, node, err := s.loadSiteVPNServerWithNode(ctx, siteID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	peer := new(models.SiteVPNPeer)
 	if err := s.db.NewSelect().Model(peer).Where("id = ? AND site_id = ?", peerID, siteID).Scan(ctx); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
+			return nil, ErrNotFound
 		}
-		return err
+		return nil, err
 	}
 	if peer.IsSystem {
-		return ErrForbidden
+		return nil, ErrForbidden
 	}
 	if _, err := s.db.NewDelete().Model(peer).WherePK().Exec(ctx); err != nil {
-		return err
+		return nil, err
 	}
 
-	if fullPayload, err := s.buildFullVPNServerPayload(ctx, srv); err == nil {
-		req := internalclient.VPNRemovePeerRequest{
-			PublicKey:     peer.PublicKey,
-			UpdatedServer: fullPayload,
-		}
-		if _, err := s.vpnNodeClient(node).DoJSON(ctx, http.MethodPost, "/vpn-servers/"+siteID.String()+"/peers/remove", req, nil); err != nil {
-			slog.Warn("vpn_live_peer_remove_failed", "site_id", siteID, "peer_id", peerID, "node", node.Name, "error", err)
-		}
+	var warnings []string
+	fullPayload, err := s.buildFullVPNServerPayload(ctx, srv)
+	if err != nil {
+		slog.Warn("vpn_peer_delete_build_payload_failed", "site_id", siteID, "peer_id", peerID, "error", err)
+		warnings = append(warnings, fmt.Sprintf("Removed peer from database, but could not push live revoke to node %s; it will sync automatically.", node.Name))
+		return warnings, nil
 	}
-	return nil
+	req := internalclient.VPNRemovePeerRequest{
+		PublicKey:     peer.PublicKey,
+		UpdatedServer: fullPayload,
+	}
+	if _, err := s.vpnNodeClient(node).DoJSON(ctx, http.MethodPost, "/vpn-servers/"+siteID.String()+"/peers/remove", req, nil); err != nil {
+		slog.Warn("vpn_live_peer_remove_failed", "site_id", siteID, "peer_id", peerID, "node", node.Name, "error", err)
+		warnings = append(warnings, fmt.Sprintf("Removed peer from database, but node %s was unreachable for live revoke; peer will be revoked automatically when the node reconnects.", node.Name))
+	}
+	return warnings, nil
 }
 
 // RenderVPNPeerConfig enforces strict RBAC and reproduces the peer's .conf or MikroTik .rsc on demand.

@@ -110,18 +110,34 @@ func UsersSubnetCIDR(subnet16 netip.Prefix) string {
 	return netip.PrefixFrom(SubnetIP(subnet16, 0, 0), 24).String()
 }
 
-// Router4GSubnetCIDR returns <A>.<B>.1.0/24 (4G LTE routers for remote updates).
-func Router4GSubnetCIDR(subnet16 netip.Prefix) string {
-	return netip.PrefixFrom(SubnetIP(subnet16, 1, 0), 24).String()
-}
-
-// DeviceRangeCIDRs returns the canonical site /16 CIDR for WireRelay AllowedIPs and site.WireguardMeta.LanSubnets.
+// DeviceRangeCIDRs returns the canonical site /16 CIDR for WireRelay AllowedIPs and display metadata.
 // L3 isolation between .0.0/24 peers (users/relay/admin) is enforced in kernel iptables by wg-agent.
 func DeviceRangeCIDRs(subnet16 netip.Prefix) ([]string, error) {
 	if !subnet16.IsValid() || !subnet16.Addr().Is4() || subnet16.Bits() != 16 {
 		return nil, fmt.Errorf("expected valid IPv4 /16 prefix, got %q", subnet16)
 	}
 	return []string{subnet16.Masked().String()}, nil
+}
+
+// TargetDeviceSubnets returns the exact minimal CIDR cover of <A>.<B>.1.0 - <A>.<B>.255.255,
+// excluding the <A>.<B>.0.0/24 user/system pool so Site Operators cannot point WebVNC or
+// WebView targets at VPN user clients or system peers while still allowing management (.1.x)
+// and site (.2.x+) routers/devices.
+func TargetDeviceSubnets(subnet16 netip.Prefix) ([]string, error) {
+	if !subnet16.IsValid() || !subnet16.Addr().Is4() || subnet16.Bits() != 16 {
+		return nil, fmt.Errorf("expected valid IPv4 /16 prefix, got %q", subnet16)
+	}
+	masked := subnet16.Masked()
+	return []string{
+		netip.PrefixFrom(SubnetIP(masked, 1, 0), 24).String(),
+		netip.PrefixFrom(SubnetIP(masked, 2, 0), 23).String(),
+		netip.PrefixFrom(SubnetIP(masked, 4, 0), 22).String(),
+		netip.PrefixFrom(SubnetIP(masked, 8, 0), 21).String(),
+		netip.PrefixFrom(SubnetIP(masked, 16, 0), 20).String(),
+		netip.PrefixFrom(SubnetIP(masked, 32, 0), 19).String(),
+		netip.PrefixFrom(SubnetIP(masked, 64, 0), 18).String(),
+		netip.PrefixFrom(SubnetIP(masked, 128, 0), 17).String(),
+	}, nil
 }
 
 // ValidatePeerIP verifies that ip belongs to the designated pool for peerType inside subnet16.

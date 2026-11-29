@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"wiredeck/pkg/api"
 	"wiredeck/pkg/auth"
 	wcrypto "wiredeck/pkg/crypto"
 	"wiredeck/pkg/db"
@@ -31,8 +32,13 @@ func main() {
 	flag.Parse()
 
 	internalAddr := getEnv("INTERNAL_ADDR", ":8081")
+	bindSubnet := strings.TrimSpace(os.Getenv("BIND_SUBNET"))
 	if *healthcheck {
-		os.Exit(telemetry.RunHealthcheck("http://127.0.0.1" + normalizePort(internalAddr) + "/readyz"))
+		host := "127.0.0.1"
+		if ip, err := api.ResolveSubnetIP(bindSubnet); err == nil && ip != "" {
+			host = ip
+		}
+		os.Exit(telemetry.RunHealthcheck("http://" + host + normalizePort(internalAddr) + "/readyz"))
 	}
 
 	telemetry.SetupLogger("webvnc-proxy", getEnv("LOG_LEVEL", "INFO"))
@@ -138,16 +144,27 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
+	publicLn, err := api.ListenOnSubnet(publicAddr, bindSubnet)
+	if err != nil {
+		slog.Error("public_listener_bind_failed", "addr", publicAddr, "bind_subnet", bindSubnet, "error", err)
+		os.Exit(1)
+	}
+	internalLn, err := api.ListenOnSubnet(internalAddr, bindSubnet)
+	if err != nil {
+		slog.Error("internal_listener_bind_failed", "addr", internalAddr, "bind_subnet", bindSubnet, "error", err)
+		os.Exit(1)
+	}
+
 	go func() {
-		slog.Info("public_server_listening", "addr", publicAddr)
-		if err := publicSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		slog.Info("public_server_listening", "addr", publicLn.Addr().String(), "bind_subnet", bindSubnet)
+		if err := publicSrv.Serve(publicLn); err != nil && err != http.ErrServerClosed {
 			slog.Error("public_server_error", "error", err)
 			stop()
 		}
 	}()
 	go func() {
-		slog.Info("internal_server_listening", "addr", internalAddr)
-		if err := internalSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		slog.Info("internal_server_listening", "addr", internalLn.Addr().String(), "bind_subnet", bindSubnet)
+		if err := internalSrv.Serve(internalLn); err != nil && err != http.ErrServerClosed {
 			slog.Error("internal_server_error", "error", err)
 			stop()
 		}

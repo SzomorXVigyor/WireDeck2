@@ -340,10 +340,14 @@ async function confirmDeletePeer() {
   peerToDelete.value = null
   if (!target) return
   try {
-    await apiRequest(`/api/v1/iam/admin/sites/${props.siteId}/vpn/peers/${target.id}`, {
+    const res = await apiRequest<{ warnings?: string[] }>(`/api/v1/iam/admin/sites/${props.siteId}/vpn/peers/${target.id}`, {
       method: 'DELETE',
     })
-    toast.success(`Removed ${target.name} (${target.assignedIp}).`)
+    if (res?.warnings && res.warnings.length > 0) {
+      toast.info(res.warnings[0])
+    } else {
+      toast.success(`Removed ${target.name} (${target.assignedIp}).`)
+    }
     await loadVPN(true)
   } catch (err) {
     toast.error(err, 'Failed to delete endpoint')

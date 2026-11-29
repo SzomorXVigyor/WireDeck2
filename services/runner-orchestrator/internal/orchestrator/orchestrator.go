@@ -208,6 +208,17 @@ func (s *Service) deleteRuntime(ctx context.Context, siteID uuid.UUID) {
 	}
 }
 
+func tokenFingerprint(plainToken string) string {
+	if plainToken == "" {
+		return ""
+	}
+	h := wcrypto.HashToken(plainToken)
+	if len(h) > 16 {
+		return h[:16]
+	}
+	return h
+}
+
 func (s *Service) EnsureRunner(ctx context.Context, siteID uuid.UUID, req internalclient.EnsureRunnerRequest) (*internalclient.RunnerRecord, error) {
 	if !s.cfg.EnableTunnels || s.backend == nil {
 		return nil, ErrTunnelsDisabled
@@ -279,12 +290,13 @@ func (s *Service) EnsureRunner(ctx context.Context, siteID uuid.UUID, req intern
 			grpcPort = existing.GRPCPort
 		}
 		observed, err = s.backend.Ensure(ctx, backend.RunnerSpec{
-			SiteID:          siteID.String(),
-			Image:           s.cfg.RunnerImage,
-			ConfFingerprint: req.ConfFingerprint,
-			AuthToken:       plainToken,
-			GRPCPort:        grpcPort,
-			DisableIPv6:     true,
+			SiteID:           siteID.String(),
+			Image:            s.cfg.RunnerImage,
+			ConfFingerprint:  req.ConfFingerprint,
+			AuthToken:        plainToken,
+			TokenFingerprint: tokenFingerprint(plainToken),
+			GRPCPort:         grpcPort,
+			DisableIPv6:      true,
 		})
 		if err != nil {
 			lastErr = err.Error()

@@ -8,9 +8,19 @@ import (
 	"wiredeck/pkg/wireguard"
 )
 
+func formatAgentInputRule(ethIface, orchestratorIP string, agentPort int) string {
+	ipStr := strings.TrimSpace(orchestratorIP)
+	if ipStr != "" {
+		if addr, err := netip.ParseAddr(ipStr); err == nil && addr.Is4() {
+			return fmt.Sprintf("-A INPUT -i %s -s %s/32 -p tcp --dport %d -j ACCEPT\n", ethIface, addr.String(), agentPort)
+		}
+	}
+	return fmt.Sprintf("-A INPUT -i %s -p tcp --dport %d -j ACCEPT\n", ethIface, agentPort)
+}
+
 // BuildBootstrapIPTablesRestore returns a fail-closed IPv4 filter ruleset applied at wg-agent
 // startup before the control server listens or wg0 is created.
-func BuildBootstrapIPTablesRestore(agentPort int, ethIface string) string {
+func BuildBootstrapIPTablesRestore(agentPort int, ethIface, orchestratorIP string) string {
 	if agentPort < 1 || agentPort > 65535 {
 		agentPort = 9100
 	}
@@ -24,7 +34,7 @@ func BuildBootstrapIPTablesRestore(agentPort int, ethIface string) string {
 	b.WriteString(":OUTPUT ACCEPT [0:0]\n")
 	b.WriteString("-A INPUT -i lo -j ACCEPT\n")
 	b.WriteString("-A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n")
-	fmt.Fprintf(&b, "-A INPUT -i %s -p tcp --dport %d -j ACCEPT\n", ethIface, agentPort)
+	b.WriteString(formatAgentInputRule(ethIface, orchestratorIP, agentPort))
 	b.WriteString("COMMIT\n")
 	return b.String()
 }
@@ -54,14 +64,13 @@ func BuildIP6TablesDropRestore() string {
 //     * .0.0/24 -> <subnet16> ACCEPTED (users/relay -> management & site routers).
 //     * All other NEW connections (site <-> site, site/management -> .0.0/24) DROPPED.
 //   - MANGLE: TCP MSS clamping on wg0 for 4G/LTE & PPPoE links.
-func BuildIPTablesRestore(subnetCIDR, systemRelayIP string, wgListenPort, agentPort int, wgIface, ethIface string) (string, error) {
+func BuildIPTablesRestore(subnetCIDR, systemRelayIP string, wgListenPort, agentPort int, wgIface, ethIface, orchestratorIP string) (string, error) {
 	pfx, err := netip.ParsePrefix(strings.TrimSpace(subnetCIDR))
 	if err != nil || !pfx.Addr().Is4() || pfx.Bits() != 16 {
 		return "", fmt.Errorf("invalid /16 subnet CIDR %q", subnetCIDR)
 	}
 	masked := pfx.Masked()
-	relayAddr, err := netip.ParseAddr(strings.TrimSpace(systemRelayIP))
-	if err != nil || !relayAddr.Is4() || !masked.Contains(relayAddr) {
+	if relayAddr, err := netip.ParseAddr(strings.TrimSpace(systemRelayIP)); err != nil || !relayAddr.Is4() || !masked.Contains(relayAddr) {
 		return "", fmt.Errorf("invalid systemRelayIP %q for subnet %s", systemRelayIP, masked)
 	}
 	if wgListenPort < 1 || wgListenPort > 65535 {
@@ -88,7 +97,7 @@ func BuildIPTablesRestore(subnetCIDR, systemRelayIP string, wgListenPort, agentP
 	b.WriteString("-A INPUT -i lo -j ACCEPT\n")
 	b.WriteString("-A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n")
 	fmt.Fprintf(&b, "-A INPUT -i %s -p udp --dport %d -j ACCEPT\n", ethIface, wgListenPort)
-	fmt.Fprintf(&b, "-A INPUT -i %s -p tcp --dport %d -j ACCEPT\n", ethIface, agentPort)
+	b.WriteString(formatAgentInputRule(ethIface, orchestratorIP, agentPort))
 	fmt.Fprintf(&b, "-A INPUT -i %s -s %s -p icmp --icmp-type echo-request -j ACCEPT\n", wgIface, usersCIDR)
 	// FORWARD rules (strictly wg0 <-> wg0; wg0 <-> eth0 hits DROP policy)
 	fmt.Fprintf(&b, "-A FORWARD -i %s -o %s -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n", wgIface, wgIface)

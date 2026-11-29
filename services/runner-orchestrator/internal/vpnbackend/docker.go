@@ -16,16 +16,22 @@ import (
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/errdefs"
 	"github.com/docker/go-connections/nat"
+
+	"wiredeck/pkg/api"
 )
 
 const (
 	labelVPNManaged = "wiredeck2.vpn_managed"
+	labelVPNNode    = "wiredeck2.node"
 	labelVPNSiteID  = "wiredeck2.site_id"
 	labelVPNPort    = "wiredeck2.vpn_port"
+	labelVPNTokenFP = "wiredeck2.vpn.token_fp"
+	labelVPNOrchIP  = "wiredeck2.vpn.orchestrator_ip"
 )
 
 type DockerConfig struct {
 	NetworkName string
+	NodeName    string
 	BindIP      string
 }
 
@@ -81,7 +87,23 @@ func (d *DockerVPNBackend) EnsureImage(ctx context.Context, imageRef string) err
 	return nil
 }
 
-// Ensure creates or starts site-vpn-<site_id>. Recreates ONLY on missing/image/port change -
+func (d *DockerVPNBackend) resolveOrchestratorIP(ctx context.Context) string {
+	netRes, err := d.cli.NetworkInspect(ctx, d.cfg.NetworkName, network.InspectOptions{})
+	if err != nil {
+		return ""
+	}
+	for _, cfg := range netRes.IPAM.Config {
+		if cfg.Subnet == "" {
+			continue
+		}
+		if ip, err := api.ResolveSubnetIP(cfg.Subnet); err == nil && ip != "" {
+			return ip
+		}
+	}
+	return ""
+}
+
+// Ensure creates or starts site-vpn-<site_id>. Recreates ONLY on missing/image/port/orchestrator-IP change -
 // never on peer updates (which apply live via wg-agent's HTTP API).
 func (d *DockerVPNBackend) Ensure(ctx context.Context, spec VPNServerSpec) (VPNServerState, error) {
 	name := ContainerName(spec.SiteID)
@@ -90,9 +112,12 @@ func (d *DockerVPNBackend) Ensure(ctx context.Context, spec VPNServerSpec) (VPNS
 		return VPNServerState{}, err
 	}
 
+	orchIP := d.resolveOrchestratorIP(ctx)
 	needsRecreate := existing.ObservedState == "missing" ||
 		existing.Image != spec.Image ||
-		existing.ListenPort != spec.ListenPort
+		existing.ListenPort != spec.ListenPort ||
+		(spec.TokenFingerprint != "" && existing.TokenFingerprint != spec.TokenFingerprint) ||
+		(orchIP != "" && existing.OrchestratorIP != orchIP)
 
 	if !needsRecreate {
 		if existing.ObservedState != "running" {
@@ -118,27 +143,40 @@ func (d *DockerVPNBackend) Ensure(ctx context.Context, spec VPNServerSpec) (VPNS
 	if vpnBindIP == "" {
 		vpnBindIP = "0.0.0.0"
 	}
+	env := []string{
+		"WG_AGENT_PORT=9100",
+		"WG_INTERFACE=wg0",
+		"WG_CONTROL_IFACE=eth0",
+		"VPN_AGENT_AUTH_TOKEN=" + spec.AuthToken,
+	}
+	labels := map[string]string{
+		labelVPNManaged: "true",
+		labelVPNSiteID:  spec.SiteID,
+		labelVPNPort:    strconv.Itoa(spec.ListenPort),
+	}
+	if d.cfg.NodeName != "" {
+		labels[labelVPNNode] = d.cfg.NodeName
+	}
+	if spec.TokenFingerprint != "" {
+		labels[labelVPNTokenFP] = spec.TokenFingerprint
+	}
+	if orchIP != "" {
+		env = append(env, "WG_ORCHESTRATOR_IP="+orchIP)
+		labels[labelVPNOrchIP] = orchIP
+	}
 	pidsLimit := int64(64)
 	resp, err := d.cli.ContainerCreate(
 		ctx,
 		&container.Config{
 			Image: spec.Image,
-			Env: []string{
-				"WG_AGENT_PORT=9100",
-				"WG_INTERFACE=wg0",
-				"WG_CONTROL_IFACE=eth0",
-				"VPN_AGENT_AUTH_TOKEN=" + spec.AuthToken,
-			},
+			Env:   env,
 			ExposedPorts: nat.PortSet{
 				wgPort: struct{}{},
 			},
-			Labels: map[string]string{
-				labelVPNManaged: "true",
-				labelVPNSiteID:  spec.SiteID,
-				labelVPNPort:    strconv.Itoa(spec.ListenPort),
-			},
+			Labels: labels,
 		},
 		&container.HostConfig{
+			CapDrop:        []string{"ALL"},
 			CapAdd:         []string{"NET_ADMIN"},
 			ReadonlyRootfs: true,
 			SecurityOpt:    []string{"no-new-privileges:true"},
@@ -227,12 +265,14 @@ func (d *DockerVPNBackend) Get(ctx context.Context, siteID string) (VPNServerSta
 	}
 	port, _ := strconv.Atoi(insp.Config.Labels[labelVPNPort])
 	return VPNServerState{
-		SiteID:        siteID,
-		Name:          name,
-		RuntimeID:     insp.ID,
-		Image:         insp.Config.Image,
-		ListenPort:    port,
-		ObservedState: obs,
+		SiteID:           siteID,
+		Name:             name,
+		RuntimeID:        insp.ID,
+		Image:            insp.Config.Image,
+		ListenPort:       port,
+		TokenFingerprint: insp.Config.Labels[labelVPNTokenFP],
+		OrchestratorIP:   insp.Config.Labels[labelVPNOrchIP],
+		ObservedState:    obs,
 	}, nil
 }
 
@@ -244,15 +284,22 @@ func (d *DockerVPNBackend) List(ctx context.Context) ([]VPNServerState, error) {
 	}
 	out := make([]VPNServerState, 0, len(items))
 	for _, c := range items {
+		if d.cfg.NodeName != "" {
+			if owner := c.Labels[labelVPNNode]; owner != "" && owner != d.cfg.NodeName {
+				continue
+			}
+		}
 		siteID := c.Labels[labelVPNSiteID]
 		port, _ := strconv.Atoi(c.Labels[labelVPNPort])
 		out = append(out, VPNServerState{
-			SiteID:        siteID,
-			Name:          ContainerName(siteID),
-			RuntimeID:     c.ID,
-			Image:         c.Image,
-			ListenPort:    port,
-			ObservedState: c.State,
+			SiteID:           siteID,
+			Name:             ContainerName(siteID),
+			RuntimeID:        c.ID,
+			Image:            c.Image,
+			ListenPort:       port,
+			TokenFingerprint: c.Labels[labelVPNTokenFP],
+			OrchestratorIP:   c.Labels[labelVPNOrchIP],
+			ObservedState:    c.State,
 		})
 	}
 	return out, nil

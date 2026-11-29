@@ -7,20 +7,23 @@ import (
 
 // VPNServerSpec describes a managed per-site wg-agent container.
 type VPNServerSpec struct {
-	SiteID     string
-	Image      string
-	ListenPort int // Host published UDP port -> container 51820/udp
-	AuthToken  string
+	SiteID           string
+	Image            string
+	ListenPort       int // Host published UDP port -> container 51820/udp
+	AuthToken        string
+	TokenFingerprint string
 }
 
 // VPNServerState represents observed runtime state of a managed site-vpn container.
 type VPNServerState struct {
-	SiteID        string
-	Name          string
-	RuntimeID     string
-	Image         string
-	ListenPort    int
-	ObservedState string // running | exited | missing | ...
+	SiteID           string
+	Name             string
+	RuntimeID        string
+	Image            string
+	ListenPort       int
+	TokenFingerprint string
+	OrchestratorIP   string
+	ObservedState    string // running | exited | missing | ...
 }
 
 // VPNBackend abstracts container lifecycle for managed site-vpn servers (Docker in v1).

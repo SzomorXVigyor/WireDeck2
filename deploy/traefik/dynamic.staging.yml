@@ -1,0 +1,101 @@
+http:
+  middlewares:
+    security-headers:
+      headers:
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+        stsPreload: true
+        contentTypeNosniff: true
+        referrerPolicy: strict-origin-when-cross-origin
+        contentSecurityPolicy: "default-src 'self'; script-src 'self'; connect-src 'self' wss: https:; img-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; base-uri 'self'; form-action 'self'; frame-ancestors 'none';"
+        customResponseHeaders:
+          X-Frame-Options: "DENY"
+
+    auth-ratelimit:
+      rateLimit:
+        average: 15
+        burst: 30
+        period: 1m
+        sourceCriterion:
+          ipStrategy:
+            depth: 0
+
+    api-ratelimit:
+      rateLimit:
+        average: 120
+        burst: 200
+        period: 1m
+        sourceCriterion:
+          ipStrategy:
+            depth: 0
+
+  routers:
+    core-iam-auth:
+      rule: 'PathPrefix(`/api/v1/iam/auth`)'
+      entryPoints:
+        - web
+      priority: 20
+      middlewares:
+        - security-headers
+        - auth-ratelimit
+      service: core-iam
+
+    core-iam:
+      rule: 'PathPrefix(`/api/v1/iam`)'
+      entryPoints:
+        - web
+      priority: 10
+      middlewares:
+        - security-headers
+        - api-ratelimit
+      service: core-iam
+
+    webview:
+      rule: 'PathPrefix(`/api/v1/webview`)'
+      entryPoints:
+        - web
+      priority: 10
+      middlewares:
+        - security-headers
+        - api-ratelimit
+      service: webview
+
+    webvnc:
+      rule: 'PathPrefix(`/api/v1/vnc`)'
+      entryPoints:
+        - web
+      priority: 10
+      middlewares:
+        - security-headers
+        - api-ratelimit
+      service: webvnc
+
+    frontend:
+      rule: 'PathPrefix(`/`)'
+      entryPoints:
+        - web
+      priority: 1
+      middlewares:
+        - security-headers
+      service: frontend
+
+  services:
+    frontend:
+      loadBalancer:
+        servers:
+          - url: "http://frontend:80"
+
+    core-iam:
+      loadBalancer:
+        servers:
+          - url: "http://core-iam-ctrl:8080"
+
+    webview:
+      loadBalancer:
+        servers:
+          - url: "http://webview-engine-ctrl:8080"
+
+    webvnc:
+      loadBalancer:
+        servers:
+          - url: "http://webvnc-proxy-ctrl:8080"

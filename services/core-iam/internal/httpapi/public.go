@@ -1410,19 +1410,26 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		return &VPNPeerConfigOutput{Body: *dl}, nil
 	})
 
+	type DeleteVPNPeerOutput struct {
+		Body struct {
+			Warnings []string `json:"warnings,omitempty"`
+		}
+	}
 	huma.Register(platformGroup, huma.Operation{
-		OperationID:   "adminDeleteVPNPeer",
-		Method:        http.MethodDelete,
-		Path:          "/api/v1/iam/admin/sites/{siteId}/vpn/peers/{peerId}",
-		Summary:       "Delete a non-system VPN peer and live-remove it from site-vpn (Platform Admin)",
-		Tags:          []string{"Platform Admin"},
-		Security:      []map[string][]string{{"BearerAuth": {}}},
-		DefaultStatus: http.StatusNoContent,
-	}, func(ctx context.Context, in *SiteVPNPeerIDInput) (*struct{}, error) {
-		if err := svc.DeleteVPNPeer(ctx, in.SiteID, in.PeerID); err != nil {
+		OperationID: "adminDeleteVPNPeer",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/iam/admin/sites/{siteId}/vpn/peers/{peerId}",
+		Summary:     "Delete a non-system VPN peer and live-remove it from site-vpn (Platform Admin)",
+		Tags:        []string{"Platform Admin"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *SiteVPNPeerIDInput) (*DeleteVPNPeerOutput, error) {
+		warnings, err := svc.DeleteVPNPeer(ctx, in.SiteID, in.PeerID)
+		if err != nil {
 			return nil, mapError(err)
 		}
-		return nil, nil
+		out := &DeleteVPNPeerOutput{}
+		out.Body.Warnings = warnings
+		return out, nil
 	})
 
 	return r

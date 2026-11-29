@@ -47,8 +47,8 @@ services:
     security_opt:
       - no-new-privileges:true
     ports:
-      # Bind orchestrator agent API to the configured host interface IP
-      - "${NODE_BIND_IP}:8081:8081"
+      # Bind orchestrator agent API strictly to the configured private/VPN host interface IP
+      - "${NODE_BIND_IP:?NODE_BIND_IP must be set to a private/VPN host interface IP}:8081:8081"
     environment:
       INTERNAL_ADDR: ":8081"
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -58,7 +58,7 @@ services:
       DOCKER_HOST: unix:///var/run/docker.sock
       NODE_NAME: ${NODE_NAME}
       NODE_LABEL: ${NODE_LABEL:-remote}
-      NODE_BIND_IP: ${NODE_BIND_IP}
+      NODE_BIND_IP: ${NODE_BIND_IP:?NODE_BIND_IP is required}
       NODE_ACCESS_HOST: ${NODE_ACCESS_HOST}
       NODE_PUBLIC_HOST: ${NODE_PUBLIC_HOST}
       NODE_API_URL: http://${NODE_ACCESS_HOST}:8081

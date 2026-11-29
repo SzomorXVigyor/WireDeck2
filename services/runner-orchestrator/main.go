@@ -86,11 +86,14 @@ func main() {
 	vpnBindIP := strings.TrimSpace(os.Getenv("VPN_BIND_IP"))
 	tunnelPublishPorts := parseBool(os.Getenv("TUNNEL_PUBLISH_PORTS"), false)
 
+	nodeName := getEnv("NODE_NAME", "main-node")
+
 	var dockerBackend *backend.DockerBackend
 	var runnerImage string
 	if enableTunnels {
 		dockerBackend, err = backend.NewDockerBackend(backend.DockerConfig{
 			NetworkName:  runnerNetwork,
+			NodeName:     nodeName,
 			PublishPorts: tunnelPublishPorts,
 			BindIP:       nodeBindIP,
 		})
@@ -113,6 +116,7 @@ func main() {
 	if enableVPNServers && wgAgentImage != "" {
 		dockerVPNBackend, err = vpnbackend.NewDockerVPNBackend(vpnbackend.DockerConfig{
 			NetworkName: vpnNetwork,
+			NodeName:    nodeName,
 			BindIP:      vpnBindIP,
 		})
 		if err != nil {
@@ -133,7 +137,6 @@ func main() {
 
 	internalToken := mustEnv("INTERNAL_API_TOKEN")
 	mainServerURL := firstNonEmpty(os.Getenv("MAIN_SERVER_URL"), os.Getenv("CORE_IAM_INTERNAL_URL"))
-	nodeName := getEnv("NODE_NAME", "main-node")
 	nodeLabel := getEnv("NODE_LABEL", "local")
 	nodeAccessHost := firstNonEmpty(os.Getenv("NODE_ACCESS_HOST"), nodeBindIP, "runner-orchestrator-ctrl")
 	defaultAPIURL := "http://" + nodeAccessHost + ":8081"
@@ -246,11 +249,24 @@ func main() {
 	}
 
 	router := httpapi.NewRouter(orchSvc, internalToken, readyCheck)
-	srv := &http.Server{Handler: router, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{
+		Handler:           router,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
 
 	probeMux := http.NewServeMux()
 	probeMux.HandleFunc("/readyz", telemetry.ReadyzHandler(readyCheck))
-	probeSrv := &http.Server{Addr: "127.0.0.1:8082", Handler: probeMux, ReadHeaderTimeout: 5 * time.Second}
+	probeSrv := &http.Server{
+		Addr:              "127.0.0.1:8082",
+		Handler:           probeMux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       30 * time.Second,
+	}
 	go func() { _ = probeSrv.ListenAndServe() }()
 
 	go func() {

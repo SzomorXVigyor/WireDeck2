@@ -17,6 +17,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"wiredeck/pkg/api"
 	"wiredeck/pkg/auth"
 	"wiredeck/pkg/telemetry"
 	"wiredeck/pkg/vpnagent"
@@ -46,6 +47,9 @@ func main() {
 	}
 
 	mgr := wgmanager.NewManager(wgmanager.OSRunner{}, wgIface, ethIface, agentPort)
+	if orchIP := strings.TrimSpace(os.Getenv("WG_ORCHESTRATOR_IP")); orchIP != "" {
+		mgr.SetOrchestratorIP(orchIP)
+	}
 	if err := mgr.ApplyBootstrapFirewall(ctx); err != nil {
 		slog.Error("wg_agent_bootstrap_firewall_failed", "error", err)
 		os.Exit(1)
@@ -55,10 +59,13 @@ func main() {
 	r.Use(telemetry.RequestLogger)
 	r.Get("/healthz", telemetry.HealthzHandler)
 
+	const maxAgentBodyBytes = 1 << 20 // 1 MiB
+
 	r.Route("/v1", func(ar chi.Router) {
 		ar.Use(auth.RequireInternalToken(authToken))
 
 		ar.Post("/configure", func(w http.ResponseWriter, r *http.Request) {
+			r.Body = http.MaxBytesReader(w, r.Body, maxAgentBodyBytes)
 			var req vpnagent.ConfigureServerRequest
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 				http.Error(w, "invalid JSON payload", http.StatusBadRequest)
@@ -66,28 +73,38 @@ func main() {
 			}
 			resp, err := mgr.ConfigureServer(r.Context(), req)
 			if err != nil {
+				if api.IsValidationError(err) {
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
+				}
 				slog.Error("wg_configure_failed", "error", err)
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				http.Error(w, "failed to configure wireguard server", http.StatusInternalServerError)
 				return
 			}
 			writeJSON(w, http.StatusOK, resp)
 		})
 
 		ar.Post("/peers", func(w http.ResponseWriter, r *http.Request) {
+			r.Body = http.MaxBytesReader(w, r.Body, maxAgentBodyBytes)
 			var req vpnagent.UpsertPeerRequest
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 				http.Error(w, "invalid JSON payload", http.StatusBadRequest)
 				return
 			}
 			if err := mgr.UpsertPeer(r.Context(), req); err != nil {
+				if api.IsValidationError(err) {
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
+				}
 				slog.Error("wg_upsert_peer_failed", "error", err)
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				http.Error(w, "failed to update peer", http.StatusInternalServerError)
 				return
 			}
 			w.WriteHeader(http.StatusNoContent)
 		})
 
 		ar.Delete("/peers", func(w http.ResponseWriter, r *http.Request) {
+			r.Body = http.MaxBytesReader(w, r.Body, maxAgentBodyBytes)
 			var req struct {
 				PublicKey string `json:"publicKey"`
 			}
@@ -96,8 +113,12 @@ func main() {
 				return
 			}
 			if err := mgr.RemovePeer(r.Context(), req.PublicKey); err != nil {
+				if api.IsValidationError(err) {
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
+				}
 				slog.Error("wg_remove_peer_failed", "error", err)
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				http.Error(w, "failed to remove peer", http.StatusInternalServerError)
 				return
 			}
 			w.WriteHeader(http.StatusNoContent)
@@ -107,7 +128,7 @@ func main() {
 			st, err := mgr.GetStatus(r.Context())
 			if err != nil {
 				slog.Warn("wg_status_failed", "error", err)
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				http.Error(w, "failed to inspect wireguard status", http.StatusInternalServerError)
 				return
 			}
 			writeJSON(w, http.StatusOK, st)
@@ -126,12 +147,25 @@ func main() {
 		os.Exit(1)
 	}
 
-	srv := &http.Server{Handler: r, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{
+		Handler:           r,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
 
 	// Localhost-only healthcheck probe
 	probeMux := http.NewServeMux()
 	probeMux.HandleFunc("/healthz", telemetry.HealthzHandler)
-	probeSrv := &http.Server{Addr: "127.0.0.1:9101", Handler: probeMux, ReadHeaderTimeout: 5 * time.Second}
+	probeSrv := &http.Server{
+		Addr:              "127.0.0.1:9101",
+		Handler:           probeMux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       30 * time.Second,
+	}
 	go func() { _ = probeSrv.ListenAndServe() }()
 
 	go func() {
