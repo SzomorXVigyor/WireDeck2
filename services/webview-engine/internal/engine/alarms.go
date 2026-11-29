@@ -592,6 +592,9 @@ func (s *Service) ListGlobalAlarmEvents(ctx context.Context, userID uuid.UUID, f
 	if err != nil {
 		return nil, AlarmSummary{}, err
 	}
+	if !allowed.Active {
+		return nil, AlarmSummary{}, ErrForbidden
+	}
 	siteIDs := allowed.SiteIDs
 	if filter.SiteID != nil {
 		found := false
@@ -613,6 +616,9 @@ func (s *Service) GetGlobalAlarmSummary(ctx context.Context, userID uuid.UUID) (
 	allowed, err := s.cache.GetUserSites(ctx, userID)
 	if err != nil {
 		return AlarmSummary{}, nil, err
+	}
+	if !allowed.Active {
+		return AlarmSummary{}, nil, ErrForbidden
 	}
 	if len(allowed.SiteIDs) == 0 {
 		return AlarmSummary{}, map[string]int{}, nil

@@ -1889,7 +1889,7 @@ func (s *IAMService) InternalRuntimeStates(ctx context.Context) ([]internalclien
 func (s *IAMService) InternalUserWebviewSites(ctx context.Context, userID uuid.UUID) (*internalclient.UserSitesResponse, error) {
 	u, err := s.GetUser(ctx, userID)
 	if err != nil || u.Status != models.UserStatusActive {
-		return &internalclient.UserSitesResponse{SiteIDs: []uuid.UUID{}}, nil
+		return &internalclient.UserSitesResponse{Active: false, SiteIDs: []uuid.UUID{}}, nil
 	}
 	var ids []uuid.UUID
 	if u.IsPlatformAdmin {
@@ -1914,6 +1914,7 @@ func (s *IAMService) InternalUserWebviewSites(ctx context.Context, userID uuid.U
 		ids = []uuid.UUID{}
 	}
 	return &internalclient.UserSitesResponse{
+		Active:          true,
 		IsPlatformAdmin: u.IsPlatformAdmin,
 		SiteIDs:         ids,
 	}, nil

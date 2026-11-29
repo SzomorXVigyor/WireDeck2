@@ -40,6 +40,7 @@ type SiteRuntimeState struct {
 
 // UserSitesResponse is returned by core-iam GET /internal/users/{userId}/sites.
 type UserSitesResponse struct {
+	Active          bool        `json:"active"`
 	IsPlatformAdmin bool        `json:"isPlatformAdmin"`
 	SiteIDs         []uuid.UUID `json:"siteIds"`
 }
