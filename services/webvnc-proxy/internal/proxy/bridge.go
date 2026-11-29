@@ -401,18 +401,23 @@ func (s *Service) PrepareStream(ctx context.Context, rawTicket string) (*Prepare
 	}, nil
 }
 
+const defaultHandshakeTimeout = 20 * time.Second
+
 func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *PreparedSession) {
 	ticket := prep.Ticket
 	target := prep.Target
 	plainPass := prep.PlainPass
 
-	// Session context bounded by max session duration and drain/disconnect signals
-	sessCtx, baseCancel := context.WithTimeout(ctx, s.cfg.MaxSession)
+	// Session context bounded by max session duration, handshake timeout, idle timeout, and drain signals
+	sessCtx, baseCancel := context.WithCancel(ctx)
 	var reasonMu sync.Mutex
-	closeReason := "client_closed"
+	closeReason := ""
 	setReason := func(r string) {
+		if r == "" {
+			return
+		}
 		reasonMu.Lock()
-		if closeReason == "client_closed" {
+		if closeReason == "" {
 			closeReason = r
 		}
 		reasonMu.Unlock()
@@ -423,16 +428,56 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 	}
 	defer baseCancel()
 
-	// Wrap WebSocket as an io.ReadWriter using coder/websocket's binary net.Conn adapter
+	if s.cfg.MaxSession > 0 {
+		maxTimer := time.AfterFunc(s.cfg.MaxSession, func() {
+			cancelWithReason("max_duration")
+		})
+		defer maxTimer.Stop()
+	}
+
+	// Register the session BEFORE dialing or handshaking so DrainSite immediately aborts
+	// hanging dials and RFB handshakes too.
+	sessID := uuid.New()
+	doneCh := make(chan struct{})
+	s.registerSession(ticket.SiteID, sessID, &activeSession{cancel: cancelWithReason, done: doneCh})
+	defer func() {
+		s.unregisterSession(ticket.SiteID, sessID)
+		close(doneCh)
+	}()
+
+	// Wrap WebSocket as an io.ReadWriter using coder/websocket's binary net.Conn adapter.
+	// Use ws.CloseNow() on cancellation so a silent/dead peer never stalls teardown for the 5s WS close handshake.
 	wsConn := websocket.NetConn(sessCtx, ws, websocket.MessageBinary)
-	defer wsConn.Close()
+	stopWSClose := context.AfterFunc(sessCtx, func() { _ = ws.CloseNow() })
+	defer func() {
+		stopWSClose()
+		if sessCtx.Err() != nil {
+			_ = ws.CloseNow()
+		} else {
+			_ = wsConn.Close()
+		}
+	}()
+
+	// Bound dial + RFB handshake so a silent target or stalled browser cannot pin a WireRelay stream
+	handshakeTimeout := defaultHandshakeTimeout
+	if s.cfg.MaxSession > 0 && s.cfg.MaxSession < handshakeTimeout {
+		handshakeTimeout = s.cfg.MaxSession
+	}
+	handshakeTimer := time.AfterFunc(handshakeTimeout, func() {
+		cancelWithReason("handshake_timeout")
+	})
+	defer handshakeTimer.Stop()
 
 	// Dial remote VNC host via WireRelay gRPC TunnelStream (or direct TCP in dev mode)
 	targetRW, closeTarget, err := s.openTargetStream(sessCtx, ticket.SiteID, target.Host, target.Port)
 	if err != nil {
 		slog.Warn("vnc_target_dial_failed", "site_id", ticket.SiteID, "target_id", target.ID, "error", err)
-		rfb.WriteBrowserFailure(wsConn, false, fmt.Sprintf("Failed to reach VNC target (%s:%d): %v", target.Host, target.Port, err))
-		_ = ws.Close(websocket.StatusTryAgainLater, "failed to reach VNC target")
+		if sessCtx.Err() != nil {
+			_ = ws.CloseNow()
+		} else {
+			rfb.WriteBrowserFailure(wsConn, false, fmt.Sprintf("Failed to reach VNC target (%s:%d): %v", target.Host, target.Port, err))
+			_ = ws.Close(websocket.StatusTryAgainLater, "failed to reach VNC target")
+		}
 		return
 	}
 	defer closeTarget()
@@ -445,13 +490,17 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 	if plainPass != "" {
 		if err := rfb.ProxyHandshake(wsConn, targetRW, plainPass); err != nil {
 			slog.Warn("rfb_handshake_failed", "site_id", ticket.SiteID, "target_id", target.ID, "error", err)
-			_ = ws.Close(websocket.StatusPolicyViolation, "VNC authentication failed")
+			if sessCtx.Err() != nil {
+				_ = ws.CloseNow()
+			} else {
+				_ = ws.Close(websocket.StatusPolicyViolation, "VNC authentication failed")
+			}
 			return
 		}
 	}
+	handshakeTimer.Stop()
 
 	// Persist VncSession open row
-	sessID := uuid.New()
 	sessRow := &models.VncSession{
 		ID:        sessID,
 		SiteID:    ticket.SiteID,
@@ -462,13 +511,6 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 	if _, err := s.db.NewInsert().Model(sessRow).Exec(context.Background()); err != nil {
 		slog.Warn("insert_vnc_session_failed", "error", err)
 	}
-
-	doneCh := make(chan struct{})
-	s.registerSession(ticket.SiteID, sessID, &activeSession{cancel: cancelWithReason, done: doneCh})
-	defer func() {
-		s.unregisterSession(ticket.SiteID, sessID)
-		close(doneCh)
-	}()
 
 	var bytesIn, bytesOut atomic.Int64
 	lastActivity := atomic.Int64{}
@@ -521,16 +563,6 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 		}
 	}()
 
-	// Tear down pipes immediately when sessCtx ends
-	go func() {
-		<-sessCtx.Done()
-		if errors.Is(sessCtx.Err(), context.DeadlineExceeded) {
-			setReason("max_duration")
-		}
-		closeTarget()
-		_ = wsConn.Close()
-	}()
-
 	var wg sync.WaitGroup
 	wg.Add(2)
 
@@ -577,11 +609,16 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 	}()
 
 	wg.Wait()
+	// Close target stream strictly after both pump goroutines have exited (avoids concurrent gRPC Send/CloseSend race).
+	closeTarget()
 
 	now := time.Now().UTC()
 	reasonMu.Lock()
 	finalReason := closeReason
 	reasonMu.Unlock()
+	if finalReason == "" {
+		finalReason = "client_closed"
+	}
 
 	_, err = s.db.NewUpdate().Model((*models.VncSession)(nil)).
 		Set("ended_at = ?, bytes_in = ?, bytes_out = ?, close_reason = ?",
@@ -630,7 +667,15 @@ func (s *Service) openTargetStream(ctx context.Context, siteID uuid.UUID, host s
 		if err != nil {
 			return nil, nil, err
 		}
-		return conn, func() { _ = conn.Close() }, nil
+		stopClose := context.AfterFunc(ctx, func() { _ = conn.Close() })
+		var once sync.Once
+		closer := func() {
+			once.Do(func() {
+				stopClose()
+				_ = conn.Close()
+			})
+		}
+		return conn, closer, nil
 	}
 
 	runnerAuth, err := s.cache.GetRunnerAuth(ctx, siteID)
@@ -682,11 +727,16 @@ func (s *Service) openTargetStream(ctx context.Context, siteID uuid.UUID, host s
 	}
 
 	adapter := &tunnelReadWriter{stream: stream}
+	var once sync.Once
 	closer := func() {
-		_ = stream.Send(&pb.TunnelFrame{Frame: &pb.TunnelFrame_Close{Close: &pb.TunnelClose{Reason: "proxy_closed"}}})
-		_ = stream.CloseSend()
-		streamCancel()
-		_ = grpcConn.Close()
+		once.Do(func() {
+			if streamCtx.Err() == nil {
+				_ = stream.Send(&pb.TunnelFrame{Frame: &pb.TunnelFrame_Close{Close: &pb.TunnelClose{Reason: "proxy_closed"}}})
+				_ = stream.CloseSend()
+			}
+			streamCancel()
+			_ = grpcConn.Close()
+		})
 	}
 	return adapter, closer, nil
 }
