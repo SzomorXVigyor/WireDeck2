@@ -404,13 +404,16 @@ function renderChart() {
             if (list.length === 0) return ''
             const first = list[0] as { value?: [number, number | null] }
             const ts = first?.value?.[0]
-            const header = ts ? new Date(ts).toLocaleTimeString() : ''
+            const header = echarts.format.encodeHTML(ts ? new Date(ts).toLocaleTimeString() : '')
             const rows = list.map((item) => {
               const p = item as { marker?: string; seriesName?: string; value?: [number, number | null] }
               const meta = p.seriesName ? metaByName.get(p.seriesName) : undefined
-              const valStr = formatDecoded(p.value?.[1], meta?.precision ?? 0, meta?.unit ?? '')
+              const safeName = echarts.format.encodeHTML(p.seriesName || '')
+              const valStr = echarts.format.encodeHTML(
+                formatDecoded(p.value?.[1], meta?.precision ?? 0, meta?.unit ?? ''),
+              )
               return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-                <span>${p.marker || ''}${p.seriesName || ''}</span>
+                <span>${p.marker || ''}${safeName}</span>
                 <strong style="font-family:monospace;">${valStr}</strong>
               </div>`
             })
