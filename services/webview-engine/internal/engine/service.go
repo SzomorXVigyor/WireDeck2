@@ -67,7 +67,7 @@ func NewService(
 	scheduler *Scheduler,
 	devDirectDial bool,
 ) *Service {
-	return &Service{
+	s := &Service{
 		db:            db,
 		providers:     providers,
 		cache:         cache,
@@ -75,6 +75,35 @@ func NewService(
 		scheduler:     scheduler,
 		devDirectDial: devDirectDial,
 	}
+	if hub != nil && db != nil {
+		hub.SetSiteMappingFilter(s.FilterSiteMappingIDs)
+	}
+	return s
+}
+
+// FilterSiteMappingIDs returns only the subset of ids that belong to siteID.
+func (s *Service) FilterSiteMappingIDs(ctx context.Context, siteID uuid.UUID, ids []uuid.UUID) ([]uuid.UUID, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	uniq := make([]uuid.UUID, 0, len(ids))
+	seen := make(map[uuid.UUID]struct{}, len(ids))
+	for _, id := range ids {
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		uniq = append(uniq, id)
+	}
+	var allowed []uuid.UUID
+	if err := s.db.NewSelect().
+		Table("register_mappings").
+		Column("id").
+		Where("site_id = ? AND id IN (?)", siteID, bun.In(uniq)).
+		Scan(ctx, &allowed); err != nil {
+		return nil, err
+	}
+	return allowed, nil
 }
 
 func (s *Service) reloadAsync() {
@@ -731,6 +760,57 @@ func validateWidgetConfig(w *models.Widget) error {
 	return nil
 }
 
+func collectWidgetMappingIDs(w *models.Widget) ([]uuid.UUID, error) {
+	seen := make(map[uuid.UUID]struct{})
+	var ids []uuid.UUID
+	add := func(id uuid.UUID) {
+		if _, ok := seen[id]; ok {
+			return
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	if w.RegisterMappingID != nil {
+		add(*w.RegisterMappingID)
+	}
+	if w.Extra != nil {
+		if rawSeries, ok := w.Extra["series"]; ok && rawSeries != nil {
+			if list, ok := rawSeries.([]any); ok {
+				for _, item := range list {
+					if entry, ok := item.(map[string]any); ok {
+						if rawID, ok := entry["registerMappingId"].(string); ok && strings.TrimSpace(rawID) != "" {
+							parsed, err := uuid.Parse(strings.TrimSpace(rawID))
+							if err != nil {
+								return nil, errors.New("each graph series must reference a valid register")
+							}
+							add(parsed)
+						}
+					}
+				}
+			}
+		}
+	}
+	return ids, nil
+}
+
+func (s *Service) validateWidgetMappingsBelongToSite(ctx context.Context, siteID uuid.UUID, w *models.Widget) error {
+	ids, err := collectWidgetMappingIDs(w)
+	if err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	allowed, err := s.FilterSiteMappingIDs(ctx, siteID, ids)
+	if err != nil {
+		return err
+	}
+	if len(allowed) != len(ids) {
+		return errors.New("one or more referenced register mappings do not belong to this site")
+	}
+	return nil
+}
+
 func (s *Service) CreateWidget(ctx context.Context, siteID, dashboardID uuid.UUID, w *models.Widget) (*models.Widget, error) {
 	exists, err := s.db.NewSelect().Model((*models.Dashboard)(nil)).
 		Where("id = ? AND site_id = ?", dashboardID, siteID).Exists(ctx)
@@ -741,6 +821,9 @@ func (s *Service) CreateWidget(ctx context.Context, siteID, dashboardID uuid.UUI
 	w.ID = uuid.New()
 	w.DashboardID = dashboardID
 	if err := validateWidgetConfig(w); err != nil {
+		return nil, err
+	}
+	if err := s.validateWidgetMappingsBelongToSite(ctx, siteID, w); err != nil {
 		return nil, err
 	}
 	if w.SortOrder == 0 {
@@ -774,6 +857,9 @@ func (s *Service) UpdateWidget(ctx context.Context, siteID, widgetID uuid.UUID, 
 	}
 	patch(w)
 	if err := validateWidgetConfig(w); err != nil {
+		return nil, err
+	}
+	if err := s.validateWidgetMappingsBelongToSite(ctx, siteID, w); err != nil {
 		return nil, err
 	}
 	w.UpdatedAt = time.Now().UTC()

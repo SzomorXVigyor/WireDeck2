@@ -67,9 +67,10 @@ type wsClient struct {
 // TelemetryHub manages single-use WS tickets, multiplexed browser WebSocket clients,
 // subscription counts (driving demand-driven polling), and live ValueSample fan-out.
 type TelemetryHub struct {
-	ticketTTL   time.Duration
-	onSubChange func(siteID uuid.UUID, mappingIDs []uuid.UUID)
-	vk          *valkey.Client
+	ticketTTL          time.Duration
+	onSubChange        func(siteID uuid.UUID, mappingIDs []uuid.UUID)
+	filterSiteMappings func(ctx context.Context, siteID uuid.UUID, ids []uuid.UUID) ([]uuid.UUID, error)
+	vk                 *valkey.Client
 
 	ticketMu sync.Mutex
 	tickets  map[string]WSTicket
@@ -83,6 +84,12 @@ type TelemetryHub struct {
 // SetValkey enables Valkey-backed single-use WS tickets and warm latest-value mirroring.
 func (h *TelemetryHub) SetValkey(vk *valkey.Client) {
 	h.vk = vk
+}
+
+// SetSiteMappingFilter registers a callback that filters requested subscription mapping IDs
+// down to those owned by the client's site, preventing cross-site subscription leaks and polling.
+func (h *TelemetryHub) SetSiteMappingFilter(fn func(ctx context.Context, siteID uuid.UUID, ids []uuid.UUID) ([]uuid.UUID, error)) {
+	h.filterSiteMappings = fn
 }
 
 type SiteClientSummary struct {
@@ -235,6 +242,9 @@ func (h *TelemetryHub) Publish(samples []ValueSample) {
 	for _, s := range samples {
 		h.latest[s.MappingID] = s
 		for _, c := range h.mappingSubs[s.MappingID] {
+			if c.siteID != s.SiteID {
+				continue
+			}
 			perClient[c] = append(perClient[c], s)
 		}
 	}
@@ -412,6 +422,19 @@ func (h *TelemetryHub) subscribeClient(c *wsClient, ids []uuid.UUID, pollInterva
 	if len(ids) == 0 {
 		return
 	}
+	if h.filterSiteMappings != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		allowed, err := h.filterSiteMappings(ctx, c.siteID, ids)
+		cancel()
+		if err != nil {
+			slog.Warn("webview_ws_subscribe_filter_failed", "site_id", c.siteID, "error", err)
+			return
+		}
+		ids = allowed
+		if len(ids) == 0 {
+			return
+		}
+	}
 	if pollIntervalMs < 1000 {
 		pollIntervalMs = 1000
 	} else if pollIntervalMs > 60000 {
@@ -437,7 +460,9 @@ func (h *TelemetryHub) subscribeClient(c *wsClient, ids []uuid.UUID, pollInterva
 		}
 		m[c.id] = c
 		if s, ok := h.latest[id]; ok {
-			snapshot = append(snapshot, s)
+			if s.SiteID == c.siteID {
+				snapshot = append(snapshot, s)
+			}
 		} else {
 			missingFromLocal = true
 		}
@@ -456,7 +481,7 @@ func (h *TelemetryHub) subscribeClient(c *wsClient, ids []uuid.UUID, pollInterva
 				if _, ok := h.latest[id]; ok {
 					continue
 				}
-				if s, ok := vkLatest[id.String()]; ok {
+				if s, ok := vkLatest[id.String()]; ok && s.SiteID == c.siteID {
 					h.latest[id] = s
 					snapshot = append(snapshot, s)
 				}
