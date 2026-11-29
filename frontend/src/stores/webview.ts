@@ -261,6 +261,12 @@ export const useWebviewStore = defineStore('webview', () => {
     })
   }
 
+  function reset() {
+    disconnect()
+    samples.value = {}
+    siteDashboards.value = {}
+  }
+
   return {
     connectionState,
     connectionError,
@@ -271,6 +277,7 @@ export const useWebviewStore = defineStore('webview', () => {
     subscribeAlarmEvents,
     connect,
     disconnect,
+    reset,
     writeValue,
   }
 })

@@ -38,6 +38,13 @@ export const useSiteStore = defineStore('sites', () => {
     }
   }
 
+  function reset() {
+    stopPolling()
+    sites.value = []
+    loading.value = false
+    error.value = null
+  }
+
   function byId(siteId: string): Site | undefined {
     return sites.value.find((s) => s.id === siteId)
   }
@@ -56,6 +63,7 @@ export const useSiteStore = defineStore('sites', () => {
     fetchSites,
     startPolling,
     stopPolling,
+    reset,
     byId,
     canOperateSite,
   }
