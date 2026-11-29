@@ -11,7 +11,7 @@ export interface VncTarget {
 
 export interface VncSession {
   id: string
-  targetId: string
+  targetId?: string | null
   targetName: string
   userId: string
   startedAt: string

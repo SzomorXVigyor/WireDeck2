@@ -46,6 +46,31 @@ func NewInternalRouter(svc *proxy.Service, internalToken string, readyCheck func
 			}
 			w.WriteHeader(http.StatusNoContent)
 		})
+
+		ir.Delete("/sites/{siteId}/members/{userId}", func(w http.ResponseWriter, r *http.Request) {
+			siteID, err := uuid.Parse(chi.URLParam(r, "siteId"))
+			if err != nil {
+				http.Error(w, "invalid siteId", http.StatusBadRequest)
+				return
+			}
+			userID, err := uuid.Parse(chi.URLParam(r, "userId"))
+			if err != nil {
+				http.Error(w, "invalid userId", http.StatusBadRequest)
+				return
+			}
+			svc.DrainUserSite(r.Context(), siteID, userID, "access_revoked")
+			w.WriteHeader(http.StatusNoContent)
+		})
+
+		ir.Delete("/users/{userId}", func(w http.ResponseWriter, r *http.Request) {
+			userID, err := uuid.Parse(chi.URLParam(r, "userId"))
+			if err != nil {
+				http.Error(w, "invalid userId", http.StatusBadRequest)
+				return
+			}
+			svc.DrainUser(r.Context(), userID, "access_revoked")
+			w.WriteHeader(http.StatusNoContent)
+		})
 	})
 
 	return r

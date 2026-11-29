@@ -1450,26 +1450,36 @@ func (s *IAMService) OperatorRemoveSiteMember(ctx context.Context, siteID, targe
 }
 
 func (s *IAMService) notifyWebviewMemberRemoved(ctx context.Context, siteID, userID uuid.UUID) {
-	if s.webview == nil || s.webview.BaseURL == "" {
-		return
-	}
 	nctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	path := fmt.Sprintf("/internal/sites/%s/members/%s", siteID.String(), userID.String())
-	if _, err := s.webview.DoJSON(nctx, http.MethodDelete, path, nil, nil); err != nil {
-		slog.Warn("webview_member_removed_hook_failed", "site_id", siteID, "user_id", userID, "error", err)
+	for name, client := range map[string]*internalclient.HTTPClient{
+		"webview-engine": s.webview,
+		"webvnc-proxy":   s.webvnc,
+	} {
+		if client == nil || client.BaseURL == "" {
+			continue
+		}
+		if _, err := client.DoJSON(nctx, http.MethodDelete, path, nil, nil); err != nil {
+			slog.Warn("downstream_member_removed_hook_failed", "target", name, "site_id", siteID, "user_id", userID, "error", err)
+		}
 	}
 }
 
 func (s *IAMService) notifyWebviewUserRevoked(ctx context.Context, userID uuid.UUID) {
-	if s.webview == nil || s.webview.BaseURL == "" {
-		return
-	}
 	nctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	path := fmt.Sprintf("/internal/users/%s", userID.String())
-	if _, err := s.webview.DoJSON(nctx, http.MethodDelete, path, nil, nil); err != nil {
-		slog.Warn("webview_user_revoked_hook_failed", "user_id", userID, "error", err)
+	for name, client := range map[string]*internalclient.HTTPClient{
+		"webview-engine": s.webview,
+		"webvnc-proxy":   s.webvnc,
+	} {
+		if client == nil || client.BaseURL == "" {
+			continue
+		}
+		if _, err := client.DoJSON(nctx, http.MethodDelete, path, nil, nil); err != nil {
+			slog.Warn("downstream_user_revoked_hook_failed", "target", name, "user_id", userID, "error", err)
+		}
 	}
 }
 

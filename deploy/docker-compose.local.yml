@@ -388,6 +388,7 @@ services:
       dockerfile: services/webvnc-proxy/Dockerfile
     image: wiredeck-local/webvnc-proxy:local
     container_name: wiredeck-local-webvnc-proxy
+    stop_grace_period: 20s
     networks:
       wiredeck-control:
         aliases:

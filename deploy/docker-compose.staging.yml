@@ -365,6 +365,7 @@ services:
   webvnc-proxy:
     image: ${WIREDECK_REGISTRY:-ghcr.io/szomorxvigyor/wiredeck2}/webvnc-proxy:${WIREDECK_VERSION}
     container_name: wiredeck-staging-webvnc-proxy
+    stop_grace_period: 20s
     networks:
       wiredeck-control:
         aliases:
