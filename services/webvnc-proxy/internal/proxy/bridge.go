@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
+	"wiredeck/pkg/api"
 	wcrypto "wiredeck/pkg/crypto"
 	"wiredeck/pkg/valkey"
 	"wiredeck/pkg/wireguard"
@@ -143,11 +144,11 @@ type CreateTargetInput struct {
 func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (*models.VncTarget, error) {
 	name := strings.TrimSpace(in.Name)
 	if name == "" || len(name) > 100 {
-		return nil, errors.New("display name must be between 1 and 100 characters")
+		return nil, api.NewValidationError("display name must be between 1 and 100 characters")
 	}
 	host := strings.TrimSpace(in.Host)
 	if _, err := netip.ParseAddr(host); err != nil {
-		return nil, errors.New("host must be a valid IPv4 or IPv6 address")
+		return nil, api.NewValidationError("host must be a valid IPv4 or IPv6 address")
 	}
 	if !s.cfg.DevDirectDial && len(in.LanSubnets) > 0 && !wireguard.ContainsHost(host, in.LanSubnets) {
 		return nil, ErrHostOutOfSubnets
@@ -157,7 +158,7 @@ func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (*mode
 		port = 5900
 	}
 	if port < 1 || port > 65535 {
-		return nil, errors.New("port must be between 1 and 65535")
+		return nil, api.NewValidationError("port must be between 1 and 65535")
 	}
 	var encPass []byte
 	if in.Password != "" {
@@ -212,14 +213,14 @@ func (s *Service) UpdateTarget(ctx context.Context, in UpdateTargetInput) (*mode
 	if in.Name != nil {
 		name := strings.TrimSpace(*in.Name)
 		if name == "" || len(name) > 100 {
-			return nil, errors.New("display name must be between 1 and 100 characters")
+			return nil, api.NewValidationError("display name must be between 1 and 100 characters")
 		}
 		t.Name = name
 	}
 	if in.Host != nil {
 		h := strings.TrimSpace(*in.Host)
 		if _, err := netip.ParseAddr(h); err != nil {
-			return nil, errors.New("host must be a valid IPv4 or IPv6 address")
+			return nil, api.NewValidationError("host must be a valid IPv4 or IPv6 address")
 		}
 		if !s.cfg.DevDirectDial && len(in.LanSubnets) > 0 && !wireguard.ContainsHost(h, in.LanSubnets) {
 			return nil, ErrHostOutOfSubnets
@@ -231,7 +232,7 @@ func (s *Service) UpdateTarget(ctx context.Context, in UpdateTargetInput) (*mode
 	}
 	if in.Port != nil {
 		if *in.Port < 1 || *in.Port > 65535 {
-			return nil, errors.New("port must be between 1 and 65535")
+			return nil, api.NewValidationError("port must be between 1 and 65535")
 		}
 		if t.Port != *in.Port {
 			endpointChanged = true

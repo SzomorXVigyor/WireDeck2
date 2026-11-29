@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
+	"wiredeck/pkg/api"
 	"wiredeck/services/webview-engine/internal/alarm"
 	"wiredeck/services/webview-engine/internal/models"
 )
@@ -171,7 +172,7 @@ func normalizeEmails(raw []string) ([]string, error) {
 		}
 		addr, err := mail.ParseAddress(e)
 		if err != nil || addr.Address != e || !strings.Contains(e, "@") {
-			return nil, fmt.Errorf("invalid notification email %q", entry)
+			return nil, api.ValidationErrorf("invalid notification email %q", entry)
 		}
 		if _, dup := seen[e]; dup {
 			continue
@@ -179,7 +180,7 @@ func normalizeEmails(raw []string) ([]string, error) {
 		seen[e] = struct{}{}
 		out = append(out, e)
 		if len(out) > 50 {
-			return nil, fmt.Errorf("at most 50 notification emails are allowed per rule")
+			return nil, api.NewValidationError("at most 50 notification emails are allowed per rule")
 		}
 	}
 	return out, nil
@@ -191,7 +192,7 @@ func validateCondition(c string) (string, error) {
 	case models.AlarmCondGT, models.AlarmCondGTE, models.AlarmCondLT, models.AlarmCondLTE, models.AlarmCondEQ, models.AlarmCondNEQ:
 		return c, nil
 	default:
-		return "", fmt.Errorf("invalid condition %q", c)
+		return "", api.ValidationErrorf("invalid condition %q", c)
 	}
 }
 
@@ -204,7 +205,7 @@ func validateSeverity(sev string) (string, error) {
 	case models.AlarmSeverityInfo, models.AlarmSeverityWarning, models.AlarmSeverityCritical:
 		return sev, nil
 	default:
-		return "", fmt.Errorf("invalid severity %q", sev)
+		return "", api.ValidationErrorf("invalid severity %q", sev)
 	}
 }
 
@@ -300,7 +301,7 @@ func (s *Service) CreateAlarmRule(ctx context.Context, siteID uuid.UUID, in Crea
 	}
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
-		return nil, fmt.Errorf("alarm rule name is required")
+		return nil, api.NewValidationError("alarm rule name is required")
 	}
 	cond, err := validateCondition(in.Condition)
 	if err != nil {
@@ -316,21 +317,21 @@ func (s *Service) CreateAlarmRule(ctx context.Context, siteID uuid.UUID, in Crea
 	}
 	deadband := in.ClearDeadband
 	if deadband < 0 {
-		return nil, fmt.Errorf("clear deadband cannot be negative")
+		return nil, api.NewValidationError("clear deadband cannot be negative")
 	}
 	if cond == models.AlarmCondEQ || cond == models.AlarmCondNEQ {
 		deadband = 0
 	}
 	holdSec := in.HoldSeconds
 	if holdSec < 0 || holdSec > 86400 {
-		return nil, fmt.Errorf("hold seconds must be between 0 and 86400")
+		return nil, api.NewValidationError("hold seconds must be between 0 and 86400")
 	}
 	pollSec := in.PollIntervalSeconds
 	if pollSec == 0 {
 		pollSec = 10
 	}
 	if pollSec < 1 || pollSec > 3600 {
-		return nil, fmt.Errorf("poll interval must be between 1 and 3600 seconds")
+		return nil, api.NewValidationError("poll interval must be between 1 and 3600 seconds")
 	}
 	isActive := true
 	if in.IsActive != nil {
@@ -395,7 +396,7 @@ func (s *Service) UpdateAlarmRule(ctx context.Context, siteID, ruleID uuid.UUID,
 	if in.Name != nil {
 		trimmed := strings.TrimSpace(*in.Name)
 		if trimmed == "" {
-			return nil, fmt.Errorf("alarm rule name cannot be empty")
+			return nil, api.NewValidationError("alarm rule name cannot be empty")
 		}
 		rule.Name = trimmed
 	}
@@ -417,7 +418,7 @@ func (s *Service) UpdateAlarmRule(ctx context.Context, siteID, ruleID uuid.UUID,
 	}
 	if in.ClearDeadband != nil {
 		if *in.ClearDeadband < 0 {
-			return nil, fmt.Errorf("clear deadband cannot be negative")
+			return nil, api.NewValidationError("clear deadband cannot be negative")
 		}
 		rule.ClearDeadband = *in.ClearDeadband
 	}
@@ -426,13 +427,13 @@ func (s *Service) UpdateAlarmRule(ctx context.Context, siteID, ruleID uuid.UUID,
 	}
 	if in.HoldSeconds != nil {
 		if *in.HoldSeconds < 0 || *in.HoldSeconds > 86400 {
-			return nil, fmt.Errorf("hold seconds must be between 0 and 86400")
+			return nil, api.NewValidationError("hold seconds must be between 0 and 86400")
 		}
 		rule.HoldSeconds = *in.HoldSeconds
 	}
 	if in.PollIntervalSeconds != nil {
 		if *in.PollIntervalSeconds < 1 || *in.PollIntervalSeconds > 3600 {
-			return nil, fmt.Errorf("poll interval must be between 1 and 3600 seconds")
+			return nil, api.NewValidationError("poll interval must be between 1 and 3600 seconds")
 		}
 		rule.PollIntervalSeconds = *in.PollIntervalSeconds
 	}

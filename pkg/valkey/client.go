@@ -15,6 +15,17 @@ type Client struct {
 	raw vk.Client
 }
 
+const defaultOpTimeout = 2 * time.Second
+
+// withOpTimeout bounds unbounded HTTP request contexts so a Valkey outage never hangs
+// request handlers or /readyz; shorter caller deadlines are preserved.
+func withOpTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
+	if _, hasDeadline := ctx.Deadline(); hasDeadline {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, defaultOpTimeout)
+}
+
 // Connect opens a Valkey client and verifies connectivity with PING.
 func Connect(ctx context.Context, addr, password string) (*Client, error) {
 	if addr == "" {
@@ -24,6 +35,7 @@ func Connect(ctx context.Context, addr, password string) (*Client, error) {
 		InitAddress:  []string{addr},
 		Password:     password,
 		DisableCache: true,
+		DisableRetry: true,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("init valkey client: %w", err)
@@ -44,7 +56,9 @@ func (c *Client) Ping(ctx context.Context) error {
 	if c == nil || c.raw == nil {
 		return nil
 	}
-	return c.raw.Do(ctx, c.raw.B().Ping().Build()).Error()
+	opCtx, cancel := withOpTimeout(ctx)
+	defer cancel()
+	return c.raw.Do(opCtx, c.raw.B().Ping().Build()).Error()
 }
 
 // Close releases underlying Valkey connections.
@@ -63,10 +77,12 @@ func (c *Client) SetJSON(ctx context.Context, key string, val any, ttl time.Dura
 	if err != nil {
 		return err
 	}
+	opCtx, cancel := withOpTimeout(ctx)
+	defer cancel()
 	if ttl > 0 {
-		return c.raw.Do(ctx, c.raw.B().Set().Key(key).Value(string(b)).Px(ttl).Build()).Error()
+		return c.raw.Do(opCtx, c.raw.B().Set().Key(key).Value(string(b)).Px(ttl).Build()).Error()
 	}
-	return c.raw.Do(ctx, c.raw.B().Set().Key(key).Value(string(b)).Build()).Error()
+	return c.raw.Do(opCtx, c.raw.B().Set().Key(key).Value(string(b)).Build()).Error()
 }
 
 // GetJSON reads and unmarshals a JSON value from key. Returns (zero, false, nil) on cache miss.
@@ -75,7 +91,9 @@ func GetJSON[T any](ctx context.Context, c *Client, key string) (T, bool, error)
 	if c == nil || c.raw == nil {
 		return zero, false, nil
 	}
-	raw, err := c.raw.Do(ctx, c.raw.B().Get().Key(key).Build()).AsBytes()
+	opCtx, cancel := withOpTimeout(ctx)
+	defer cancel()
+	raw, err := c.raw.Do(opCtx, c.raw.B().Get().Key(key).Build()).AsBytes()
 	if err != nil {
 		if vk.IsValkeyNil(err) {
 			return zero, false, nil
@@ -95,7 +113,9 @@ func ConsumeJSON[T any](ctx context.Context, c *Client, key string) (T, bool, er
 	if c == nil || c.raw == nil {
 		return zero, false, nil
 	}
-	raw, err := c.raw.Do(ctx, c.raw.B().Getdel().Key(key).Build()).AsBytes()
+	opCtx, cancel := withOpTimeout(ctx)
+	defer cancel()
+	raw, err := c.raw.Do(opCtx, c.raw.B().Getdel().Key(key).Build()).AsBytes()
 	if err != nil {
 		if vk.IsValkeyNil(err) {
 			return zero, false, nil
@@ -115,7 +135,9 @@ func MGetJSON[T any](ctx context.Context, c *Client, keys []string) (map[string]
 	if c == nil || c.raw == nil || len(keys) == 0 {
 		return out, nil
 	}
-	arr, err := c.raw.Do(ctx, c.raw.B().Mget().Key(keys...).Build()).ToArray()
+	opCtx, cancel := withOpTimeout(ctx)
+	defer cancel()
+	arr, err := c.raw.Do(opCtx, c.raw.B().Mget().Key(keys...).Build()).ToArray()
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +162,9 @@ func (c *Client) Del(ctx context.Context, keys ...string) error {
 	if c == nil || c.raw == nil || len(keys) == 0 {
 		return nil
 	}
-	return c.raw.Do(ctx, c.raw.B().Unlink().Key(keys...).Build()).Error()
+	opCtx, cancel := withOpTimeout(ctx)
+	defer cancel()
+	return c.raw.Do(opCtx, c.raw.B().Unlink().Key(keys...).Build()).Error()
 }
 
 // DelByPrefix scans keys matching prefix+"*" and unlinks them in batches.
@@ -148,15 +172,17 @@ func (c *Client) DelByPrefix(ctx context.Context, prefix string) error {
 	if c == nil || c.raw == nil || prefix == "" {
 		return nil
 	}
+	opCtx, cancel := withOpTimeout(ctx)
+	defer cancel()
 	pattern := prefix + "*"
 	var cursor uint64
 	for {
-		entry, err := c.raw.Do(ctx, c.raw.B().Scan().Cursor(cursor).Match(pattern).Count(200).Build()).AsScanEntry()
+		entry, err := c.raw.Do(opCtx, c.raw.B().Scan().Cursor(cursor).Match(pattern).Count(200).Build()).AsScanEntry()
 		if err != nil {
 			return err
 		}
 		if len(entry.Elements) > 0 {
-			if err := c.raw.Do(ctx, c.raw.B().Unlink().Key(entry.Elements...).Build()).Error(); err != nil {
+			if err := c.raw.Do(opCtx, c.raw.B().Unlink().Key(entry.Elements...).Build()).Error(); err != nil {
 				return err
 			}
 		}
@@ -176,11 +202,13 @@ func (c *Client) HSetJSON(ctx context.Context, key, field string, val any, ttl t
 	if err != nil {
 		return err
 	}
-	if err := c.raw.Do(ctx, c.raw.B().Hset().Key(key).FieldValue().FieldValue(field, string(b)).Build()).Error(); err != nil {
+	opCtx, cancel := withOpTimeout(ctx)
+	defer cancel()
+	if err := c.raw.Do(opCtx, c.raw.B().Hset().Key(key).FieldValue().FieldValue(field, string(b)).Build()).Error(); err != nil {
 		return err
 	}
 	if ttl > 0 {
-		return c.raw.Do(ctx, c.raw.B().Pexpire().Key(key).Milliseconds(ttl.Milliseconds()).Build()).Error()
+		return c.raw.Do(opCtx, c.raw.B().Pexpire().Key(key).Milliseconds(ttl.Milliseconds()).Build()).Error()
 	}
 	return nil
 }
@@ -190,6 +218,8 @@ func (c *Client) HSetManyJSON(ctx context.Context, key string, fields map[string
 	if c == nil || c.raw == nil || len(fields) == 0 {
 		return nil
 	}
+	opCtx, cancel := withOpTimeout(ctx)
+	defer cancel()
 	fv := c.raw.B().Hset().Key(key).FieldValue()
 	for k, v := range fields {
 		b, err := json.Marshal(v)
@@ -198,11 +228,11 @@ func (c *Client) HSetManyJSON(ctx context.Context, key string, fields map[string
 		}
 		fv = fv.FieldValue(k, string(b))
 	}
-	if err := c.raw.Do(ctx, fv.Build()).Error(); err != nil {
+	if err := c.raw.Do(opCtx, fv.Build()).Error(); err != nil {
 		return err
 	}
 	if ttl > 0 {
-		return c.raw.Do(ctx, c.raw.B().Pexpire().Key(key).Milliseconds(ttl.Milliseconds()).Build()).Error()
+		return c.raw.Do(opCtx, c.raw.B().Pexpire().Key(key).Milliseconds(ttl.Milliseconds()).Build()).Error()
 	}
 	return nil
 }
@@ -213,7 +243,9 @@ func HGetAllJSON[T any](ctx context.Context, c *Client, key string) (map[string]
 	if c == nil || c.raw == nil {
 		return out, nil
 	}
-	strMap, err := c.raw.Do(ctx, c.raw.B().Hgetall().Key(key).Build()).AsStrMap()
+	opCtx, cancel := withOpTimeout(ctx)
+	defer cancel()
+	strMap, err := c.raw.Do(opCtx, c.raw.B().Hgetall().Key(key).Build()).AsStrMap()
 	if err != nil {
 		if vk.IsValkeyNil(err) {
 			return out, nil
@@ -234,7 +266,9 @@ func (c *Client) HDel(ctx context.Context, key string, fields ...string) error {
 	if c == nil || c.raw == nil || len(fields) == 0 {
 		return nil
 	}
-	return c.raw.Do(ctx, c.raw.B().Hdel().Key(key).Field(fields...).Build()).Error()
+	opCtx, cancel := withOpTimeout(ctx)
+	defer cancel()
+	return c.raw.Do(opCtx, c.raw.B().Hdel().Key(key).Field(fields...).Build()).Error()
 }
 
 // HLen returns the number of fields in a hash key (0 if missing or client is nil).
@@ -242,7 +276,9 @@ func (c *Client) HLen(ctx context.Context, key string) (int64, error) {
 	if c == nil || c.raw == nil {
 		return 0, nil
 	}
-	n, err := c.raw.Do(ctx, c.raw.B().Hlen().Key(key).Build()).AsInt64()
+	opCtx, cancel := withOpTimeout(ctx)
+	defer cancel()
+	n, err := c.raw.Do(opCtx, c.raw.B().Hlen().Key(key).Build()).AsInt64()
 	if err != nil {
 		if vk.IsValkeyNil(err) {
 			return 0, nil
@@ -257,11 +293,13 @@ func (c *Client) CountByPrefix(ctx context.Context, prefix string) (int, error) 
 	if c == nil || c.raw == nil || prefix == "" {
 		return 0, nil
 	}
+	opCtx, cancel := withOpTimeout(ctx)
+	defer cancel()
 	pattern := prefix + "*"
 	var cursor uint64
 	total := 0
 	for {
-		entry, err := c.raw.Do(ctx, c.raw.B().Scan().Cursor(cursor).Match(pattern).Count(200).Build()).AsScanEntry()
+		entry, err := c.raw.Do(opCtx, c.raw.B().Scan().Cursor(cursor).Match(pattern).Count(200).Build()).AsScanEntry()
 		if err != nil {
 			return total, err
 		}
@@ -278,5 +316,7 @@ func (c *Client) TTLSeconds(ctx context.Context, key string) (int64, error) {
 	if c == nil || c.raw == nil {
 		return -2, nil
 	}
-	return c.raw.Do(ctx, c.raw.B().Ttl().Key(key).Build()).AsInt64()
+	opCtx, cancel := withOpTimeout(ctx)
+	defer cancel()
+	return c.raw.Do(opCtx, c.raw.B().Ttl().Key(key).Build()).AsInt64()
 }

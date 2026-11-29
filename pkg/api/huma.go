@@ -2,24 +2,56 @@ package api
 
 import (
 	"fmt"
+	"log/slog"
 	"net"
+	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
 )
 
+var installErrorScrubberOnce sync.Once
+
+func installHuma500Scrubber() {
+	installErrorScrubberOnce.Do(func() {
+		orig := huma.NewError
+		huma.NewError = func(status int, msg string, errs ...error) huma.StatusError {
+			if status >= http.StatusInternalServerError {
+				if len(errs) > 0 {
+					slog.Error("http_internal_error", "status", status, "detail", msg, "errors", errs)
+				}
+				detail := msg
+				if detail == "" {
+					detail = http.StatusText(status)
+				}
+				return &huma.ErrorModel{
+					Status: status,
+					Title:  http.StatusText(status),
+					Detail: detail,
+				}
+			}
+			return orig(status, msg, errs...)
+		}
+	})
+}
+
 // NewHumaAPI creates a Huma v2 API backed by chi with strict JSON Schema validation,
 // OpenAPI 3.1 metadata, BearerAuth security scheme, and optional Swagger/Scalar UI.
 func NewHumaAPI(r chi.Router, title, version, basePath string, enableDocs bool) huma.API {
+	installHuma500Scrubber()
+
 	cfg := huma.DefaultConfig(title, version)
-	cfg.OpenAPIPath = strings.TrimRight(basePath, "/") + "/openapi"
-	cfg.SchemasPath = strings.TrimRight(basePath, "/") + "/schemas"
 	if enableDocs {
+		cfg.OpenAPIPath = strings.TrimRight(basePath, "/") + "/openapi"
+		cfg.SchemasPath = strings.TrimRight(basePath, "/") + "/schemas"
 		cfg.DocsPath = strings.TrimRight(basePath, "/") + "/docs"
 	} else {
+		cfg.OpenAPIPath = ""
+		cfg.SchemasPath = ""
 		cfg.DocsPath = ""
 	}
 	cfg.Components.SecuritySchemes = map[string]*huma.SecurityScheme{

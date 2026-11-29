@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -1542,7 +1543,10 @@ func mapError(err error) error {
 		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, service.ErrTooManyRequests):
 		return huma.Error429TooManyRequests(err.Error())
-	default:
+	case api.IsValidationError(err):
 		return huma.Error422UnprocessableEntity(err.Error())
+	default:
+		slog.Error("core_iam_unclassified_error", "error", err)
+		return huma.Error500InternalServerError("internal server error")
 	}
 }

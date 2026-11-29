@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
+	"wiredeck/pkg/api"
 	"wiredeck/pkg/auth"
 	wcrypto "wiredeck/pkg/crypto"
 	"wiredeck/pkg/internalclient"
@@ -599,7 +600,7 @@ func (s *IAMService) AcceptInvite(ctx context.Context, rawToken, newPassword str
 		return ErrLegalAcceptanceRequired
 	}
 	if len(newPassword) < 8 {
-		return errors.New("password must be at least 8 characters")
+		return api.NewValidationError("password must be at least 8 characters")
 	}
 	ut := new(models.UserToken)
 	err := s.db.NewSelect().Model(ut).
@@ -711,7 +712,7 @@ func (s *IAMService) RequestPasswordReset(ctx context.Context, email string) {
 
 func (s *IAMService) ResetPassword(ctx context.Context, rawToken, newPassword string) error {
 	if len(newPassword) < 8 {
-		return errors.New("password must be at least 8 characters")
+		return api.NewValidationError("password must be at least 8 characters")
 	}
 	ut := new(models.UserToken)
 	err := s.db.NewSelect().Model(ut).
@@ -1149,7 +1150,7 @@ func (s *IAMService) CreateSite(ctx context.Context, in CreateSiteInput) (*model
 		SkipDNSCheck:       s.cfg.SkipDNSCheck,
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, api.WrapValidationError(err)
 	}
 	enc, err := s.wgCipher.Encrypt([]byte(parsed.NormalizedConf))
 	if err != nil {
@@ -1250,7 +1251,7 @@ func (s *IAMService) UpdateSiteConf(ctx context.Context, siteID uuid.UUID, rawCo
 		return nil, nil, err
 	}
 	if site.VPNMode == models.VPNModeManaged {
-		return nil, nil, errors.New("managed VPN sites auto-generate their WireRelay config; use peer key rotation instead")
+		return nil, nil, api.NewValidationError("managed VPN sites auto-generate their WireRelay config; use peer key rotation instead")
 	}
 	parsed, err := wireguard.ParseAndNormalize(ctx, rawConf, wireguard.Options{
 		ReservedCIDRs:      s.cfg.ReservedCIDRs,
@@ -1258,7 +1259,7 @@ func (s *IAMService) UpdateSiteConf(ctx context.Context, siteID uuid.UUID, rawCo
 		SkipDNSCheck:       s.cfg.SkipDNSCheck,
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, api.WrapValidationError(err)
 	}
 	enc, err := s.wgCipher.Encrypt([]byte(parsed.NormalizedConf))
 	if err != nil {

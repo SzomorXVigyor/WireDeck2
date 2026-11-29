@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
+	"wiredeck/pkg/api"
 	"wiredeck/pkg/internalclient"
 	"wiredeck/pkg/valkey"
 	"wiredeck/pkg/wireguard"
@@ -44,8 +45,9 @@ var (
 	ErrReadOnlyMapping  = errors.New("register mapping is read-only")
 	ErrWriteForbidden   = errors.New("user does not have write permission on this site")
 	ErrInvalidTicket    = errors.New("invalid or expired WebSocket ticket")
-	ErrForbidden        = errors.New("site WebView access denied")
-	ErrQuotaExceeded    = errors.New("site quota exceeded")
+	ErrForbidden           = errors.New("site WebView access denied")
+	ErrQuotaExceeded       = errors.New("site quota exceeded")
+	ErrDeviceCommunication = errors.New("failed to communicate with device")
 )
 
 type Service struct {
@@ -124,10 +126,10 @@ func validateJSONSize(v any, field string, maxBytes int) error {
 	}
 	b, err := json.Marshal(v)
 	if err != nil {
-		return fmt.Errorf("invalid %s JSON payload", field)
+		return api.ValidationErrorf("invalid %s JSON payload", field)
 	}
 	if len(b) > maxBytes {
-		return fmt.Errorf("%s exceeds maximum allowed size (%d bytes)", field, maxBytes)
+		return api.ValidationErrorf("%s exceeds maximum allowed size (%d bytes)", field, maxBytes)
 	}
 	return nil
 }
@@ -329,11 +331,11 @@ type CreateDeviceInput struct {
 func (s *Service) CreateDevice(ctx context.Context, in CreateDeviceInput) (*models.Device, error) {
 	name := strings.TrimSpace(in.Name)
 	if name == "" || len(name) > 100 {
-		return nil, errors.New("device name must be between 1 and 100 characters")
+		return nil, api.NewValidationError("device name must be between 1 and 100 characters")
 	}
 	host := strings.TrimSpace(in.Host)
 	if _, err := netip.ParseAddr(host); err != nil {
-		return nil, errors.New("host must be a valid IPv4 or IPv6 address")
+		return nil, api.NewValidationError("host must be a valid IPv4 or IPv6 address")
 	}
 	if !s.devDirectDial && len(in.LanSubnets) > 0 && !wireguard.ContainsHost(host, in.LanSubnets) {
 		return nil, ErrHostOutOfSubnets
@@ -343,14 +345,14 @@ func (s *Service) CreateDevice(ctx context.Context, in CreateDeviceInput) (*mode
 		proto = provider.ProtocolModbusTCP
 	}
 	if _, err := s.providers.Get(proto); err != nil {
-		return nil, err
+		return nil, api.WrapValidationError(err)
 	}
 	port := in.Port
 	if port == 0 {
 		port = 502
 	}
 	if port < 1 || port > 65535 {
-		return nil, errors.New("port must be between 1 and 65535")
+		return nil, api.NewValidationError("port must be between 1 and 65535")
 	}
 	devCount, err := s.db.NewSelect().Model((*models.Device)(nil)).Where("site_id = ?", in.SiteID).Count(ctx)
 	if err != nil {
@@ -401,14 +403,14 @@ func (s *Service) UpdateDevice(ctx context.Context, siteID, deviceID uuid.UUID, 
 	if in.Name != nil {
 		name := strings.TrimSpace(*in.Name)
 		if name == "" || len(name) > 100 {
-			return nil, errors.New("device name must be between 1 and 100 characters")
+			return nil, api.NewValidationError("device name must be between 1 and 100 characters")
 		}
 		dev.Name = name
 	}
 	if in.Host != nil {
 		h := strings.TrimSpace(*in.Host)
 		if _, err := netip.ParseAddr(h); err != nil {
-			return nil, errors.New("host must be a valid IPv4 or IPv6 address")
+			return nil, api.NewValidationError("host must be a valid IPv4 or IPv6 address")
 		}
 		if !s.devDirectDial && len(in.LanSubnets) > 0 && !wireguard.ContainsHost(h, in.LanSubnets) {
 			return nil, ErrHostOutOfSubnets
@@ -417,13 +419,13 @@ func (s *Service) UpdateDevice(ctx context.Context, siteID, deviceID uuid.UUID, 
 	}
 	if in.Port != nil {
 		if *in.Port < 1 || *in.Port > 65535 {
-			return nil, errors.New("port must be between 1 and 65535")
+			return nil, api.NewValidationError("port must be between 1 and 65535")
 		}
 		dev.Port = *in.Port
 	}
 	if in.Protocol != nil {
 		if _, err := s.providers.Get(*in.Protocol); err != nil {
-			return nil, err
+			return nil, api.WrapValidationError(err)
 		}
 		dev.Protocol = *in.Protocol
 	}
@@ -471,7 +473,7 @@ func (s *Service) ListMappings(ctx context.Context, siteID uuid.UUID) ([]models.
 func (s *Service) CreateMapping(ctx context.Context, siteID, deviceID uuid.UUID, name string, rawAttrs map[string]any) (*models.RegisterMapping, error) {
 	trimmedName := strings.TrimSpace(name)
 	if trimmedName == "" || len(trimmedName) > 100 {
-		return nil, errors.New("register name must be between 1 and 100 characters")
+		return nil, api.NewValidationError("register name must be between 1 and 100 characters")
 	}
 	dev := new(models.Device)
 	if err := s.db.NewSelect().Model(dev).Where("id = ? AND site_id = ?", deviceID, siteID).Scan(ctx); err != nil {
@@ -482,11 +484,11 @@ func (s *Service) CreateMapping(ctx context.Context, siteID, deviceID uuid.UUID,
 	}
 	prov, err := s.providers.Get(dev.Protocol)
 	if err != nil {
-		return nil, err
+		return nil, api.WrapValidationError(err)
 	}
 	normAttrs, sum, err := prov.ValidateAttributes(rawAttrs)
 	if err != nil {
-		return nil, err
+		return nil, api.WrapValidationError(err)
 	}
 	mapCount, err := s.db.NewSelect().Model((*models.RegisterMapping)(nil)).Where("site_id = ?", siteID).Count(ctx)
 	if err != nil {
@@ -548,18 +550,18 @@ func (s *Service) UpdateMapping(ctx context.Context, siteID, mappingID uuid.UUID
 	if in.Name != nil {
 		trimmedName := strings.TrimSpace(*in.Name)
 		if trimmedName == "" || len(trimmedName) > 100 {
-			return nil, errors.New("register name must be between 1 and 100 characters")
+			return nil, api.NewValidationError("register name must be between 1 and 100 characters")
 		}
 		m.Name = trimmedName
 	}
 	if in.ProtocolAttributes != nil {
 		prov, err := s.providers.Get(dev.Protocol)
 		if err != nil {
-			return nil, err
+			return nil, api.WrapValidationError(err)
 		}
 		normAttrs, sum, err := prov.ValidateAttributes(in.ProtocolAttributes)
 		if err != nil {
-			return nil, err
+			return nil, api.WrapValidationError(err)
 		}
 		m.ProtocolAttributes = normAttrs
 		m.FunctionCode = sum.FunctionCode
@@ -645,7 +647,7 @@ func (s *Service) ListDashboards(ctx context.Context, siteID uuid.UUID) ([]model
 func (s *Service) CreateDashboard(ctx context.Context, siteID uuid.UUID, name string, isDefault bool, pollIntervalMs int, layout map[string]any) (*models.Dashboard, error) {
 	trimmedName := strings.TrimSpace(name)
 	if trimmedName == "" || len(trimmedName) > 100 {
-		return nil, errors.New("dashboard name must be between 1 and 100 characters")
+		return nil, api.NewValidationError("dashboard name must be between 1 and 100 characters")
 	}
 	if pollIntervalMs < 1000 {
 		pollIntervalMs = 1000
@@ -709,7 +711,7 @@ func (s *Service) UpdateDashboard(ctx context.Context, siteID, dashboardID uuid.
 	if name != nil {
 		trimmedName := strings.TrimSpace(*name)
 		if trimmedName == "" || len(trimmedName) > 100 {
-			return nil, errors.New("dashboard name must be between 1 and 100 characters")
+			return nil, api.NewValidationError("dashboard name must be between 1 and 100 characters")
 		}
 		d.Name = trimmedName
 	}
@@ -789,7 +791,7 @@ func (s *Service) DeleteDashboard(ctx context.Context, siteID, dashboardID uuid.
 func validateWidgetConfig(w *models.Widget) error {
 	w.Name = strings.TrimSpace(w.Name)
 	if w.Name == "" || len(w.Name) > 100 {
-		return errors.New("tile title must be between 1 and 100 characters")
+		return api.NewValidationError("tile title must be between 1 and 100 characters")
 	}
 	if err := validateJSONSize(w.Style, "style", maxJSONFieldBytes); err != nil {
 		return err
@@ -803,35 +805,35 @@ func validateWidgetConfig(w *models.Widget) error {
 	if rawSeries, ok := w.Extra["series"]; ok && rawSeries != nil {
 		list, ok := rawSeries.([]any)
 		if !ok {
-			return errors.New("graph series must be a list of registers")
+			return api.NewValidationError("graph series must be a list of registers")
 		}
 		if len(list) == 0 || len(list) > 5 {
-			return errors.New("graph tile supports between 1 and 5 registers")
+			return api.NewValidationError("graph tile supports between 1 and 5 registers")
 		}
 		seen := make(map[string]struct{}, len(list))
 		for _, item := range list {
 			entry, ok := item.(map[string]any)
 			if !ok {
-				return errors.New("invalid graph series entry")
+				return api.NewValidationError("invalid graph series entry")
 			}
 			rawID, _ := entry["registerMappingId"].(string)
 			rawID = strings.TrimSpace(rawID)
 			if _, err := uuid.Parse(rawID); err != nil {
-				return errors.New("each graph series must reference a valid register")
+				return api.NewValidationError("each graph series must reference a valid register")
 			}
 			if _, dup := seen[rawID]; dup {
-				return errors.New("duplicate registers are not allowed in the same graph tile")
+				return api.NewValidationError("duplicate registers are not allowed in the same graph tile")
 			}
 			seen[rawID] = struct{}{}
 			if lbl, ok := entry["label"].(string); ok && len(strings.TrimSpace(lbl)) > 64 {
-				return errors.New("graph series label must be 64 characters or fewer")
+				return api.NewValidationError("graph series label must be 64 characters or fewer")
 			}
 			if u, ok := entry["unit"].(string); ok && len(strings.TrimSpace(u)) > 32 {
-				return errors.New("graph series unit must be 32 characters or fewer")
+				return api.NewValidationError("graph series unit must be 32 characters or fewer")
 			}
 			if rawPrec, ok := entry["precision"]; ok && rawPrec != nil {
 				if p, ok := rawPrec.(float64); !ok || math.Trunc(p) != p || p < -5 || p > 5 {
-					return errors.New("graph series precision must be an integer between -5 and 5")
+					return api.NewValidationError("graph series precision must be an integer between -5 and 5")
 				}
 			}
 		}
@@ -840,19 +842,19 @@ func validateWidgetConfig(w *models.Widget) error {
 		switch strings.TrimSpace(rawRange) {
 		case "5m", "15m", "1h", "6h", "24h", "7d":
 		default:
-			return errors.New("graph timeRange must be one of 5m, 15m, 1h, 6h, 24h, 7d")
+			return api.NewValidationError("graph timeRange must be one of 5m, 15m, 1h, 6h, 24h, 7d")
 		}
 	}
 	yMin, hasMin := w.Extra["yMin"].(float64)
 	yMax, hasMax := w.Extra["yMax"].(float64)
 	if hasMin && (math.IsNaN(yMin) || math.IsInf(yMin, 0)) {
-		return errors.New("graph Y-axis min must be a finite number")
+		return api.NewValidationError("graph Y-axis min must be a finite number")
 	}
 	if hasMax && (math.IsNaN(yMax) || math.IsInf(yMax, 0)) {
-		return errors.New("graph Y-axis max must be a finite number")
+		return api.NewValidationError("graph Y-axis max must be a finite number")
 	}
 	if hasMin && hasMax && yMin >= yMax {
-		return errors.New("graph Y-axis min must be less than max")
+		return api.NewValidationError("graph Y-axis min must be less than max")
 	}
 	return nil
 }
@@ -878,7 +880,7 @@ func collectWidgetMappingIDs(w *models.Widget) ([]uuid.UUID, error) {
 						if rawID, ok := entry["registerMappingId"].(string); ok && strings.TrimSpace(rawID) != "" {
 							parsed, err := uuid.Parse(strings.TrimSpace(rawID))
 							if err != nil {
-								return nil, errors.New("each graph series must reference a valid register")
+								return nil, api.NewValidationError("each graph series must reference a valid register")
 							}
 							add(parsed)
 						}
@@ -903,7 +905,7 @@ func (s *Service) validateWidgetMappingsBelongToSite(ctx context.Context, siteID
 		return err
 	}
 	if len(allowed) != len(ids) {
-		return errors.New("one or more referenced register mappings do not belong to this site")
+		return api.NewValidationError("one or more referenced register mappings do not belong to this site")
 	}
 	return nil
 }
@@ -1044,7 +1046,10 @@ func (s *Service) WriteRegister(ctx context.Context, siteID, userID uuid.UUID, a
 
 	if err := prov.WriteOne(ctx, *dev, *m, value); err != nil {
 		slog.Warn("register_write_audit", "user_id", userID, "site_id", siteID, "mapping_id", mappingID, "value", value, "result", "error", "error", err.Error())
-		return fmt.Errorf("write device failed: %w", err)
+		if api.IsValidationError(err) {
+			return err
+		}
+		return fmt.Errorf("%w: %v", ErrDeviceCommunication, err)
 	}
 
 	slog.Info("register_write_audit", "user_id", userID, "site_id", siteID, "mapping_id", mappingID, "value", value, "pulse_ms", pulseMs, "result", "ok")

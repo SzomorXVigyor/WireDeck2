@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
+	"wiredeck/pkg/api"
 	"wiredeck/pkg/internalclient"
 	"wiredeck/pkg/valkey"
 	"wiredeck/pkg/wireguard"
@@ -423,17 +424,17 @@ func (s *IAMService) resolveTunnelNodeAndPortTx(ctx context.Context, tx bun.Tx, 
 	if err := q.For("UPDATE").Scan(ctx); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			if requestedNodeID != nil && *requestedNodeID != uuid.Nil {
-				return nil, 0, errors.New("selected tunnel orchestrator not found")
+				return nil, 0, api.NewValidationError("selected tunnel orchestrator not found")
 			}
-			return nil, 0, errors.New("no active tunnel orchestrator is available (register or unfreeze an orchestrator with tunnels enabled)")
+			return nil, 0, api.NewValidationError("no active tunnel orchestrator is available (register or unfreeze an orchestrator with tunnels enabled)")
 		}
 		return nil, 0, err
 	}
 	if !node.IsActive {
-		return nil, 0, fmt.Errorf("selected tunnel orchestrator %q is frozen", node.Name)
+		return nil, 0, api.ValidationErrorf("selected tunnel orchestrator %q is frozen", node.Name)
 	}
 	if !node.EnableTunnels {
-		return nil, 0, fmt.Errorf("orchestrator %q does not have tunnel deployment enabled", node.Name)
+		return nil, 0, api.ValidationErrorf("orchestrator %q does not have tunnel deployment enabled", node.Name)
 	}
 	port, err := allocateTunnelPortTx(ctx, tx, node)
 	if err != nil {
@@ -468,7 +469,7 @@ func allocateTunnelPortTx(ctx context.Context, tx bun.Tx, node *models.VPNNode) 
 			return p, nil
 		}
 	}
-	return 0, fmt.Errorf("no free tunnel ports left on orchestrator %s (%d-%d)", node.Name, pMin, pMax)
+	return 0, api.ValidationErrorf("no free tunnel ports left on orchestrator %s (%d-%d)", node.Name, pMin, pMax)
 }
 
 // --- Managed Site Creation ---
@@ -480,14 +481,14 @@ func (s *IAMService) createManagedSite(ctx context.Context, in CreateSiteInput) 
 	}
 	subnet16, err := wireguard.ParseSubnet16(subnetStr, s.cfg.ReservedCIDRs)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, api.WrapValidationError(err)
 	}
 	mtu := in.VPNMTU
 	if mtu == 0 {
 		mtu = 1420
 	}
 	if mtu < 1280 || mtu > 1420 {
-		return nil, nil, fmt.Errorf("VPN MTU %d must be between 1280 and 1420", mtu)
+		return nil, nil, api.ValidationErrorf("VPN MTU %d must be between 1280 and 1420", mtu)
 	}
 
 	slug := sanitizeSlug(in.Slug)
@@ -564,36 +565,36 @@ func (s *IAMService) createManagedSite(ctx context.Context, in CreateSiteInput) 
 		}
 		if err := qVPN.For("UPDATE").Scan(ctx); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				return errors.New("no active orchestrator with VPN server deployment enabled")
+				return api.NewValidationError("no active orchestrator with VPN server deployment enabled")
 			}
 			return err
 		}
 		if !vpnNode.IsActive {
-			return fmt.Errorf("selected VPN orchestrator %q is frozen", vpnNode.Name)
+			return api.ValidationErrorf("selected VPN orchestrator %q is frozen", vpnNode.Name)
 		}
 		if !vpnNode.EnableVPNServers {
-			return fmt.Errorf("orchestrator %q does not have VPN server deployment enabled", vpnNode.Name)
+			return api.ValidationErrorf("orchestrator %q does not have VPN server deployment enabled", vpnNode.Name)
 		}
 
 		// 2. Resolve target Tunnel node (may be the same node or a separate orchestrator)
 		if in.TunnelNodeID != nil && *in.TunnelNodeID == vpnNode.ID {
 			if !vpnNode.EnableTunnels {
-				return fmt.Errorf("orchestrator %q does not have tunnel deployment enabled", vpnNode.Name)
+				return api.ValidationErrorf("orchestrator %q does not have tunnel deployment enabled", vpnNode.Name)
 			}
 			tunnelNode = vpnNode
 		} else if in.TunnelNodeID != nil && *in.TunnelNodeID != uuid.Nil {
 			tn := new(models.VPNNode)
 			if err := tx.NewSelect().Model(tn).Where("id = ?", *in.TunnelNodeID).For("UPDATE").Scan(ctx); err != nil {
 				if errors.Is(err, sql.ErrNoRows) {
-					return errors.New("selected tunnel orchestrator not found")
+					return api.NewValidationError("selected tunnel orchestrator not found")
 				}
 				return err
 			}
 			if !tn.IsActive {
-				return fmt.Errorf("selected tunnel orchestrator %q is frozen", tn.Name)
+				return api.ValidationErrorf("selected tunnel orchestrator %q is frozen", tn.Name)
 			}
 			if !tn.EnableTunnels {
-				return fmt.Errorf("orchestrator %q does not have tunnel deployment enabled", tn.Name)
+				return api.ValidationErrorf("orchestrator %q does not have tunnel deployment enabled", tn.Name)
 			}
 			tunnelNode = tn
 		} else if vpnNode.EnableTunnels {
@@ -602,7 +603,7 @@ func (s *IAMService) createManagedSite(ctx context.Context, in CreateSiteInput) 
 			tn := new(models.VPNNode)
 			if err := tx.NewSelect().Model(tn).Where("is_active = TRUE AND enable_tunnels = TRUE").Order("created_at ASC").Limit(1).For("UPDATE").Scan(ctx); err != nil {
 				if errors.Is(err, sql.ErrNoRows) {
-					return errors.New("no active orchestrator with tunnel deployment enabled")
+					return api.NewValidationError("no active orchestrator with tunnel deployment enabled")
 				}
 				return err
 			}
@@ -626,7 +627,7 @@ func (s *IAMService) createManagedSite(ctx context.Context, in CreateSiteInput) 
 		listenPort := in.VPNListenPort
 		if listenPort > 0 {
 			if listenPort < vpnNode.PortMin || listenPort > vpnNode.PortMax {
-				return fmt.Errorf("listenPort %d is outside orchestrator %s pool (%d-%d)", listenPort, vpnNode.Name, vpnNode.PortMin, vpnNode.PortMax)
+				return api.ValidationErrorf("listenPort %d is outside orchestrator %s pool (%d-%d)", listenPort, vpnNode.Name, vpnNode.PortMin, vpnNode.PortMax)
 			}
 			if _, taken := usedSet[listenPort]; taken {
 				return fmt.Errorf("%w: port %d is already in use on orchestrator %s", ErrConflict, listenPort, vpnNode.Name)
@@ -639,7 +640,7 @@ func (s *IAMService) createManagedSite(ctx context.Context, in CreateSiteInput) 
 				}
 			}
 			if listenPort == 0 {
-				return fmt.Errorf("no free UDP ports left on orchestrator %s (%d-%d)", vpnNode.Name, vpnNode.PortMin, vpnNode.PortMax)
+				return api.ValidationErrorf("no free UDP ports left on orchestrator %s (%d-%d)", vpnNode.Name, vpnNode.PortMin, vpnNode.PortMax)
 			}
 		}
 
@@ -1048,11 +1049,11 @@ type CreateVPNPeerInput struct {
 func (s *IAMService) CreateVPNPeer(ctx context.Context, siteID uuid.UUID, in CreateVPNPeerInput) (*VPNPeerView, *VPNPeerConfigDownload, []string, error) {
 	name := strings.TrimSpace(in.Name)
 	if len(name) < 2 || len(name) > 100 {
-		return nil, nil, nil, errors.New("endpoint name must be 2 to 100 characters")
+		return nil, nil, nil, api.NewValidationError("endpoint name must be 2 to 100 characters")
 	}
 	peerType := wireguard.NormalizePeerType(in.PeerType)
 	if peerType != wireguard.PeerTypeUser && peerType != wireguard.PeerTypeManagement && peerType != wireguard.PeerTypeSite {
-		return nil, nil, nil, fmt.Errorf("invalid peerType %q (allowed: USER, MANAGEMENT, SITE)", in.PeerType)
+		return nil, nil, nil, api.ValidationErrorf("invalid peerType %q (allowed: USER, MANAGEMENT, SITE)", in.PeerType)
 	}
 
 	var mkModePtr, mkTplPtr *string
@@ -1063,7 +1064,7 @@ func (s *IAMService) CreateVPNPeer(ctx context.Context, siteID uuid.UUID, in Cre
 			mode = wireguard.MikrotikModeFull
 		}
 		if mode != wireguard.MikrotikModeFull && mode != wireguard.MikrotikModeWireguardOnly {
-			return nil, nil, nil, fmt.Errorf("invalid mikrotikConfigMode %q (allowed: FULL, WIREGUARD_ONLY)", mode)
+			return nil, nil, nil, api.ValidationErrorf("invalid mikrotikConfigMode %q (allowed: FULL, WIREGUARD_ONLY)", mode)
 		}
 		mkModePtr = &mode
 		if mode == wireguard.MikrotikModeFull {
@@ -1072,12 +1073,12 @@ func (s *IAMService) CreateVPNPeer(ctx context.Context, siteID uuid.UUID, in Cre
 				tplKey = wireguard.DefaultMikrotikTemplateKey()
 			}
 			if _, ok := wireguard.GetMikrotikTemplate(tplKey); !ok {
-				return nil, nil, nil, fmt.Errorf("unknown MikroTik template %q", tplKey)
+				return nil, nil, nil, api.ValidationErrorf("unknown MikroTik template %q", tplKey)
 			}
 			mkTplPtr = &tplKey
 			if in.AdminPassword != "" {
 				if _, err := wireguard.EscapeRouterOSString(in.AdminPassword); err != nil {
-					return nil, nil, nil, fmt.Errorf("invalid MikroTik admin password: %w", err)
+					return nil, nil, nil, api.ValidationErrorf("invalid MikroTik admin password: %v", err)
 				}
 				adminPass = in.AdminPassword
 			}
@@ -1137,7 +1138,7 @@ func (s *IAMService) CreateVPNPeer(ctx context.Context, siteID uuid.UUID, in Cre
 		if strings.TrimSpace(in.AssignedIP) != "" {
 			assignedAddr, err = wireguard.ValidatePeerIP(subnet16, peerType, in.AssignedIP)
 			if err != nil {
-				return err
+				return api.WrapValidationError(err)
 			}
 			if _, taken := used[assignedAddr.String()]; taken {
 				return fmt.Errorf("%w: IP %s is already assigned", ErrConflict, assignedAddr.String())
@@ -1145,7 +1146,7 @@ func (s *IAMService) CreateVPNPeer(ctx context.Context, siteID uuid.UUID, in Cre
 		} else {
 			assignedAddr, err = wireguard.AllocateNextPeerIP(subnet16, peerType, used)
 			if err != nil {
-				return err
+				return api.WrapValidationError(err)
 			}
 		}
 
@@ -1236,7 +1237,7 @@ func (s *IAMService) UpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID
 		return nil, nil, err
 	}
 	if peer.IsSystem && in.IsEnabled != nil && !*in.IsEnabled {
-		return nil, nil, errors.New("system VPN peers cannot be disabled")
+		return nil, nil, api.NewValidationError("system VPN peers cannot be disabled")
 	}
 
 	prevEnabled := peer.IsEnabled
@@ -1249,7 +1250,7 @@ func (s *IAMService) UpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID
 	if in.Name != nil {
 		n := strings.TrimSpace(*in.Name)
 		if len(n) < 2 || len(n) > 100 {
-			return nil, nil, errors.New("endpoint name must be 2 to 100 characters")
+			return nil, nil, api.NewValidationError("endpoint name must be 2 to 100 characters")
 		}
 		peer.Name = n
 	}
@@ -1264,7 +1265,7 @@ func (s *IAMService) UpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID
 		if in.MikrotikConfigMode != nil {
 			mode := strings.ToUpper(strings.TrimSpace(*in.MikrotikConfigMode))
 			if mode != wireguard.MikrotikModeFull && mode != wireguard.MikrotikModeWireguardOnly {
-				return nil, nil, fmt.Errorf("invalid mikrotikConfigMode %q", mode)
+				return nil, nil, api.ValidationErrorf("invalid mikrotikConfigMode %q", mode)
 			}
 			peer.MikrotikConfigMode = &mode
 			if mode == wireguard.MikrotikModeWireguardOnly {
@@ -1286,14 +1287,14 @@ func (s *IAMService) UpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID
 			if in.MikrotikTemplateKey != nil {
 				tplKey := strings.TrimSpace(*in.MikrotikTemplateKey)
 				if _, ok := wireguard.GetMikrotikTemplate(tplKey); !ok {
-					return nil, nil, fmt.Errorf("unknown MikroTik template %q", tplKey)
+					return nil, nil, api.ValidationErrorf("unknown MikroTik template %q", tplKey)
 				}
 				peer.MikrotikTemplateKey = &tplKey
 			}
 			if in.AdminPassword != nil {
 				if *in.AdminPassword != "" {
 					if _, err := wireguard.EscapeRouterOSString(*in.AdminPassword); err != nil {
-						return nil, nil, fmt.Errorf("invalid MikroTik admin password: %w", err)
+						return nil, nil, api.ValidationErrorf("invalid MikroTik admin password: %v", err)
 					}
 				}
 				secrets.AdminPassword = *in.AdminPassword

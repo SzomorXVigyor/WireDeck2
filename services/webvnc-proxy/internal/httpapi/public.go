@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -390,9 +391,10 @@ func mapError(err error) error {
 		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, proxy.ErrSessionLimitExceeded):
 		return huma.Error429TooManyRequests(err.Error())
-	case errors.Is(err, proxy.ErrHostOutOfSubnets):
+	case errors.Is(err, proxy.ErrHostOutOfSubnets), api.IsValidationError(err):
 		return huma.Error422UnprocessableEntity(err.Error())
 	default:
-		return huma.Error422UnprocessableEntity(err.Error())
+		slog.Error("webvnc_unclassified_error", "error", err)
+		return huma.Error500InternalServerError("internal server error")
 	}
 }

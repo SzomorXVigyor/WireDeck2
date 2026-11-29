@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 
+	"wiredeck/pkg/api"
 	"wiredeck/pkg/wirerelay"
 	pb "wiredeck/pkg/wirerelay/v1"
 	"wiredeck/services/webview-engine/internal/models"
@@ -379,23 +380,23 @@ func (p *ModbusTCPProvider) ReadBatch(ctx context.Context, dev models.Device, ma
 func (p *ModbusTCPProvider) WriteOne(ctx context.Context, dev models.Device, mapping models.RegisterMapping, value float64) error {
 	attrs, err := ParseModbusTCPAttributes(mapping.ProtocolAttributes)
 	if err != nil {
-		return err
+		return api.WrapValidationError(err)
 	}
 	if attrs.AccessMode != "READ_WRITE" {
-		return errors.New("register mapping is read-only")
+		return api.NewValidationError("register mapping is read-only")
 	}
 	if math.IsNaN(value) || math.IsInf(value, 0) {
-		return errors.New("write value must be a finite number")
+		return api.NewValidationError("write value must be a finite number")
 	}
 	if attrs.WriteMin != nil && value < *attrs.WriteMin {
-		return fmt.Errorf("value %g is below configured writeMin %g", value, *attrs.WriteMin)
+		return api.ValidationErrorf("value %g is below configured writeMin %g", value, *attrs.WriteMin)
 	}
 	if attrs.WriteMax != nil && value > *attrs.WriteMax {
-		return fmt.Errorf("value %g exceeds configured writeMax %g", value, *attrs.WriteMax)
+		return api.ValidationErrorf("value %g exceeds configured writeMax %g", value, *attrs.WriteMax)
 	}
 	fc, reqPDU, err := buildWritePDU(attrs, value)
 	if err != nil {
-		return err
+		return api.WrapValidationError(err)
 	}
 	respPDU, err := p.exchange(ctx, dev, byte(attrs.SlaveAddress), reqPDU)
 	if err != nil {
