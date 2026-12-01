@@ -38,6 +38,9 @@ var (
 	ErrForbidden               = errors.New("forbidden")
 	ErrUserDisabled            = errors.New("account is disabled or not activated")
 	ErrTooManyRequests         = errors.New("too many concurrent authentication requests, please retry")
+	// ErrRouterUnavailable: a site router could not be reached over the VPN (tunnel down, node
+	// unreachable, router not answering). Always wrapped with a message that is safe to show.
+	ErrRouterUnavailable = errors.New("router unavailable")
 )
 
 var slugRe = regexp.MustCompile(`[^a-z0-9]+`)

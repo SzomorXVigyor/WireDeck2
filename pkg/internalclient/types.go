@@ -134,6 +134,37 @@ type RunnerAuthResponse struct {
 	AuthToken string    `json:"authToken"`
 }
 
+// RouterRESTCall is one HTTP request sent to a router's REST API (RouterOS: /rest/...).
+type RouterRESTCall struct {
+	Method string          `json:"method"`
+	Path   string          `json:"path"`
+	Body   json.RawMessage `json:"body,omitempty"`
+}
+
+// RouterRESTRequest asks a tunnel node (POST /runners/{siteId}/routeros/rest) to send REST calls
+// with HTTP basic auth to a router behind the site's tunnel. Calls run in order and stop at the
+// first transport failure.
+type RouterRESTRequest struct {
+	Host           string           `json:"host"`
+	Port           int              `json:"port"`
+	Username       string           `json:"username"`
+	Password       string           `json:"password"`
+	Calls          []RouterRESTCall `json:"calls"`
+	TimeoutSeconds int              `json:"timeoutSeconds"`
+}
+
+// RouterRESTResult carries the router's own HTTP status and body for one call.
+// Error is set instead when the exchange itself failed (truncated or unparsable response).
+type RouterRESTResult struct {
+	Status int             `json:"status"`
+	Body   json.RawMessage `json:"body,omitempty"`
+	Error  string          `json:"error,omitempty"`
+}
+
+type RouterRESTResponse struct {
+	Results []RouterRESTResult `json:"results"`
+}
+
 // VPNNodeHeartbeatRequest is sent by every orchestrator agent to Main Server
 // POST /internal/nodes/heartbeat to self-register env-defined properties and report liveness.
 type VPNNodeHeartbeatRequest struct {

@@ -19,6 +19,7 @@ import (
 	"github.com/uptrace/bun"
 
 	"wiredeck/pkg/api"
+	wcrypto "wiredeck/pkg/crypto"
 	"wiredeck/pkg/internalclient"
 	"wiredeck/pkg/valkey"
 	"wiredeck/pkg/wireguard"
@@ -1620,8 +1621,9 @@ func (s *IAMService) UpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID
 				}
 				peer.DeviceTemplateKey = nil
 				peer.WgInterfaceIndex = nil
-				if secrets.AdminPassword != "" {
+				if secrets.AdminPassword != "" || secrets.ServicePassword != "" {
 					secrets.AdminPassword = ""
+					secrets.ServicePassword = ""
 					secretsChanged = true
 				}
 			} else {
@@ -1739,11 +1741,10 @@ func (s *IAMService) RotateVPNPeerKeys(ctx context.Context, siteID, peerID uuid.
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	newSecrets := models.VPNPeerSecrets{
-		PrivateKey:    newPriv,
-		PresharedKey:  newPSK,
-		AdminPassword: oldSecrets.AdminPassword,
-	}
+	// Copy so every non-key secret (admin and service passwords) survives the rotation.
+	newSecrets := oldSecrets
+	newSecrets.PrivateKey = newPriv
+	newSecrets.PresharedKey = newPSK
 	encSecrets, err := s.encryptPeerSecrets(newSecrets)
 	if err != nil {
 		return nil, nil, nil, err
@@ -1927,7 +1928,10 @@ func (s *IAMService) renderPeerConfigObject(ctx context.Context, srv *models.Sit
 			}, nil
 		}
 
-		// Full MikroTik RouterOS config: board + base + password + wg1 + all child wgN interfaces
+		// Full MikroTik RouterOS config: board + base + password + wg1 + all child wgN interfaces + service access
+		if err := s.ensureRouterServicePassword(ctx, peer, &secrets); err != nil {
+			return nil, fmt.Errorf("prepare router service account: %w", err)
+		}
 		tplKey := ""
 		if peer.DeviceTemplateKey != nil {
 			tplKey = *peer.DeviceTemplateKey
@@ -1978,9 +1982,11 @@ func (s *IAMService) renderPeerConfigObject(ctx context.Context, srv *models.Sit
 		}
 
 		rsc, err := wireguard.RenderMikrotikRouterConfig(wireguard.MikrotikRouterRenderParams{
-			TemplateKey:   tplKey,
-			AdminPassword: secrets.AdminPassword,
-			Interfaces:    ifaces,
+			TemplateKey:      tplKey,
+			AdminPassword:    secrets.AdminPassword,
+			Interfaces:       ifaces,
+			ServicePassword:  secrets.ServicePassword,
+			ServiceAllowedIP: wireguard.SystemRelayIP(subnet16).String(),
 		})
 		if err != nil {
 			return nil, err
@@ -2017,6 +2023,30 @@ func (s *IAMService) renderPeerConfigObject(ctx context.Context, srv *models.Sit
 		Format:      "wg_conf",
 		Content:     conf,
 	}, nil
+}
+
+// ensureRouterServicePassword creates the router's REST service-user password the first time a
+// primary MikroTik router config is rendered. Rendering is the single place every path goes
+// through (create, key rotation, download, routers created before this existed), so the
+// password in the script and the one used for REST calls can never differ.
+// ponytail: no row lock; two concurrent first renders can each generate a password and the
+// last write wins. Add SELECT ... FOR UPDATE if that ever matters (remedy today: re-download).
+func (s *IAMService) ensureRouterServicePassword(ctx context.Context, peer *models.SiteVPNPeer, sec *models.VPNPeerSecrets) error {
+	if sec.ServicePassword != "" {
+		return nil
+	}
+	raw, _, err := wcrypto.GenerateToken(32)
+	if err != nil {
+		return err
+	}
+	sec.ServicePassword = raw
+	enc, err := s.encryptPeerSecrets(*sec)
+	if err != nil {
+		return err
+	}
+	peer.SecretsEncrypted = enc
+	_, err = s.db.NewUpdate().Model(peer).Column("secrets_encrypted").WherePK().Exec(ctx)
+	return err
 }
 
 // refreshSystemRelayConf regenerates and syncs the site's WireRelay client config for a Managed site

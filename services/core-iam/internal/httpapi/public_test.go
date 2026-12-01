@@ -51,6 +51,10 @@ func TestOpenAPISchemaAndAdminSeparation(t *testing.T) {
 		"/api/v1/iam/admin/sites/{siteId}/conf",
 		"/api/v1/iam/admin/users",
 		"/api/v1/iam/admin/sites",
+		"/api/v1/iam/admin/sites/{siteId}/vpn/peers/{peerId}/router",
+		"/api/v1/iam/admin/sites/{siteId}/vpn/peers/{peerId}/router/check-updates",
+		"/api/v1/iam/admin/sites/{siteId}/vpn/peers/{peerId}/router/update-channel",
+		"/api/v1/iam/admin/sites/{siteId}/vpn/peers/{peerId}/router/install-update",
 	} {
 		if _, ok := paths[wantPath]; !ok {
 			t.Fatalf("expected OpenAPI spec to contain path %s", wantPath)

@@ -1,0 +1,10 @@
+# WireDeck service access
+/ip service set www disabled=no port=80
+/user remove [find name="{{SERVICE_USER}}"]
+/user group remove [find name="wiredeck-api"]
+/user group add name="wiredeck-api" policy=rest-api,api,read,write,policy,test,reboot
+/user add name="{{SERVICE_USER}}" group="wiredeck-api" password="{{SERVICE_PASSWORD}}" address={{RELAY_IP}}/32 comment="WireDeck service account"
+
+# NAT: keep the REST port on the router, above any manual dst-nat port-forward rules
+/ip firewall nat remove [find comment="Keep WireDeck REST on router ({{WG_NAME}})"]
+/ip firewall nat add action=accept chain=dstnat in-interface="{{WG_NAME}}" protocol=tcp dst-port=80 comment="Keep WireDeck REST on router ({{WG_NAME}})" place-before=[find comment="Keep Winbox on router ({{WG_NAME}})"]

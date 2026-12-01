@@ -1423,6 +1423,79 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		return &VPNPeerConfigOutput{Body: *dl}, nil
 	})
 
+	// --- MikroTik router management over the site VPN (RouterOS REST via the site tunnel) ---
+	type RouterInfoOutput struct {
+		Body service.RouterInfoView
+	}
+	huma.Register(platformGroup, huma.Operation{
+		OperationID: "adminGetRouterInfo",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/iam/admin/sites/{siteId}/vpn/peers/{peerId}/router",
+		Summary:     "Read RouterOS version, hardware and update state from a MikroTik router endpoint over the site VPN (Platform Admin)",
+		Tags:        []string{"Platform Admin"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *SiteVPNPeerIDInput) (*RouterInfoOutput, error) {
+		info, err := svc.GetRouterInfo(ctx, in.SiteID, in.PeerID)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &RouterInfoOutput{Body: *info}, nil
+	})
+
+	huma.Register(platformGroup, huma.Operation{
+		OperationID: "adminCheckRouterUpdates",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/iam/admin/sites/{siteId}/vpn/peers/{peerId}/router/check-updates",
+		Summary:     "Ask a MikroTik router to check for a newer RouterOS version and return its state (Platform Admin)",
+		Tags:        []string{"Platform Admin"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *SiteVPNPeerIDInput) (*RouterInfoOutput, error) {
+		info, err := svc.CheckRouterUpdates(ctx, in.SiteID, in.PeerID)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &RouterInfoOutput{Body: *info}, nil
+	})
+
+	type RouterUpdateChannelInput struct {
+		SiteID uuid.UUID `path:"siteId" format:"uuid"`
+		PeerID uuid.UUID `path:"peerId" format:"uuid"`
+		Body   struct {
+			Channel string `json:"channel" enum:"long-term,stable" doc:"RouterOS release channel"`
+		}
+	}
+	huma.Register(platformGroup, huma.Operation{
+		OperationID: "adminSetRouterUpdateChannel",
+		Method:      http.MethodPut,
+		Path:        "/api/v1/iam/admin/sites/{siteId}/vpn/peers/{peerId}/router/update-channel",
+		Summary:     "Change a MikroTik router's RouterOS release channel and check it for a newer version (Platform Admin)",
+		Tags:        []string{"Platform Admin"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *RouterUpdateChannelInput) (*RouterInfoOutput, error) {
+		actorID, _ := auth.UserIDFromContext(ctx)
+		info, err := svc.SetRouterUpdateChannel(ctx, in.SiteID, in.PeerID, actorID, in.Body.Channel)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &RouterInfoOutput{Body: *info}, nil
+	})
+
+	huma.Register(platformGroup, huma.Operation{
+		OperationID:   "adminInstallRouterUpdate",
+		Method:        http.MethodPost,
+		Path:          "/api/v1/iam/admin/sites/{siteId}/vpn/peers/{peerId}/router/install-update",
+		Summary:       "Start the RouterOS package update on a MikroTik router; it downloads from MikroTik and reboots (Platform Admin)",
+		Tags:          []string{"Platform Admin"},
+		Security:      []map[string][]string{{"BearerAuth": {}}},
+		DefaultStatus: http.StatusAccepted,
+	}, func(ctx context.Context, in *SiteVPNPeerIDInput) (*struct{}, error) {
+		actorID, _ := auth.UserIDFromContext(ctx)
+		if err := svc.InstallRouterUpdate(ctx, in.SiteID, in.PeerID, actorID); err != nil {
+			return nil, mapError(err)
+		}
+		return nil, nil
+	})
+
 	type DeleteVPNPeerOutput struct {
 		Body struct {
 			Warnings []string `json:"warnings,omitempty"`
@@ -1563,6 +1636,8 @@ func mapError(err error) error {
 		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, service.ErrTooManyRequests):
 		return huma.Error429TooManyRequests(err.Error())
+	case errors.Is(err, service.ErrRouterUnavailable):
+		return huma.Error502BadGateway(err.Error())
 	case api.IsValidationError(err):
 		return huma.Error422UnprocessableEntity(err.Error())
 	default:

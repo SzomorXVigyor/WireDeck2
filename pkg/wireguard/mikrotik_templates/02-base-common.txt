@@ -10,6 +10,14 @@ set allowed-interface-list=LAN
 /tool mac-server
 set allowed-interface-list=LAN
 
+# Neighbor discovery (Winbox Neighbors list, MNDP/CDP/LLDP) only on LAN, never announced on WAN
+/ip neighbor discovery-settings
+set discover-interface-list=LAN
+
+# RouterOS update channel: long-term by default (changeable per router from the WireDeck router dialog)
+/system package update
+set channel=long-term
+
 /ip dhcp-server config
 set accounting=yes interim-update=0s radius-password=empty store-leases-disk=1m
 

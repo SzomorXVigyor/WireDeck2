@@ -3,6 +3,7 @@ package wireguard
 import (
 	"embed"
 	"fmt"
+	"net/netip"
 	"strings"
 )
 
@@ -15,12 +16,19 @@ const (
 	ConfigFormatMikrotik  = "MIKROTIK"  // MikroTik RouterOS .rsc
 
 	MikrotikBaseListenPort = 13231
+
+	// MikrotikServiceUser is the dedicated RouterOS user the platform logs in with (REST API)
+	// for version checks and updates. It is created by the 05-service-access script section.
+	MikrotikServiceUser = "wiredeck"
+	// MikrotikRESTPort is the router's www service port used for the REST API.
+	MikrotikRESTPort = 80
 )
 
 const (
 	mikrotikBaseCommonFile    = "mikrotik_templates/02-base-common.txt"
 	mikrotikAdminPasswordFile = "mikrotik_templates/03-admin-password.txt"
 	mikrotikWGPeerFile        = "mikrotik_templates/04-wg-peer-template.txt"
+	mikrotikServiceAccessFile = "mikrotik_templates/05-service-access.txt"
 )
 
 // MikrotikTemplate describes an embedded RouterOS board base configuration.
@@ -129,6 +137,10 @@ type MikrotikRouterRenderParams struct {
 	TemplateKey   string
 	AdminPassword string
 	Interfaces    []MikrotikWireguardInterface
+	// ServicePassword enables the trailing "service access" section (dedicated REST user).
+	// ServiceAllowedIP is the only source address that user may log in from (the site relay IP).
+	ServicePassword  string
+	ServiceAllowedIP string
 }
 
 // EscapeRouterOSString escapes characters with special meaning inside RouterOS double-quoted strings
@@ -284,5 +296,35 @@ func RenderMikrotikRouterConfig(p MikrotikRouterRenderParams) (string, error) {
 		}
 		parts = append(parts, block)
 	}
+
+	// Service access goes last so it can also be pasted on its own into an already-provisioned router.
+	if p.ServicePassword != "" {
+		section, err := renderMikrotikServiceAccess(p.ServicePassword, p.ServiceAllowedIP, p.Interfaces[0].Index)
+		if err != nil {
+			return "", err
+		}
+		parts = append(parts, section)
+	}
 	return strings.Join(parts, "\n\n") + "\n", nil
+}
+
+func renderMikrotikServiceAccess(password, allowedIP string, primaryIndex int) (string, error) {
+	escPass, err := EscapeRouterOSString(password)
+	if err != nil {
+		return "", fmt.Errorf("invalid service password: %w", err)
+	}
+	addr, err := netip.ParseAddr(strings.TrimSpace(allowedIP))
+	if err != nil || !addr.Is4() {
+		return "", fmt.Errorf("invalid service allowed IP %q", allowedIP)
+	}
+	tplText, err := readEmbeddedTemplate(mikrotikServiceAccessFile)
+	if err != nil {
+		return "", err
+	}
+	return strings.NewReplacer(
+		"{{SERVICE_USER}}", MikrotikServiceUser,
+		"{{SERVICE_PASSWORD}}", escPass,
+		"{{RELAY_IP}}", addr.String(),
+		"{{WG_NAME}}", MikrotikInterfaceName(primaryIndex),
+	).Replace(tplText), nil
 }

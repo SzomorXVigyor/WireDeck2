@@ -148,8 +148,10 @@ func TestRenderMikrotikRouterAndExtraInterfaces(t *testing.T) {
 
 	// 1. Full router config with hap-lite + escaped admin password + 2 WireGuard interfaces (wg1, wg2)
 	fullRSC, err := RenderMikrotikRouterConfig(MikrotikRouterRenderParams{
-		TemplateKey:   "hap-lite",
-		AdminPassword: `P@ss$w0rd\"?1`,
+		TemplateKey:      "hap-lite",
+		AdminPassword:    `P@ss$w0rd\"?1`,
+		ServicePassword:  "svc-Pass_123",
+		ServiceAllowedIP: "172.22.0.2",
 		Interfaces: []MikrotikWireguardInterface{
 			{
 				Index:           1,
@@ -180,6 +182,8 @@ func TestRenderMikrotikRouterAndExtraInterfaces(t *testing.T) {
 		`add type=interface-status interface=ether1 leds=led1`,
 		`add address=192.168.42.1/24 interface=bridge1 network=192.168.42.0`,
 		`connection-mark=no-mark hw-offload=yes`,
+		"/ip neighbor discovery-settings\nset discover-interface-list=LAN",
+		"/system package update\nset channel=long-term",
 		`/user set [find name="admin"] password="P@ss\$w0rd\\\"\?1"`,
 		`add name="wg1" listen-port=13231 mtu=1420 private-key="` + priv1 + `"`,
 		`add name="wg1peer" interface="wg1" public-key="` + srvPub + `" preshared-key="` + psk1 + `" endpoint-address="vpn1.wiredeck.remoteconnect.hu" endpoint-port=51820 allowed-address=0.0.0.0/0 persistent-keepalive=25s`,
@@ -195,6 +199,32 @@ func TestRenderMikrotikRouterAndExtraInterfaces(t *testing.T) {
 		if !strings.Contains(fullRSC, want) {
 			t.Fatalf("full router .rsc missing %q:\n%s", want, fullRSC)
 		}
+	}
+	// Service access section: dedicated REST user locked to the relay IP, rendered last so it can be pasted alone
+	for _, want := range []string{
+		`/ip service set www disabled=no port=80`,
+		`/user group add name="wiredeck-api" policy=rest-api,api,read,write,policy,test,reboot`,
+		`/user add name="wiredeck" group="wiredeck-api" password="svc-Pass_123" address=172.22.0.2/32 comment="WireDeck service account"`,
+		`/ip firewall nat add action=accept chain=dstnat in-interface="wg1" protocol=tcp dst-port=80 comment="Keep WireDeck REST on router (wg1)" place-before=[find comment="Keep Winbox on router (wg1)"]`,
+	} {
+		if !strings.Contains(fullRSC, want) {
+			t.Fatalf("full router .rsc missing service access line %q:\n%s", want, fullRSC)
+		}
+	}
+	svcIdx := strings.Index(fullRSC, "# WireDeck service access")
+	if svcIdx < 0 || svcIdx < strings.LastIndex(fullRSC, `add name="to-wg2" fib`) {
+		t.Fatalf("service access section must come after all WireGuard blocks:\n%s", fullRSC)
+	}
+	if strings.Contains(fullRSC, "{{") {
+		t.Fatalf("router .rsc still contains an unreplaced placeholder:\n%s", fullRSC)
+	}
+	if _, err := RenderMikrotikRouterConfig(MikrotikRouterRenderParams{
+		TemplateKey:      "hap-lite",
+		ServicePassword:  "x",
+		ServiceAllowedIP: "not-an-ip",
+		Interfaces:       []MikrotikWireguardInterface{{Index: 1, PrivateKey: priv1, ServerPublicKey: srvPub, EndpointHost: "h", EndpointPort: 1, PeerIP: "172.22.2.1"}},
+	}); err == nil {
+		t.Fatal("expected an error for an invalid service allowed IP")
 	}
 	if strings.Contains(fullRSC, "action=dst-nat") || strings.Contains(fullRSC, "TARGET_LAN_IP") {
 		t.Fatalf("router .rsc must not contain automatic dst-nat TARGET_LAN_IP rule:\n%s", fullRSC)
@@ -222,6 +252,9 @@ func TestRenderMikrotikRouterAndExtraInterfaces(t *testing.T) {
 	}
 	if !strings.Contains(wapRSC, `add address=172.22.1.1/32 interface="wg1"`) {
 		t.Fatalf("wap-r .rsc should strip mask and emit /32:\n%s", wapRSC)
+	}
+	if strings.Contains(wapRSC, "wiredeck-api") || strings.Contains(wapRSC, "WireDeck service access") {
+		t.Fatalf("wap-r .rsc must not contain the service access section when no service password is set:\n%s", wapRSC)
 	}
 	if strings.Contains(wapRSC, `preshared-key=""`) {
 		t.Fatalf("wap-r .rsc should omit preshared-key when empty:\n%s", wapRSC)

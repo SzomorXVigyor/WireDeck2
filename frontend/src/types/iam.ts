@@ -98,6 +98,24 @@ export interface VpnPeer {
   createdAt: string
 }
 
+// Mirror of core-iam service.RouterInfoView (MikroTik router state read over the site VPN).
+export interface RouterInfo {
+  identity: string
+  version: string
+  boardName: string
+  architecture: string
+  uptime: string
+  freeHddSpace: number
+  totalHddSpace: number
+  channel: string
+  installedVersion: string
+  latestVersion: string
+  updateStatus: string
+  updateAvailable: boolean
+  // The selected channel's latest version is older than the installed one: installing downgrades.
+  updateIsDowngrade: boolean
+}
+
 export interface SiteVpnServer {
   id: string
   siteId: string

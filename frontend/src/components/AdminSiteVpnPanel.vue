@@ -13,6 +13,7 @@ import {
   Power,
   RefreshCw,
   RotateCw,
+  Router,
   Search,
   ShieldCheck,
   Sparkles,
@@ -36,6 +37,7 @@ import CustomSelect, { type SelectOption } from './CustomSelect.vue'
 import ConfirmActionModal from './ConfirmActionModal.vue'
 import DeleteConfirmModal from './DeleteConfirmModal.vue'
 import VpnConfigModal from './VpnConfigModal.vue'
+import RouterInfoModal from './RouterInfoModal.vue'
 import TablePagination from './TablePagination.vue'
 import { usePagination } from '../composables/usePagination'
 
@@ -129,6 +131,7 @@ const templateOptions = computed<SelectOption[]>(() =>
 // Confirm modals
 const peerToDelete = ref<VpnPeer | null>(null)
 const peerToRotate = ref<VpnPeer | null>(null)
+const routerPeer = ref<VpnPeer | null>(null)
 const confirmToggleVpn = ref(false)
 const rotating = ref(false)
 
@@ -855,6 +858,16 @@ function peerTypeBadge(t: VpnPeerType) {
               </button>
               <div class="ml-auto flex items-center gap-1.5">
                 <button
+                  v-if="isMikrotikRouterRoot(p)"
+                  type="button"
+                  title="Router version and updates"
+                  aria-label="Router version and updates"
+                  class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-indigo-300"
+                  @click="routerPeer = p"
+                >
+                  <Router class="h-3.5 w-3.5" />
+                </button>
+                <button
                   v-if="!p.isSystem"
                   type="button"
                   title="Edit endpoint"
@@ -994,6 +1007,16 @@ function peerTypeBadge(t: VpnPeerType) {
                       @click="togglePeerEnabled(p)"
                     >
                       {{ p.isEnabled ? 'Disable' : 'Enable' }}
+                    </button>
+                    <button
+                      v-if="isMikrotikRouterRoot(p)"
+                      type="button"
+                      title="Router version and updates"
+                      aria-label="Router version and updates"
+                      class="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-indigo-300"
+                      @click="routerPeer = p"
+                    >
+                      <Router class="h-3 w-3" />
                     </button>
                     <button
                       v-if="!p.isSystem"
@@ -1330,6 +1353,9 @@ function peerTypeBadge(t: VpnPeerType) {
 
     <!-- Config Download / Copy Modal -->
     <VpnConfigModal :config="activeConfig" @close="activeConfig = null" />
+
+    <!-- MikroTik router version / update dialog -->
+    <RouterInfoModal :site-id="siteId" :peer="routerPeer" @close="routerPeer = null" />
 
     <!-- Confirm Start/Stop Managed VPN Server -->
     <ConfirmActionModal

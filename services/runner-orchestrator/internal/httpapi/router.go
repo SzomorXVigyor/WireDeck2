@@ -70,6 +70,33 @@ func validateVPNServerPayload(req *internalclient.VPNServerConfPayload) error {
 	return nil
 }
 
+func validateRouterRESTRequest(req *internalclient.RouterRESTRequest) error {
+	if addr, err := netip.ParseAddr(req.Host); err != nil || !addr.Is4() {
+		return fmt.Errorf("host must be an IPv4 address")
+	}
+	if req.Port < 1 || req.Port > 65535 {
+		return fmt.Errorf("port must be between 1 and 65535")
+	}
+	if strings.TrimSpace(req.Username) == "" {
+		return fmt.Errorf("username is required")
+	}
+	if len(req.Calls) < 1 || len(req.Calls) > 8 {
+		return fmt.Errorf("between 1 and 8 calls are required")
+	}
+	for _, c := range req.Calls {
+		if c.Method != http.MethodGet && c.Method != http.MethodPost {
+			return fmt.Errorf("call method must be GET or POST")
+		}
+		if !strings.HasPrefix(c.Path, "/rest/") || strings.ContainsAny(c.Path, " \t\r\n") || strings.Contains(c.Path, "..") {
+			return fmt.Errorf("call path must start with /rest/ and contain no whitespace or \"..\"")
+		}
+		if len(c.Body) > 0 && !json.Valid(c.Body) {
+			return fmt.Errorf("call body must be valid JSON")
+		}
+	}
+	return nil
+}
+
 func detachedOpContext(r *http.Request) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(r.Context()), dockerOpTimeout)
 }
@@ -131,6 +158,48 @@ func NewRouter(svc *orchestrator.Service, internalToken string, readyCheck func(
 					return
 				}
 				internalErr(w, "get_runner_auth", err)
+				return
+			}
+			writeJSON(w, http.StatusOK, res)
+		})
+
+		// Generic "send these REST calls to a router behind this site's tunnel" executor.
+		// The HTTP status of this route describes the transport only; the router's own status
+		// (including 401) is returned as data. The body carries credentials and is never logged.
+		ar.Post("/runners/{siteId}/routeros/rest", func(w http.ResponseWriter, r *http.Request) {
+			siteID, err := uuid.Parse(chi.URLParam(r, "siteId"))
+			if err != nil {
+				http.Error(w, "invalid siteId", http.StatusBadRequest)
+				return
+			}
+			var req internalclient.RouterRESTRequest
+			if err := decodeJSONBody(w, r, &req); err != nil {
+				http.Error(w, "invalid JSON payload", http.StatusBadRequest)
+				return
+			}
+			if err := validateRouterRESTRequest(&req); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			timeout := time.Duration(min(max(req.TimeoutSeconds, 1), 30)) * time.Second
+			opCtx, cancel := context.WithTimeout(r.Context(), timeout)
+			defer cancel()
+			res, err := svc.RouterREST(opCtx, siteID, req)
+			if err != nil {
+				switch {
+				case errors.Is(err, orchestrator.ErrNotFound):
+					http.Error(w, "runner not found", http.StatusNotFound)
+				case errors.Is(err, orchestrator.ErrTunnelsDisabled), errors.Is(err, orchestrator.ErrRunnerUnavailable):
+					slog.Warn("router_rest_runner_unavailable", "site_id", siteID, "error", err)
+					http.Error(w, "site runner is not available", http.StatusServiceUnavailable)
+				case errors.Is(err, orchestrator.ErrRouterUnreachable):
+					slog.Info("router_rest_target_unreachable", "site_id", siteID, "host", req.Host, "error", err)
+					http.Error(w, "router did not accept the connection", http.StatusBadGateway)
+				case errors.Is(err, context.DeadlineExceeded):
+					http.Error(w, "router did not answer in time", http.StatusGatewayTimeout)
+				default:
+					internalErr(w, "router_rest", err)
+				}
 				return
 			}
 			writeJSON(w, http.StatusOK, res)

@@ -121,11 +121,14 @@ type SiteVPNServer struct {
 }
 
 // VPNPeerSecrets is stored as a single AES-256-GCM encrypted JSON blob in site_vpn_peers.secrets_encrypted.
-// AdminPassword is only populated for primary MikroTik router peers.
+// AdminPassword and ServicePassword are only populated for primary MikroTik router peers.
+// ServicePassword belongs to the dedicated RouterOS user the platform uses for REST calls
+// (version check, update); it is generated on first config render and never shown in the UI.
 type VPNPeerSecrets struct {
-	PrivateKey    string `json:"privateKey"`
-	PresharedKey  string `json:"presharedKey,omitempty"`
-	AdminPassword string `json:"adminPassword,omitempty"`
+	PrivateKey      string `json:"privateKey"`
+	PresharedKey    string `json:"presharedKey,omitempty"`
+	AdminPassword   string `json:"adminPassword,omitempty"`
+	ServicePassword string `json:"servicePassword,omitempty"`
 }
 
 type SiteVPNPeer struct {
