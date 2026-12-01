@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Client dispatches plain-text emails through the internal MailGopher service.
+// Client dispatches emails through the internal MailGopher service.
 type Client struct {
 	baseURL    string
 	httpClient *http.Client
@@ -28,17 +28,20 @@ type sendPayload struct {
 	Destination []string `json:"destination"`
 	Subject     string   `json:"subject"`
 	Content     string   `json:"content"`
+	HTML        string   `json:"html,omitempty"`
 }
 
-// Send queues a plain-text email for one or more recipients.
-func (c *Client) Send(ctx context.Context, recipients []string, subject, content string) error {
+// Send queues an email for one or more recipients, as HTML with a plain-text
+// alternative.
+func (c *Client) Send(ctx context.Context, recipients []string, e Email) error {
 	if c.baseURL == "" {
 		return fmt.Errorf("mailgopher URL not configured")
 	}
 	body, err := json.Marshal(sendPayload{
 		Destination: recipients,
-		Subject:     subject,
-		Content:     content,
+		Subject:     e.Subject,
+		Content:     e.Text(),
+		HTML:        e.HTML(),
 	})
 	if err != nil {
 		return err

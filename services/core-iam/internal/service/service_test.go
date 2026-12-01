@@ -18,7 +18,7 @@ func TestInviteDefaultsAndEmailBody(t *testing.T) {
 		t.Fatalf("expected default InviteRetentionTTL 168h, got %v", svc.cfg.InviteRetentionTTL)
 	}
 
-	body := svc.BuildInviteEmailBody("tok1234567890")
+	body := svc.BuildInviteEmail("tok1234567890").Text()
 	if !strings.Contains(body, "https://wiredeck.example.com/accept-invite?token=tok1234567890") {
 		t.Fatalf("expected invite link in body, got:\n%s", body)
 	}

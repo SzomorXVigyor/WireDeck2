@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"wiredeck/pkg/mailgopher"
 	"wiredeck/services/webview-engine/internal/models"
 )
 
@@ -205,10 +206,10 @@ type fakeMailer struct {
 	sent []string
 }
 
-func (f *fakeMailer) Send(_ context.Context, _ []string, subject, _ string) error {
+func (f *fakeMailer) Send(_ context.Context, _ []string, e mailgopher.Email) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.sent = append(f.sent, subject)
+	f.sent = append(f.sent, e.Subject)
 	return nil
 }
 

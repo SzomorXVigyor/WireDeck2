@@ -702,8 +702,15 @@ func (s *IAMService) RequestPasswordReset(ctx context.Context, email string) {
 		return
 	}
 	link := fmt.Sprintf("%s/reset-password?token=%s", strings.TrimRight(s.cfg.PublicBaseURL, "/"), raw)
-	body := fmt.Sprintf("Hello,\n\nA password reset was requested for your WireDeck account.\nOpen the link below within 1 hour to set a new password:\n\n%s\n\nIf you did not request this, you can safely ignore this email.\n", link)
-	if err := s.mailer.Send(ctx, []string{u.Email}, "WireDeck - Password Reset", body); err != nil {
+	mail := mailgopher.Email{
+		Subject: "WireDeck - Password Reset",
+		Title:   "Reset your password",
+		Body:    "A password reset was requested for your WireDeck account. Open the link below within 1 hour to set a new password.",
+		Action:  "Reset password",
+		URL:     link,
+		Note:    "If you did not request this, you can safely ignore this email.",
+	}
+	if err := s.mailer.Send(ctx, []string{u.Email}, mail); err != nil {
 		slog.Warn("password_reset_email_failed", "email", u.Email, "error", err)
 	}
 }
@@ -857,8 +864,8 @@ func (s *IAMService) ResendInvite(ctx context.Context, userID uuid.UUID) (bool, 
 	return s.sendInviteEmail(ctx, u.Email, raw), nil
 }
 
-// BuildInviteEmailBody builds the invitation email body including link expiry and retention policy.
-func (s *IAMService) BuildInviteEmailBody(rawToken string) string {
+// BuildInviteEmail builds the invitation email including link expiry and retention policy.
+func (s *IAMService) BuildInviteEmail(rawToken string) mailgopher.Email {
 	link := fmt.Sprintf("%s/accept-invite?token=%s", strings.TrimRight(s.cfg.PublicBaseURL, "/"), rawToken)
 	inviteHours := int(s.cfg.InviteTTL / time.Hour)
 	if inviteHours <= 0 {
@@ -868,22 +875,18 @@ func (s *IAMService) BuildInviteEmailBody(rawToken string) string {
 	if retentionHours <= 0 {
 		retentionHours = 168
 	}
-	return fmt.Sprintf(
-		"Welcome to WireDeck!\n\n"+
-			"An administrator has created an account for you.\n"+
-			"Open the link below within %d hours to set your password and activate your account:\n\n"+
-			"%s\n\n"+
-			"Note: This activation link expires after %d hours. If registration is not completed or a new invitation link is not resent within %d hours, your email address and pending invitation will be automatically deleted from the system.\n",
-		inviteHours,
-		link,
-		inviteHours,
-		retentionHours,
-	)
+	return mailgopher.Email{
+		Subject: "You are invited to WireDeck",
+		Title:   "Welcome to WireDeck",
+		Body:    fmt.Sprintf("An administrator has created an account for you. Open the link below within %d hours to set your password and activate your account.", inviteHours),
+		Action:  "Activate account",
+		URL:     link,
+		Note:    fmt.Sprintf("This activation link expires after %d hours. If registration is not completed or a new invitation link is not resent within %d hours, your email address and pending invitation will be automatically deleted from the system.", inviteHours, retentionHours),
+	}
 }
 
 func (s *IAMService) sendInviteEmail(ctx context.Context, email, rawToken string) bool {
-	body := s.BuildInviteEmailBody(rawToken)
-	if err := s.mailer.Send(ctx, []string{email}, "You are invited to WireDeck", body); err != nil {
+	if err := s.mailer.Send(ctx, []string{email}, s.BuildInviteEmail(rawToken)); err != nil {
 		slog.Warn("invite_email_failed", "email", email, "error", err)
 		return false
 	}

@@ -15,13 +15,20 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
+	"wiredeck/pkg/mailgopher"
 	"wiredeck/pkg/valkey"
 	"wiredeck/services/webview-engine/internal/models"
 )
 
 // Mailer is satisfied by *mailgopher.Client.
 type Mailer interface {
-	Send(ctx context.Context, recipients []string, subject, content string) error
+	Send(ctx context.Context, recipients []string, e mailgopher.Email) error
+}
+
+// severityColors accents alarm emails; INFO keeps the default brand colour.
+var severityColors = map[string]string{
+	models.AlarmSeverityCritical: "#e11d48",
+	models.AlarmSeverityWarning:  "#d97706",
 }
 
 // Repository abstracts OLTP persistence for the Alarm Engine (enabling pure unit tests).
@@ -1062,39 +1069,29 @@ func (e *Engine) emailWorker() {
 			siteName = e.siteNameFn(job.siteID)
 		}
 
-		var subject, body string
+		tag, title, valueLabel, timeLabel, color := job.severity, "Alarm Triggered", "Triggered Value", "Triggered At (UTC)", severityColors[job.severity]
 		if job.isClear {
-			subject = fmt.Sprintf("[WireDeck][CLEARED] %s - %s", siteName, job.ruleName)
-			body = fmt.Sprintf(
-				"Alarm Cleared\n\nSite: %s\nRule: %s\nRegister: %s\nSeverity: %s\nCondition: %s %s\nRecovered Value: %s\nCleared At (UTC): %s\n",
-				siteName,
-				job.ruleName,
-				job.registerName,
-				job.severity,
-				ConditionSymbol(job.condition),
-				formatVal(job.threshold, job.unit),
-				formatVal(job.value, job.unit),
-				job.timestamp.UTC().Format(time.RFC3339),
-			)
-		} else {
-			subject = fmt.Sprintf("[WireDeck][%s] %s - %s", job.severity, siteName, job.ruleName)
-			body = fmt.Sprintf(
-				"Alarm Triggered\n\nSite: %s\nRule: %s\nRegister: %s\nSeverity: %s\nCondition: %s %s\nTriggered Value: %s\nTriggered At (UTC): %s\n",
-				siteName,
-				job.ruleName,
-				job.registerName,
-				job.severity,
-				ConditionSymbol(job.condition),
-				formatVal(job.threshold, job.unit),
-				formatVal(job.value, job.unit),
-				job.timestamp.UTC().Format(time.RFC3339),
-			)
+			tag, title, valueLabel, timeLabel, color = "CLEARED", "Alarm Cleared", "Recovered Value", "Cleared At (UTC)", "#059669"
+		}
+		mail := mailgopher.Email{
+			Subject: fmt.Sprintf("[WireDeck][%s] %s - %s", tag, siteName, job.ruleName),
+			Title:   title,
+			Color:   color,
+			Fields: [][2]string{
+				{"Site", siteName},
+				{"Rule", job.ruleName},
+				{"Register", job.registerName},
+				{"Severity", job.severity},
+				{"Condition", ConditionSymbol(job.condition) + " " + formatVal(job.threshold, job.unit)},
+				{valueLabel, formatVal(job.value, job.unit)},
+				{timeLabel, job.timestamp.UTC().Format(time.RFC3339)},
+			},
 		}
 
 		var err error
 		for attempt := 0; attempt <= len(backoffs); attempt++ {
 			sendCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			err = e.mailer.Send(sendCtx, job.recipients, subject, body)
+			err = e.mailer.Send(sendCtx, job.recipients, mail)
 			cancel()
 			if err == nil || attempt == len(backoffs) {
 				break
