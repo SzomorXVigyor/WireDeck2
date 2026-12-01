@@ -123,76 +123,145 @@ func TestAllocateAndValidatePeerIPs(t *testing.T) {
 	}
 }
 
-func TestRenderMikrotikFullAndWireguardOnly(t *testing.T) {
-	priv, srvPub, err := GenerateKeypair()
+func TestRenderMikrotikRouterAndExtraInterfaces(t *testing.T) {
+	priv1, _, err := GenerateKeypair()
 	if err != nil {
-		t.Fatalf("keygen: %v", err)
+		t.Fatalf("keygen 1: %v", err)
 	}
-	psk, _ := GeneratePresharedKey()
+	priv2, srvPub, err := GenerateKeypair()
+	if err != nil {
+		t.Fatalf("keygen 2: %v", err)
+	}
+	psk1, _ := GeneratePresharedKey()
+	psk2, _ := GeneratePresharedKey()
 
-	// 1. FULL mode with hap-lite + escaped admin password + WD-main / WD-main-peer
-	fullRSC, err := RenderMikrotikConfig(MikrotikRenderParams{
-		Mode:            MikrotikModeFull,
-		TemplateKey:     "hap-lite",
-		AdminPassword:   `P@ss$w0rd\"?1`,
-		PrivateKey:      priv,
-		PeerPublicKey:   srvPub,
-		ServerPublicKey: srvPub,
-		PresharedKey:    psk,
-		EndpointHost:    "vpn1.wiredeck.remoteconnect.hu",
-		EndpointPort:    51820,
-		PeerIP:          "172.22.2.1",
-		MTU:             1420,
-	})
-	if err != nil {
-		t.Fatalf("RenderMikrotikConfig FULL failed: %v", err)
+	// 0. All 3 board templates are listed and loadable
+	tpls := ListMikrotikTemplates()
+	if len(tpls) != 3 {
+		t.Fatalf("expected 3 board templates, got %d", len(tpls))
 	}
-	for _, want := range []string{
-		`add address=192.168.42.1/24 disabled=no interface=bridge1 network=192.168.42.0`,
-		`/user set [find name="admin"] password="P@ss\$w0rd\\\"\?1"`,
-		`add name="WD-main" private-key="` + priv + `" mtu=1420`,
-		`add name="WD-main-peer" interface="WD-main" public-key="` + srvPub + `" preshared-key="` + psk + `" endpoint-address="vpn1.wiredeck.remoteconnect.hu" endpoint-port=51820 allowed-address=0.0.0.0/0 persistent-keepalive=25`,
-		`/ip/address add address=172.22.2.1/16 interface="WD-main"`,
-		`add interface="WD-main" list=LAN`,
-		`place-before=4`,
-	} {
-		if !strings.Contains(fullRSC, want) {
-			t.Fatalf("FULL .rsc missing %q:\n%s", want, fullRSC)
+	for _, key := range []string{"hap-lite", "hap", "wap-r"} {
+		if _, ok := GetMikrotikTemplate(key); !ok {
+			t.Fatalf("expected template %q to exist", key)
 		}
 	}
 
-	// 2. WIREGUARD_ONLY mode: no base config, no admin password line, WDC-<hex> interface/peer names
-	wgOnlyRSC, err := RenderMikrotikConfig(MikrotikRenderParams{
-		Mode:            MikrotikModeWireguardOnly,
-		PrivateKey:      priv,
-		PeerPublicKey:   "TEST_PEER_PUBKEY_SEED",
+	// 1. Full router config with hap-lite + escaped admin password + 2 WireGuard interfaces (wg1, wg2)
+	fullRSC, err := RenderMikrotikRouterConfig(MikrotikRouterRenderParams{
+		TemplateKey:   "hap-lite",
+		AdminPassword: `P@ss$w0rd\"?1`,
+		Interfaces: []MikrotikWireguardInterface{
+			{
+				Index:           1,
+				PrivateKey:      priv1,
+				ServerPublicKey: srvPub,
+				PresharedKey:    psk1,
+				EndpointHost:    "vpn1.wiredeck.remoteconnect.hu",
+				EndpointPort:    51820,
+				PeerIP:          "172.22.2.1",
+				MTU:             1420,
+			},
+			{
+				Index:           2,
+				PrivateKey:      priv2,
+				ServerPublicKey: srvPub,
+				PresharedKey:    psk2,
+				EndpointHost:    "vpn1.wiredeck.remoteconnect.hu",
+				EndpointPort:    51820,
+				PeerIP:          "172.22.2.2",
+				MTU:             1420,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("RenderMikrotikRouterConfig failed: %v", err)
+	}
+	for _, want := range []string{
+		`add type=interface-status interface=ether1 leds=led1`,
+		`add address=192.168.42.1/24 interface=bridge1 network=192.168.42.0`,
+		`connection-mark=no-mark hw-offload=yes`,
+		`/user set [find name="admin"] password="P@ss\$w0rd\\\"\?1"`,
+		`add name="wg1" listen-port=13231 mtu=1420 private-key="` + priv1 + `"`,
+		`add name="wg1peer" interface="wg1" public-key="` + srvPub + `" preshared-key="` + psk1 + `" endpoint-address="vpn1.wiredeck.remoteconnect.hu" endpoint-port=51820 allowed-address=0.0.0.0/0 persistent-keepalive=25s`,
+		`add address=172.22.2.1/32 interface="wg1"`,
+		`add name="to-wg1" fib`,
+		`add action=accept chain=dstnat in-interface="wg1" protocol=tcp dst-port=8291`,
+		`add action=accept chain=dstnat in-interface="wg1" protocol=icmp`,
+		`add name="wg2" listen-port=13232 mtu=1420 private-key="` + priv2 + `"`,
+		`add name="wg2peer" interface="wg2" public-key="` + srvPub + `" preshared-key="` + psk2 + `"`,
+		`add address=172.22.2.2/32 interface="wg2"`,
+		`add name="to-wg2" fib`,
+	} {
+		if !strings.Contains(fullRSC, want) {
+			t.Fatalf("full router .rsc missing %q:\n%s", want, fullRSC)
+		}
+	}
+	if strings.Contains(fullRSC, "action=dst-nat") || strings.Contains(fullRSC, "TARGET_LAN_IP") {
+		t.Fatalf("router .rsc must not contain automatic dst-nat TARGET_LAN_IP rule:\n%s", fullRSC)
+	}
+
+	// 2. wAP R board template uses 192.168.43.0/24 and 4G PPP/LTE config
+	wapRSC, err := RenderMikrotikRouterConfig(MikrotikRouterRenderParams{
+		TemplateKey: "wap-r",
+		Interfaces: []MikrotikWireguardInterface{
+			{
+				Index:           1,
+				PrivateKey:      priv1,
+				ServerPublicKey: srvPub,
+				EndpointHost:    "vpn1.wiredeck.remoteconnect.hu",
+				EndpointPort:    51820,
+				PeerIP:          "172.22.1.1/16",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("RenderMikrotikRouterConfig wap-r failed: %v", err)
+	}
+	if !strings.Contains(wapRSC, `add address=192.168.43.1/24 interface=bridge1 network=192.168.43.0`) {
+		t.Fatalf("wap-r .rsc missing 192.168.43.1/24:\n%s", wapRSC)
+	}
+	if !strings.Contains(wapRSC, `add address=172.22.1.1/32 interface="wg1"`) {
+		t.Fatalf("wap-r .rsc should strip mask and emit /32:\n%s", wapRSC)
+	}
+	if strings.Contains(wapRSC, `preshared-key=""`) {
+		t.Fatalf("wap-r .rsc should omit preshared-key when empty:\n%s", wapRSC)
+	}
+
+	// 3. Standalone extra interface snippet (wg3): no board/base/password
+	extraRSC, err := RenderMikrotikWireguardInterface(MikrotikWireguardInterface{
+		Index:           3,
+		PrivateKey:      priv2,
 		ServerPublicKey: srvPub,
-		PresharedKey:    psk,
+		PresharedKey:    psk2,
 		EndpointHost:    "vpn1.wiredeck.remoteconnect.hu",
 		EndpointPort:    51820,
-		PeerIP:          "172.22.2.2",
+		PeerIP:          "172.22.2.3",
 		MTU:             1420,
 	})
 	if err != nil {
-		t.Fatalf("RenderMikrotikConfig WIREGUARD_ONLY failed: %v", err)
+		t.Fatalf("RenderMikrotikWireguardInterface failed: %v", err)
 	}
-	if strings.Contains(wgOnlyRSC, "bridge1") || strings.Contains(wgOnlyRSC, "/user set") {
-		t.Fatalf("WIREGUARD_ONLY should not include base config or password:\n%s", wgOnlyRSC)
+	if strings.Contains(extraRSC, "/interface bridge") || strings.Contains(extraRSC, "/user set") {
+		t.Fatalf("extra WG snippet should not include board/base/password:\n%s", extraRSC)
 	}
-	if !strings.Contains(wgOnlyRSC, `add name="WDC-`) || !strings.Contains(wgOnlyRSC, `-peer"`) || !strings.Contains(wgOnlyRSC, `/ip/address add address=172.22.2.2/16 interface="WDC-`) {
-		t.Fatalf("WIREGUARD_ONLY missing expected WDC-<hex> interface/peer names:\n%s", wgOnlyRSC)
+	if !strings.Contains(extraRSC, `add name="wg3" listen-port=13233`) || !strings.Contains(extraRSC, `add address=172.22.2.3/32 interface="wg3"`) {
+		t.Fatalf("extra WG snippet missing expected wg3 config:\n%s", extraRSC)
 	}
 
-	// 3. Reject newline injection in password
-	if _, err := RenderMikrotikConfig(MikrotikRenderParams{
-		Mode:            MikrotikModeFull,
-		TemplateKey:     "hap-lite",
-		AdminPassword:   "good\n/system reset-configuration",
-		PrivateKey:      priv,
-		ServerPublicKey: srvPub,
-		EndpointHost:    "vpn1.wiredeck.remoteconnect.hu",
-		EndpointPort:    51820,
-		PeerIP:          "172.22.2.1",
+	// 4. Reject newline injection in password
+	if _, err := RenderMikrotikRouterConfig(MikrotikRouterRenderParams{
+		TemplateKey:   "hap-lite",
+		AdminPassword: "good\n/system reset-configuration",
+		Interfaces: []MikrotikWireguardInterface{
+			{
+				Index:           1,
+				PrivateKey:      priv1,
+				ServerPublicKey: srvPub,
+				EndpointHost:    "vpn1.wiredeck.remoteconnect.hu",
+				EndpointPort:    51820,
+				PeerIP:          "172.22.2.1",
+			},
+		},
 	}); err == nil {
 		t.Fatal("expected error for newline in password")
 	}

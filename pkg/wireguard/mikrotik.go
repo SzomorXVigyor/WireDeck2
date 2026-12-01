@@ -1,10 +1,7 @@
 package wireguard
 
 import (
-	"crypto/rand"
-	"crypto/sha256"
 	"embed"
-	"encoding/hex"
 	"fmt"
 	"strings"
 )
@@ -12,14 +9,22 @@ import (
 //go:embed mikrotik_templates/*.txt
 var mikrotikTemplatesFS embed.FS
 
-// MikroTik provisioning modes.
+// Config formats for VPN endpoints.
 const (
-	MikrotikModeFull          = "FULL"
-	MikrotikModeWireguardOnly = "WIREGUARD_ONLY"
+	ConfigFormatWireguard = "WIREGUARD" // Standard WireGuard client .conf
+	ConfigFormatMikrotik  = "MIKROTIK"  // MikroTik RouterOS .rsc
+
+	MikrotikBaseListenPort = 13231
 )
 
-// MikrotikTemplate describes a hardcoded/embedded RouterOS device base configuration.
-// To add more models later (e.g. wAP R, hEX S, hAP ax2), drop a .txt file into
+const (
+	mikrotikBaseCommonFile    = "mikrotik_templates/02-base-common.txt"
+	mikrotikAdminPasswordFile = "mikrotik_templates/03-admin-password.txt"
+	mikrotikWGPeerFile        = "mikrotik_templates/04-wg-peer-template.txt"
+)
+
+// MikrotikTemplate describes an embedded RouterOS board base configuration.
+// To add more models later, drop a 01-board-<key>.txt file into
 // pkg/wireguard/mikrotik_templates/ and add an entry below.
 type MikrotikTemplate struct {
 	Key         string `json:"key"`
@@ -42,12 +47,26 @@ var mikrotikTemplateRegistry = []MikrotikTemplate{
 		Key:         "hap-lite",
 		Name:        "MikroTik hAP lite",
 		DeviceType:  "hAP lite (RB941-2nD)",
-		Description: "Standard hAP lite RouterOS base config (bridge1, 192.168.42.0/24 DHCP, WAN/LAN lists, firewall, NAT).",
-		FileName:    "mikrotik_templates/hap-lite.txt",
+		Description: "4-port Ethernet (ether1 WAN, ether2-4 bridge1, 192.168.42.0/24, status LEDs).",
+		FileName:    "mikrotik_templates/01-board-hap-lite.txt",
+	},
+	{
+		Key:         "hap",
+		Name:        "MikroTik hAP",
+		DeviceType:  "hAP (5-port Ethernet)",
+		Description: "5-port Ethernet (ether1 WAN, ether2-5 bridge1, 192.168.42.0/24).",
+		FileName:    "mikrotik_templates/01-board-hap.txt",
+	},
+	{
+		Key:         "wap-r",
+		Name:        "MikroTik wAP R",
+		DeviceType:  "wAP R (4G LTE/PPP)",
+		Description: "4G LTE/PPP WAN uplink (usb1) with ether1 bridge1 (192.168.43.0/24).",
+		FileName:    "mikrotik_templates/01-board-wap-r.txt",
 	},
 }
 
-// ListMikrotikTemplates returns all hardcoded MikroTik device base templates.
+// ListMikrotikTemplates returns all embedded MikroTik board templates.
 func ListMikrotikTemplates() []MikrotikTemplateSummary {
 	out := make([]MikrotikTemplateSummary, 0, len(mikrotikTemplateRegistry))
 	for _, t := range mikrotikTemplateRegistry {
@@ -61,7 +80,7 @@ func ListMikrotikTemplates() []MikrotikTemplateSummary {
 	return out
 }
 
-// GetMikrotikTemplate looks up a hardcoded template by key.
+// GetMikrotikTemplate looks up an embedded board template by key.
 func GetMikrotikTemplate(key string) (MikrotikTemplate, bool) {
 	k := strings.TrimSpace(key)
 	for _, t := range mikrotikTemplateRegistry {
@@ -72,51 +91,44 @@ func GetMikrotikTemplate(key string) (MikrotikTemplate, bool) {
 	return MikrotikTemplate{}, false
 }
 
-// DefaultMikrotikTemplateKey returns the default device template key for FULL mode.
+// DefaultMikrotikTemplateKey returns the default board template key.
 func DefaultMikrotikTemplateKey() string {
 	return mikrotikTemplateRegistry[0].Key
 }
 
-const mikrotikWireguardSnippet = `/interface wireguard
-add name="#WGIFACE#" private-key="#PVKEY#" mtu=#MTU#
-/interface wireguard peers
-add name="#WGPEER#" interface="#WGIFACE#" public-key="#PBKEY#" preshared-key="#PSKEY#" endpoint-address="#VPNIP#" endpoint-port=#PORT# allowed-address=0.0.0.0/0 persistent-keepalive=25
-/ip/address add address=#IP# interface="#WGIFACE#"
+// MikrotikInterfaceName returns the incremental RouterOS WireGuard interface name (wg1, wg2, ...).
+func MikrotikInterfaceName(index int) string {
+	if index < 1 {
+		index = 1
+	}
+	return fmt.Sprintf("wg%d", index)
+}
 
-/interface list member
-add interface="#WGIFACE#" list=LAN
+// MikrotikListenPort returns the incremental RouterOS WireGuard listen port (13231, 13232, ...).
+func MikrotikListenPort(index int) int {
+	if index < 1 {
+		index = 1
+	}
+	return MikrotikBaseListenPort + index - 1
+}
 
-/ip firewall filter
-add chain=input in-interface="#WGIFACE#" protocol=icmp action=accept comment="Allow ICMP from WireGuard" place-before=4`
-
-const mikrotikWireguardSnippetNoPSK = `/interface wireguard
-add name="#WGIFACE#" private-key="#PVKEY#" mtu=#MTU#
-/interface wireguard peers
-add name="#WGPEER#" interface="#WGIFACE#" public-key="#PBKEY#" endpoint-address="#VPNIP#" endpoint-port=#PORT# allowed-address=0.0.0.0/0 persistent-keepalive=25
-/ip/address add address=#IP# interface="#WGIFACE#"
-
-/interface list member
-add interface="#WGIFACE#" list=LAN
-
-/ip firewall filter
-add chain=input in-interface="#WGIFACE#" protocol=icmp action=accept comment="Allow ICMP from WireGuard" place-before=4`
-
-const mikrotikAdminPasswordLine = `/user set [find name="admin"] password="#ADMINPASS#"`
-
-// MikrotikRenderParams holds the inputs needed to reproduce a RouterOS .rsc configuration on demand.
-type MikrotikRenderParams struct {
-	Mode            string // FULL | WIREGUARD_ONLY
-	TemplateKey     string // Required when Mode == FULL
-	AdminPassword   string // Optional/used only when Mode == FULL
+// MikrotikWireguardInterface holds the parameters for a single WireGuard interface/peer block on a MikroTik router.
+type MikrotikWireguardInterface struct {
+	Index           int // 1 -> wg1 (listen-port 13231), 2 -> wg2 (13232), ...
 	PrivateKey      string
-	PeerPublicKey   string // Used to derive collision-free deterministic WDC-<6hex> name in WIREGUARD_ONLY mode
 	ServerPublicKey string
 	PresharedKey    string
 	EndpointHost    string
 	EndpointPort    int
-	PeerIP          string // e.g. 172.22.2.1 (rendered as 172.22.2.1/16)
-	SubnetMaskBits  int    // default 16
+	PeerIP          string // e.g. 172.22.2.1 (rendered as /32)
 	MTU             int    // default 1420
+}
+
+// MikrotikRouterRenderParams holds the inputs needed to render a full MikroTik RouterOS .rsc configuration.
+type MikrotikRouterRenderParams struct {
+	TemplateKey   string
+	AdminPassword string
+	Interfaces    []MikrotikWireguardInterface
 }
 
 // EscapeRouterOSString escapes characters with special meaning inside RouterOS double-quoted strings
@@ -141,95 +153,93 @@ func EscapeRouterOSString(s string) (string, error) {
 	return b.String(), nil
 }
 
-// mikrotikInterfaceNames returns the WireGuard interface and peer names:
-//   - FULL mode: "WD-main" and "WD-main-peer"
-//   - WIREGUARD_ONLY mode: "WDC-<6hex>" and "WDC-<6hex>-peer" (collision-free & deterministic per key)
-func mikrotikInterfaceNames(mode, seed string) (ifaceName, peerName string) {
-	if mode == MikrotikModeWireguardOnly {
-		var suffix string
-		if s := strings.TrimSpace(seed); s != "" {
-			sum := sha256.Sum256([]byte(s))
-			suffix = hex.EncodeToString(sum[:3])
-		} else {
-			var b [3]byte
-			_, _ = rand.Read(b[:])
-			suffix = hex.EncodeToString(b[:])
-		}
-		iface := "WDC-" + suffix
-		return iface, iface + "-peer"
+func readEmbeddedTemplate(path string) (string, error) {
+	raw, err := mikrotikTemplatesFS.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("load embedded MikroTik template %q: %w", path, err)
 	}
-	return "WD-main", "WD-main-peer"
+	return strings.TrimRight(string(raw), "\r\n"), nil
 }
 
-// RenderMikrotikConfig reproduces either a FULL RouterOS config (base device .txt + admin password + WireGuard snippet)
-// or a WIREGUARD_ONLY RouterOS snippet (WireGuard interface, peer, address, LAN list member, ICMP rule).
-func RenderMikrotikConfig(p MikrotikRenderParams) (string, error) {
-	mode := strings.ToUpper(strings.TrimSpace(p.Mode))
-	if mode == "" {
-		mode = MikrotikModeFull
-	}
-	if mode != MikrotikModeFull && mode != MikrotikModeWireguardOnly {
-		return "", fmt.Errorf("unsupported MikroTik config mode %q", p.Mode)
-	}
-
-	escPriv, err := EscapeRouterOSString(strings.TrimSpace(p.PrivateKey))
+func renderMikrotikWGBlock(iface MikrotikWireguardInterface) (string, error) {
+	escPriv, err := EscapeRouterOSString(strings.TrimSpace(iface.PrivateKey))
 	if err != nil {
 		return "", fmt.Errorf("invalid private key: %w", err)
 	}
-	escSrvPub, err := EscapeRouterOSString(strings.TrimSpace(p.ServerPublicKey))
+	escSrvPub, err := EscapeRouterOSString(strings.TrimSpace(iface.ServerPublicKey))
 	if err != nil {
 		return "", fmt.Errorf("invalid server public key: %w", err)
 	}
-	escPSK, err := EscapeRouterOSString(strings.TrimSpace(p.PresharedKey))
+	escPSK, err := EscapeRouterOSString(strings.TrimSpace(iface.PresharedKey))
 	if err != nil {
 		return "", fmt.Errorf("invalid preshared key: %w", err)
 	}
-	escHost, err := EscapeRouterOSString(strings.TrimSpace(p.EndpointHost))
+	escHost, err := EscapeRouterOSString(strings.TrimSpace(iface.EndpointHost))
 	if err != nil {
 		return "", fmt.Errorf("invalid endpoint host: %w", err)
 	}
 
-	mtu := p.MTU
+	mtu := iface.MTU
 	if mtu < 1280 || mtu > 1420 {
 		mtu = 1420
 	}
-	maskBits := p.SubnetMaskBits
-	if maskBits <= 0 || maskBits > 32 {
-		maskBits = 16
+	peerIP := strings.TrimSpace(iface.PeerIP)
+	if slash := strings.IndexByte(peerIP, '/'); slash >= 0 {
+		peerIP = peerIP[:slash]
 	}
-	peerCIDR := strings.TrimSpace(p.PeerIP)
-	if !strings.Contains(peerCIDR, "/") {
-		peerCIDR = fmt.Sprintf("%s/%d", peerCIDR, maskBits)
+	escIP, err := EscapeRouterOSString(peerIP)
+	if err != nil {
+		return "", fmt.Errorf("invalid peer IP: %w", err)
 	}
 
-	seed := p.PeerPublicKey
-	if seed == "" {
-		seed = p.PrivateKey
+	idx := iface.Index
+	if idx < 1 {
+		idx = 1
 	}
-	wgIface, wgPeer := mikrotikInterfaceNames(mode, seed)
+	wgName := MikrotikInterfaceName(idx)
+	listenPort := MikrotikListenPort(idx)
 
-	snippet := mikrotikWireguardSnippet
-	if escPSK == "" {
-		snippet = mikrotikWireguardSnippetNoPSK
+	pskPart := ""
+	if escPSK != "" {
+		pskPart = fmt.Sprintf(` preshared-key="%s"`, escPSK)
 	}
-	wgReplacer := strings.NewReplacer(
-		"#WGIFACE#", wgIface,
-		"#WGPEER#", wgPeer,
-		"#PVKEY#", escPriv,
-		"#PBKEY#", escSrvPub,
-		"#PSKEY#", escPSK,
-		"#VPNIP#", escHost,
-		"#PORT#", fmt.Sprintf("%d", p.EndpointPort),
-		"#IP#", peerCIDR,
-		"#MTU#", fmt.Sprintf("%d", mtu),
+
+	tplText, err := readEmbeddedTemplate(mikrotikWGPeerFile)
+	if err != nil {
+		return "", err
+	}
+	replacer := strings.NewReplacer(
+		"{{WG_NAME}}", wgName,
+		"{{WG_LISTEN_PORT}}", fmt.Sprintf("%d", listenPort),
+		"{{WG_MTU}}", fmt.Sprintf("%d", mtu),
+		"{{WG_PRIVATE_KEY}}", escPriv,
+		"{{WG_PUBLIC_KEY}}", escSrvPub,
+		"{{WG_PSK_PART}}", pskPart,
+		"{{WG_ENDPOINT}}", escHost,
+		"{{WG_ENDPOINT_PORT}}", fmt.Sprintf("%d", iface.EndpointPort),
+		"{{WG_IP}}", escIP,
 	)
-	renderedWG := wgReplacer.Replace(snippet)
+	return replacer.Replace(tplText), nil
+}
 
-	if mode == MikrotikModeWireguardOnly {
-		return renderedWG + "\n", nil
+// RenderMikrotikWireguardInterface renders a standalone RouterOS .rsc snippet for one WireGuard interface
+// (used when exporting an extra WG interface to paste into an already-provisioned router).
+func RenderMikrotikWireguardInterface(iface MikrotikWireguardInterface) (string, error) {
+	block, err := renderMikrotikWGBlock(iface)
+	if err != nil {
+		return "", err
+	}
+	return block + "\n", nil
+}
+
+// RenderMikrotikRouterConfig reproduces a complete RouterOS .rsc configuration:
+// board config (01-board-*) + common base config (02-base-common) + optional admin password (03-admin-password)
+// + all WireGuard interfaces belonging to the router (04-wg-peer-template for wg1, wg2, ...).
+func RenderMikrotikRouterConfig(p MikrotikRouterRenderParams) (string, error) {
+	if len(p.Interfaces) == 0 {
+		return "", fmt.Errorf("at least one WireGuard interface is required")
 	}
 
-	// FULL mode: embedded base device .txt + admin password + WireGuard snippet
 	tplKey := strings.TrimSpace(p.TemplateKey)
 	if tplKey == "" {
 		tplKey = DefaultMikrotikTemplateKey()
@@ -238,23 +248,41 @@ func RenderMikrotikConfig(p MikrotikRenderParams) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("unknown MikroTik template %q", tplKey)
 	}
-	rawBase, err := mikrotikTemplatesFS.ReadFile(tpl.FileName)
-	if err != nil {
-		return "", fmt.Errorf("load embedded MikroTik template %q: %w", tpl.Key, err)
-	}
-	baseText := strings.TrimRight(string(rawBase), "\r\n")
 
-	var parts []string
-	if baseText != "" {
-		parts = append(parts, baseText)
+	boardText, err := readEmbeddedTemplate(tpl.FileName)
+	if err != nil {
+		return "", err
+	}
+	commonText, err := readEmbeddedTemplate(mikrotikBaseCommonFile)
+	if err != nil {
+		return "", err
+	}
+
+	parts := make([]string, 0, 3+len(p.Interfaces))
+	if boardText != "" {
+		parts = append(parts, boardText)
+	}
+	if commonText != "" {
+		parts = append(parts, commonText)
 	}
 	if p.AdminPassword != "" {
 		escPass, err := EscapeRouterOSString(p.AdminPassword)
 		if err != nil {
 			return "", fmt.Errorf("invalid admin password: %w", err)
 		}
-		parts = append(parts, strings.ReplaceAll(mikrotikAdminPasswordLine, "#ADMINPASS#", escPass))
+		passTpl, err := readEmbeddedTemplate(mikrotikAdminPasswordFile)
+		if err != nil {
+			return "", err
+		}
+		parts = append(parts, strings.ReplaceAll(passTpl, "{{ADMIN_PASSWORD}}", escPass))
 	}
-	parts = append(parts, renderedWG)
+
+	for _, iface := range p.Interfaces {
+		block, err := renderMikrotikWGBlock(iface)
+		if err != nil {
+			return "", err
+		}
+		parts = append(parts, block)
+	}
 	return strings.Join(parts, "\n\n") + "\n", nil
 }

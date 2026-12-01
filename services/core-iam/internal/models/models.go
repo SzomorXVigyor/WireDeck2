@@ -127,7 +127,7 @@ type SiteVPNServer struct {
 }
 
 // VPNPeerSecrets is stored as a single AES-256-GCM encrypted JSON blob in site_vpn_peers.secrets_encrypted.
-// For WIREGUARD_ONLY MikroTik peers, AdminPassword is always empty (only WireGuard keys are stored).
+// AdminPassword is only populated for primary MikroTik router peers.
 type VPNPeerSecrets struct {
 	PrivateKey    string `json:"privateKey"`
 	PresharedKey  string `json:"presharedKey,omitempty"`
@@ -137,21 +137,23 @@ type VPNPeerSecrets struct {
 type SiteVPNPeer struct {
 	bun.BaseModel `bun:"table:site_vpn_peers,alias:svp"`
 
-	ID                  uuid.UUID `bun:"id,pk,type:uuid,default:gen_random_uuid()"`
-	VPNServerID         uuid.UUID `bun:"vpn_server_id,notnull,type:uuid"`
-	SiteID              uuid.UUID `bun:"site_id,notnull,type:uuid"`
-	Name                string    `bun:"name,notnull"`
-	PeerType            string    `bun:"peer_type,notnull"`
-	IsSystem            bool      `bun:"is_system,notnull,default:false"`
-	AssignedIP          string    `bun:"assigned_ip,notnull"`
-	PublicKey           string    `bun:"public_key,notnull"`
-	SecretsEncrypted    []byte    `bun:"secrets_encrypted,notnull"`
-	IsEnabled           bool      `bun:"is_enabled,notnull,default:true"`
-	MikrotikConfigMode  *string   `bun:"mikrotik_config_mode"`
-	MikrotikTemplateKey *string   `bun:"mikrotik_template_key"`
-	Notes               string    `bun:"notes,notnull,default:''"`
-	CreatedAt           time.Time `bun:"created_at,notnull,default:now()"`
-	UpdatedAt           time.Time `bun:"updated_at,notnull,default:now()"`
+	ID                uuid.UUID  `bun:"id,pk,type:uuid,default:gen_random_uuid()"`
+	VPNServerID       uuid.UUID  `bun:"vpn_server_id,notnull,type:uuid"`
+	SiteID            uuid.UUID  `bun:"site_id,notnull,type:uuid"`
+	ParentPeerID      *uuid.UUID `bun:"parent_peer_id,type:uuid"`
+	WgInterfaceIndex  *int       `bun:"wg_interface_index"`
+	Name              string     `bun:"name,notnull"`
+	PeerType          string     `bun:"peer_type,notnull"`
+	IsSystem          bool       `bun:"is_system,notnull,default:false"`
+	AssignedIP        string     `bun:"assigned_ip,notnull"`
+	PublicKey         string     `bun:"public_key,notnull"`
+	SecretsEncrypted  []byte     `bun:"secrets_encrypted,notnull"`
+	IsEnabled         bool       `bun:"is_enabled,notnull,default:true"`
+	ConfigFormat      string     `bun:"config_format,notnull,default:'WIREGUARD'"`
+	DeviceTemplateKey *string    `bun:"device_template_key"`
+	Notes             string     `bun:"notes,notnull,default:''"`
+	CreatedAt         time.Time  `bun:"created_at,notnull,default:now()"`
+	UpdatedAt         time.Time  `bun:"updated_at,notnull,default:now()"`
 }
 
 type SiteMembership struct {

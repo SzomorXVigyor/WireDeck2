@@ -86,3 +86,56 @@ func TestRelayEndpointForNodes(t *testing.T) {
 		t.Fatalf("expected AccessHost:port across distinct nodes, got %s:%d", h, p)
 	}
 }
+
+func TestPeerUsesMikrotikRSC(t *testing.T) {
+	cases := []struct {
+		name string
+		peer models.SiteVPNPeer
+		want bool
+	}{
+		{name: "USER uses wg conf", peer: models.SiteVPNPeer{PeerType: wireguard.PeerTypeUser, ConfigFormat: wireguard.ConfigFormatWireguard}, want: false},
+		{name: "SITE MIKROTIK uses rsc", peer: models.SiteVPNPeer{PeerType: wireguard.PeerTypeSite, ConfigFormat: wireguard.ConfigFormatMikrotik}, want: true},
+		{name: "SITE WIREGUARD uses wg conf", peer: models.SiteVPNPeer{PeerType: wireguard.PeerTypeSite, ConfigFormat: wireguard.ConfigFormatWireguard}, want: false},
+		{name: "MANAGEMENT MIKROTIK uses rsc", peer: models.SiteVPNPeer{PeerType: wireguard.PeerTypeManagement, ConfigFormat: wireguard.ConfigFormatMikrotik}, want: true},
+		{name: "MANAGEMENT WIREGUARD uses wg conf", peer: models.SiteVPNPeer{PeerType: wireguard.PeerTypeManagement, ConfigFormat: wireguard.ConfigFormatWireguard}, want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := peerUsesMikrotikRSC(tc.peer); got != tc.want {
+				t.Fatalf("peerUsesMikrotikRSC(%+v) = %v, want %v", tc.peer, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestOrderPeersGroupedAndFormatName(t *testing.T) {
+	routerA := uuid.New()
+	routerB := uuid.New()
+	idx1, idx2, idx3 := 1, 2, 3
+
+	peers := []models.SiteVPNPeer{
+		{ID: routerA, Name: "Router A", PeerType: wireguard.PeerTypeSite, WgInterfaceIndex: &idx1},
+		{ID: routerB, Name: "Router B", PeerType: wireguard.PeerTypeSite, WgInterfaceIndex: &idx1},
+		{ID: uuid.New(), ParentPeerID: &routerA, Name: "Router A - wg3", PeerType: wireguard.PeerTypeSite, WgInterfaceIndex: &idx3},
+		{ID: uuid.New(), ParentPeerID: &routerA, Name: "Router A - wg2", PeerType: wireguard.PeerTypeSite, WgInterfaceIndex: &idx2},
+	}
+
+	ordered := orderPeersGrouped(peers)
+	wantNames := []string{"Router A", "Router A - wg2", "Router A - wg3", "Router B"}
+	if len(ordered) != len(wantNames) {
+		t.Fatalf("expected %d peers, got %d", len(wantNames), len(ordered))
+	}
+	for i, want := range wantNames {
+		if ordered[i].Name != want {
+			t.Fatalf("position %d: got %q, want %q", i, ordered[i].Name, want)
+		}
+	}
+
+	if got := formatRouterExtraInterfaceName("Pump Router", 2); got != "Pump Router - wg2" {
+		t.Fatalf("unexpected extra name: %q", got)
+	}
+	longBase := "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	if got := formatRouterExtraInterfaceName(longBase, 12); len(got) > 100 {
+		t.Fatalf("extra name exceeded 100 chars: len=%d", len(got))
+	}
+}

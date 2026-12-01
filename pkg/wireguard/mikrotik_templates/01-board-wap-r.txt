@@ -1,0 +1,33 @@
+# 4G Modem / WAN Uplink
+/interface ppp-client
+add data-channel=3 dial-on-demand=no disabled=no info-channel=2 name=4G port=usb1
+
+/interface lte apn
+set [ find default=yes ] add-default-route=yes apn=internet authentication=none default-route-distance=2 ip-type=ipv4 name=default use-network-apn=yes use-peer-dns=yes
+
+# Bridge & Ports
+/interface bridge
+add name=bridge1
+
+/interface bridge port
+add interface=ether1 bridge=bridge1
+
+# Interface Lists
+/interface list
+add name=WAN
+add name=LAN
+
+/interface list member
+add interface=4G list=WAN
+add interface=bridge1 list=LAN
+add interface=ether1 list=LAN
+
+# Board-specific Local Subnet (192.168.43.0/24)
+/ip address
+add address=192.168.43.1/24 interface=bridge1 network=192.168.43.0
+
+/ip pool
+add name=dhcp ranges=192.168.43.2-192.168.43.250
+
+/ip dhcp-server network
+add address=192.168.43.0/24 domain=remoteconnect.hu gateway=192.168.43.1

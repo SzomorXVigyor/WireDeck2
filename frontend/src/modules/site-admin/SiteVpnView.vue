@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Download, RefreshCw, ShieldCheck } from 'lucide-vue-next'
+import { CornerDownRight, Download, RefreshCw, ShieldCheck } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
 import { useSiteStore } from '../../stores/sites'
 import { useToastStore } from '../../stores/toast'
@@ -24,16 +24,10 @@ const activeConfig = ref<VpnPeerConfigDownload | null>(null)
 
 let pollTimer: number | null = null
 
-function normalizePeerType(t: VpnPeerType): VpnPeerType {
-  if (t === 'ROUTER_4G') return 'MANAGEMENT'
-  if (t === 'MIKROTIK') return 'SITE'
-  return t
-}
-
 const filteredPeers = computed(() => {
   const list = vpnDetails.value?.peers || []
   if (activeFilter.value === 'ALL') return list
-  return list.filter((p) => normalizePeerType(p.peerType) === activeFilter.value)
+  return list.filter((p) => p.peerType === activeFilter.value)
 })
 
 async function loadOperatorVpn(silent = false) {
@@ -64,7 +58,7 @@ async function downloadConfig(p: VpnPeer) {
 }
 
 function peerBadge(t: VpnPeerType) {
-  switch (normalizePeerType(t)) {
+  switch (t) {
     case 'USER':
       return { label: 'User', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30' }
     case 'MANAGEMENT':
@@ -163,16 +157,25 @@ watch(siteId, async () => {
 
       <!-- Mobile Cards -->
       <div class="divide-y divide-slate-800/70 md:hidden">
-        <div v-for="p in filteredPeers" :key="p.id" class="space-y-2.5 p-4 text-xs">
+        <div
+          v-for="p in filteredPeers"
+          :key="p.id"
+          class="space-y-2.5 p-4 text-xs"
+          :class="{ 'bg-slate-950/35 pl-7': Boolean(p.parentPeerId) }"
+        >
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <div class="flex items-center gap-2">
+                <CornerDownRight v-if="p.parentPeerId" class="h-3.5 w-3.5 shrink-0 text-slate-500" />
                 <span
                   class="inline-block h-2 w-2 shrink-0 rounded-full"
                   :class="!p.isEnabled ? 'bg-rose-500' : p.connected ? 'bg-emerald-400' : 'bg-slate-600'"
                 />
                 <span class="truncate text-sm font-semibold text-white">{{ p.name }}</span>
               </div>
+              <p v-if="p.parentPeerId" class="mt-0.5 text-[11px] text-slate-400">
+                Interface {{ p.wgInterfaceName || 'wg' }} on {{ p.parentPeerName || 'router' }}
+              </p>
               <p v-if="p.notes" class="mt-0.5 break-words text-[11px] text-slate-400">{{ p.notes }}</p>
             </div>
             <span class="shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px]" :class="peerBadge(p.peerType).cls">
@@ -220,15 +223,24 @@ watch(siteId, async () => {
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-800/70">
-            <tr v-for="p in filteredPeers" :key="p.id" class="hover:bg-slate-800/30">
-              <td class="px-4 py-3 sm:px-5">
+            <tr
+              v-for="p in filteredPeers"
+              :key="p.id"
+              class="hover:bg-slate-800/30"
+              :class="{ 'bg-slate-950/35': Boolean(p.parentPeerId) }"
+            >
+              <td class="px-4 py-3 sm:px-5" :class="{ 'pl-8 sm:pl-10': Boolean(p.parentPeerId) }">
                 <div class="flex items-center gap-2">
+                  <CornerDownRight v-if="p.parentPeerId" class="h-3.5 w-3.5 shrink-0 text-slate-500" />
                   <span
                     class="inline-block h-2 w-2 shrink-0 rounded-full"
                     :class="!p.isEnabled ? 'bg-rose-500' : p.connected ? 'bg-emerald-400' : 'bg-slate-600'"
                   />
                   <span class="font-medium text-white">{{ p.name }}</span>
                 </div>
+                <p v-if="p.parentPeerId" class="mt-0.5 text-[11px] text-slate-400">
+                  Extra interface {{ p.wgInterfaceName || 'wg' }} on {{ p.parentPeerName || 'router' }}
+                </p>
                 <p v-if="p.notes" class="mt-0.5 text-[11px] text-slate-500">{{ p.notes }}</p>
               </td>
               <td class="px-4 py-3">

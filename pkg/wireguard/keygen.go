@@ -22,16 +22,9 @@ const (
 	PeerTypeSite        = "SITE"
 )
 
-// NormalizePeerType normalizes user-supplied peer types (accepting legacy aliases ROUTER_4G -> MANAGEMENT, MIKROTIK -> SITE).
+// NormalizePeerType normalizes user-supplied peer types to uppercase.
 func NormalizePeerType(raw string) string {
-	switch strings.ToUpper(strings.TrimSpace(raw)) {
-	case "ROUTER_4G", PeerTypeManagement:
-		return PeerTypeManagement
-	case "MIKROTIK", PeerTypeSite:
-		return PeerTypeSite
-	default:
-		return strings.ToUpper(strings.TrimSpace(raw))
-	}
+	return strings.ToUpper(strings.TrimSpace(raw))
 }
 
 // GenerateKeypair creates a fresh WireGuard Curve25519 keypair (base64-encoded 32-byte keys).

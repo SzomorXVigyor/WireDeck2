@@ -611,7 +611,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		OperationID: "siteOperatorDownloadVPNPeerConfig",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/iam/sites/{siteId}/operator/vpn/peers/{peerId}/config",
-		Summary:     "Download client .conf for USER or ROUTER_4G peers (Site Operator; MIKROTIK returns 403, hidden system peers return 404)",
+		Summary:     "Download client .conf for USER peers (Site Operator; MANAGEMENT and SITE return 403, hidden system peers return 404)",
 		Tags:        []string{"Site Operator"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *SiteVPNPeerIDInput) (*VPNPeerConfigOutput, error) {
@@ -1289,39 +1289,76 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 	type CreateVPNPeerReq struct {
 		SiteID uuid.UUID `path:"siteId" format:"uuid"`
 		Body   struct {
-			Name                string `json:"name" minLength:"2" maxLength:"100" required:"true"`
-			PeerType            string `json:"peerType" enum:"USER,MANAGEMENT,SITE,ROUTER_4G,MIKROTIK" required:"true"`
-			AssignedIP          string `json:"assignedIp,omitempty" maxLength:"32"`
-			MikrotikConfigMode  string `json:"mikrotikConfigMode,omitempty" enum:"FULL,WIREGUARD_ONLY"`
-			MikrotikTemplateKey string `json:"mikrotikTemplateKey,omitempty" maxLength:"80"`
-			AdminPassword       string `json:"adminPassword,omitempty" maxLength:"128"`
-			Notes               string `json:"notes,omitempty" maxLength:"500"`
+			Name              string                          `json:"name" minLength:"2" maxLength:"100" required:"true"`
+			PeerType          string                          `json:"peerType" enum:"USER,MANAGEMENT,SITE" required:"true"`
+			AssignedIP        string                          `json:"assignedIp,omitempty" maxLength:"32"`
+			ConfigFormat      string                          `json:"configFormat,omitempty" enum:"MIKROTIK,WIREGUARD"`
+			DeviceTemplateKey string                          `json:"deviceTemplateKey,omitempty" maxLength:"80"`
+			AdminPassword     string                          `json:"adminPassword,omitempty" maxLength:"128"`
+			ExtraInterfaces   []service.ExtraWGInterfaceInput `json:"extraInterfaces,omitempty" maxItems:"9"`
+			Notes             string                          `json:"notes,omitempty" maxLength:"500"`
 		}
 	}
 	type CreateVPNPeerOutput struct {
 		Body struct {
-			Peer     service.VPNPeerView            `json:"peer"`
-			Config   *service.VPNPeerConfigDownload `json:"config,omitempty"`
-			Warnings []string                       `json:"warnings,omitempty"`
+			Peer       service.VPNPeerView            `json:"peer"`
+			ExtraPeers []service.VPNPeerView          `json:"extraPeers,omitempty"`
+			Config     *service.VPNPeerConfigDownload `json:"config,omitempty"`
+			Warnings   []string                       `json:"warnings,omitempty"`
 		}
 	}
 	huma.Register(platformGroup, huma.Operation{
 		OperationID:   "adminCreateVPNPeer",
 		Method:        http.MethodPost,
 		Path:          "/api/v1/iam/admin/sites/{siteId}/vpn/peers",
-		Summary:       "Create a USER, MANAGEMENT, or SITE endpoint and push live to site-vpn (Platform Admin)",
+		Summary:       "Create a USER, MANAGEMENT, or SITE endpoint (MikroTik router or standard WireGuard) and push live to site-vpn (Platform Admin)",
 		Tags:          []string{"Platform Admin"},
 		Security:      []map[string][]string{{"BearerAuth": {}}},
 		DefaultStatus: http.StatusCreated,
 	}, func(ctx context.Context, in *CreateVPNPeerReq) (*CreateVPNPeerOutput, error) {
-		peer, dl, warnings, err := svc.CreateVPNPeer(ctx, in.SiteID, service.CreateVPNPeerInput{
-			Name:                in.Body.Name,
-			PeerType:            in.Body.PeerType,
-			AssignedIP:          in.Body.AssignedIP,
-			MikrotikConfigMode:  in.Body.MikrotikConfigMode,
-			MikrotikTemplateKey: in.Body.MikrotikTemplateKey,
-			AdminPassword:       in.Body.AdminPassword,
-			Notes:               in.Body.Notes,
+		peer, extraPeers, dl, warnings, err := svc.CreateVPNPeer(ctx, in.SiteID, service.CreateVPNPeerInput{
+			Name:              in.Body.Name,
+			PeerType:          in.Body.PeerType,
+			AssignedIP:        in.Body.AssignedIP,
+			ConfigFormat:      in.Body.ConfigFormat,
+			DeviceTemplateKey: in.Body.DeviceTemplateKey,
+			AdminPassword:     in.Body.AdminPassword,
+			ExtraInterfaces:   in.Body.ExtraInterfaces,
+			Notes:             in.Body.Notes,
+		})
+		if err != nil {
+			return nil, mapError(err)
+		}
+		out := &CreateVPNPeerOutput{}
+		out.Body.Peer = *peer
+		out.Body.ExtraPeers = extraPeers
+		out.Body.Config = dl
+		out.Body.Warnings = warnings
+		return out, nil
+	})
+
+	type AddRouterWGInterfaceReq struct {
+		SiteID uuid.UUID `path:"siteId" format:"uuid"`
+		PeerID uuid.UUID `path:"peerId" format:"uuid"`
+		Body   struct {
+			Name       string `json:"name,omitempty" maxLength:"100"`
+			AssignedIP string `json:"assignedIp,omitempty" maxLength:"32"`
+			Notes      string `json:"notes,omitempty" maxLength:"500"`
+		}
+	}
+	huma.Register(platformGroup, huma.Operation{
+		OperationID:   "adminAddRouterWGInterface",
+		Method:        http.MethodPost,
+		Path:          "/api/v1/iam/admin/sites/{siteId}/vpn/peers/{peerId}/interfaces",
+		Summary:       "Add an extra incremental WireGuard interface (wg2, wg3, ...) to an existing MikroTik router endpoint (Platform Admin)",
+		Tags:          []string{"Platform Admin"},
+		Security:      []map[string][]string{{"BearerAuth": {}}},
+		DefaultStatus: http.StatusCreated,
+	}, func(ctx context.Context, in *AddRouterWGInterfaceReq) (*CreateVPNPeerOutput, error) {
+		peer, dl, warnings, err := svc.AddRouterWireguardInterface(ctx, in.SiteID, in.PeerID, service.AddRouterWGInterfaceInput{
+			Name:       in.Body.Name,
+			AssignedIP: in.Body.AssignedIP,
+			Notes:      in.Body.Notes,
 		})
 		if err != nil {
 			return nil, mapError(err)
@@ -1337,12 +1374,12 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		SiteID uuid.UUID `path:"siteId" format:"uuid"`
 		PeerID uuid.UUID `path:"peerId" format:"uuid"`
 		Body   struct {
-			Name                *string `json:"name,omitempty" minLength:"2" maxLength:"100"`
-			IsEnabled           *bool   `json:"isEnabled,omitempty"`
-			Notes               *string `json:"notes,omitempty" maxLength:"500"`
-			MikrotikConfigMode  *string `json:"mikrotikConfigMode,omitempty" enum:"FULL,WIREGUARD_ONLY"`
-			MikrotikTemplateKey *string `json:"mikrotikTemplateKey,omitempty" maxLength:"80"`
-			AdminPassword       *string `json:"adminPassword,omitempty" maxLength:"128"`
+			Name              *string `json:"name,omitempty" minLength:"2" maxLength:"100"`
+			IsEnabled         *bool   `json:"isEnabled,omitempty"`
+			Notes             *string `json:"notes,omitempty" maxLength:"500"`
+			ConfigFormat      *string `json:"configFormat,omitempty" enum:"MIKROTIK,WIREGUARD"`
+			DeviceTemplateKey *string `json:"deviceTemplateKey,omitempty" maxLength:"80"`
+			AdminPassword     *string `json:"adminPassword,omitempty" maxLength:"128"`
 		}
 	}
 	type UpdateVPNPeerOutput struct {
@@ -1355,17 +1392,17 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		OperationID: "adminUpdateVPNPeer",
 		Method:      http.MethodPatch,
 		Path:        "/api/v1/iam/admin/sites/{siteId}/vpn/peers/{peerId}",
-		Summary:     "Update a VPN peer's metadata, enabled status (live kick/restore), or MikroTik settings (Platform Admin)",
+		Summary:     "Update a VPN peer's metadata, enabled status (live kick/restore), or device settings (Platform Admin)",
 		Tags:        []string{"Platform Admin"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *UpdateVPNPeerReq) (*UpdateVPNPeerOutput, error) {
 		peer, warnings, err := svc.UpdateVPNPeer(ctx, in.SiteID, in.PeerID, service.UpdateVPNPeerInput{
-			Name:                in.Body.Name,
-			IsEnabled:           in.Body.IsEnabled,
-			Notes:               in.Body.Notes,
-			MikrotikConfigMode:  in.Body.MikrotikConfigMode,
-			MikrotikTemplateKey: in.Body.MikrotikTemplateKey,
-			AdminPassword:       in.Body.AdminPassword,
+			Name:              in.Body.Name,
+			IsEnabled:         in.Body.IsEnabled,
+			Notes:             in.Body.Notes,
+			ConfigFormat:      in.Body.ConfigFormat,
+			DeviceTemplateKey: in.Body.DeviceTemplateKey,
+			AdminPassword:     in.Body.AdminPassword,
 		})
 		if err != nil {
 			return nil, mapError(err)

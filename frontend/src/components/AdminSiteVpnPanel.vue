@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   Check,
   Copy,
+  CornerDownRight,
   Download,
   Eye,
   EyeOff,
@@ -21,11 +22,11 @@ import {
 import { apiRequest } from '../services/api'
 import { useToastStore } from '../stores/toast'
 import type {
-  MikrotikConfigMode,
   MikrotikTemplateSummary,
   SiteVpnDetails,
   VpnPeer,
   VpnPeerConfigDownload,
+  VpnConfigFormat,
   VpnPeerType,
 } from '../types/iam'
 import { formatBytes, formatDurationSeconds } from '../utils/format'
@@ -55,18 +56,12 @@ type PeerFilter = 'ALL' | 'SYSTEM' | 'USER' | 'MANAGEMENT' | 'SITE'
 const activeFilter = ref<PeerFilter>('ALL')
 const searchQuery = ref('')
 
-function normalizePeerType(t: VpnPeerType): VpnPeerType {
-  if (t === 'ROUTER_4G') return 'MANAGEMENT'
-  if (t === 'MIKROTIK') return 'SITE'
-  return t
-}
-
 const allPeers = computed(() => details.value?.peers || [])
 
 const filteredPeers = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
   return allPeers.value.filter((p) => {
-    const nt = normalizePeerType(p.peerType)
+    const nt = p.peerType
     if (activeFilter.value === 'SYSTEM' && !p.isSystem) return false
     if (activeFilter.value !== 'ALL' && activeFilter.value !== 'SYSTEM' && nt !== activeFilter.value) return false
     if (!q) return true
@@ -74,7 +69,9 @@ const filteredPeers = computed(() => {
       p.name.toLowerCase().includes(q) ||
       p.assignedIp.toLowerCase().includes(q) ||
       (p.notes || '').toLowerCase().includes(q) ||
-      (p.endpoint || '').toLowerCase().includes(q)
+      (p.endpoint || '').toLowerCase().includes(q) ||
+      (p.wgInterfaceName || '').toLowerCase().includes(q) ||
+      (p.parentPeerName || '').toLowerCase().includes(q)
     )
   })
 })
@@ -83,6 +80,23 @@ const peersPag = usePagination(filteredPeers)
 // Download modal
 const activeConfig = ref<VpnPeerConfigDownload | null>(null)
 
+const MAX_WG_INTERFACES = 10
+
+interface ExtraInterfaceDraft {
+  key: string
+  peerId?: string
+  wgIndex?: number
+  wgLabel: string
+  name: string
+  assignedIp: string
+  notes: string
+  origName?: string
+  origNotes?: string
+  markedForDelete?: boolean
+}
+
+let draftSeq = 0
+
 // Add / Edit Peer Modal
 const showPeerModal = ref(false)
 const editingPeer = ref<VpnPeer | null>(null)
@@ -90,18 +104,24 @@ const formType = ref<'USER' | 'MANAGEMENT' | 'SITE'>('USER')
 const formName = ref('')
 const formAssignedIp = ref('')
 const formNotes = ref('')
-const formMkMode = ref<MikrotikConfigMode>('FULL')
-const formMkTemplate = ref('hap-lite')
+const formConfigFormat = ref<VpnConfigFormat>('MIKROTIK')
+const formDeviceTemplate = ref('hap-lite')
 const formAdminPass = ref('')
+const extraInterfaceDrafts = ref<ExtraInterfaceDraft[]>([])
 const showAdminPass = ref(false)
 const savingPeer = ref(false)
 
-const isMikrotikForm = computed(() => formType.value === 'SITE' || formType.value === 'MANAGEMENT')
+const isRouterTypeForm = computed(() => formType.value === 'SITE' || formType.value === 'MANAGEMENT')
+const editingChildInterface = computed(() => Boolean(editingPeer.value?.parentPeerId))
+const activeExtraDrafts = computed(() => extraInterfaceDrafts.value.filter((d) => !d.markedForDelete))
+const totalPlannedInterfaces = computed(() => 1 + activeExtraDrafts.value.length)
+const remainingExistingChildCount = computed(() =>
+  extraInterfaceDrafts.value.filter((d) => Boolean(d.peerId) && !d.markedForDelete).length,
+)
 const templateOptions = computed<SelectOption[]>(() =>
   templates.value.map((t) => ({
     value: t.key,
-    label: `${t.name} (${t.deviceType})`,
-    description: t.description,
+    label: t.name,
   })),
 )
 
@@ -129,8 +149,8 @@ async function loadTemplates() {
   try {
     const res = await apiRequest<{ templates: MikrotikTemplateSummary[] }>('/api/v1/iam/admin/mikrotik-templates')
     templates.value = res.templates || []
-    if (templates.value.length > 0 && !templates.value.some((t) => t.key === formMkTemplate.value)) {
-      formMkTemplate.value = templates.value[0].key
+    if (templates.value.length > 0 && !templates.value.some((t) => t.key === formDeviceTemplate.value)) {
+      formDeviceTemplate.value = templates.value[0].key
     }
   } catch {
     // fallback silently
@@ -179,43 +199,152 @@ function generatePassword() {
   showAdminPass.value = true
 }
 
+function recomputeNewDraftLabels() {
+  let maxExisting = editingPeer.value?.wgInterfaceIndex || 1
+  for (const d of extraInterfaceDrafts.value) {
+    if (d.peerId && !d.markedForDelete && (d.wgIndex || 0) > maxExisting) {
+      maxExisting = d.wgIndex || maxExisting
+    }
+  }
+  let nextIdx = maxExisting + 1
+  for (const d of extraInterfaceDrafts.value) {
+    if (!d.peerId) {
+      d.wgIndex = nextIdx
+      d.wgLabel = `wg${nextIdx}`
+      nextIdx++
+    }
+  }
+}
+
+function addExtraInterfaceDraft() {
+  if (totalPlannedInterfaces.value >= MAX_WG_INTERFACES) return
+  draftSeq += 1
+  extraInterfaceDrafts.value.push({
+    key: `new-${draftSeq}`,
+    wgLabel: 'wg',
+    name: '',
+    assignedIp: '',
+    notes: '',
+  })
+  recomputeNewDraftLabels()
+}
+
+function removeExtraInterfaceDraft(draft: ExtraInterfaceDraft) {
+  if (draft.peerId) {
+    draft.markedForDelete = !draft.markedForDelete
+    recomputeNewDraftLabels()
+    return
+  }
+  extraInterfaceDrafts.value = extraInterfaceDrafts.value.filter((d) => d.key !== draft.key)
+  recomputeNewDraftLabels()
+}
+
 function openCreatePeerModal() {
   editingPeer.value = null
   formType.value = 'USER'
   formName.value = ''
   formAssignedIp.value = ''
   formNotes.value = ''
-  formMkMode.value = 'FULL'
-  formMkTemplate.value = templates.value[0]?.key || 'hap-lite'
+  formConfigFormat.value = 'MIKROTIK'
+  formDeviceTemplate.value = templates.value[0]?.key || 'hap-lite'
   formAdminPass.value = ''
+  extraInterfaceDrafts.value = []
   showAdminPass.value = false
   showPeerModal.value = true
 }
 
 function openEditPeerModal(p: VpnPeer) {
   editingPeer.value = p
-  const nt = normalizePeerType(p.peerType)
+  const nt = p.peerType
   formType.value = nt === 'MANAGEMENT' || nt === 'SITE' ? nt : 'USER'
   formName.value = p.name
   formAssignedIp.value = p.assignedIp
   formNotes.value = p.notes || ''
-  formMkMode.value = p.mikrotikConfigMode || 'FULL'
-  formMkTemplate.value = p.mikrotikTemplateKey || templates.value[0]?.key || 'hap-lite'
+  formConfigFormat.value = p.configFormat || 'MIKROTIK'
+  formDeviceTemplate.value = p.deviceTemplateKey || templates.value[0]?.key || 'hap-lite'
   formAdminPass.value = ''
+  extraInterfaceDrafts.value = allPeers.value
+    .filter((ch) => ch.parentPeerId === p.id)
+    .map((ch, idx) => ({
+      key: ch.id,
+      peerId: ch.id,
+      wgIndex: ch.wgInterfaceIndex || idx + 2,
+      wgLabel: ch.wgInterfaceName || `wg${ch.wgInterfaceIndex || idx + 2}`,
+      name: ch.name,
+      assignedIp: ch.assignedIp,
+      notes: ch.notes || '',
+      origName: ch.name,
+      origNotes: ch.notes || '',
+      markedForDelete: false,
+    }))
   showAdminPass.value = false
   showPeerModal.value = true
 }
 
-function isMikrotikPeer(p: VpnPeer): boolean {
-  const nt = normalizePeerType(p.peerType)
+function isRouterCapablePeer(p: VpnPeer): boolean {
+  const nt = p.peerType
   return nt === 'SITE' || nt === 'MANAGEMENT'
 }
+
+function isMikrotikRscPeer(p: VpnPeer): boolean {
+  return isRouterCapablePeer(p) && p.configFormat === 'MIKROTIK'
+}
+
+function isMikrotikRouterRoot(p: VpnPeer): boolean {
+  return isRouterCapablePeer(p) && !p.parentPeerId && p.configFormat === 'MIKROTIK'
+}
+
+function childInterfaceCount(routerId: string): number {
+  return allPeers.value.filter((p) => p.parentPeerId === routerId).length
+}
+
+function downloadTooltip(p: VpnPeer): string {
+  if (isMikrotikRouterRoot(p)) {
+    return 'Download full MikroTik router .rsc'
+  }
+  if (p.parentPeerId) {
+    return `Download ${p.wgInterfaceName || 'WireGuard'} snippet .rsc`
+  }
+  if (isMikrotikRscPeer(p)) {
+    return 'Download MikroTik .rsc'
+  }
+  return 'Download WireGuard .conf'
+}
+
+const deleteConfirmDescription = computed(() => {
+  if (!peerToDelete.value) return ''
+  const children = childInterfaceCount(peerToDelete.value.id)
+  if (children > 0) {
+    return `This router and its ${children} extra WireGuard interface endpoint(s) will be immediately removed from the live WireGuard server and their IPs will return to the site pool.`
+  }
+  return 'This peer will be immediately removed from the live WireGuard server and its IP will return to the site pool.'
+})
 
 async function submitPeerForm() {
   if (!formName.value.trim() || formName.value.trim().length < 2) {
     toast.error('Endpoint name must be at least 2 characters.', 'Validation Error')
     return
   }
+
+  // Validate extra interface list entries before sending requests
+  if (isRouterTypeForm.value && !editingChildInterface.value && formConfigFormat.value === 'MIKROTIK') {
+    if (totalPlannedInterfaces.value > MAX_WG_INTERFACES) {
+      toast.error(`A MikroTik router can have at most ${MAX_WG_INTERFACES} WireGuard interfaces.`, 'Validation Error')
+      return
+    }
+    for (const d of activeExtraDrafts.value) {
+      const trimmed = d.name.trim()
+      if (d.peerId && trimmed.length < 2) {
+        toast.error(`Interface ${d.wgLabel} name must be at least 2 characters.`, 'Validation Error')
+        return
+      }
+      if (!d.peerId && trimmed.length > 0 && trimmed.length < 2) {
+        toast.error(`Interface ${d.wgLabel} name must be at least 2 characters (or leave blank for default).`, 'Validation Error')
+        return
+      }
+    }
+  }
+
   savingPeer.value = true
   try {
     if (!editingPeer.value) {
@@ -227,17 +356,25 @@ async function submitPeerForm() {
       if (formAssignedIp.value.trim()) {
         payload.assignedIp = formAssignedIp.value.trim()
       }
-      if (isMikrotikForm.value) {
-        payload.mikrotikConfigMode = formMkMode.value
-        if (formMkMode.value === 'FULL') {
-          payload.mikrotikTemplateKey = formMkTemplate.value
+      if (isRouterTypeForm.value) {
+        payload.configFormat = formConfigFormat.value
+        if (formConfigFormat.value === 'MIKROTIK') {
+          payload.deviceTemplateKey = formDeviceTemplate.value
           if (formAdminPass.value) {
             payload.adminPassword = formAdminPass.value
+          }
+          if (activeExtraDrafts.value.length > 0) {
+            payload.extraInterfaces = activeExtraDrafts.value.map((d) => ({
+              name: d.name.trim(),
+              assignedIp: d.assignedIp.trim(),
+              notes: d.notes.trim(),
+            }))
           }
         }
       }
       const res = await apiRequest<{
         peer: VpnPeer
+        extraPeers?: VpnPeer[]
         config?: VpnPeerConfigDownload
         warnings?: string[]
       }>(`/api/v1/iam/admin/sites/${props.siteId}/vpn/peers`, {
@@ -245,7 +382,12 @@ async function submitPeerForm() {
         body: JSON.stringify(payload),
       })
       showPeerModal.value = false
-      toast.success(`Added ${res.peer.name} (${res.peer.assignedIp}).`)
+      const extraCount = res.extraPeers?.length || 0
+      toast.success(
+        extraCount > 0
+          ? `Added ${res.peer.name} (${res.peer.assignedIp}) with ${extraCount + 1} WireGuard interfaces.`
+          : `Added ${res.peer.name} (${res.peer.assignedIp}).`,
+      )
       if (res.warnings?.length) {
         toast.warning(res.warnings.join(' '))
       }
@@ -254,25 +396,99 @@ async function submitPeerForm() {
       }
       await loadVPN(true)
     } else {
+      const router = editingPeer.value
+      const isRouterRootEdit = isRouterCapablePeer(router) && !router.parentPeerId
+
+      // 1. Delete existing extra interfaces marked for removal first (allows mode switch if all removed)
+      if (isRouterRootEdit) {
+        const toDelete = extraInterfaceDrafts.value.filter((d) => Boolean(d.peerId) && d.markedForDelete)
+        for (const d of toDelete) {
+          await apiRequest(`/api/v1/iam/admin/sites/${props.siteId}/vpn/peers/${d.peerId}`, {
+            method: 'DELETE',
+          })
+        }
+      }
+
+      // 2. Patch the primary endpoint
       const payload: Record<string, unknown> = {
         name: formName.value.trim(),
         notes: formNotes.value.trim(),
       }
-      if (isMikrotikPeer(editingPeer.value)) {
-        payload.mikrotikConfigMode = formMkMode.value
-        if (formMkMode.value === 'FULL') {
-          payload.mikrotikTemplateKey = formMkTemplate.value
+      if (isRouterRootEdit) {
+        payload.configFormat = formConfigFormat.value
+        if (formConfigFormat.value === 'MIKROTIK') {
+          payload.deviceTemplateKey = formDeviceTemplate.value
           if (formAdminPass.value) {
             payload.adminPassword = formAdminPass.value
           }
         }
       }
-      await apiRequest(`/api/v1/iam/admin/sites/${props.siteId}/vpn/peers/${editingPeer.value.id}`, {
+      await apiRequest(`/api/v1/iam/admin/sites/${props.siteId}/vpn/peers/${router.id}`, {
         method: 'PATCH',
         body: JSON.stringify(payload),
       })
+
+      // 3. Patch edited existing extra interfaces & create newly added extra interfaces
+      const warnings: string[] = []
+      let addedCount = 0
+      let lastAddedConfig: VpnPeerConfigDownload | null = null
+      if (isRouterRootEdit && formConfigFormat.value === 'MIKROTIK') {
+        const existingToUpdate = extraInterfaceDrafts.value.filter(
+          (d) =>
+            Boolean(d.peerId) &&
+            !d.markedForDelete &&
+            (d.name.trim() !== (d.origName || '') || d.notes.trim() !== (d.origNotes || '')),
+        )
+        for (const d of existingToUpdate) {
+          await apiRequest(`/api/v1/iam/admin/sites/${props.siteId}/vpn/peers/${d.peerId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({
+              name: d.name.trim(),
+              notes: d.notes.trim(),
+            }),
+          })
+        }
+
+        const newDrafts = extraInterfaceDrafts.value.filter((d) => !d.peerId && !d.markedForDelete)
+        for (const d of newDrafts) {
+          const addPayload: Record<string, unknown> = {}
+          if (d.name.trim()) addPayload.name = d.name.trim()
+          if (d.assignedIp.trim()) addPayload.assignedIp = d.assignedIp.trim()
+          if (d.notes.trim()) addPayload.notes = d.notes.trim()
+          const addRes = await apiRequest<{
+            peer: VpnPeer
+            config?: VpnPeerConfigDownload
+            warnings?: string[]
+          }>(`/api/v1/iam/admin/sites/${props.siteId}/vpn/peers/${router.id}/interfaces`, {
+            method: 'POST',
+            body: JSON.stringify(addPayload),
+          })
+          addedCount += 1
+          if (addRes.config) lastAddedConfig = addRes.config
+          if (addRes.warnings?.length) warnings.push(...addRes.warnings)
+        }
+      }
+
       showPeerModal.value = false
-      toast.success(`Updated ${formName.value.trim()}.`)
+      toast.success(
+        addedCount > 0
+          ? `Updated ${formName.value.trim()} and added ${addedCount} WireGuard interface(s).`
+          : `Updated ${formName.value.trim()}.`,
+      )
+      if (warnings.length > 0) {
+        toast.warning(warnings.join(' '))
+      }
+      if (addedCount === 1 && lastAddedConfig) {
+        activeConfig.value = lastAddedConfig
+      } else if (addedCount > 1) {
+        try {
+          activeConfig.value = await apiRequest<VpnPeerConfigDownload>(
+            `/api/v1/iam/admin/sites/${props.siteId}/vpn/peers/${router.id}/config`,
+          )
+        } catch {
+          // ignore if config fetch fails after save
+        }
+      }
       await loadVPN(true)
     }
   } catch (err) {
@@ -387,7 +603,7 @@ async function restartVpnServer() {
 }
 
 function peerTypeBadge(t: VpnPeerType) {
-  switch (normalizePeerType(t)) {
+  switch (t) {
     case 'USER':
       return { label: 'User', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30' }
     case 'MANAGEMENT':
@@ -563,10 +779,16 @@ function peerTypeBadge(t: VpnPeerType) {
 
         <!-- Mobile Cards -->
         <div class="divide-y divide-slate-800/70 md:hidden">
-          <div v-for="p in peersPag.paginatedItems.value" :key="p.id" class="space-y-2.5 p-4 text-xs">
+          <div
+            v-for="p in peersPag.paginatedItems.value"
+            :key="p.id"
+            class="space-y-2.5 p-4 text-xs"
+            :class="{ 'bg-slate-950/35 pl-7': Boolean(p.parentPeerId) }"
+          >
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
                 <div class="flex items-center gap-2">
+                  <CornerDownRight v-if="p.parentPeerId" class="h-3.5 w-3.5 shrink-0 text-slate-500" />
                   <span
                     class="inline-block h-2 w-2 shrink-0 rounded-full"
                     :class="!p.isEnabled ? 'bg-rose-500' : p.connected ? 'bg-emerald-400' : 'bg-slate-600'"
@@ -575,14 +797,25 @@ function peerTypeBadge(t: VpnPeerType) {
                     {{ p.name }}
                   </span>
                 </div>
+                <p v-if="p.parentPeerId" class="mt-0.5 text-[11px] text-slate-400">
+                  Interface {{ p.wgInterfaceName || 'wg' }} on {{ p.parentPeerName || 'router' }}
+                </p>
                 <p v-if="p.notes" class="mt-0.5 break-words text-[11px] text-slate-400">{{ p.notes }}</p>
               </div>
-              <span
-                class="shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px]"
-                :class="peerTypeBadge(p.peerType).cls"
-              >
-                {{ peerTypeBadge(p.peerType).label }}
-              </span>
+              <div class="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                <span
+                  class="rounded border px-1.5 py-0.5 font-mono text-[10px]"
+                  :class="peerTypeBadge(p.peerType).cls"
+                >
+                  {{ peerTypeBadge(p.peerType).label }}
+                </span>
+                <span
+                  v-if="isRouterCapablePeer(p) && p.configFormat === 'WIREGUARD'"
+                  class="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-sky-300"
+                >
+                  WG .conf
+                </span>
+              </div>
             </div>
 
             <div class="flex items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-slate-950/60 px-3 py-2 font-mono text-[11px]">
@@ -601,11 +834,11 @@ function peerTypeBadge(t: VpnPeerType) {
                 v-if="p.canDownloadConfig"
                 type="button"
                 class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2.5 text-[11px] font-medium text-indigo-200 hover:bg-indigo-500/25"
-                :title="isMikrotikPeer(p) ? 'Download MikroTik .rsc' : 'Download WireGuard .conf'"
+                :title="downloadTooltip(p)"
                 @click="downloadPeerConfig(p)"
               >
                 <Download class="h-3.5 w-3.5" />
-                {{ isMikrotikPeer(p) ? '.rsc' : '.conf' }}
+                {{ isMikrotikRscPeer(p) ? '.rsc' : '.conf' }}
               </button>
               <button
                 v-if="!p.isSystem"
@@ -672,9 +905,15 @@ function peerTypeBadge(t: VpnPeerType) {
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-800/70">
-              <tr v-for="p in peersPag.paginatedItems.value" :key="p.id" class="hover:bg-slate-800/30">
-                <td class="px-4 py-3 sm:px-5">
+              <tr
+                v-for="p in peersPag.paginatedItems.value"
+                :key="p.id"
+                class="hover:bg-slate-800/30"
+                :class="{ 'bg-slate-950/35': Boolean(p.parentPeerId) }"
+              >
+                <td class="px-4 py-3 sm:px-5" :class="{ 'pl-8 sm:pl-10': Boolean(p.parentPeerId) }">
                   <div class="flex items-center gap-2">
+                    <CornerDownRight v-if="p.parentPeerId" class="h-3.5 w-3.5 shrink-0 text-slate-500" />
                     <span
                       class="inline-block h-2 w-2 shrink-0 rounded-full"
                       :class="!p.isEnabled ? 'bg-rose-500' : p.connected ? 'bg-emerald-400' : 'bg-slate-600'"
@@ -689,6 +928,9 @@ function peerTypeBadge(t: VpnPeerType) {
                       System
                     </span>
                   </div>
+                  <p v-if="p.parentPeerId" class="mt-0.5 text-[11px] text-slate-400">
+                    Extra interface {{ p.wgInterfaceName || 'wg' }} on {{ p.parentPeerName || 'router' }}
+                  </p>
                   <p v-if="p.notes" class="mt-0.5 text-[11px] text-slate-500">{{ p.notes }}</p>
                 </td>
                 <td class="px-4 py-3">
@@ -700,10 +942,16 @@ function peerTypeBadge(t: VpnPeerType) {
                       {{ peerTypeBadge(p.peerType).label }}
                     </span>
                     <span
-                      v-if="isMikrotikPeer(p) && p.mikrotikConfigMode"
+                      v-if="isRouterCapablePeer(p) && p.configFormat === 'WIREGUARD'"
+                      class="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-sky-300"
+                    >
+                      WG .conf
+                    </span>
+                    <span
+                      v-else-if="isRouterCapablePeer(p) && !p.parentPeerId && p.deviceTemplateKey"
                       class="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300"
                     >
-                      {{ p.mikrotikConfigMode === 'WIREGUARD_ONLY' ? 'WG Only' : p.mikrotikTemplateKey || 'Full' }}
+                      {{ p.deviceTemplateKey }}
                     </span>
                   </div>
                 </td>
@@ -728,11 +976,11 @@ function peerTypeBadge(t: VpnPeerType) {
                       v-if="p.canDownloadConfig"
                       type="button"
                       class="inline-flex h-7 items-center gap-1 rounded border border-indigo-500/40 bg-indigo-500/15 px-2 text-[11px] font-medium text-indigo-200 hover:bg-indigo-500/25"
-                      :title="isMikrotikPeer(p) ? 'Download MikroTik .rsc' : 'Download WireGuard .conf'"
+                      :title="downloadTooltip(p)"
                       @click="downloadPeerConfig(p)"
                     >
                       <Download class="h-3 w-3" />
-                      {{ isMikrotikPeer(p) ? '.rsc' : '.conf' }}
+                      {{ isMikrotikRscPeer(p) ? '.rsc' : '.conf' }}
                     </button>
                     <button
                       v-if="!p.isSystem"
@@ -836,6 +1084,17 @@ function peerTypeBadge(t: VpnPeerType) {
                   {{ opt.label }}
                 </button>
               </div>
+              <p class="mt-1.5 text-[11px] text-slate-400">
+                <template v-if="formType === 'USER'">
+                  User pool (.0.10 - .0.254) - standard WireGuard .conf client.
+                </template>
+                <template v-else-if="formType === 'MANAGEMENT'">
+                  Management pool (.1.1 - .1.254) - MikroTik router (.rsc) or standard WireGuard (.conf).
+                </template>
+                <template v-else>
+                  Site pool (.2.1+) - MikroTik router (.rsc) or standard WireGuard (.conf).
+                </template>
+              </p>
             </div>
 
             <div class="grid gap-3 sm:grid-cols-2">
@@ -843,7 +1102,7 @@ function peerTypeBadge(t: VpnPeerType) {
                 <label class="mb-1 block text-xs text-slate-400">Endpoint Name</label>
                 <input
                   v-model="formName"
-                  placeholder="e.g. Operator Laptop / Pump #1"
+                  placeholder="e.g. Operator Laptop / Pump Router"
                   class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
                 />
               </div>
@@ -860,48 +1119,65 @@ function peerTypeBadge(t: VpnPeerType) {
               </div>
             </div>
 
-            <!-- MikroTik 2-Mode Settings (applies to both MIKROTIK and ROUTER_4G) -->
-            <div v-if="isMikrotikForm" class="space-y-3 rounded-xl border border-violet-500/25 bg-violet-950/15 p-3.5">
+            <!-- Child WG interface info banner -->
+            <div
+              v-if="editingChildInterface"
+              class="rounded-xl border border-violet-500/25 bg-violet-950/15 p-3.5 text-xs text-slate-300"
+            >
+              Extra WireGuard interface
+              <span class="font-mono font-semibold text-violet-300">{{ editingPeer?.wgInterfaceName || 'wg' }}</span>
+              on router
+              <span class="font-semibold text-white">{{ editingPeer?.parentPeerName || 'parent router' }}</span>.
+              Device type and admin password are managed on the parent router.
+            </div>
+
+            <!-- Config Format & MikroTik Router Settings (identical for MANAGEMENT and SITE) -->
+            <div
+              v-else-if="isRouterTypeForm"
+              class="space-y-3 rounded-xl border border-violet-500/25 bg-violet-950/15 p-3.5"
+            >
               <div>
-                <label class="mb-1.5 block text-xs font-medium text-violet-200">MikroTik Configuration Mode</label>
+                <label class="mb-1.5 block text-xs font-medium text-violet-200">Configuration Format</label>
                 <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <button
                     type="button"
-                    class="rounded-lg border px-3 py-2 text-left transition"
+                    class="rounded-lg border px-3 py-2 text-center text-xs font-semibold transition"
                     :class="
-                      formMkMode === 'FULL'
+                      formConfigFormat === 'MIKROTIK'
                         ? 'border-violet-400 bg-violet-500/20 text-white'
                         : 'border-slate-700 bg-slate-950 text-slate-400 hover:text-slate-200'
                     "
-                    @click="formMkMode = 'FULL'"
+                    @click="formConfigFormat = 'MIKROTIK'"
                   >
-                    <p class="text-xs font-semibold">Full Configuration</p>
-                    <p class="text-[10px] text-slate-400">Base template + admin pass + WG</p>
+                    MikroTik Router (.rsc)
                   </button>
                   <button
                     type="button"
-                    class="rounded-lg border px-3 py-2 text-left transition"
+                    :disabled="remainingExistingChildCount > 0"
+                    class="rounded-lg border px-3 py-2 text-center text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50"
                     :class="
-                      formMkMode === 'WIREGUARD_ONLY'
-                        ? 'border-violet-400 bg-violet-500/20 text-white'
+                      formConfigFormat === 'WIREGUARD'
+                        ? 'border-sky-400 bg-sky-500/20 text-white'
                         : 'border-slate-700 bg-slate-950 text-slate-400 hover:text-slate-200'
                     "
-                    @click="formMkMode = 'WIREGUARD_ONLY'"
+                    @click="formConfigFormat = 'WIREGUARD'"
                   >
-                    <p class="text-xs font-semibold">WireGuard Only</p>
-                    <p class="text-[10px] text-slate-400">WG interface block only</p>
+                    Standard WireGuard (.conf)
                   </button>
                 </div>
+                <p v-if="remainingExistingChildCount > 0" class="mt-1.5 text-[11px] text-amber-300">
+                  Remove the {{ remainingExistingChildCount }} extra WireGuard interface(s) before switching to Standard WireGuard.
+                </p>
               </div>
 
-              <template v-if="formMkMode === 'FULL'">
+              <template v-if="formConfigFormat === 'MIKROTIK'">
                 <div>
-                  <label class="mb-1 block text-xs text-slate-300">Device Base Template</label>
+                  <label class="mb-1 block text-xs text-slate-300">Device Type</label>
                   <CustomSelect
-                    v-model="formMkTemplate"
+                    v-model="formDeviceTemplate"
                     :options="templateOptions"
-                    placeholder="Select device template"
-                    aria-label="Device Base Template"
+                    placeholder="Select MikroTik board"
+                    aria-label="Device Type"
                   />
                 </div>
                 <div>
@@ -932,6 +1208,91 @@ function peerTypeBadge(t: VpnPeerType) {
                       <EyeOff v-if="showAdminPass" class="h-4 w-4" />
                       <Eye v-else class="h-4 w-4" />
                     </button>
+                  </div>
+                </div>
+
+                <!-- Unified Extra WireGuard Interfaces List (Create & Edit) -->
+                <div class="space-y-2.5 border-t border-violet-500/20 pt-3">
+                  <div class="flex items-center justify-between gap-2">
+                    <div>
+                      <p class="text-xs font-medium text-slate-200">
+                        Extra WireGuard Interfaces ({{ totalPlannedInterfaces }} / {{ MAX_WG_INTERFACES }})
+                      </p>
+                      <p class="text-[11px] text-slate-400">
+                        Primary wg1 is always included. Port-forward NAT rules are set manually in the router.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      :disabled="totalPlannedInterfaces >= MAX_WG_INTERFACES"
+                      class="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-violet-500/40 bg-violet-500/15 px-2.5 text-xs font-medium text-violet-200 transition hover:bg-violet-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                      @click="addExtraInterfaceDraft"
+                    >
+                      <Plus class="h-3.5 w-3.5" />
+                      Add Interface
+                    </button>
+                  </div>
+
+                  <div v-if="extraInterfaceDrafts.length > 0" class="space-y-2">
+                    <div
+                      v-for="draft in extraInterfaceDrafts"
+                      :key="draft.key"
+                      class="rounded-lg border p-2.5 transition"
+                      :class="
+                        draft.markedForDelete
+                          ? 'border-rose-500/30 bg-rose-950/20 opacity-65'
+                          : 'border-slate-800 bg-slate-950/75'
+                      "
+                    >
+                      <div class="mb-2 flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2">
+                          <span class="rounded bg-violet-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-violet-300">
+                            {{ draft.wgLabel }}
+                          </span>
+                          <span v-if="!draft.peerId" class="font-mono text-[10px] text-emerald-300">New</span>
+                          <span v-else-if="draft.markedForDelete" class="font-mono text-[10px] text-rose-300">
+                            Will remove on save
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          class="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] transition"
+                          :class="
+                            draft.markedForDelete
+                              ? 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                              : 'text-rose-300 hover:bg-rose-500/15'
+                          "
+                          @click="removeExtraInterfaceDraft(draft)"
+                        >
+                          <template v-if="draft.markedForDelete">Undo</template>
+                          <template v-else>
+                            <Trash2 class="h-3 w-3" />
+                            Remove
+                          </template>
+                        </button>
+                      </div>
+
+                      <div class="grid gap-2 sm:grid-cols-2">
+                        <input
+                          v-model="draft.name"
+                          :disabled="Boolean(draft.markedForDelete)"
+                          :placeholder="`${formName.trim() || 'Router'} - ${draft.wgLabel}`"
+                          class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-violet-400 focus:outline-none disabled:opacity-50"
+                        />
+                        <input
+                          v-model="draft.assignedIp"
+                          :disabled="Boolean(draft.peerId) || Boolean(draft.markedForDelete)"
+                          :placeholder="draft.peerId ? draft.assignedIp : 'VPN IP (auto)'"
+                          class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white placeholder:text-slate-500 focus:border-violet-400 focus:outline-none disabled:opacity-50"
+                        />
+                      </div>
+                      <input
+                        v-model="draft.notes"
+                        :disabled="Boolean(draft.markedForDelete)"
+                        placeholder="Notes (optional)"
+                        class="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-violet-400 focus:outline-none disabled:opacity-50"
+                      />
+                    </div>
                   </div>
                 </div>
               </template>
@@ -1005,7 +1366,7 @@ function peerTypeBadge(t: VpnPeerType) {
       :open="Boolean(peerToDelete)"
       title="Delete VPN Endpoint"
       :item-name="peerToDelete ? `${peerToDelete.name} (${peerToDelete.assignedIp})` : ''"
-      description="This peer will be immediately removed from the live WireGuard server and its IP will return to the site pool."
+      :description="deleteConfirmDescription"
       @close="peerToDelete = null"
       @confirm="confirmDeletePeer"
     />

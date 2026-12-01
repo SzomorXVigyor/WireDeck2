@@ -1,0 +1,33 @@
+/interface bridge
+add name=bridge1
+
+/interface bridge port
+add interface=ether2 bridge=bridge1
+add interface=ether3 bridge=bridge1
+add interface=ether4 bridge=bridge1
+add interface=ether5 bridge=bridge1
+
+/interface list
+add name=WAN
+add name=LAN
+
+/interface list member
+add interface=ether1 list=WAN
+add interface=bridge1 list=LAN
+add interface=ether2 list=LAN
+add interface=ether3 list=LAN
+add interface=ether4 list=LAN
+add interface=ether5 list=LAN
+
+# WAN Uplink & Local Subnet (192.168.42.0/24)
+/ip dhcp-client
+add interface=ether1 default-route-distance=1 comment="primary"
+
+/ip address
+add address=192.168.42.1/24 interface=bridge1 network=192.168.42.0
+
+/ip pool
+add name=dhcp ranges=192.168.42.2-192.168.42.250
+
+/ip dhcp-server network
+add address=192.168.42.0/24 domain=remoteconnect.hu gateway=192.168.42.1

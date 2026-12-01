@@ -2,8 +2,8 @@ export type UserStatus = 'INVITED' | 'ACTIVE' | 'DISABLED'
 export type SiteRole = 'SITE_OPERATOR' | 'SITE_MEMBER'
 export type SiteStatus = 'ONLINE' | 'DEGRADED' | 'OFFLINE' | 'UNKNOWN'
 export type VpnMode = 'EXTERNAL' | 'MANAGED'
-export type VpnPeerType = 'SYSTEM_RELAY' | 'SYSTEM_ADMIN' | 'USER' | 'MANAGEMENT' | 'SITE' | 'ROUTER_4G' | 'MIKROTIK'
-export type MikrotikConfigMode = 'FULL' | 'WIREGUARD_ONLY'
+export type VpnPeerType = 'SYSTEM_RELAY' | 'SYSTEM_ADMIN' | 'USER' | 'MANAGEMENT' | 'SITE'
+export type VpnConfigFormat = 'WIREGUARD' | 'MIKROTIK'
 
 export interface User {
   id: string
@@ -75,14 +75,18 @@ export interface MikrotikTemplateSummary {
 export interface VpnPeer {
   id: string
   siteId: string
+  parentPeerId?: string
+  parentPeerName?: string
+  wgInterfaceIndex?: number
+  wgInterfaceName?: string
   name: string
   peerType: VpnPeerType
   isSystem: boolean
   assignedIp: string
   publicKey: string
   isEnabled: boolean
-  mikrotikConfigMode?: MikrotikConfigMode
-  mikrotikTemplateKey?: string
+  configFormat: VpnConfigFormat
+  deviceTemplateKey?: string
   notes?: string
   connected: boolean
   endpoint?: string

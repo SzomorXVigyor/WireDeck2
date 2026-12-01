@@ -1,0 +1,32 @@
+# Interface & Peer
+/interface wireguard
+add name="{{WG_NAME}}" listen-port={{WG_LISTEN_PORT}} mtu={{WG_MTU}} private-key="{{WG_PRIVATE_KEY}}"
+
+/interface wireguard peers
+add name="{{WG_NAME}}peer" interface="{{WG_NAME}}" public-key="{{WG_PUBLIC_KEY}}"{{WG_PSK_PART}} endpoint-address="{{WG_ENDPOINT}}" endpoint-port={{WG_ENDPOINT_PORT}} allowed-address=0.0.0.0/0 persistent-keepalive=25s
+
+# /32 IP prevents overlapping subnet routes between peers
+/ip address
+add address={{WG_IP}}/32 interface="{{WG_NAME}}"
+
+# Allow Winbox/management input from this peer
+/interface list member
+add interface="{{WG_NAME}}" list=LAN
+
+# Dedicated routing table for symmetric return traffic
+/routing table
+add name="to-{{WG_NAME}}" fib
+
+/ip route
+add dst-address=0.0.0.0/0 gateway="{{WG_NAME}}" routing-table="to-{{WG_NAME}}"
+
+# Policy routing (mangle)
+/ip firewall mangle
+add chain=prerouting in-interface="{{WG_NAME}}" connection-mark=no-mark action=mark-connection new-connection-mark="from-{{WG_NAME}}" passthrough=yes comment="Mark incoming {{WG_NAME}}"
+add chain=prerouting in-interface=bridge1 connection-mark="from-{{WG_NAME}}" action=mark-routing new-routing-mark="to-{{WG_NAME}}" passthrough=no comment="Route LAN replies to {{WG_NAME}}"
+add chain=output connection-mark="from-{{WG_NAME}}" action=mark-routing new-routing-mark="to-{{WG_NAME}}" passthrough=no comment="Route router replies to {{WG_NAME}}"
+
+# NAT: keep Winbox (8291) & ICMP on the router (configure dst-nat port-forward rules manually below)
+/ip firewall nat
+add action=accept chain=dstnat in-interface="{{WG_NAME}}" protocol=tcp dst-port=8291 comment="Keep Winbox on router ({{WG_NAME}})"
+add action=accept chain=dstnat in-interface="{{WG_NAME}}" protocol=icmp comment="Keep Ping on router ({{WG_NAME}})"

@@ -54,14 +54,18 @@ type VPNNodeView struct {
 type VPNPeerView struct {
 	ID                  uuid.UUID  `json:"id"`
 	SiteID              uuid.UUID  `json:"siteId"`
+	ParentPeerID        *uuid.UUID `json:"parentPeerId,omitempty"`
+	ParentPeerName      string     `json:"parentPeerName,omitempty"`
+	WgInterfaceIndex    *int       `json:"wgInterfaceIndex,omitempty"`
+	WgInterfaceName     string     `json:"wgInterfaceName,omitempty"`
 	Name                string     `json:"name"`
 	PeerType            string     `json:"peerType"`
 	IsSystem            bool       `json:"isSystem"`
 	AssignedIP          string     `json:"assignedIp"`
 	PublicKey           string     `json:"publicKey"`
 	IsEnabled           bool       `json:"isEnabled"`
-	MikrotikConfigMode  string     `json:"mikrotikConfigMode,omitempty"`
-	MikrotikTemplateKey string     `json:"mikrotikTemplateKey,omitempty"`
+	ConfigFormat        string     `json:"configFormat"`
+	DeviceTemplateKey   string     `json:"deviceTemplateKey,omitempty"`
 	Notes               string     `json:"notes,omitempty"`
 	Connected           bool       `json:"connected"`
 	Endpoint            string     `json:"endpoint,omitempty"`
@@ -722,6 +726,7 @@ func (s *IAMService) createManagedSite(ctx context.Context, in CreateSiteInput) 
 				PublicKey:        relayPub,
 				SecretsEncrypted: encRelaySecrets,
 				IsEnabled:        true,
+				ConfigFormat:     wireguard.ConfigFormatWireguard,
 				Notes:            "Auto-managed WireRelay tunnel client for WebView and WebVNC",
 			},
 			{
@@ -735,6 +740,7 @@ func (s *IAMService) createManagedSite(ctx context.Context, in CreateSiteInput) 
 				PublicKey:        adminPub,
 				SecretsEncrypted: encAdminSecrets,
 				IsEnabled:        true,
+				ConfigFormat:     wireguard.ConfigFormatWireguard,
 				Notes:            "Auto-managed Platform Admin direct VPN access client",
 			},
 		}
@@ -892,28 +898,16 @@ func (s *IAMService) GetSiteVPNDetails(ctx context.Context, siteID uuid.UUID, in
 		srvView.LastError = rt.LastError
 	}
 
-	peerViews := make([]VPNPeerView, 0, len(peers))
-	connectedVisible := 0
+	peerNameByID := make(map[uuid.UUID]string, len(peers))
 	for _, p := range peers {
-		pv := VPNPeerView{
-			ID:                p.ID,
-			SiteID:            p.SiteID,
-			Name:              p.Name,
-			PeerType:          p.PeerType,
-			IsSystem:          p.IsSystem,
-			AssignedIP:        p.AssignedIP,
-			PublicKey:         p.PublicKey,
-			IsEnabled:         p.IsEnabled,
-			Notes:             p.Notes,
-			CanDownloadConfig: canDownloadPeerConfig(p, includeSystem),
-			CreatedAt:         p.CreatedAt,
-		}
-		if p.MikrotikConfigMode != nil {
-			pv.MikrotikConfigMode = *p.MikrotikConfigMode
-		}
-		if p.MikrotikTemplateKey != nil {
-			pv.MikrotikTemplateKey = *p.MikrotikTemplateKey
-		}
+		peerNameByID[p.ID] = p.Name
+	}
+	orderedPeers := orderPeersGrouped(peers)
+
+	peerViews := make([]VPNPeerView, 0, len(orderedPeers))
+	connectedVisible := 0
+	for _, p := range orderedPeers {
+		pv := buildVPNPeerView(p, includeSystem, peerNameByID)
 		if pr, ok := peerRTByPub[p.PublicKey]; ok {
 			pv.Connected = pr.Connected
 			pv.Endpoint = pr.Endpoint
@@ -1017,9 +1011,13 @@ func (s *IAMService) ListSiteVPNServers(ctx context.Context) ([]SiteVPNServerVie
 	return out, nil
 }
 
-func isMikrotikPeerType(peerType string) bool {
+func isRouterCapablePeerType(peerType string) bool {
 	nt := wireguard.NormalizePeerType(peerType)
 	return nt == wireguard.PeerTypeSite || nt == wireguard.PeerTypeManagement
+}
+
+func peerUsesMikrotikRSC(p models.SiteVPNPeer) bool {
+	return isRouterCapablePeerType(p.PeerType) && p.ConfigFormat == wireguard.ConfigFormatMikrotik
 }
 
 func canDownloadPeerConfig(p models.SiteVPNPeer, isPlatformAdmin bool) bool {
@@ -1032,85 +1030,212 @@ func canDownloadPeerConfig(p models.SiteVPNPeer, isPlatformAdmin bool) bool {
 	if p.IsSystem {
 		return false
 	}
-	// Site Operators can download USER .conf; MANAGEMENT and SITE (MikroTik routers) are Platform Admin only
+	// Site Operators can download USER .conf; MANAGEMENT and SITE are Platform Admin only
 	return wireguard.NormalizePeerType(p.PeerType) == wireguard.PeerTypeUser
 }
 
-type CreateVPNPeerInput struct {
-	Name                string
-	PeerType            string // USER | MANAGEMENT | SITE (aliases: ROUTER_4G, MIKROTIK)
-	AssignedIP          string // Optional; auto-allocated if empty
-	MikrotikConfigMode  string // FULL | WIREGUARD_ONLY (for MANAGEMENT & SITE)
-	MikrotikTemplateKey string // Required when FULL
-	AdminPassword       string // Optional/used only when FULL
-	Notes               string
+func orderPeersGrouped(peers []models.SiteVPNPeer) []models.SiteVPNPeer {
+	if len(peers) <= 1 {
+		return peers
+	}
+	childrenByParent := make(map[uuid.UUID][]models.SiteVPNPeer)
+	roots := make([]models.SiteVPNPeer, 0, len(peers))
+	rootIDs := make(map[uuid.UUID]struct{}, len(peers))
+	for _, p := range peers {
+		if p.ParentPeerID != nil {
+			childrenByParent[*p.ParentPeerID] = append(childrenByParent[*p.ParentPeerID], p)
+		} else {
+			roots = append(roots, p)
+			rootIDs[p.ID] = struct{}{}
+		}
+	}
+	for pid := range childrenByParent {
+		list := childrenByParent[pid]
+		sort.Slice(list, func(i, j int) bool {
+			ai, aj := 0, 0
+			if list[i].WgInterfaceIndex != nil {
+				ai = *list[i].WgInterfaceIndex
+			}
+			if list[j].WgInterfaceIndex != nil {
+				aj = *list[j].WgInterfaceIndex
+			}
+			if ai != aj {
+				return ai < aj
+			}
+			return list[i].CreatedAt.Before(list[j].CreatedAt)
+		})
+		childrenByParent[pid] = list
+	}
+
+	out := make([]models.SiteVPNPeer, 0, len(peers))
+	for _, r := range roots {
+		out = append(out, r)
+		if kids := childrenByParent[r.ID]; len(kids) > 0 {
+			out = append(out, kids...)
+		}
+	}
+	for pid, kids := range childrenByParent {
+		if _, ok := rootIDs[pid]; !ok {
+			out = append(out, kids...)
+		}
+	}
+	return out
 }
 
-func (s *IAMService) CreateVPNPeer(ctx context.Context, siteID uuid.UUID, in CreateVPNPeerInput) (*VPNPeerView, *VPNPeerConfigDownload, []string, error) {
+func buildVPNPeerView(p models.SiteVPNPeer, isPlatformAdmin bool, peerNameByID map[uuid.UUID]string) VPNPeerView {
+	cfgFormat := p.ConfigFormat
+	if cfgFormat == "" {
+		cfgFormat = wireguard.ConfigFormatWireguard
+	}
+	pv := VPNPeerView{
+		ID:                p.ID,
+		SiteID:            p.SiteID,
+		ParentPeerID:      p.ParentPeerID,
+		WgInterfaceIndex:  p.WgInterfaceIndex,
+		Name:              p.Name,
+		PeerType:          p.PeerType,
+		IsSystem:          p.IsSystem,
+		AssignedIP:        p.AssignedIP,
+		PublicKey:         p.PublicKey,
+		IsEnabled:         p.IsEnabled,
+		ConfigFormat:      cfgFormat,
+		Notes:             p.Notes,
+		CanDownloadConfig: canDownloadPeerConfig(p, isPlatformAdmin),
+		CreatedAt:         p.CreatedAt,
+	}
+	if p.ParentPeerID != nil && peerNameByID != nil {
+		pv.ParentPeerName = peerNameByID[*p.ParentPeerID]
+	}
+	if p.WgInterfaceIndex != nil && *p.WgInterfaceIndex >= 1 {
+		pv.WgInterfaceName = wireguard.MikrotikInterfaceName(*p.WgInterfaceIndex)
+	}
+	if p.DeviceTemplateKey != nil {
+		pv.DeviceTemplateKey = *p.DeviceTemplateKey
+	}
+	return pv
+}
+
+const MaxMikrotikWGInterfaces = 10
+
+type ExtraWGInterfaceInput struct {
+	Name       string `json:"name,omitempty" maxLength:"100"`
+	AssignedIP string `json:"assignedIp,omitempty" maxLength:"32"`
+	Notes      string `json:"notes,omitempty" maxLength:"500"`
+}
+
+type CreateVPNPeerInput struct {
+	Name              string
+	PeerType          string // USER | MANAGEMENT | SITE
+	AssignedIP        string // Optional; auto-allocated if empty (applies to primary endpoint)
+	ConfigFormat      string // MIKROTIK (default for MANAGEMENT & SITE) | WIREGUARD
+	DeviceTemplateKey string // Board template key when MIKROTIK (hap-lite, hap, wap-r)
+	AdminPassword     string // Optional/used only when MIKROTIK
+	ExtraInterfaces   []ExtraWGInterfaceInput
+	Notes             string
+}
+
+func (s *IAMService) CreateVPNPeer(ctx context.Context, siteID uuid.UUID, in CreateVPNPeerInput) (*VPNPeerView, []VPNPeerView, *VPNPeerConfigDownload, []string, error) {
 	name := strings.TrimSpace(in.Name)
 	if len(name) < 2 || len(name) > 100 {
-		return nil, nil, nil, api.NewValidationError("endpoint name must be 2 to 100 characters")
+		return nil, nil, nil, nil, api.NewValidationError("endpoint name must be 2 to 100 characters")
 	}
 	peerType := wireguard.NormalizePeerType(in.PeerType)
 	if peerType != wireguard.PeerTypeUser && peerType != wireguard.PeerTypeManagement && peerType != wireguard.PeerTypeSite {
-		return nil, nil, nil, api.ValidationErrorf("invalid peerType %q (allowed: USER, MANAGEMENT, SITE)", in.PeerType)
+		return nil, nil, nil, nil, api.ValidationErrorf("invalid peerType %q (allowed: USER, MANAGEMENT, SITE)", in.PeerType)
 	}
 
-	var mkModePtr, mkTplPtr *string
-	var adminPass string
-	if isMikrotikPeerType(peerType) {
-		mode := strings.ToUpper(strings.TrimSpace(in.MikrotikConfigMode))
-		if mode == "" {
-			mode = wireguard.MikrotikModeFull
+	var (
+		cfgFormat      = wireguard.ConfigFormatWireguard
+		devTplPtr      *string
+		adminPass      string
+		extraSpecs     []ExtraWGInterfaceInput
+		wgCount        = 1
+		primaryWGIndex *int
+	)
+	if isRouterCapablePeerType(peerType) {
+		fmtVal := strings.ToUpper(strings.TrimSpace(in.ConfigFormat))
+		if fmtVal == "" {
+			fmtVal = wireguard.ConfigFormatMikrotik
 		}
-		if mode != wireguard.MikrotikModeFull && mode != wireguard.MikrotikModeWireguardOnly {
-			return nil, nil, nil, api.ValidationErrorf("invalid mikrotikConfigMode %q (allowed: FULL, WIREGUARD_ONLY)", mode)
+		if fmtVal != wireguard.ConfigFormatMikrotik && fmtVal != wireguard.ConfigFormatWireguard {
+			return nil, nil, nil, nil, api.ValidationErrorf("invalid configFormat %q (allowed: MIKROTIK, WIREGUARD)", fmtVal)
 		}
-		mkModePtr = &mode
-		if mode == wireguard.MikrotikModeFull {
-			tplKey := strings.TrimSpace(in.MikrotikTemplateKey)
+		cfgFormat = fmtVal
+		if cfgFormat == wireguard.ConfigFormatMikrotik {
+			tplKey := strings.TrimSpace(in.DeviceTemplateKey)
 			if tplKey == "" {
 				tplKey = wireguard.DefaultMikrotikTemplateKey()
 			}
 			if _, ok := wireguard.GetMikrotikTemplate(tplKey); !ok {
-				return nil, nil, nil, api.ValidationErrorf("unknown MikroTik template %q", tplKey)
+				return nil, nil, nil, nil, api.ValidationErrorf("unknown device template %q", tplKey)
 			}
-			mkTplPtr = &tplKey
+			devTplPtr = &tplKey
 			if in.AdminPassword != "" {
 				if _, err := wireguard.EscapeRouterOSString(in.AdminPassword); err != nil {
-					return nil, nil, nil, api.ValidationErrorf("invalid MikroTik admin password: %v", err)
+					return nil, nil, nil, nil, api.ValidationErrorf("invalid MikroTik admin password: %v", err)
 				}
 				adminPass = in.AdminPassword
 			}
+			if len(in.ExtraInterfaces) > 0 {
+				if 1+len(in.ExtraInterfaces) > MaxMikrotikWGInterfaces {
+					return nil, nil, nil, nil, api.ValidationErrorf("a MikroTik router can have at most %d WireGuard interfaces", MaxMikrotikWGInterfaces)
+				}
+				extraSpecs = make([]ExtraWGInterfaceInput, len(in.ExtraInterfaces))
+				for i, spec := range in.ExtraInterfaces {
+					trimmed := strings.TrimSpace(spec.Name)
+					if trimmed != "" && (len(trimmed) < 2 || len(trimmed) > 100) {
+						return nil, nil, nil, nil, api.ValidationErrorf("extra interface %d name must be 2 to 100 characters", i+2)
+					}
+					extraSpecs[i] = ExtraWGInterfaceInput{
+						Name:       trimmed,
+						AssignedIP: strings.TrimSpace(spec.AssignedIP),
+						Notes:      strings.TrimSpace(spec.Notes),
+					}
+				}
+				wgCount = 1 + len(extraSpecs)
+			}
+			idx1 := 1
+			primaryWGIndex = &idx1
 		}
-		// WIREGUARD_ONLY: intentionally store NO template key and NO admin password
 	}
 
-	priv, pub, err := wireguard.GenerateKeypair()
-	if err != nil {
-		return nil, nil, nil, err
+	type generatedPeerCreds struct {
+		pub        string
+		secrets    models.VPNPeerSecrets
+		encSecrets []byte
 	}
-	psk, err := wireguard.GeneratePresharedKey()
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	secrets := models.VPNPeerSecrets{
-		PrivateKey:    priv,
-		PresharedKey:  psk,
-		AdminPassword: adminPass,
-	}
-	encSecrets, err := s.encryptPeerSecrets(secrets)
-	if err != nil {
-		return nil, nil, nil, err
+	creds := make([]generatedPeerCreds, wgCount)
+	for i := 0; i < wgCount; i++ {
+		priv, pub, err := wireguard.GenerateKeypair()
+		if err != nil {
+			return nil, nil, nil, nil, err
+		}
+		psk, err := wireguard.GeneratePresharedKey()
+		if err != nil {
+			return nil, nil, nil, nil, err
+		}
+		sec := models.VPNPeerSecrets{
+			PrivateKey:   priv,
+			PresharedKey: psk,
+		}
+		if i == 0 {
+			sec.AdminPassword = adminPass
+		}
+		enc, err := s.encryptPeerSecrets(sec)
+		if err != nil {
+			return nil, nil, nil, nil, err
+		}
+		creds[i] = generatedPeerCreds{pub: pub, secrets: sec, encSecrets: enc}
 	}
 
 	var (
-		srv  = new(models.SiteVPNServer)
-		node = new(models.VPNNode)
-		peer *models.SiteVPNPeer
+		srv        = new(models.SiteVPNServer)
+		node       = new(models.VPNNode)
+		peer       *models.SiteVPNPeer
+		extraPeers []models.SiteVPNPeer
 	)
 
-	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		if err := tx.NewSelect().Model(srv).Where("site_id = ?", siteID).For("UPDATE").Scan(ctx); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound
@@ -1129,7 +1254,7 @@ func (s *IAMService) CreateVPNPeer(ctx context.Context, siteID uuid.UUID, in Cre
 		if err := tx.NewSelect().Table("site_vpn_peers").Column("assigned_ip").Where("vpn_server_id = ?", srv.ID).Scan(ctx, &existingIPs); err != nil {
 			return err
 		}
-		used := make(map[string]struct{}, len(existingIPs))
+		used := make(map[string]struct{}, len(existingIPs)+wgCount)
 		for _, ip := range existingIPs {
 			used[ip] = struct{}{}
 		}
@@ -1149,23 +1274,263 @@ func (s *IAMService) CreateVPNPeer(ctx context.Context, siteID uuid.UUID, in Cre
 				return api.WrapValidationError(err)
 			}
 		}
+		used[assignedAddr.String()] = struct{}{}
 
+		notes := strings.TrimSpace(in.Notes)
 		peer = &models.SiteVPNPeer{
-			ID:                  uuid.New(),
-			VPNServerID:         srv.ID,
-			SiteID:              siteID,
-			Name:                name,
-			PeerType:            peerType,
-			IsSystem:            false,
-			AssignedIP:          assignedAddr.String(),
-			PublicKey:           pub,
-			SecretsEncrypted:    encSecrets,
-			IsEnabled:           true,
-			MikrotikConfigMode:  mkModePtr,
-			MikrotikTemplateKey: mkTplPtr,
-			Notes:               strings.TrimSpace(in.Notes),
+			ID:                uuid.New(),
+			VPNServerID:       srv.ID,
+			SiteID:            siteID,
+			WgInterfaceIndex:  primaryWGIndex,
+			Name:              name,
+			PeerType:          peerType,
+			IsSystem:          false,
+			AssignedIP:        assignedAddr.String(),
+			PublicKey:         creds[0].pub,
+			SecretsEncrypted:  creds[0].encSecrets,
+			IsEnabled:         true,
+			ConfigFormat:      cfgFormat,
+			DeviceTemplateKey: devTplPtr,
+			Notes:             notes,
 		}
-		_, err = tx.NewInsert().Model(peer).Exec(ctx)
+		if _, err := tx.NewInsert().Model(peer).Exec(ctx); err != nil {
+			return err
+		}
+
+		if len(extraSpecs) > 0 {
+			parentID := peer.ID
+			extraPeers = make([]models.SiteVPNPeer, 0, len(extraSpecs))
+			for i, spec := range extraSpecs {
+				ifaceIdx := i + 2
+				var extraAddr netip.Addr
+				if spec.AssignedIP != "" {
+					extraAddr, err = wireguard.ValidatePeerIP(subnet16, peerType, spec.AssignedIP)
+					if err != nil {
+						return api.WrapValidationError(err)
+					}
+					if _, taken := used[extraAddr.String()]; taken {
+						return fmt.Errorf("%w: IP %s is already assigned", ErrConflict, extraAddr.String())
+					}
+				} else {
+					extraAddr, err = wireguard.AllocateNextPeerIP(subnet16, peerType, used)
+					if err != nil {
+						return api.WrapValidationError(err)
+					}
+				}
+				used[extraAddr.String()] = struct{}{}
+				extraName := spec.Name
+				if extraName == "" {
+					extraName = formatRouterExtraInterfaceName(name, ifaceIdx)
+				}
+				ep := models.SiteVPNPeer{
+					ID:               uuid.New(),
+					VPNServerID:      srv.ID,
+					SiteID:           siteID,
+					ParentPeerID:     &parentID,
+					WgInterfaceIndex: &ifaceIdx,
+					Name:             extraName,
+					PeerType:         peerType,
+					IsSystem:         false,
+					AssignedIP:       extraAddr.String(),
+					PublicKey:        creds[ifaceIdx-1].pub,
+					SecretsEncrypted: creds[ifaceIdx-1].encSecrets,
+					IsEnabled:        true,
+					ConfigFormat:     wireguard.ConfigFormatMikrotik,
+					Notes:            spec.Notes,
+				}
+				extraPeers = append(extraPeers, ep)
+			}
+			if _, err := tx.NewInsert().Model(&extraPeers).Exec(ctx); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+
+	var warnings []string
+	fullPayload, err := s.buildFullVPNServerPayload(ctx, srv)
+	if err == nil {
+		created := make([]vpnPeerWithSecrets, 0, 1+len(extraPeers))
+		created = append(created, vpnPeerWithSecrets{Peer: *peer, Secrets: creds[0].secrets})
+		for i := range extraPeers {
+			created = append(created, vpnPeerWithSecrets{Peer: extraPeers[i], Secrets: creds[i+1].secrets})
+		}
+		pushFailed := false
+		for _, item := range created {
+			req := internalclient.VPNUpsertPeerRequest{
+				Peer: internalclient.VPNPeerSyncSpec{
+					PublicKey:    item.Peer.PublicKey,
+					PresharedKey: item.Secrets.PresharedKey,
+					AllowedIPs:   []string{item.Peer.AssignedIP + "/32"},
+				},
+				UpdatedServer: fullPayload,
+			}
+			if _, pushErr := s.vpnNodeClient(node).DoJSON(ctx, http.MethodPost, "/vpn-servers/"+siteID.String()+"/peers", req, nil); pushErr != nil {
+				slog.Warn("vpn_live_peer_upsert_failed", "site_id", siteID, "peer_id", item.Peer.ID, "node", node.Name, "error", pushErr)
+				pushFailed = true
+			}
+		}
+		if pushFailed {
+			warnings = append(warnings, fmt.Sprintf("Saved endpoint(s), but node %s is temporarily unreachable. It will sync automatically.", node.Name))
+		}
+	}
+
+	dl, err := s.renderPeerConfigObject(ctx, srv, node, peer, creds[0].secrets)
+	if err != nil {
+		return nil, nil, nil, warnings, err
+	}
+	nameMap := map[uuid.UUID]string{peer.ID: peer.Name}
+	primaryView := buildVPNPeerView(*peer, true, nameMap)
+	extraViews := make([]VPNPeerView, 0, len(extraPeers))
+	for _, ep := range extraPeers {
+		extraViews = append(extraViews, buildVPNPeerView(ep, true, nameMap))
+	}
+	return &primaryView, extraViews, dl, warnings, nil
+}
+
+func formatRouterExtraInterfaceName(routerName string, idx int) string {
+	suffix := " - " + wireguard.MikrotikInterfaceName(idx)
+	maxBase := 100 - len(suffix)
+	base := routerName
+	if len(base) > maxBase {
+		base = strings.TrimSpace(base[:maxBase])
+	}
+	return base + suffix
+}
+
+type AddRouterWGInterfaceInput struct {
+	Name       string // Optional; defaults to "<RouterName> - wg<N>"
+	AssignedIP string // Optional; auto-allocated in parent's pool
+	Notes      string // Optional
+}
+
+// AddRouterWireguardInterface adds an incremental WireGuard interface (wg2, wg3, ...) to an existing
+// MikroTik router endpoint. It is stored as an extra VPN endpoint linked via parent_peer_id.
+func (s *IAMService) AddRouterWireguardInterface(ctx context.Context, siteID, parentPeerID uuid.UUID, in AddRouterWGInterfaceInput) (*VPNPeerView, *VPNPeerConfigDownload, []string, error) {
+	priv, pub, err := wireguard.GenerateKeypair()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	psk, err := wireguard.GeneratePresharedKey()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	secrets := models.VPNPeerSecrets{
+		PrivateKey:   priv,
+		PresharedKey: psk,
+	}
+	encSecrets, err := s.encryptPeerSecrets(secrets)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	var (
+		srv    = new(models.SiteVPNServer)
+		node   = new(models.VPNNode)
+		parent = new(models.SiteVPNPeer)
+		child  *models.SiteVPNPeer
+	)
+
+	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := tx.NewSelect().Model(srv).Where("site_id = ?", siteID).For("UPDATE").Scan(ctx); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if err := tx.NewSelect().Model(node).Where("id = ?", srv.NodeID).Scan(ctx); err != nil {
+			return err
+		}
+		if err := tx.NewSelect().Model(parent).Where("id = ? AND site_id = ?", parentPeerID, siteID).Scan(ctx); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if parent.IsSystem || !isRouterCapablePeerType(parent.PeerType) || parent.ParentPeerID != nil || parent.ConfigFormat != wireguard.ConfigFormatMikrotik {
+			return api.NewValidationError("extra WireGuard interfaces can only be added to a MikroTik router endpoint")
+		}
+
+		// Ensure parent has wg_interface_index = 1 if missing
+		maxIdx := 1
+		if parent.WgInterfaceIndex != nil && *parent.WgInterfaceIndex > maxIdx {
+			maxIdx = *parent.WgInterfaceIndex
+		}
+		var childIndices []int
+		if err := tx.NewSelect().
+			Table("site_vpn_peers").
+			ColumnExpr("COALESCE(wg_interface_index, 0)").
+			Where("parent_peer_id = ?", parent.ID).
+			Scan(ctx, &childIndices); err != nil {
+			return err
+		}
+		if 1+len(childIndices) >= MaxMikrotikWGInterfaces {
+			return api.ValidationErrorf("a MikroTik router can have at most %d WireGuard interfaces", MaxMikrotikWGInterfaces)
+		}
+		for _, ci := range childIndices {
+			if ci > maxIdx {
+				maxIdx = ci
+			}
+		}
+		nextIdx := maxIdx + 1
+
+		peerName := strings.TrimSpace(in.Name)
+		if peerName == "" {
+			peerName = formatRouterExtraInterfaceName(parent.Name, nextIdx)
+		} else if len(peerName) < 2 || len(peerName) > 100 {
+			return api.NewValidationError("endpoint name must be 2 to 100 characters")
+		}
+
+		subnet16, err := netip.ParsePrefix(srv.SubnetCIDR)
+		if err != nil {
+			return err
+		}
+		var existingIPs []string
+		if err := tx.NewSelect().Table("site_vpn_peers").Column("assigned_ip").Where("vpn_server_id = ?", srv.ID).Scan(ctx, &existingIPs); err != nil {
+			return err
+		}
+		used := make(map[string]struct{}, len(existingIPs))
+		for _, ip := range existingIPs {
+			used[ip] = struct{}{}
+		}
+
+		var assignedAddr netip.Addr
+		if strings.TrimSpace(in.AssignedIP) != "" {
+			assignedAddr, err = wireguard.ValidatePeerIP(subnet16, parent.PeerType, in.AssignedIP)
+			if err != nil {
+				return api.WrapValidationError(err)
+			}
+			if _, taken := used[assignedAddr.String()]; taken {
+				return fmt.Errorf("%w: IP %s is already assigned", ErrConflict, assignedAddr.String())
+			}
+		} else {
+			assignedAddr, err = wireguard.AllocateNextPeerIP(subnet16, parent.PeerType, used)
+			if err != nil {
+				return api.WrapValidationError(err)
+			}
+		}
+
+		pID := parent.ID
+		child = &models.SiteVPNPeer{
+			ID:               uuid.New(),
+			VPNServerID:      srv.ID,
+			SiteID:           siteID,
+			ParentPeerID:     &pID,
+			WgInterfaceIndex: &nextIdx,
+			Name:             peerName,
+			PeerType:         parent.PeerType,
+			IsSystem:         false,
+			AssignedIP:       assignedAddr.String(),
+			PublicKey:        pub,
+			SecretsEncrypted: encSecrets,
+			IsEnabled:        true,
+			ConfigFormat:     wireguard.ConfigFormatMikrotik,
+			Notes:            strings.TrimSpace(in.Notes),
+		}
+		_, err = tx.NewInsert().Model(child).Exec(ctx)
 		return err
 	})
 	if err != nil {
@@ -1177,51 +1542,33 @@ func (s *IAMService) CreateVPNPeer(ctx context.Context, siteID uuid.UUID, in Cre
 	if err == nil {
 		req := internalclient.VPNUpsertPeerRequest{
 			Peer: internalclient.VPNPeerSyncSpec{
-				PublicKey:    peer.PublicKey,
+				PublicKey:    child.PublicKey,
 				PresharedKey: psk,
-				AllowedIPs:   []string{peer.AssignedIP + "/32"},
+				AllowedIPs:   []string{child.AssignedIP + "/32"},
 			},
 			UpdatedServer: fullPayload,
 		}
 		if _, pushErr := s.vpnNodeClient(node).DoJSON(ctx, http.MethodPost, "/vpn-servers/"+siteID.String()+"/peers", req, nil); pushErr != nil {
-			slog.Warn("vpn_live_peer_upsert_failed", "site_id", siteID, "peer_id", peer.ID, "node", node.Name, "error", pushErr)
-			warnings = append(warnings, fmt.Sprintf("Saved peer, but node %s is temporarily unreachable. It will sync automatically.", node.Name))
+			slog.Warn("vpn_live_peer_upsert_failed", "site_id", siteID, "peer_id", child.ID, "node", node.Name, "error", pushErr)
+			warnings = append(warnings, fmt.Sprintf("Saved interface endpoint, but node %s is temporarily unreachable. It will sync automatically.", node.Name))
 		}
 	}
 
-	dl, err := s.renderPeerConfigObject(srv, node, peer, secrets)
+	dl, err := s.renderPeerConfigObject(ctx, srv, node, child, secrets)
 	if err != nil {
 		return nil, nil, warnings, err
 	}
-	view := &VPNPeerView{
-		ID:                peer.ID,
-		SiteID:            peer.SiteID,
-		Name:              peer.Name,
-		PeerType:          peer.PeerType,
-		IsSystem:          false,
-		AssignedIP:        peer.AssignedIP,
-		PublicKey:         peer.PublicKey,
-		IsEnabled:         peer.IsEnabled,
-		Notes:             peer.Notes,
-		CanDownloadConfig: true,
-		CreatedAt:         peer.CreatedAt,
-	}
-	if peer.MikrotikConfigMode != nil {
-		view.MikrotikConfigMode = *peer.MikrotikConfigMode
-	}
-	if peer.MikrotikTemplateKey != nil {
-		view.MikrotikTemplateKey = *peer.MikrotikTemplateKey
-	}
-	return view, dl, warnings, nil
+	view := buildVPNPeerView(*child, true, map[uuid.UUID]string{parent.ID: parent.Name})
+	return &view, dl, warnings, nil
 }
 
 type UpdateVPNPeerInput struct {
-	Name                *string
-	IsEnabled           *bool
-	Notes               *string
-	MikrotikConfigMode  *string
-	MikrotikTemplateKey *string
-	AdminPassword       *string
+	Name              *string
+	IsEnabled         *bool
+	Notes             *string
+	ConfigFormat      *string
+	DeviceTemplateKey *string
+	AdminPassword     *string
 }
 
 func (s *IAMService) UpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID, in UpdateVPNPeerInput) (*VPNPeerView, []string, error) {
@@ -1261,35 +1608,54 @@ func (s *IAMService) UpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID
 		peer.IsEnabled = *in.IsEnabled
 	}
 
-	if isMikrotikPeerType(peer.PeerType) {
-		if in.MikrotikConfigMode != nil {
-			mode := strings.ToUpper(strings.TrimSpace(*in.MikrotikConfigMode))
-			if mode != wireguard.MikrotikModeFull && mode != wireguard.MikrotikModeWireguardOnly {
-				return nil, nil, api.ValidationErrorf("invalid mikrotikConfigMode %q", mode)
+	if peer.ParentPeerID != nil {
+		// Extra WG interface on a router: device template & password belong to the parent router
+		if in.ConfigFormat != nil || in.DeviceTemplateKey != nil || in.AdminPassword != nil {
+			return nil, nil, api.NewValidationError("device template, config format, and admin password are managed on the parent MikroTik router")
+		}
+	} else if isRouterCapablePeerType(peer.PeerType) {
+		if in.ConfigFormat != nil {
+			fmtVal := strings.ToUpper(strings.TrimSpace(*in.ConfigFormat))
+			if fmtVal != wireguard.ConfigFormatMikrotik && fmtVal != wireguard.ConfigFormatWireguard {
+				return nil, nil, api.ValidationErrorf("invalid configFormat %q", fmtVal)
 			}
-			peer.MikrotikConfigMode = &mode
-			if mode == wireguard.MikrotikModeWireguardOnly {
-				peer.MikrotikTemplateKey = nil
+			if fmtVal == wireguard.ConfigFormatWireguard {
+				childCount, err := s.db.NewSelect().Table("site_vpn_peers").Where("parent_peer_id = ?", peer.ID).Count(ctx)
+				if err != nil {
+					return nil, nil, err
+				}
+				if childCount > 0 {
+					return nil, nil, api.NewValidationError("remove extra WireGuard interfaces from this router before switching to standard WireGuard")
+				}
+				peer.DeviceTemplateKey = nil
+				peer.WgInterfaceIndex = nil
 				if secrets.AdminPassword != "" {
 					secrets.AdminPassword = ""
 					secretsChanged = true
 				}
-			} else if peer.MikrotikTemplateKey == nil {
-				def := wireguard.DefaultMikrotikTemplateKey()
-				peer.MikrotikTemplateKey = &def
-			}
-		}
-		curMode := wireguard.MikrotikModeFull
-		if peer.MikrotikConfigMode != nil {
-			curMode = *peer.MikrotikConfigMode
-		}
-		if curMode == wireguard.MikrotikModeFull {
-			if in.MikrotikTemplateKey != nil {
-				tplKey := strings.TrimSpace(*in.MikrotikTemplateKey)
-				if _, ok := wireguard.GetMikrotikTemplate(tplKey); !ok {
-					return nil, nil, api.ValidationErrorf("unknown MikroTik template %q", tplKey)
+			} else {
+				if peer.DeviceTemplateKey == nil {
+					def := wireguard.DefaultMikrotikTemplateKey()
+					peer.DeviceTemplateKey = &def
 				}
-				peer.MikrotikTemplateKey = &tplKey
+				if peer.WgInterfaceIndex == nil {
+					idx1 := 1
+					peer.WgInterfaceIndex = &idx1
+				}
+			}
+			peer.ConfigFormat = fmtVal
+		}
+		if peer.ConfigFormat == wireguard.ConfigFormatMikrotik {
+			if peer.WgInterfaceIndex == nil {
+				idx1 := 1
+				peer.WgInterfaceIndex = &idx1
+			}
+			if in.DeviceTemplateKey != nil {
+				tplKey := strings.TrimSpace(*in.DeviceTemplateKey)
+				if _, ok := wireguard.GetMikrotikTemplate(tplKey); !ok {
+					return nil, nil, api.ValidationErrorf("unknown device template %q", tplKey)
+				}
+				peer.DeviceTemplateKey = &tplKey
 			}
 			if in.AdminPassword != nil {
 				if *in.AdminPassword != "" {
@@ -1312,7 +1678,7 @@ func (s *IAMService) UpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID
 	}
 	peer.UpdatedAt = time.Now().UTC()
 	if _, err := s.db.NewUpdate().Model(peer).
-		Column("name", "is_enabled", "notes", "mikrotik_config_mode", "mikrotik_template_key", "secrets_encrypted", "updated_at").
+		Column("name", "is_enabled", "notes", "config_format", "device_template_key", "wg_interface_index", "secrets_encrypted", "updated_at").
 		WherePK().Exec(ctx); err != nil {
 		return nil, nil, err
 	}
@@ -1425,7 +1791,7 @@ func (s *IAMService) RotateVPNPeerKeys(ctx context.Context, siteID, peerID uuid.
 
 	var dl *VPNPeerConfigDownload
 	if peer.PeerType != wireguard.PeerTypeSystemRelay {
-		dl, err = s.renderPeerConfigObject(srv, node, peer, newSecrets)
+		dl, err = s.renderPeerConfigObject(ctx, srv, node, peer, newSecrets)
 		if err != nil {
 			return nil, nil, warnings, err
 		}
@@ -1458,6 +1824,18 @@ func (s *IAMService) DeleteVPNPeer(ctx context.Context, siteID, peerID uuid.UUID
 	if peer.IsSystem {
 		return nil, ErrForbidden
 	}
+
+	// Collect public keys of any child WG interfaces before ON DELETE CASCADE removes them
+	pubKeysToRevoke := []string{peer.PublicKey}
+	var childPubKeys []string
+	if err := s.db.NewSelect().
+		Table("site_vpn_peers").
+		Column("public_key").
+		Where("parent_peer_id = ?", peer.ID).
+		Scan(ctx, &childPubKeys); err == nil && len(childPubKeys) > 0 {
+		pubKeysToRevoke = append(pubKeysToRevoke, childPubKeys...)
+	}
+
 	if _, err := s.db.NewDelete().Model(peer).WherePK().Exec(ctx); err != nil {
 		return nil, err
 	}
@@ -1469,12 +1847,18 @@ func (s *IAMService) DeleteVPNPeer(ctx context.Context, siteID, peerID uuid.UUID
 		warnings = append(warnings, fmt.Sprintf("Removed peer from database, but could not push live revoke to node %s; it will sync automatically.", node.Name))
 		return warnings, nil
 	}
-	req := internalclient.VPNRemovePeerRequest{
-		PublicKey:     peer.PublicKey,
-		UpdatedServer: fullPayload,
+	revokeFailed := false
+	for _, pubKey := range pubKeysToRevoke {
+		req := internalclient.VPNRemovePeerRequest{
+			PublicKey:     pubKey,
+			UpdatedServer: fullPayload,
+		}
+		if _, err := s.vpnNodeClient(node).DoJSON(ctx, http.MethodPost, "/vpn-servers/"+siteID.String()+"/peers/remove", req, nil); err != nil {
+			slog.Warn("vpn_live_peer_remove_failed", "site_id", siteID, "peer_id", peerID, "node", node.Name, "error", err)
+			revokeFailed = true
+		}
 	}
-	if _, err := s.vpnNodeClient(node).DoJSON(ctx, http.MethodPost, "/vpn-servers/"+siteID.String()+"/peers/remove", req, nil); err != nil {
-		slog.Warn("vpn_live_peer_remove_failed", "site_id", siteID, "peer_id", peerID, "node", node.Name, "error", err)
+	if revokeFailed {
 		warnings = append(warnings, fmt.Sprintf("Removed peer from database, but node %s was unreachable for live revoke; peer will be revoked automatically when the node reconnects.", node.Name))
 	}
 	return warnings, nil
@@ -1500,7 +1884,7 @@ func (s *IAMService) RenderVPNPeerConfig(ctx context.Context, siteID, peerID uui
 	if peer.PeerType == wireguard.PeerTypeSystemRelay {
 		return nil, ErrForbidden
 	}
-	if isMikrotikPeerType(peer.PeerType) && !isPlatformAdmin {
+	if isRouterCapablePeerType(peer.PeerType) && !isPlatformAdmin {
 		return nil, ErrForbidden
 	}
 
@@ -1508,10 +1892,10 @@ func (s *IAMService) RenderVPNPeerConfig(ctx context.Context, siteID, peerID uui
 	if err != nil {
 		return nil, err
 	}
-	return s.renderPeerConfigObject(srv, node, peer, secrets)
+	return s.renderPeerConfigObject(ctx, srv, node, peer, secrets)
 }
 
-func (s *IAMService) renderPeerConfigObject(srv *models.SiteVPNServer, node *models.VPNNode, peer *models.SiteVPNPeer, secrets models.VPNPeerSecrets) (*VPNPeerConfigDownload, error) {
+func (s *IAMService) renderPeerConfigObject(ctx context.Context, srv *models.SiteVPNServer, node *models.VPNNode, peer *models.SiteVPNPeer, secrets models.VPNPeerSecrets) (*VPNPeerConfigDownload, error) {
 	subnet16, err := netip.ParsePrefix(srv.SubnetCIDR)
 	if err != nil {
 		return nil, err
@@ -1521,28 +1905,91 @@ func (s *IAMService) renderPeerConfigObject(srv *models.SiteVPNServer, node *mod
 		fileSlug = "endpoint"
 	}
 
-	if isMikrotikPeerType(peer.PeerType) {
-		mode := wireguard.MikrotikModeFull
-		if peer.MikrotikConfigMode != nil && *peer.MikrotikConfigMode != "" {
-			mode = *peer.MikrotikConfigMode
+	if peerUsesMikrotikRSC(*peer) {
+		// Extra WG interface (child of a router): render standalone WG interface .rsc snippet
+		if peer.ParentPeerID != nil {
+			idx := 1
+			if peer.WgInterfaceIndex != nil && *peer.WgInterfaceIndex >= 1 {
+				idx = *peer.WgInterfaceIndex
+			}
+			rsc, err := wireguard.RenderMikrotikWireguardInterface(wireguard.MikrotikWireguardInterface{
+				Index:           idx,
+				PrivateKey:      secrets.PrivateKey,
+				ServerPublicKey: srv.PublicKey,
+				PresharedKey:    secrets.PresharedKey,
+				EndpointHost:    node.PublicHost,
+				EndpointPort:    srv.ListenPort,
+				PeerIP:          peer.AssignedIP,
+				MTU:             srv.MTU,
+			})
+			if err != nil {
+				return nil, err
+			}
+			return &VPNPeerConfigDownload{
+				PeerID:      peer.ID,
+				PeerName:    peer.Name,
+				PeerType:    peer.PeerType,
+				Filename:    fileSlug + ".rsc",
+				ContentType: "text/plain; charset=utf-8",
+				Format:      "mikrotik_rsc",
+				Content:     rsc,
+			}, nil
 		}
+
+		// Full MikroTik RouterOS config: board + base + password + wg1 + all child wgN interfaces
 		tplKey := ""
-		if peer.MikrotikTemplateKey != nil {
-			tplKey = *peer.MikrotikTemplateKey
+		if peer.DeviceTemplateKey != nil {
+			tplKey = *peer.DeviceTemplateKey
 		}
-		rsc, err := wireguard.RenderMikrotikConfig(wireguard.MikrotikRenderParams{
-			Mode:            mode,
-			TemplateKey:     tplKey,
-			AdminPassword:   secrets.AdminPassword,
-			PrivateKey:      secrets.PrivateKey,
-			PeerPublicKey:   peer.PublicKey,
-			ServerPublicKey: srv.PublicKey,
-			PresharedKey:    secrets.PresharedKey,
-			EndpointHost:    node.PublicHost,
-			EndpointPort:    srv.ListenPort,
-			PeerIP:          peer.AssignedIP,
-			SubnetMaskBits:  16,
-			MTU:             srv.MTU,
+		primaryIdx := 1
+		if peer.WgInterfaceIndex != nil && *peer.WgInterfaceIndex >= 1 {
+			primaryIdx = *peer.WgInterfaceIndex
+		}
+		ifaces := []wireguard.MikrotikWireguardInterface{
+			{
+				Index:           primaryIdx,
+				PrivateKey:      secrets.PrivateKey,
+				ServerPublicKey: srv.PublicKey,
+				PresharedKey:    secrets.PresharedKey,
+				EndpointHost:    node.PublicHost,
+				EndpointPort:    srv.ListenPort,
+				PeerIP:          peer.AssignedIP,
+				MTU:             srv.MTU,
+			},
+		}
+
+		var children []models.SiteVPNPeer
+		if err := s.db.NewSelect().Model(&children).
+			Where("parent_peer_id = ?", peer.ID).
+			Order("wg_interface_index ASC", "created_at ASC").
+			Scan(ctx); err != nil {
+			return nil, fmt.Errorf("load child wireguard interfaces: %w", err)
+		}
+		for i, ch := range children {
+			chSec, err := s.decryptPeerSecrets(ch.SecretsEncrypted)
+			if err != nil {
+				return nil, fmt.Errorf("decrypt child interface %s secrets: %w", ch.ID, err)
+			}
+			idx := primaryIdx + i + 1
+			if ch.WgInterfaceIndex != nil && *ch.WgInterfaceIndex >= 1 {
+				idx = *ch.WgInterfaceIndex
+			}
+			ifaces = append(ifaces, wireguard.MikrotikWireguardInterface{
+				Index:           idx,
+				PrivateKey:      chSec.PrivateKey,
+				ServerPublicKey: srv.PublicKey,
+				PresharedKey:    chSec.PresharedKey,
+				EndpointHost:    node.PublicHost,
+				EndpointPort:    srv.ListenPort,
+				PeerIP:          ch.AssignedIP,
+				MTU:             srv.MTU,
+			})
+		}
+
+		rsc, err := wireguard.RenderMikrotikRouterConfig(wireguard.MikrotikRouterRenderParams{
+			TemplateKey:   tplKey,
+			AdminPassword: secrets.AdminPassword,
+			Interfaces:    ifaces,
 		})
 		if err != nil {
 			return nil, err
