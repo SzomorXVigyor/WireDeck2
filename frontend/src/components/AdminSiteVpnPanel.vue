@@ -21,6 +21,7 @@ import {
 } from 'lucide-vue-next'
 import { apiRequest } from '../services/api'
 import { useToastStore } from '../stores/toast'
+import { copyToClipboard } from '../utils/clipboard'
 import type {
   MikrotikTemplateSummary,
   SiteVpnDetails,
@@ -180,15 +181,14 @@ watch(
 )
 
 async function copyText(val: string) {
-  try {
-    await navigator.clipboard.writeText(val)
-    copiedKey.value = val
-    window.setTimeout(() => {
-      if (copiedKey.value === val) copiedKey.value = null
-    }, 1500)
-  } catch {
-    // ignore
+  if (!(await copyToClipboard(val))) {
+    toast.error('Could not copy to clipboard.')
+    return
   }
+  copiedKey.value = val
+  window.setTimeout(() => {
+    if (copiedKey.value === val) copiedKey.value = null
+  }, 1500)
 }
 
 function generatePassword() {
@@ -260,7 +260,7 @@ function openEditPeerModal(p: VpnPeer) {
   formName.value = p.name
   formAssignedIp.value = p.assignedIp
   formNotes.value = p.notes || ''
-  formConfigFormat.value = p.configFormat || 'MIKROTIK'
+  formConfigFormat.value = p.configFormat
   formDeviceTemplate.value = p.deviceTemplateKey || templates.value[0]?.key || 'hap-lite'
   formAdminPass.value = ''
   extraInterfaceDrafts.value = allPeers.value

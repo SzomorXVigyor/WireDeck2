@@ -452,7 +452,7 @@ async function createSite() {
                   <Server class="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
                   <div>
                     <p class="text-xs font-semibold">Managed VPN Server</p>
-                    <p class="mt-0.5 text-[11px] text-slate-400">Auto-deploy wg-agent + WireRelay config</p>
+                    <p class="mt-0.5 text-[11px] text-slate-400">Auto-deploy WireGate VPN server + WireRelay config</p>
                   </div>
                 </button>
                 <button

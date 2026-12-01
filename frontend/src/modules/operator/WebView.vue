@@ -75,7 +75,6 @@ async function loadWorkspace() {
   try {
     const data = await apiRequest<WebviewWorkspace>(`/api/v1/webview/sites/${siteId.value}/workspace`)
     workspace.value = data
-    webviewStore.setSiteDashboards(siteId.value, data.dashboards || [])
     if (data.dashboards.length > 0 && !routeDashboardId.value) {
       const target = data.dashboards.find((d) => d.isDefault) ?? data.dashboards[0]
       await router.replace(`/sites/${siteId.value}/webview/${target.id}`)

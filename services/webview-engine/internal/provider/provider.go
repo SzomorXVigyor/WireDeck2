@@ -21,23 +21,13 @@ type ReadResult struct {
 // operations (e.g., MODBUS_TCP today, extensible to OPC-UA / MQTT / S7 later).
 type Provider interface {
 	Protocol() string
-	ValidateAttributes(attrs map[string]any) (normalized map[string]any, summary RegisterSummary, err error)
+	ValidateAttributes(attrs map[string]any) (normalized map[string]any, err error)
 	ReadBatch(ctx context.Context, dev models.Device, mappings []models.RegisterMapping) ([]ReadResult, bool)
 	ReadOne(ctx context.Context, dev models.Device, mapping models.RegisterMapping) (float64, error)
 	WriteOne(ctx context.Context, dev models.Device, mapping models.RegisterMapping, value float64) error
 	DrainSite(siteID uuid.UUID)
 	ReapIdle()
 	Close()
-}
-
-// RegisterSummary holds normalized metadata extracted from protocolAttributes for DB indexing.
-type RegisterSummary struct {
-	FunctionCode    string
-	RegisterAddress int
-	RegisterCount   int
-	DataType        string
-	WordOrder       string
-	AccessMode      string
 }
 
 // Registry maps Device.Protocol strings to their Provider implementations.

@@ -9,7 +9,7 @@ import (
 func TestInviteDefaultsAndEmailBody(t *testing.T) {
 	svc := NewIAMService(nil, Config{
 		PublicBaseURL: "https://wiredeck.example.com/",
-	}, nil, nil, nil, nil, nil, nil)
+	}, nil, nil, nil, nil, nil)
 
 	if svc.cfg.InviteTTL != 48*time.Hour {
 		t.Fatalf("expected default InviteTTL 48h, got %v", svc.cfg.InviteTTL)
@@ -34,7 +34,7 @@ func TestInviteRetentionClampedToInviteTTL(t *testing.T) {
 	svc := NewIAMService(nil, Config{
 		InviteTTL:          48 * time.Hour,
 		InviteRetentionTTL: 12 * time.Hour,
-	}, nil, nil, nil, nil, nil, nil)
+	}, nil, nil, nil, nil, nil)
 
 	if svc.cfg.InviteRetentionTTL != 48*time.Hour {
 		t.Fatalf("expected InviteRetentionTTL clamped to InviteTTL (48h), got %v", svc.cfg.InviteRetentionTTL)
@@ -45,7 +45,7 @@ func TestLegalConfigSanitization(t *testing.T) {
 	svc := NewIAMService(nil, Config{
 		PrivacyPolicyURL:  " https://cdn.example.com/privacy.txt ",
 		TermsOfServiceURL: "javascript:alert(1)",
-	}, nil, nil, nil, nil, nil, nil)
+	}, nil, nil, nil, nil, nil)
 
 	lc := svc.LegalConfig()
 	if lc.PrivacyPolicyURL != "https://cdn.example.com/privacy.txt" {
@@ -58,7 +58,7 @@ func TestLegalConfigSanitization(t *testing.T) {
 		t.Fatal("expected RequiresLegalAcceptance() == true when at least one legal URL is configured")
 	}
 
-	emptySvc := NewIAMService(nil, Config{}, nil, nil, nil, nil, nil, nil)
+	emptySvc := NewIAMService(nil, Config{}, nil, nil, nil, nil, nil)
 	if emptySvc.RequiresLegalAcceptance() {
 		t.Fatal("expected RequiresLegalAcceptance() == false when no legal URLs are configured")
 	}

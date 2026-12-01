@@ -168,21 +168,6 @@ export interface RunnerStats {
   collectedAt: string
 }
 
-export interface RunnerRuntime {
-  siteId: string
-  containerId?: string
-  observedState?: string
-  configured: boolean
-  status: SiteStatus
-  handshakeState: string
-  handshakeAgeSeconds?: number
-  lastHandshakeAt?: string
-  lastCheckedAt?: string
-  lastReconciledAt?: string
-  lastError?: string
-  stats?: RunnerStats
-}
-
 export interface RunnerRecord {
   id: string
   siteId: string
@@ -290,20 +275,6 @@ export interface SiteTSDBMetrics extends SiteTSDBUsage {
   available: boolean
   databaseBytes: number
   trackedTablesBytes: number
-}
-
-export interface TSDBUsageReport {
-  available: boolean
-  databaseBytes: number
-  rawTableBytes: number
-  agg1mTableBytes: number
-  agg1hTableBytes: number
-  trackedTablesBytes: number
-  totalRawSamples: number
-  totalAgg1mBuckets: number
-  totalAgg1hBuckets: number
-  sites: SiteTSDBUsage[]
-  collectedAt: string
 }
 
 export interface SiteRuntimeMetricsResponse {

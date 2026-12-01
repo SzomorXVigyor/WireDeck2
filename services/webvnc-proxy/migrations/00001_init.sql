@@ -11,12 +11,14 @@ CREATE TABLE IF NOT EXISTS vnc_targets (
   updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (site_id, name)
 );
-CREATE INDEX IF NOT EXISTS vnc_targets_site_idx ON vnc_targets (site_id);
 
+-- Session audit rows outlive their target: target_id is nulled on target delete and
+-- target_name keeps the name the session was opened against.
 CREATE TABLE IF NOT EXISTS vnc_sessions (
   id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   site_id       UUID NOT NULL,
-  target_id     UUID NOT NULL REFERENCES vnc_targets(id) ON DELETE CASCADE,
+  target_id     UUID REFERENCES vnc_targets(id) ON DELETE SET NULL,
+  target_name   TEXT NOT NULL DEFAULT '',
   user_id       UUID NOT NULL,
   started_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
   ended_at      TIMESTAMPTZ,
@@ -29,6 +31,9 @@ CREATE INDEX IF NOT EXISTS vnc_sessions_open_idx
   WHERE ended_at IS NULL;
 CREATE INDEX IF NOT EXISTS vnc_sessions_site_time_idx
   ON vnc_sessions (site_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS vnc_sessions_target_idx
+  ON vnc_sessions (target_id)
+  WHERE target_id IS NOT NULL;
 
 -- +goose Down
 DROP TABLE IF EXISTS vnc_sessions;

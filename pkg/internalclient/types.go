@@ -162,7 +162,7 @@ type DesiredVPNServerSpec struct {
 	ListenPort   int       `json:"listenPort"`
 }
 
-// VPNPeerSyncSpec describes an enabled WireGuard peer pushed to a VPN node / wg-agent.
+// VPNPeerSyncSpec describes an enabled WireGuard peer pushed to a VPN node / WireGate.
 type VPNPeerSyncSpec struct {
 	PublicKey    string   `json:"publicKey"`
 	PresharedKey string   `json:"presharedKey,omitempty"`

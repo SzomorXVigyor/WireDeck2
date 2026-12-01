@@ -9,20 +9,19 @@ import (
 
 // Default TTLs for ephemeral runtime data and shared caches stored in Valkey.
 const (
-	TTLRunnerRuntime   = 2 * time.Minute
-	TTLAuthzCache      = 30 * time.Second
-	TTLUserStateCache  = 30 * time.Second
-	TTLUserSitesCache  = 15 * time.Second
-	TTLSitesRuntime    = 30 * time.Second
-	TTLWSTicket        = 30 * time.Second
-	TTLWebviewLatest   = 10 * time.Minute
-	TTLWebviewRuntime  = 60 * time.Second
-	TTLVncActive       = 60 * time.Second
-	TTLAlarmPending    = 25 * time.Hour // Exceeds max hold_seconds (86400s = 24h)
-	TTLLegalDocCache   = 5 * time.Minute
-	TTLTSDBUsageCache  = 60 * time.Second
-	TTLVPNRuntime      = 2 * time.Minute
-	TTLNodeHeartbeat   = 2 * time.Minute
+	TTLRunnerRuntime  = 2 * time.Minute
+	TTLAuthzCache     = 30 * time.Second
+	TTLUserStateCache = 30 * time.Second
+	TTLUserSitesCache = 15 * time.Second
+	TTLSitesRuntime   = 30 * time.Second
+	TTLWebviewLatest  = 10 * time.Minute
+	TTLWebviewRuntime = 60 * time.Second
+	TTLVncActive      = 60 * time.Second
+	TTLAlarmPending   = 25 * time.Hour // Exceeds max hold_seconds (86400s = 24h)
+	TTLLegalDocCache  = 5 * time.Minute
+	TTLTSDBUsageCache = 60 * time.Second
+	TTLVPNRuntime     = 2 * time.Minute
+	TTLNodeHeartbeat  = 2 * time.Minute
 )
 
 // Key builders (centralized keyspace prevents cross-service collisions).
@@ -210,7 +209,7 @@ type AlarmPendingRecord struct {
 	LastValue float64   `json:"lastValue"`
 }
 
-// VPNPeerRuntime stores ephemeral per-peer WireGuard handshake and traffic counters from wg-agent.
+// VPNPeerRuntime stores ephemeral per-peer WireGuard handshake and traffic counters from WireGate.
 type VPNPeerRuntime struct {
 	PublicKey           string     `json:"publicKey"`
 	Endpoint            string     `json:"endpoint,omitempty"`

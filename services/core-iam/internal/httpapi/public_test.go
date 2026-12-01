@@ -23,7 +23,7 @@ func TestOpenAPISchemaAndAdminSeparation(t *testing.T) {
 	}
 	signer := auth.NewSignerFromKey(key, "test-k1", 5*time.Minute)
 	verifier := auth.NewLocalVerifier("test-k1", signer.PublicKey())
-	svc := service.NewIAMService(nil, service.Config{}, signer, nil, nil, nil, nil, nil)
+	svc := service.NewIAMService(nil, service.Config{}, signer, nil, nil, nil, nil)
 
 	handler := NewPublicRouter(svc, verifier, PublicRouterOptions{EnableDocs: true, CookieSecure: false})
 
@@ -51,7 +51,6 @@ func TestOpenAPISchemaAndAdminSeparation(t *testing.T) {
 		"/api/v1/iam/admin/sites/{siteId}/conf",
 		"/api/v1/iam/admin/users",
 		"/api/v1/iam/admin/sites",
-		"/api/v1/iam/admin/tsdb/usage",
 	} {
 		if _, ok := paths[wantPath]; !ok {
 			t.Fatalf("expected OpenAPI spec to contain path %s", wantPath)
@@ -156,7 +155,7 @@ func TestOpenAPISchemaAndAdminSeparation(t *testing.T) {
 	legalSvc := service.NewIAMService(nil, service.Config{
 		PrivacyPolicyURL:  "https://storage.example.com/privacy.txt",
 		TermsOfServiceURL: "https://storage.example.com/terms.txt",
-	}, signer, nil, nil, nil, nil, nil)
+	}, signer, nil, nil, nil, nil)
 	legalHandler := NewPublicRouter(legalSvc, verifier, PublicRouterOptions{EnableDocs: false, CookieSecure: false})
 
 	rec = httptest.NewRecorder()
@@ -197,7 +196,7 @@ func TestOpenAPISchemaAndAdminSeparation(t *testing.T) {
 	inlineSvc := service.NewIAMService(nil, service.Config{
 		PrivacyPolicyURL:    remoteSrv.URL + "/privacy.txt",
 		LegalDocsInlineView: true,
-	}, signer, nil, nil, nil, nil, nil)
+	}, signer, nil, nil, nil, nil)
 	inlineHandler := NewPublicRouter(inlineSvc, verifier, PublicRouterOptions{EnableDocs: false, CookieSecure: false})
 
 	rec = httptest.NewRecorder()

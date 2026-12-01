@@ -79,7 +79,6 @@ func main() {
 
 	internalToken := mustEnv("INTERNAL_API_TOKEN")
 	coreIAMClient := internalclient.NewHTTPClient(mustEnv("CORE_IAM_INTERNAL_URL"), internalToken, 10*time.Second)
-	orchClient := internalclient.NewHTTPClient(os.Getenv("ORCHESTRATOR_URL"), internalToken, 10*time.Second)
 
 	devDirectDial := isTruthy(os.Getenv("DEV_DIRECT_DIAL"))
 	graceDur := time.Duration(parseIntEnv("INTERACTIVE_GRACE_MS", 30000)) * time.Millisecond
@@ -90,7 +89,7 @@ func main() {
 	var scheduler *engine.Scheduler
 	var alarmEng *alarm.Engine
 
-	cache := sitecache.New(coreIAMClient, orchClient, func(siteID uuid.UUID, prev, cur internalclient.SiteRuntimeState) {
+	cache := sitecache.New(coreIAMClient, func(siteID uuid.UUID, prev, cur internalclient.SiteRuntimeState) {
 		if svc != nil && ((prev.IsActive && !cur.IsActive) || (prev.WebviewEnabled && !cur.WebviewEnabled)) {
 			slog.Info("runtime_state_draining_webview", "site_id", siteID, "is_active", cur.IsActive, "webview_enabled", cur.WebviewEnabled)
 			svc.DrainSite(siteID)

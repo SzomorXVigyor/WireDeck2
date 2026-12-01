@@ -131,7 +131,7 @@ func (s *Service) decryptNodeVPNRow(row *models.NodeVPNServer) (*internalclient.
 
 // EnsureVPNServer persists the desired VPN server configuration to the node's local Postgres DB
 // (for autonomous offline reboot recovery), ensures the site-vpn container is running/stopped,
-// and configures kernel wg0 + iptables via wg-agent's authenticated HTTP API.
+// and configures kernel wg0 + iptables via WireGate's authenticated HTTP API.
 func (s *Service) EnsureVPNServer(ctx context.Context, siteID uuid.UUID, payload internalclient.VPNServerConfPayload) (*internalclient.VPNServerRecord, error) {
 	if !s.cfg.EnableVPNServers || s.vpnBackend == nil {
 		return nil, ErrVPNDisabled
@@ -147,7 +147,7 @@ func (s *Service) EnsureVPNServer(ctx context.Context, siteID uuid.UUID, payload
 }
 
 // applyVPNServerFromDB acquires the per-site VPN config lock, reloads the freshest desired snapshot
-// from local Postgres (preventing stale-snapshot overwrites), and applies it to the container/wg-agent.
+// from local Postgres (preventing stale-snapshot overwrites), and applies it to the container/WireGate.
 func (s *Service) applyVPNServerFromDB(ctx context.Context, siteID uuid.UUID) (*internalclient.VPNServerRecord, error) {
 	unlock := s.lockVPNConfig(siteID)
 	defer unlock()
@@ -222,7 +222,7 @@ func (s *Service) applyVPNServerLocked(ctx context.Context, payload internalclie
 	} else {
 		observed, err = s.vpnBackend.Ensure(ctx, vpnbackend.VPNServerSpec{
 			SiteID:           siteID.String(),
-			Image:            s.cfg.WGAgentImage,
+			Image:            s.cfg.WireGateImage,
 			ListenPort:       payload.ListenPort,
 			AuthToken:        plainToken,
 			TokenFingerprint: tokenFingerprint(plainToken),
@@ -250,7 +250,7 @@ func (s *Service) applyVPNServerLocked(ctx context.Context, payload internalclie
 		SiteID:             siteID,
 		ContainerName:      name,
 		ContainerID:        cid,
-		Image:              s.cfg.WGAgentImage,
+		Image:              s.cfg.WireGateImage,
 		ListenPort:         payload.ListenPort,
 		ConfFingerprint:    &fp,
 		AuthTokenEncrypted: encToken,
@@ -343,7 +343,7 @@ func (s *Service) configureWGAgentWithRetry(ctx context.Context, siteID uuid.UUI
 		}
 		lastErr = err
 		if time.Now().After(deadline) {
-			return fmt.Errorf("timed out configuring wg-agent for %s: %w", siteID, lastErr)
+			return fmt.Errorf("timed out configuring WireGate for %s: %w", siteID, lastErr)
 		}
 		select {
 		case <-ctx.Done():
@@ -354,7 +354,7 @@ func (s *Service) configureWGAgentWithRetry(ctx context.Context, siteID uuid.UUI
 }
 
 // UpsertVPNPeer persists the updated full server snapshot into local Postgres and applies
-// the peer change live on wg-agent in <10ms without restarting the VPN container.
+// the peer change live on WireGate in <10ms without restarting the VPN container.
 func (s *Service) UpsertVPNPeer(ctx context.Context, siteID uuid.UUID, req internalclient.VPNUpsertPeerRequest) error {
 	if !s.cfg.EnableVPNServers || s.vpnBackend == nil {
 		return ErrVPNDisabled
@@ -387,7 +387,7 @@ func (s *Service) UpsertVPNPeer(ctx context.Context, siteID uuid.UUID, req inter
 		ReplacePublicKey: req.ReplacePublicKey,
 	})
 	if err != nil {
-		// If wg-agent restarted and lost state, heal with full ConfigureServer
+		// If WireGate restarted and lost state, heal with full ConfigureServer
 		slog.Warn("live_peer_upsert_failed_reconfiguring", "site_id", siteID, "error", err)
 		_, applyErr := s.applyVPNServerLocked(ctx, req.UpdatedServer)
 		return applyErr
@@ -661,7 +661,7 @@ func (s *Service) ReconcileVPNLocalOnce(ctx context.Context) {
 		}
 
 		needsHeal := obs.ObservedState != "running" ||
-			obs.Image != s.cfg.WGAgentImage ||
+			obs.Image != s.cfg.WireGateImage ||
 			obs.ListenPort != row.ListenPort
 
 		if !needsHeal {
@@ -705,7 +705,7 @@ func (s *Service) ReconcileVPNLocalOnce(ctx context.Context) {
 	}
 }
 
-// CheckVPNHealthOnce polls wg-agent GetStatus across all RUNNING VPN servers, stores live peer
+// CheckVPNHealthOnce polls WireGate GetStatus across all RUNNING VPN servers, stores live peer
 // handshake/RX/TX telemetry in Valkey (local node) or pushes a batch to Main core-iam (remote node).
 func (s *Service) CheckVPNHealthOnce(ctx context.Context) {
 	if !s.cfg.EnableVPNServers || s.vpnBackend == nil {

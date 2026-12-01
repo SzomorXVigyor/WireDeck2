@@ -25,6 +25,7 @@ import {
 } from 'lucide-vue-next'
 import { ApiError, apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
+import { copyToClipboard } from '../../utils/clipboard'
 import { validateCidrList, validateRequiredText } from '../../utils/validation'
 import type { Site, SiteMember, SiteRole, SiteRuntimeMetricsResponse, User } from '../../types/iam'
 import type { AlarmSummary } from '../../types/webview'
@@ -525,15 +526,14 @@ async function confirmDeleteSite() {
 }
 
 async function copyText(val: string) {
-  try {
-    await navigator.clipboard.writeText(val)
-    copiedKey.value = val
-    window.setTimeout(() => {
-      if (copiedKey.value === val) copiedKey.value = null
-    }, 1500)
-  } catch {
-    toast.error('Clipboard access unavailable.')
+  if (!(await copyToClipboard(val))) {
+    toast.error('Could not copy to clipboard.')
+    return
   }
+  copiedKey.value = val
+  window.setTimeout(() => {
+    if (copiedKey.value === val) copiedKey.value = null
+  }, 1500)
 }
 
 const webview = computed(() => data.value?.webview ?? null)

@@ -62,15 +62,6 @@ func NewInternalRouter(svc *service.IAMService, internalToken string, readyCheck
 			writeJSON(w, http.StatusOK, res)
 		})
 
-		ir.Get("/runners/desired", func(w http.ResponseWriter, r *http.Request) {
-			specs, err := svc.InternalDesiredRunners(r.Context())
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
-			writeJSON(w, http.StatusOK, specs)
-		})
-
 		ir.Get("/sites/{siteId}/runner-conf", func(w http.ResponseWriter, r *http.Request) {
 			siteID, err := uuid.Parse(chi.URLParam(r, "siteId"))
 			if err != nil {
@@ -146,7 +137,6 @@ func NewInternalRouter(svc *service.IAMService, internalToken string, readyCheck
 			writeJSON(w, http.StatusOK, node)
 		}
 		ir.Post("/nodes/heartbeat", handleHeartbeat)
-		ir.Post("/vpn-nodes/heartbeat", handleHeartbeat)
 
 		ir.Get("/nodes/{nodeName}/runners/desired", func(w http.ResponseWriter, r *http.Request) {
 			nodeName := chi.URLParam(r, "nodeName")
@@ -209,7 +199,6 @@ func NewInternalRouter(svc *service.IAMService, internalToken string, readyCheck
 			w.WriteHeader(http.StatusNoContent)
 		}
 		ir.Post("/nodes/{nodeName}/telemetry", handleTelemetry)
-		ir.Post("/vpn-nodes/{nodeName}/telemetry", handleTelemetry)
 	})
 
 	return r

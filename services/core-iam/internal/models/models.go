@@ -48,22 +48,16 @@ type UserToken struct {
 	CreatedAt time.Time  `bun:"created_at,notnull,default:now()"`
 }
 
-type ClientInfo struct {
-	UserAgent string `json:"userAgent,omitempty"`
-	IP        string `json:"ip,omitempty"`
-}
-
 type RefreshToken struct {
 	bun.BaseModel `bun:"table:refresh_tokens,alias:rt"`
 
-	ID           uuid.UUID   `bun:"id,pk,type:uuid,default:gen_random_uuid()"`
-	UserID       uuid.UUID   `bun:"user_id,notnull,type:uuid"`
-	TokenHash    string      `bun:"token_hash,notnull,unique"`
-	ExpiresAt    time.Time   `bun:"expires_at,notnull"`
-	RevokedAt    *time.Time  `bun:"revoked_at"`
-	ReplacedByID *uuid.UUID  `bun:"replaced_by_id,type:uuid"`
-	ClientInfo   *ClientInfo `bun:"client_info,type:jsonb"`
-	CreatedAt    time.Time   `bun:"created_at,notnull,default:now()"`
+	ID           uuid.UUID  `bun:"id,pk,type:uuid,default:gen_random_uuid()"`
+	UserID       uuid.UUID  `bun:"user_id,notnull,type:uuid"`
+	TokenHash    string     `bun:"token_hash,notnull,unique"`
+	ExpiresAt    time.Time  `bun:"expires_at,notnull"`
+	RevokedAt    *time.Time `bun:"revoked_at"`
+	ReplacedByID *uuid.UUID `bun:"replaced_by_id,type:uuid"`
+	CreatedAt    time.Time  `bun:"created_at,notnull,default:now()"`
 }
 
 type Site struct {
@@ -72,9 +66,9 @@ type Site struct {
 	ID                     uuid.UUID      `bun:"id,pk,type:uuid,default:gen_random_uuid()"`
 	Name                   string         `bun:"name,notnull"`
 	Slug                   string         `bun:"slug,notnull,unique"`
-	VPNMode                string         `bun:"vpn_mode,notnull,default:'EXTERNAL'"`
-	TunnelNodeID           *uuid.UUID     `bun:"tunnel_node_id,type:uuid"`
-	TunnelGRPCPort         *int           `bun:"tunnel_grpc_port"`
+	VPNMode                string         `bun:"vpn_mode,notnull"`
+	TunnelNodeID           uuid.UUID      `bun:"tunnel_node_id,notnull,type:uuid"`
+	TunnelGRPCPort         int            `bun:"tunnel_grpc_port,notnull"`
 	WireguardConfEncrypted []byte         `bun:"wireguard_conf_encrypted,notnull"`
 	WireguardMeta          wireguard.Meta `bun:"wireguard_meta,type:jsonb,notnull"`
 	VncEnabled             bool           `bun:"vnc_enabled,notnull"`
@@ -93,7 +87,7 @@ type VPNNode struct {
 	ID               uuid.UUID `bun:"id,pk,type:uuid,default:gen_random_uuid()"`
 	Name             string    `bun:"name,notnull,unique"`
 	Label            string    `bun:"label,notnull,default:'remote'"`
-	AccessHost       string    `bun:"access_host,notnull,default:''"`
+	AccessHost       string    `bun:"access_host,notnull"`
 	PublicHost       string    `bun:"public_host,notnull"`
 	APIURL           string    `bun:"api_url,notnull"`
 	EnableVPNServers bool      `bun:"enable_vpn_servers,notnull,default:true"`

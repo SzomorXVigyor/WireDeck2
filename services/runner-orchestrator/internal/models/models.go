@@ -23,17 +23,6 @@ type Runner struct {
 	UpdatedAt          time.Time `bun:"updated_at,notnull,default:now()"`
 }
 
-type RunnerHealthEvent struct {
-	bun.BaseModel `bun:"table:runner_health_events,alias:rhe"`
-
-	ID         int64     `bun:"id,pk,autoincrement"`
-	SiteID     uuid.UUID `bun:"site_id,notnull,type:uuid"`
-	FromStatus string    `bun:"from_status,notnull"`
-	ToStatus   string    `bun:"to_status,notnull"`
-	OccurredAt time.Time `bun:"occurred_at,notnull,default:now()"`
-	Detail     *string   `bun:"detail"`
-}
-
 // NodeVPNServer stores the encrypted desired VPN server configuration on the node's local Postgres DB
 // so the node can boot and reconcile all assigned VPN servers autonomously even when Main is offline.
 type NodeVPNServer struct {
@@ -48,7 +37,7 @@ type NodeVPNServer struct {
 	UpdatedAt     time.Time `bun:"updated_at,notnull,default:now()"`
 }
 
-// VPNServer tracks the local container & per-container wg-agent auth token for a managed site VPN server.
+// VPNServer tracks the local container & per-container WireGate agent auth token for a managed site VPN server.
 type VPNServer struct {
 	bun.BaseModel `bun:"table:vpn_servers,alias:vs"`
 

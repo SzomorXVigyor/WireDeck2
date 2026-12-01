@@ -1,6 +1,5 @@
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/
-const HEX_RE = /^#[0-9a-fA-F]{6}$/
 
 export function isValidIPv4(input: string): boolean {
   const parts = input.split('.')
@@ -154,13 +153,6 @@ export function validateCidrList(value: string, label = 'LAN Subnets'): string |
     } else {
       return `${label}: "${ip}" is not a valid IP address.`
     }
-  }
-  return null
-}
-
-export function validateHexColor(value: string, label = 'Color'): string | null {
-  if (!HEX_RE.test(value.trim())) {
-    return `${label} must be a 6-digit hex code (e.g. #0ea5e9).`
   }
   return null
 }

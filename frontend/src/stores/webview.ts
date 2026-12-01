@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
 import { ApiError, apiRequest } from '../services/api'
-import type { AlarmEvent, TelemetrySample, WebviewDashboard, WebviewWorkspace } from '../types/webview'
+import type { AlarmEvent, TelemetrySample } from '../types/webview'
 import { useAlarmStore } from './alarms'
 import { useToastStore } from './toast'
 
@@ -9,7 +9,6 @@ export const useWebviewStore = defineStore('webview', () => {
   const connectionState = ref<'disconnected' | 'connecting' | 'connected' | 'error'>('disconnected')
   const connectionError = ref('')
   const samples = shallowRef<Record<string, TelemetrySample>>({})
-  const siteDashboards = ref<Record<string, WebviewDashboard[]>>({})
   const alarmListeners = new Set<(ev: AlarmEvent) => void>()
 
   function subscribeAlarmEvents(cb: (ev: AlarmEvent) => void): () => void {
@@ -48,22 +47,6 @@ export const useWebviewStore = defineStore('webview', () => {
     const delay = Math.min(30000, 3000 * Math.pow(2, Math.min(reconnectAttempt, 4)))
     reconnectAttempt += 1
     return delay
-  }
-
-  async function fetchSiteDashboards(siteId: string): Promise<WebviewDashboard[]> {
-    if (!siteId) return []
-    try {
-      const wsData = await apiRequest<WebviewWorkspace>(`/api/v1/webview/sites/${siteId}/workspace`)
-      const list = wsData.dashboards || []
-      siteDashboards.value = { ...siteDashboards.value, [siteId]: list }
-      return list
-    } catch {
-      return siteDashboards.value[siteId] || []
-    }
-  }
-
-  function setSiteDashboards(siteId: string, list: WebviewDashboard[]) {
-    siteDashboards.value = { ...siteDashboards.value, [siteId]: list }
   }
 
   function handleVisibilityChange() {
@@ -264,16 +247,12 @@ export const useWebviewStore = defineStore('webview', () => {
   function reset() {
     disconnect()
     samples.value = {}
-    siteDashboards.value = {}
   }
 
   return {
     connectionState,
     connectionError,
     samples,
-    siteDashboards,
-    fetchSiteDashboards,
-    setSiteDashboards,
     subscribeAlarmEvents,
     connect,
     disconnect,

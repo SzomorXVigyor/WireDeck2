@@ -36,7 +36,7 @@ func TestWebVNCOpenAPIAndRoleSeparation(t *testing.T) {
 	}))
 	defer iamMock.Close()
 
-	cache := sitecache.New(internalclient.NewHTTPClient(iamMock.URL, "tok", 5*time.Second), nil, nil)
+	cache := sitecache.New(internalclient.NewHTTPClient(iamMock.URL, "tok", 5*time.Second), nil)
 	svc := proxy.NewService(nil, nil, cache, proxy.Config{})
 	handler := NewPublicRouter(svc, verifier, cache, true)
 

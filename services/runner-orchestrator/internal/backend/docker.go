@@ -284,11 +284,9 @@ func (d *DockerBackend) List(ctx context.Context) ([]RunnerState, error) {
 	}
 	out := make([]RunnerState, 0, len(items))
 	for _, c := range items {
-		// Scope orphan GC to this orchestrator node (allowing legacy unlabeled containers on single-node upgrades).
-		if d.cfg.NodeName != "" {
-			if owner := c.Labels[labelNodeName]; owner != "" && owner != d.cfg.NodeName {
-				continue
-			}
+		// Scope orphan GC to containers owned by this orchestrator node.
+		if c.Labels[labelNodeName] != d.cfg.NodeName {
+			continue
 		}
 		siteID := c.Labels[labelSiteID]
 		grpcPort, _ := strconv.Atoi(c.Labels[labelGRPCPort])

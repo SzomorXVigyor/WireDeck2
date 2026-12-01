@@ -2,6 +2,8 @@
 import { ref } from 'vue'
 import { Check, Copy, Download, FileCode2, X } from 'lucide-vue-next'
 import type { VpnPeerConfigDownload } from '../types/iam'
+import { useToastStore } from '../stores/toast'
+import { copyToClipboard } from '../utils/clipboard'
 
 const props = defineProps<{
   config: VpnPeerConfigDownload | null
@@ -11,19 +13,19 @@ const emit = defineEmits<{
   close: []
 }>()
 
+const toast = useToastStore()
 const copied = ref(false)
 
 async function copyConfig() {
   if (!props.config) return
-  try {
-    await navigator.clipboard.writeText(props.config.content)
-    copied.value = true
-    window.setTimeout(() => {
-      copied.value = false
-    }, 1800)
-  } catch {
-    // ignore clipboard errors
+  if (!(await copyToClipboard(props.config.content))) {
+    toast.error('Could not copy to clipboard. Use Download instead.')
+    return
   }
+  copied.value = true
+  window.setTimeout(() => {
+    copied.value = false
+  }, 1800)
 }
 
 function downloadConfig() {

@@ -53,16 +53,9 @@ type RegisterMapping struct {
 	SiteID             uuid.UUID      `bun:",notnull,type:uuid"`
 	Name               string         `bun:",notnull"`
 	ProtocolAttributes map[string]any `bun:",notnull,type:jsonb"`
-	// Mirrored columns kept in sync for SQL constraints / indexing compatibility
-	FunctionCode    string    `bun:",notnull"`
-	RegisterAddress int       `bun:",notnull"`
-	RegisterCount   int       `bun:",notnull,default:1"`
-	DataType        string    `bun:",notnull"`
-	WordOrder       string    `bun:",notnull,default:'BIG'"`
-	AccessMode      string    `bun:",notnull,default:'READ'"`
-	IsActive        bool      `bun:",notnull,default:true"`
-	CreatedAt       time.Time `bun:",notnull,default:current_timestamp"`
-	UpdatedAt       time.Time `bun:",notnull,default:current_timestamp"`
+	IsActive           bool           `bun:",notnull,default:true"`
+	CreatedAt          time.Time      `bun:",notnull,default:current_timestamp"`
+	UpdatedAt          time.Time      `bun:",notnull,default:current_timestamp"`
 }
 
 type HistoryEntry struct {
@@ -175,11 +168,11 @@ type AlarmEvent struct {
 	NotifyError          string `bun:",notnull,default:''"`
 }
 
+// AlarmPendingState is a hold timer for a rule that is currently violating its threshold.
+// It is persisted in Valkey (not Postgres) so holds survive a webview-engine restart.
 type AlarmPendingState struct {
-	bun.BaseModel `bun:"table:alarm_pending_states,alias:aps"`
-
-	RuleID    uuid.UUID `bun:",pk,type:uuid"`
-	SiteID    uuid.UUID `bun:",notnull,type:uuid"`
-	SinceAt   time.Time `bun:",notnull,default:current_timestamp"`
-	LastValue float64   `bun:",notnull"`
+	RuleID    uuid.UUID
+	SiteID    uuid.UUID
+	SinceAt   time.Time
+	LastValue float64
 }

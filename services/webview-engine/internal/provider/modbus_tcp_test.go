@@ -17,7 +17,7 @@ import (
 
 func TestModbusTCPProvider_ValidateAndCoalesceBySlave(t *testing.T) {
 	p := NewModbusTCPProvider(nil, true, time.Minute)
-	norm, sum, err := p.ValidateAttributes(map[string]any{
+	norm, err := p.ValidateAttributes(map[string]any{
 		"slaveAddress":    7,
 		"functionCode":    "READ_HOLDING",
 		"registerAddress": 65,
@@ -28,12 +28,12 @@ func TestModbusTCPProvider_ValidateAndCoalesceBySlave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sum.RegisterCount != 2 || norm["slaveAddress"] != 7 {
-		t.Fatalf("unexpected normalized attrs: %+v %+v", norm, sum)
+	if norm["slaveAddress"] != 7 || norm["dataType"] != "FLOAT32" || RegisterCountForType("FLOAT32") != 2 {
+		t.Fatalf("unexpected normalized attrs: %+v", norm)
 	}
 
 	// Rejects write on READ_INPUT
-	if _, _, err := p.ValidateAttributes(map[string]any{
+	if _, err := p.ValidateAttributes(map[string]any{
 		"slaveAddress":    1,
 		"functionCode":    "READ_INPUT",
 		"registerAddress": 10,
@@ -174,7 +174,7 @@ func TestModbusTCPProvider_Float32OverflowAndWriteBounds(t *testing.T) {
 	}
 
 	p := NewModbusTCPProvider(nil, true, time.Minute)
-	norm, _, err := p.ValidateAttributes(map[string]any{
+	norm, err := p.ValidateAttributes(map[string]any{
 		"slaveAddress": 1, "functionCode": "READ_HOLDING", "registerAddress": 10,
 		"dataType": "FLOAT32", "accessMode": "READ_WRITE", "writeMin": 0.0, "writeMax": 100.0,
 	})

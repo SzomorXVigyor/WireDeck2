@@ -35,7 +35,7 @@ type Config struct {
 	RunnerImage        string
 	EnableTunnels      bool
 	EnableVPNServers   bool
-	WGAgentImage       string
+	WireGateImage      string
 	NodeName           string
 	NodeLabel          string
 	NodeAccessHost     string
@@ -601,7 +601,7 @@ func (s *Service) ReconcileOnce(ctx context.Context) {
 }
 
 // CheckHealthOnce polls GetHealth and GetStats concurrently over persistent gRPC channels across all RUNNING runners,
-// publishes live runtime snapshots to Valkey (or Main Server telemetry API), and persists RunnerHealthEvent on transitions.
+// publishes live runtime snapshots to Valkey (or Main Server telemetry API), and logs status transitions.
 func (s *Service) CheckHealthOnce(ctx context.Context) {
 	if !s.cfg.EnableTunnels || s.backend == nil {
 		return
@@ -742,23 +742,8 @@ func (s *Service) checkOneRunner(ctx context.Context, r models.Runner) valkey.Ru
 	}
 	s.saveRuntime(ctx, rt)
 
-	// Write RunnerHealthEvent to Postgres ONLY on status transition
+	// On status transition: invalidate caches and log the transition.
 	if prevStatus != newStatus {
-		var detailPtr *string
-		if errMsg != "" {
-			detailCopy := errMsg
-			detailPtr = &detailCopy
-		}
-		ev := &models.RunnerHealthEvent{
-			SiteID:     r.SiteID,
-			FromStatus: prevStatus,
-			ToStatus:   newStatus,
-			OccurredAt: now,
-			Detail:     detailPtr,
-		}
-		if _, err := s.db.NewInsert().Model(ev).Exec(ctx); err != nil {
-			slog.Warn("health_event_insert_failed", "site_id", r.SiteID, "error", err)
-		}
 		// Invalidate cached site runtime snapshot so downstream services observe transitions quickly.
 		if s.vk != nil {
 			_ = s.vk.Del(ctx, valkey.KeySitesRuntime())

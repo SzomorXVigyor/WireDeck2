@@ -56,12 +56,12 @@ func (d *DockerVPNBackend) Close() error {
 func (d *DockerVPNBackend) EnsureImage(ctx context.Context, imageRef string) error {
 	ref := strings.TrimSpace(imageRef)
 	if ref == "" {
-		return fmt.Errorf("wg-agent image reference is empty")
+		return fmt.Errorf("WireGate image reference is empty")
 	}
 	if _, err := d.cli.ImageInspect(ctx, ref); err == nil {
 		return nil
 	} else if !errdefs.IsNotFound(err) {
-		return fmt.Errorf("inspect wg-agent image %s: %w", ref, err)
+		return fmt.Errorf("inspect WireGate image %s: %w", ref, err)
 	}
 
 	d.pullMu.Lock()
@@ -70,20 +70,20 @@ func (d *DockerVPNBackend) EnsureImage(ctx context.Context, imageRef string) err
 	if _, err := d.cli.ImageInspect(ctx, ref); err == nil {
 		return nil
 	} else if !errdefs.IsNotFound(err) {
-		return fmt.Errorf("inspect wg-agent image %s: %w", ref, err)
+		return fmt.Errorf("inspect WireGate image %s: %w", ref, err)
 	}
 
-	slog.Info("pulling_wg_agent_image", "image", ref)
+	slog.Info("pulling_wiregate_image", "image", ref)
 	rc, err := d.cli.ImagePull(ctx, ref, image.PullOptions{})
 	if err != nil {
-		return fmt.Errorf("pull wg-agent image %s: %w", ref, err)
+		return fmt.Errorf("pull WireGate image %s: %w", ref, err)
 	}
 	defer rc.Close()
 
 	if _, err := io.Copy(io.Discard, rc); err != nil {
-		return fmt.Errorf("read pull stream for wg-agent image %s: %w", ref, err)
+		return fmt.Errorf("read pull stream for WireGate image %s: %w", ref, err)
 	}
-	slog.Info("wg_agent_image_pulled", "image", ref)
+	slog.Info("wiregate_image_pulled", "image", ref)
 	return nil
 }
 
@@ -104,7 +104,7 @@ func (d *DockerVPNBackend) resolveOrchestratorIP(ctx context.Context) string {
 }
 
 // Ensure creates or starts site-vpn-<site_id>. Recreates ONLY on missing/image/port/orchestrator-IP change -
-// never on peer updates (which apply live via wg-agent's HTTP API).
+// never on peer updates (which apply live via WireGate's HTTP API).
 func (d *DockerVPNBackend) Ensure(ctx context.Context, spec VPNServerSpec) (VPNServerState, error) {
 	name := ContainerName(spec.SiteID)
 	existing, err := d.Get(ctx, spec.SiteID)
@@ -144,10 +144,10 @@ func (d *DockerVPNBackend) Ensure(ctx context.Context, spec VPNServerSpec) (VPNS
 		vpnBindIP = "0.0.0.0"
 	}
 	env := []string{
-		"WG_AGENT_PORT=9100",
+		"WIREGATE_PORT=9100",
 		"WG_INTERFACE=wg0",
 		"WG_CONTROL_IFACE=eth0",
-		"VPN_AGENT_AUTH_TOKEN=" + spec.AuthToken,
+		"WIREGATE_AUTH_TOKEN=" + spec.AuthToken,
 	}
 	labels := map[string]string{
 		labelVPNManaged: "true",
@@ -190,8 +190,8 @@ func (d *DockerVPNBackend) Ensure(ctx context.Context, spec VPNServerSpec) (VPNS
 				},
 			},
 			Sysctls: map[string]string{
-				"net.ipv4.ip_forward":              "1",
-				"net.ipv4.conf.all.send_redirects": "0",
+				"net.ipv4.ip_forward":                  "1",
+				"net.ipv4.conf.all.send_redirects":     "0",
 				"net.ipv4.conf.default.send_redirects": "0",
 			},
 			LogConfig: container.LogConfig{
@@ -284,10 +284,9 @@ func (d *DockerVPNBackend) List(ctx context.Context) ([]VPNServerState, error) {
 	}
 	out := make([]VPNServerState, 0, len(items))
 	for _, c := range items {
-		if d.cfg.NodeName != "" {
-			if owner := c.Labels[labelVPNNode]; owner != "" && owner != d.cfg.NodeName {
-				continue
-			}
+		// Scope orphan GC to containers owned by this orchestrator node.
+		if c.Labels[labelVPNNode] != d.cfg.NodeName {
+			continue
 		}
 		siteID := c.Labels[labelVPNSiteID]
 		port, _ := strconv.Atoi(c.Labels[labelVPNPort])

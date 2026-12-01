@@ -107,10 +107,10 @@ func NewModbusTCPProvider(authLookup RunnerAuthLookup, devDirectDial bool, idleT
 func (p *ModbusTCPProvider) Protocol() string { return ProtocolModbusTCP }
 
 // ValidateAttributes validates and normalizes MODBUS_TCP protocolAttributes.
-func (p *ModbusTCPProvider) ValidateAttributes(attrs map[string]any) (map[string]any, RegisterSummary, error) {
+func (p *ModbusTCPProvider) ValidateAttributes(attrs map[string]any) (map[string]any, error) {
 	parsed, err := ParseModbusTCPAttributes(attrs)
 	if err != nil {
-		return nil, RegisterSummary{}, err
+		return nil, err
 	}
 	norm := map[string]any{
 		"slaveAddress":    parsed.SlaveAddress,
@@ -132,14 +132,7 @@ func (p *ModbusTCPProvider) ValidateAttributes(attrs map[string]any) (map[string
 	if parsed.WriteMax != nil {
 		norm["writeMax"] = *parsed.WriteMax
 	}
-	return norm, RegisterSummary{
-		FunctionCode:    parsed.FunctionCode,
-		RegisterAddress: parsed.RegisterAddress,
-		RegisterCount:   RegisterCountForType(parsed.DataType),
-		DataType:        parsed.DataType,
-		WordOrder:       parsed.WordOrder,
-		AccessMode:      parsed.AccessMode,
-	}, nil
+	return norm, nil
 }
 
 // ParseModbusTCPAttributes extracts and validates MODBUS_TCP attributes from dynamic JSONB.

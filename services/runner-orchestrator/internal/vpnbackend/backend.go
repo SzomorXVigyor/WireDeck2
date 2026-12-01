@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-// VPNServerSpec describes a managed per-site wg-agent container.
+// VPNServerSpec describes a managed per-site WireGate container.
 type VPNServerSpec struct {
 	SiteID           string
 	Image            string

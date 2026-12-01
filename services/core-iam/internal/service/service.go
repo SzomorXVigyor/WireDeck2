@@ -43,13 +43,13 @@ var (
 var slugRe = regexp.MustCompile(`[^a-z0-9]+`)
 
 type Config struct {
-	PublicBaseURL      string
-	RefreshTTL         time.Duration
-	InviteTTL          time.Duration
-	InviteRetentionTTL time.Duration
-	ResetTTL           time.Duration
-	ReservedCIDRs      []netip.Prefix
-	SkipDNSCheck       bool
+	PublicBaseURL       string
+	RefreshTTL          time.Duration
+	InviteTTL           time.Duration
+	InviteRetentionTTL  time.Duration
+	ResetTTL            time.Duration
+	ReservedCIDRs       []netip.Prefix
+	SkipDNSCheck        bool
 	InitAdminEmail      string
 	InitAdminPass       string
 	PrivacyPolicyURL    string
@@ -74,15 +74,14 @@ type LegalDocument struct {
 }
 
 type IAMService struct {
-	db           *bun.DB
-	vk           *valkey.Client
-	cfg          Config
-	signer       *auth.Signer
-	wgCipher     *wcrypto.Cipher
-	mailer       *mailgopher.Client
-	orchestrator *internalclient.HTTPClient
-	webview      *internalclient.HTTPClient
-	webvnc       *internalclient.HTTPClient
+	db       *bun.DB
+	vk       *valkey.Client
+	cfg      Config
+	signer   *auth.Signer
+	wgCipher *wcrypto.Cipher
+	mailer   *mailgopher.Client
+	webview  *internalclient.HTTPClient
+	webvnc   *internalclient.HTTPClient
 }
 
 func NewIAMService(
@@ -91,7 +90,6 @@ func NewIAMService(
 	signer *auth.Signer,
 	wgCipher *wcrypto.Cipher,
 	mailer *mailgopher.Client,
-	orchestrator *internalclient.HTTPClient,
 	webview *internalclient.HTTPClient,
 	webvnc *internalclient.HTTPClient,
 ) *IAMService {
@@ -113,14 +111,13 @@ func NewIAMService(
 	cfg.PrivacyPolicyURL = sanitizeExternalURL(cfg.PrivacyPolicyURL)
 	cfg.TermsOfServiceURL = sanitizeExternalURL(cfg.TermsOfServiceURL)
 	return &IAMService{
-		db:           db,
-		cfg:          cfg,
-		signer:       signer,
-		wgCipher:     wgCipher,
-		mailer:       mailer,
-		orchestrator: orchestrator,
-		webview:      webview,
-		webvnc:       webvnc,
+		db:       db,
+		cfg:      cfg,
+		signer:   signer,
+		wgCipher: wgCipher,
+		mailer:   mailer,
+		webview:  webview,
+		webvnc:   webvnc,
 	}
 }
 
@@ -411,7 +408,7 @@ type AuthResult struct {
 	User             models.User
 }
 
-func (s *IAMService) Login(ctx context.Context, email, plainPassword, userAgent, ip string) (*AuthResult, error) {
+func (s *IAMService) Login(ctx context.Context, email, plainPassword string) (*AuthResult, error) {
 	u := new(models.User)
 	err := s.db.NewSelect().Model(u).Where("email = ?", strings.ToLower(strings.TrimSpace(email))).Scan(ctx)
 	if err != nil {
@@ -436,10 +433,10 @@ func (s *IAMService) Login(ctx context.Context, email, plainPassword, userAgent,
 	if verr != nil || !ok {
 		return nil, ErrInvalidCredential
 	}
-	return s.issueSession(ctx, *u, userAgent, ip)
+	return s.issueSession(ctx, *u)
 }
 
-func (s *IAMService) Refresh(ctx context.Context, rawRefresh, userAgent, ip string) (*AuthResult, error) {
+func (s *IAMService) Refresh(ctx context.Context, rawRefresh string) (*AuthResult, error) {
 	if rawRefresh == "" {
 		return nil, ErrInvalidToken
 	}
@@ -477,11 +474,10 @@ func (s *IAMService) Refresh(ctx context.Context, rawRefresh, userAgent, ip stri
 		return nil, err
 	}
 	newRT := &models.RefreshToken{
-		ID:         uuid.New(),
-		UserID:     u.ID,
-		TokenHash:  newHash,
-		ExpiresAt:  now.Add(s.cfg.RefreshTTL),
-		ClientInfo: &models.ClientInfo{UserAgent: userAgent, IP: ip},
+		ID:        uuid.New(),
+		UserID:    u.ID,
+		TokenHash: newHash,
+		ExpiresAt: now.Add(s.cfg.RefreshTTL),
 	}
 
 	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
@@ -524,7 +520,7 @@ func (s *IAMService) Logout(ctx context.Context, rawRefresh string) error {
 	return err
 }
 
-func (s *IAMService) issueSession(ctx context.Context, u models.User, userAgent, ip string) (*AuthResult, error) {
+func (s *IAMService) issueSession(ctx context.Context, u models.User) (*AuthResult, error) {
 	accessTok, accessExp, err := s.signer.IssueAccessToken(u.ID, u.Email, u.IsPlatformAdmin)
 	if err != nil {
 		return nil, err
@@ -534,11 +530,10 @@ func (s *IAMService) issueSession(ctx context.Context, u models.User, userAgent,
 		return nil, err
 	}
 	rt := &models.RefreshToken{
-		ID:         uuid.New(),
-		UserID:     u.ID,
-		TokenHash:  refreshHash,
-		ExpiresAt:  time.Now().UTC().Add(s.cfg.RefreshTTL),
-		ClientInfo: &models.ClientInfo{UserAgent: userAgent, IP: ip},
+		ID:        uuid.New(),
+		UserID:    u.ID,
+		TokenHash: refreshHash,
+		ExpiresAt: time.Now().UTC().Add(s.cfg.RefreshTTL),
 	}
 	if _, err := s.db.NewInsert().Model(rt).Exec(ctx); err != nil {
 		return nil, err
@@ -1168,22 +1163,13 @@ func (s *IAMService) CreateSite(ctx context.Context, in CreateSiteInput) (*model
 		if err != nil {
 			return err
 		}
-		var tunnelNodeID *uuid.UUID
-		var grpcPortPtr *int
-		if tunnelNode != nil {
-			idCopy := tunnelNode.ID
-			tunnelNodeID = &idCopy
-			pCopy := grpcPort
-			grpcPortPtr = &pCopy
-		}
-
 		site = &models.Site{
 			ID:                     uuid.New(),
 			Name:                   strings.TrimSpace(in.Name),
 			Slug:                   slug,
 			VPNMode:                models.VPNModeExternal,
-			TunnelNodeID:           tunnelNodeID,
-			TunnelGRPCPort:         grpcPortPtr,
+			TunnelNodeID:           tunnelNode.ID,
+			TunnelGRPCPort:         grpcPort,
 			WireguardConfEncrypted: enc,
 			WireguardMeta:          parsed.Meta,
 			VncEnabled:             in.VncEnabled,
@@ -1495,15 +1481,11 @@ func (s *IAMService) syncRunner(ctx context.Context, site *models.Site, normaliz
 	if site.IsActive {
 		desired = "RUNNING"
 	}
-	grpcPort := 0
-	if site.TunnelGRPCPort != nil {
-		grpcPort = *site.TunnelGRPCPort
-	}
 	_, err := client.DoJSON(ctx, http.MethodPut, "/runners/"+site.ID.String(), internalclient.EnsureRunnerRequest{
 		Conf:            normalizedConf,
 		ConfFingerprint: site.WireguardMeta.ConfFingerprint,
 		DesiredState:    desired,
-		GRPCPort:        grpcPort,
+		GRPCPort:        site.TunnelGRPCPort,
 	}, nil)
 	return err
 }
@@ -1522,12 +1504,10 @@ func (s *IAMService) ListRunners(ctx context.Context) ([]internalclient.RunnerRe
 
 	// Collect live runner records from all tunnel-enabled orchestrator nodes (best-effort)
 	bySite := make(map[uuid.UUID]internalclient.RunnerRecord, len(sites))
-	queriedURLs := make(map[string]struct{})
 	for _, n := range nodes {
 		if !n.EnableTunnels || n.APIURL == "" {
 			continue
 		}
-		queriedURLs[n.APIURL] = struct{}{}
 		var nodeRunners []internalclient.RunnerRecord
 		if _, err := s.vpnNodeClient(&n).DoJSON(ctx, http.MethodGet, "/runners", nil, &nodeRunners); err != nil {
 			slog.Debug("list_runners_node_unreachable", "node", n.Name, "error", err)
@@ -1541,32 +1521,11 @@ func (s *IAMService) ListRunners(ctx context.Context) ([]internalclient.RunnerRe
 			bySite[rec.SiteID] = rec
 		}
 	}
-	if s.orchestrator != nil && s.orchestrator.BaseURL != "" {
-		if _, done := queriedURLs[s.orchestrator.BaseURL]; !done {
-			var fallbackRunners []internalclient.RunnerRecord
-			if _, err := s.orchestrator.DoJSON(ctx, http.MethodGet, "/runners", nil, &fallbackRunners); err == nil {
-				for _, rec := range fallbackRunners {
-					if _, exists := bySite[rec.SiteID]; !exists {
-						bySite[rec.SiteID] = rec
-					}
-				}
-			}
-		}
-	}
-
 	out := make([]internalclient.RunnerRecord, 0, len(sites))
 	for _, site := range sites {
 		if rec, ok := bySite[site.ID]; ok {
-			if rec.NodeID == nil && site.TunnelNodeID != nil {
-				if n, ok := nodeByID[*site.TunnelNodeID]; ok {
-					idCopy := n.ID
-					rec.NodeID = &idCopy
-					rec.NodeName = n.Name
-					rec.NodeLabel = n.Label
-				}
-			}
-			if rec.GRPCPort == 0 && site.TunnelGRPCPort != nil {
-				rec.GRPCPort = *site.TunnelGRPCPort
+			if rec.GRPCPort == 0 {
+				rec.GRPCPort = site.TunnelGRPCPort
 			}
 			out = append(out, rec)
 			continue
@@ -1586,17 +1545,13 @@ func (s *IAMService) ListRunners(ctx context.Context) ([]internalclient.RunnerRe
 			DesiredState:    desired,
 			Status:          status,
 			HandshakeState:  "UNSPECIFIED",
+			GRPCPort:        site.TunnelGRPCPort,
 		}
-		if site.TunnelNodeID != nil {
-			if n, ok := nodeByID[*site.TunnelNodeID]; ok {
-				idCopy := n.ID
-				rec.NodeID = &idCopy
-				rec.NodeName = n.Name
-				rec.NodeLabel = n.Label
-			}
-		}
-		if site.TunnelGRPCPort != nil {
-			rec.GRPCPort = *site.TunnelGRPCPort
+		if n, ok := nodeByID[site.TunnelNodeID]; ok {
+			idCopy := n.ID
+			rec.NodeID = &idCopy
+			rec.NodeName = n.Name
+			rec.NodeLabel = n.Label
 		}
 		if s.vk != nil {
 			if rt, ok, err := valkey.GetJSON[valkey.RunnerRuntime](ctx, s.vk, valkey.KeyRunnerRuntime(site.ID)); err == nil && ok {
@@ -1630,34 +1585,25 @@ func (s *IAMService) GetRunner(ctx context.Context, siteID uuid.UUID) (*internal
 		}
 		return nil, err
 	}
-	var node *models.VPNNode
-	if site.TunnelNodeID != nil {
-		n := new(models.VPNNode)
-		if err := s.db.NewSelect().Model(n).Where("id = ?", *site.TunnelNodeID).Scan(ctx); err == nil {
-			node = n
-		}
+	node := new(models.VPNNode)
+	if err := s.db.NewSelect().Model(node).Where("id = ?", site.TunnelNodeID).Scan(ctx); err != nil {
+		return nil, ErrNotFound
 	}
-	client := s.tunnelClientForSite(ctx, site)
-	if client != nil && client.BaseURL != "" {
-		var out internalclient.RunnerRecord
-		code, err := client.DoJSON(ctx, http.MethodGet, "/runners/"+siteID.String(), nil, &out)
-		if err == nil {
-			if node != nil {
-				idCopy := node.ID
-				out.NodeID = &idCopy
-				out.NodeName = node.Name
-				out.NodeLabel = node.Label
-			}
-			if out.GRPCPort == 0 && site.TunnelGRPCPort != nil {
-				out.GRPCPort = *site.TunnelGRPCPort
-			}
-			return &out, nil
-		}
+	var out internalclient.RunnerRecord
+	code, err := s.vpnNodeClient(node).DoJSON(ctx, http.MethodGet, "/runners/"+siteID.String(), nil, &out)
+	if err != nil {
 		if code == http.StatusNotFound {
 			return nil, ErrNotFound
 		}
+		return nil, err
 	}
-	return nil, ErrNotFound
+	out.NodeID = &node.ID
+	out.NodeName = node.Name
+	out.NodeLabel = node.Label
+	if out.GRPCPort == 0 {
+		out.GRPCPort = site.TunnelGRPCPort
+	}
+	return &out, nil
 }
 
 func (s *IAMService) GetSiteByID(ctx context.Context, siteID uuid.UUID) (*models.Site, error) {
@@ -1687,7 +1633,7 @@ type SiteCacheMetrics struct {
 }
 
 type SiteTSDBMetrics struct {
-	Available          bool `json:"available"`
+	Available          bool  `json:"available"`
 	DatabaseBytes      int64 `json:"databaseBytes"`
 	TrackedTablesBytes int64 `json:"trackedTablesBytes"`
 	internalclient.SiteTSDBUsage
@@ -2009,31 +1955,6 @@ func (s *IAMService) InternalUserWebviewSites(ctx context.Context, userID uuid.U
 	}, nil
 }
 
-func (s *IAMService) InternalDesiredRunners(ctx context.Context) ([]internalclient.DesiredRunnerSpec, error) {
-	var sites []models.Site
-	if err := s.db.NewSelect().Model(&sites).Scan(ctx); err != nil {
-		return nil, err
-	}
-	out := make([]internalclient.DesiredRunnerSpec, len(sites))
-	for i, site := range sites {
-		desired := "STOPPED"
-		if site.IsActive {
-			desired = "RUNNING"
-		}
-		grpcPort := 0
-		if site.TunnelGRPCPort != nil {
-			grpcPort = *site.TunnelGRPCPort
-		}
-		out[i] = internalclient.DesiredRunnerSpec{
-			SiteID:          site.ID,
-			DesiredState:    desired,
-			ConfFingerprint: site.WireguardMeta.ConfFingerprint,
-			GRPCPort:        grpcPort,
-		}
-	}
-	return out, nil
-}
-
 func (s *IAMService) InternalDesiredRunnersForNode(ctx context.Context, nodeName string) ([]internalclient.DesiredRunnerSpec, error) {
 	node := new(models.VPNNode)
 	if err := s.db.NewSelect().Model(node).Where("name = ?", strings.TrimSpace(nodeName)).Scan(ctx); err != nil {
@@ -2056,15 +1977,11 @@ func (s *IAMService) InternalDesiredRunnersForNode(ctx context.Context, nodeName
 		if site.IsActive {
 			desired = "RUNNING"
 		}
-		grpcPort := 0
-		if site.TunnelGRPCPort != nil {
-			grpcPort = *site.TunnelGRPCPort
-		}
 		out[i] = internalclient.DesiredRunnerSpec{
 			SiteID:          site.ID,
 			DesiredState:    desired,
 			ConfFingerprint: site.WireguardMeta.ConfFingerprint,
-			GRPCPort:        grpcPort,
+			GRPCPort:        site.TunnelGRPCPort,
 		}
 	}
 	return out, nil
@@ -2082,15 +1999,11 @@ func (s *IAMService) InternalRunnerConf(ctx context.Context, siteID uuid.UUID) (
 	if err != nil {
 		return nil, err
 	}
-	grpcPort := 0
-	if site.TunnelGRPCPort != nil {
-		grpcPort = *site.TunnelGRPCPort
-	}
 	return &internalclient.RunnerConfResponse{
 		SiteID:          site.ID,
 		Conf:            string(plain),
 		ConfFingerprint: site.WireguardMeta.ConfFingerprint,
-		GRPCPort:        grpcPort,
+		GRPCPort:        site.TunnelGRPCPort,
 	}, nil
 }
 

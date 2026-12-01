@@ -108,7 +108,7 @@ echo wireguard | sudo tee /etc/modules-load.d/wireguard.conf
   2. On each orchestrator host, deploy `deploy/docker-compose.node.yml` with `deploy/.env.node.example` — configure `NODE_NAME`, `NODE_LABEL` (e.g. `local` / `remote`), `NODE_BIND_IP`, `NODE_ACCESS_HOST`, `NODE_PUBLIC_HOST`, `MAIN_SERVER_URL`, `VPN_PORT_MIN`/`VPN_PORT_MAX`, and per-node capabilities (`ENABLE_VPN_SERVERS`, `ENABLE_TUNNELS`).
   3. Each orchestrator acts identically as an agent: it self-registers with the Main Server, persists encrypted managed VPN configs in its own local Postgres 18 DB (surviving host reboots even when the Main Server is offline), and runs only the workloads assigned to it at site creation.
 
-> **No host `tmpfs` mount needed:** `runner-orchestrator` delivers each site's WireGuard config over WireRelay's authenticated gRPC `Configure` RPC, and `wg-agent` configures kernel `wg0` purely via stdin pipes (`read_only: true`, zero key files on disk).
+> **No host `tmpfs` mount needed:** `runner-orchestrator` delivers each site's WireGuard config over WireRelay's authenticated gRPC `Configure` RPC, and the WireGate VPN server agent configures kernel `wg0` purely via stdin pipes (`read_only: true`, zero key files on disk).
 
 ---
 

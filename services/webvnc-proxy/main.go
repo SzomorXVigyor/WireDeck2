@@ -77,10 +77,9 @@ func main() {
 
 	internalToken := mustEnv("INTERNAL_API_TOKEN")
 	coreIAMClient := internalclient.NewHTTPClient(mustEnv("CORE_IAM_INTERNAL_URL"), internalToken, 10*time.Second)
-	orchClient := internalclient.NewHTTPClient(os.Getenv("ORCHESTRATOR_URL"), internalToken, 10*time.Second)
 
 	var vncSvc *proxy.Service
-	cache := sitecache.New(coreIAMClient, orchClient, func(siteID uuid.UUID, prev, cur internalclient.SiteRuntimeState) {
+	cache := sitecache.New(coreIAMClient, func(siteID uuid.UUID, prev, cur internalclient.SiteRuntimeState) {
 		if vncSvc != nil && ((prev.VncEnabled && !cur.VncEnabled) || (prev.IsActive && !cur.IsActive)) {
 			slog.Info("disconnecting_vnc_sessions_on_site_change", "site_id", siteID)
 			go vncSvc.DrainSite(context.Background(), siteID, "site_disabled")

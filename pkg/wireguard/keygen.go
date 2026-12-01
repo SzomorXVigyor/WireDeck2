@@ -22,11 +22,6 @@ const (
 	PeerTypeSite        = "SITE"
 )
 
-// NormalizePeerType normalizes user-supplied peer types to uppercase.
-func NormalizePeerType(raw string) string {
-	return strings.ToUpper(strings.TrimSpace(raw))
-}
-
 // GenerateKeypair creates a fresh WireGuard Curve25519 keypair (base64-encoded 32-byte keys).
 func GenerateKeypair() (privateKeyB64, publicKeyB64 string, err error) {
 	var priv [32]byte
@@ -98,13 +93,8 @@ func SystemAdminIP(subnet16 netip.Prefix) netip.Addr {
 	return SubnetIP(subnet16, 0, 3)
 }
 
-// UsersSubnetCIDR returns <A>.<B>.0.0/24 (real users + system peers).
-func UsersSubnetCIDR(subnet16 netip.Prefix) string {
-	return netip.PrefixFrom(SubnetIP(subnet16, 0, 0), 24).String()
-}
-
 // DeviceRangeCIDRs returns the canonical site /16 CIDR for WireRelay AllowedIPs and display metadata.
-// L3 isolation between .0.0/24 peers (users/relay/admin) is enforced in kernel iptables by wg-agent.
+// L3 isolation between .0.0/24 peers (users/relay/admin) is enforced in kernel iptables by WireGate.
 func DeviceRangeCIDRs(subnet16 netip.Prefix) ([]string, error) {
 	if !subnet16.IsValid() || !subnet16.Addr().Is4() || subnet16.Bits() != 16 {
 		return nil, fmt.Errorf("expected valid IPv4 /16 prefix, got %q", subnet16)
@@ -144,7 +134,7 @@ func ValidatePeerIP(subnet16 netip.Prefix, peerType string, rawIP string) (netip
 		return netip.Addr{}, fmt.Errorf("IP %s is outside site VPN subnet %s", addr, masked)
 	}
 	oct := addr.As4()
-	switch NormalizePeerType(peerType) {
+	switch peerType {
 	case PeerTypeSystemRelay:
 		if oct[2] != 0 || oct[3] != 2 {
 			return netip.Addr{}, fmt.Errorf("SYSTEM_RELAY must use %s", SystemRelayIP(masked))
@@ -174,7 +164,7 @@ func ValidatePeerIP(subnet16 netip.Prefix, peerType string, rawIP string) (netip
 // AllocateNextPeerIP returns the lowest unused IPv4 address for peerType inside subnet16.
 func AllocateNextPeerIP(subnet16 netip.Prefix, peerType string, usedIPs map[string]struct{}) (netip.Addr, error) {
 	masked := subnet16.Masked()
-	switch NormalizePeerType(peerType) {
+	switch peerType {
 	case PeerTypeUser:
 		for host := 10; host <= 254; host++ {
 			cand := SubnetIP(masked, 0, byte(host))

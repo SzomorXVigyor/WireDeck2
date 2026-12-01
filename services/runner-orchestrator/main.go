@@ -77,7 +77,7 @@ func main() {
 		}
 	}
 
-	enableTunnels := parseBool(firstNonEmpty(os.Getenv("ENABLE_TUNNELS"), os.Getenv("ENABLE_RUNNERS")), true)
+	enableTunnels := parseBool(os.Getenv("ENABLE_TUNNELS"), true)
 	enableVPNServers := parseBool(os.Getenv("ENABLE_VPN_SERVERS"), true)
 
 	runnerNetwork := getEnv("RUNNER_NETWORK", "wiredeck-runners")
@@ -112,8 +112,8 @@ func main() {
 	}
 
 	var dockerVPNBackend *vpnbackend.DockerVPNBackend
-	wgAgentImage := firstNonEmpty(os.Getenv("WIREGATE_IMAGE"), os.Getenv("WG_AGENT_IMAGE"))
-	if enableVPNServers && wgAgentImage != "" {
+	wireGateImage := strings.TrimSpace(os.Getenv("WIREGATE_IMAGE"))
+	if enableVPNServers && wireGateImage != "" {
 		dockerVPNBackend, err = vpnbackend.NewDockerVPNBackend(vpnbackend.DockerConfig{
 			NetworkName: vpnNetwork,
 			NodeName:    nodeName,
@@ -126,22 +126,22 @@ func main() {
 		defer dockerVPNBackend.Close()
 
 		pullCtx, pullCancel := context.WithTimeout(ctx, 2*time.Minute)
-		if err := dockerVPNBackend.EnsureImage(pullCtx, wgAgentImage); err != nil {
-			slog.Warn("startup_wg_agent_image_pull_failed", "image", wgAgentImage, "error", err)
+		if err := dockerVPNBackend.EnsureImage(pullCtx, wireGateImage); err != nil {
+			slog.Warn("startup_wiregate_image_pull_failed", "image", wireGateImage, "error", err)
 		}
 		pullCancel()
 	} else if enableVPNServers {
-		slog.Warn("vpn_servers_enabled_without_wg_agent_image")
+		slog.Warn("vpn_servers_enabled_without_wiregate_image")
 		enableVPNServers = false
 	}
 
 	internalToken := mustEnv("INTERNAL_API_TOKEN")
-	mainServerURL := firstNonEmpty(os.Getenv("MAIN_SERVER_URL"), os.Getenv("CORE_IAM_INTERNAL_URL"))
+	mainServerURL := strings.TrimSpace(os.Getenv("MAIN_SERVER_URL"))
 	nodeLabel := getEnv("NODE_LABEL", "local")
 	nodeAccessHost := firstNonEmpty(os.Getenv("NODE_ACCESS_HOST"), nodeBindIP, "runner-orchestrator-ctrl")
 	defaultAPIURL := "http://" + nodeAccessHost + ":8081"
-	vpnPortMin := parseInt(firstNonEmpty(os.Getenv("VPN_PORT_MIN"), os.Getenv("NODE_PORT_MIN"), "51820"), 51820)
-	vpnPortMax := parseInt(firstNonEmpty(os.Getenv("VPN_PORT_MAX"), os.Getenv("NODE_PORT_MAX"), "52820"), 52820)
+	vpnPortMin := parseInt(getEnv("VPN_PORT_MIN", "51820"), 51820)
+	vpnPortMax := parseInt(getEnv("VPN_PORT_MAX", "52820"), 52820)
 	tunnelPortMin := parseInt(getEnv("TUNNEL_PORT_MIN", "19000"), 19000)
 	tunnelPortMax := parseInt(getEnv("TUNNEL_PORT_MAX", "19999"), 19999)
 
@@ -154,7 +154,7 @@ func main() {
 			RunnerImage:        runnerImage,
 			EnableTunnels:      enableTunnels,
 			EnableVPNServers:   enableVPNServers,
-			WGAgentImage:       wgAgentImage,
+			WireGateImage:      wireGateImage,
 			NodeName:           nodeName,
 			NodeLabel:          nodeLabel,
 			NodeAccessHost:     nodeAccessHost,

@@ -1,37 +1,46 @@
 -- +goose Up
+-- Runtime status (observed state, handshake, errors) lives in Valkey, not here.
 CREATE TABLE IF NOT EXISTS runners (
-  id                     UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  site_id                UUID NOT NULL UNIQUE,
-  container_name         TEXT NOT NULL UNIQUE,
-  container_id           TEXT,
-  image                  TEXT NOT NULL,
-  conf_fingerprint       TEXT,
-  auth_token_encrypted   BYTEA,
-  desired_state          TEXT NOT NULL DEFAULT 'RUNNING' CHECK (desired_state IN ('RUNNING', 'STOPPED')),
-  observed_state         TEXT,
-  status                 TEXT NOT NULL DEFAULT 'UNKNOWN' CHECK (status IN ('ONLINE', 'DEGRADED', 'OFFLINE', 'UNKNOWN')),
-  handshake_state        TEXT NOT NULL DEFAULT 'UNSPECIFIED',
-  handshake_age_seconds  BIGINT,
-  last_handshake_at      TIMESTAMPTZ,
-  last_checked_at        TIMESTAMPTZ,
-  last_error             TEXT,
-  last_reconciled_at     TIMESTAMPTZ,
-  created_at             TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at             TIMESTAMPTZ NOT NULL DEFAULT now()
+  id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  site_id              UUID NOT NULL UNIQUE,
+  container_name       TEXT NOT NULL UNIQUE,
+  container_id         TEXT,
+  image                TEXT NOT NULL,
+  grpc_port            INT NOT NULL DEFAULT 0,
+  conf_fingerprint     TEXT,
+  auth_token_encrypted BYTEA,
+  desired_state        TEXT NOT NULL DEFAULT 'RUNNING' CHECK (desired_state IN ('RUNNING', 'STOPPED')),
+  created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at           TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS runners_status_idx ON runners (status);
 
-CREATE TABLE IF NOT EXISTS runner_health_events (
-  id           BIGSERIAL PRIMARY KEY,
-  site_id      UUID NOT NULL,
-  from_status  TEXT NOT NULL,
-  to_status    TEXT NOT NULL,
-  occurred_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-  detail       TEXT
+-- Local autonomous desired-state store for VPN servers assigned to this node, encrypted with
+-- NODE_ENCRYPTION_KEY so the node can restart its WireGuard servers while the Main Server is down.
+CREATE TABLE IF NOT EXISTS node_vpn_servers (
+  site_id        UUID PRIMARY KEY,
+  desired_hash   TEXT NOT NULL,
+  desired_state  TEXT NOT NULL DEFAULT 'RUNNING' CHECK (desired_state IN ('RUNNING', 'STOPPED')),
+  listen_port    INT NOT NULL,
+  conf_encrypted BYTEA NOT NULL,
+  synced_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS runner_health_events_site_time_idx
-  ON runner_health_events (site_id, occurred_at DESC);
+
+CREATE TABLE IF NOT EXISTS vpn_servers (
+  id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  site_id              UUID NOT NULL UNIQUE,
+  container_name       TEXT NOT NULL UNIQUE,
+  container_id         TEXT,
+  image                TEXT NOT NULL,
+  listen_port          INT NOT NULL,
+  conf_fingerprint     TEXT,
+  auth_token_encrypted BYTEA NOT NULL,
+  desired_state        TEXT NOT NULL DEFAULT 'RUNNING' CHECK (desired_state IN ('RUNNING', 'STOPPED')),
+  created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at           TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
 -- +goose Down
-DROP TABLE IF EXISTS runner_health_events;
+DROP TABLE IF EXISTS vpn_servers;
+DROP TABLE IF EXISTS node_vpn_servers;
 DROP TABLE IF EXISTS runners;

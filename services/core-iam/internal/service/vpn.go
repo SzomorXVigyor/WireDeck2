@@ -270,7 +270,6 @@ func (s *IAMService) ListVPNNodes(ctx context.Context) ([]VPNNodeView, error) {
 		Table("sites").
 		Column("tunnel_node_id").
 		ColumnExpr("COUNT(*) AS cnt").
-		Where("tunnel_node_id IS NOT NULL").
 		Group("tunnel_node_id").
 		Scan(ctx, &tunnelCounts)
 	tunnelsByNode := make(map[uuid.UUID]int, len(tunnelCounts))
@@ -396,22 +395,15 @@ func (s *IAMService) DeleteVPNNode(ctx context.Context, nodeID uuid.UUID) error 
 }
 
 func (s *IAMService) vpnNodeClient(node *models.VPNNode) *internalclient.HTTPClient {
-	token := ""
-	if s.orchestrator != nil {
-		token = s.orchestrator.Token
-	}
-	if s.cfg.InternalAPIToken != "" {
-		token = s.cfg.InternalAPIToken
-	}
-	return internalclient.NewHTTPClient(node.APIURL, token, 20*time.Second)
+	return internalclient.NewHTTPClient(node.APIURL, s.cfg.InternalAPIToken, 20*time.Second)
 }
 
 func (s *IAMService) tunnelClientForSite(ctx context.Context, site *models.Site) *internalclient.HTTPClient {
-	if site == nil || site.TunnelNodeID == nil {
+	if site == nil {
 		return nil
 	}
 	node := new(models.VPNNode)
-	if err := s.db.NewSelect().Model(node).Where("id = ?", *site.TunnelNodeID).Scan(ctx); err == nil && node.APIURL != "" {
+	if err := s.db.NewSelect().Model(node).Where("id = ?", site.TunnelNodeID).Scan(ctx); err == nil && node.APIURL != "" {
 		return s.vpnNodeClient(node)
 	}
 	return nil
@@ -452,7 +444,7 @@ func allocateTunnelPortTx(ctx context.Context, tx bun.Tx, node *models.VPNNode) 
 	if err := tx.NewSelect().
 		Table("sites").
 		Column("tunnel_grpc_port").
-		Where("tunnel_node_id = ? AND tunnel_grpc_port IS NOT NULL", node.ID).
+		Where("tunnel_node_id = ?", node.ID).
 		Scan(ctx, &usedPorts); err != nil {
 		return 0, err
 	}
@@ -672,8 +664,8 @@ func (s *IAMService) createManagedSite(ctx context.Context, in CreateSiteInput) 
 			Name:                   strings.TrimSpace(in.Name),
 			Slug:                   slug,
 			VPNMode:                models.VPNModeManaged,
-			TunnelNodeID:           &tunnelNodeID,
-			TunnelGRPCPort:         &tunnelGRPCPort,
+			TunnelNodeID:           tunnelNodeID,
+			TunnelGRPCPort:         tunnelGRPCPort,
 			WireguardConfEncrypted: encRelayConf,
 			WireguardMeta: wireguard.Meta{
 				PublicKey:           srvPub,
@@ -1012,8 +1004,7 @@ func (s *IAMService) ListSiteVPNServers(ctx context.Context) ([]SiteVPNServerVie
 }
 
 func isRouterCapablePeerType(peerType string) bool {
-	nt := wireguard.NormalizePeerType(peerType)
-	return nt == wireguard.PeerTypeSite || nt == wireguard.PeerTypeManagement
+	return peerType == wireguard.PeerTypeSite || peerType == wireguard.PeerTypeManagement
 }
 
 func peerUsesMikrotikRSC(p models.SiteVPNPeer) bool {
@@ -1031,7 +1022,7 @@ func canDownloadPeerConfig(p models.SiteVPNPeer, isPlatformAdmin bool) bool {
 		return false
 	}
 	// Site Operators can download USER .conf; MANAGEMENT and SITE are Platform Admin only
-	return wireguard.NormalizePeerType(p.PeerType) == wireguard.PeerTypeUser
+	return p.PeerType == wireguard.PeerTypeUser
 }
 
 func orderPeersGrouped(peers []models.SiteVPNPeer) []models.SiteVPNPeer {
@@ -1139,7 +1130,7 @@ func (s *IAMService) CreateVPNPeer(ctx context.Context, siteID uuid.UUID, in Cre
 	if len(name) < 2 || len(name) > 100 {
 		return nil, nil, nil, nil, api.NewValidationError("endpoint name must be 2 to 100 characters")
 	}
-	peerType := wireguard.NormalizePeerType(in.PeerType)
+	peerType := in.PeerType
 	if peerType != wireguard.PeerTypeUser && peerType != wireguard.PeerTypeManagement && peerType != wireguard.PeerTypeSite {
 		return nil, nil, nil, nil, api.ValidationErrorf("invalid peerType %q (allowed: USER, MANAGEMENT, SITE)", in.PeerType)
 	}
@@ -2058,11 +2049,9 @@ func (s *IAMService) refreshSystemRelayConf(ctx context.Context, siteID uuid.UUI
 		return err
 	}
 	var tunnelNode *models.VPNNode
-	if site.TunnelNodeID != nil {
-		tn := new(models.VPNNode)
-		if err := s.db.NewSelect().Model(tn).Where("id = ?", *site.TunnelNodeID).Scan(ctx); err == nil {
-			tunnelNode = tn
-		}
+	tn := new(models.VPNNode)
+	if err := s.db.NewSelect().Model(tn).Where("id = ?", site.TunnelNodeID).Scan(ctx); err == nil {
+		tunnelNode = tn
 	}
 	epHost, epPort := relayEndpointForNodes(node, tunnelNode, siteID, srv.ListenPort)
 	confText := wireguard.BuildClientConfig(wireguard.ClientConfigParams{

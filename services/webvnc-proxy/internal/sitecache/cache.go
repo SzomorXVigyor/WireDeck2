@@ -20,9 +20,8 @@ type authzEntry struct {
 }
 
 type Cache struct {
-	coreIAM      *internalclient.HTTPClient
-	orchestrator *internalclient.HTTPClient
-	vk           *valkey.Client
+	coreIAM *internalclient.HTTPClient
+	vk      *valkey.Client
 
 	mu       sync.RWMutex
 	states   map[uuid.UUID]internalclient.SiteRuntimeState
@@ -31,14 +30,13 @@ type Cache struct {
 	onChange func(siteID uuid.UUID, prev, cur internalclient.SiteRuntimeState)
 }
 
-func New(coreIAM, orchestrator *internalclient.HTTPClient, onChange func(uuid.UUID, internalclient.SiteRuntimeState, internalclient.SiteRuntimeState)) *Cache {
+func New(coreIAM *internalclient.HTTPClient, onChange func(uuid.UUID, internalclient.SiteRuntimeState, internalclient.SiteRuntimeState)) *Cache {
 	return &Cache{
-		coreIAM:      coreIAM,
-		orchestrator: orchestrator,
-		states:       make(map[uuid.UUID]internalclient.SiteRuntimeState),
-		authz:        make(map[string]authzEntry),
-		authzTTL:     valkey.TTLAuthzCache,
-		onChange:     onChange,
+		coreIAM:  coreIAM,
+		states:   make(map[uuid.UUID]internalclient.SiteRuntimeState),
+		authz:    make(map[string]authzEntry),
+		authzTTL: valkey.TTLAuthzCache,
+		onChange: onChange,
 	}
 }
 
@@ -150,17 +148,12 @@ func (c *Cache) CheckAuthz(ctx context.Context, siteID, userID uuid.UUID) (*inte
 	return &resp, nil
 }
 
+// GetRunnerAuth resolves the site runner's dial address and token through core-iam,
+// which routes to whichever orchestrator node hosts the tunnel.
 func (c *Cache) GetRunnerAuth(ctx context.Context, siteID uuid.UUID) (*internalclient.RunnerAuthResponse, error) {
-	// Route through Main Server (core-iam) so tunnels hosted on any orchestrator node resolve seamlessly.
-	if c.coreIAM != nil && c.coreIAM.BaseURL != "" {
-		var resp internalclient.RunnerAuthResponse
-		if _, err := c.coreIAM.DoJSON(ctx, http.MethodGet, "/internal/sites/"+siteID.String()+"/runner-auth", nil, &resp); err == nil {
-			return &resp, nil
-		}
-	}
 	var resp internalclient.RunnerAuthResponse
-	if _, err := c.orchestrator.DoJSON(ctx, http.MethodGet, "/runners/"+siteID.String()+"/token", nil, &resp); err != nil {
-		return nil, err
+	if _, err := c.coreIAM.DoJSON(ctx, http.MethodGet, "/internal/sites/"+siteID.String()+"/runner-auth", nil, &resp); err != nil {
+		return nil, fmt.Errorf("fetch runner auth: %w", err)
 	}
 	return &resp, nil
 }

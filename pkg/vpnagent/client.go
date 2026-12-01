@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// PeerSpec describes one WireGuard peer applied to kernel wg0 inside wg-agent.
+// PeerSpec describes one WireGuard peer applied to kernel wg0 inside WireGate.
 type PeerSpec struct {
 	PublicKey    string   `json:"publicKey"`
 	PresharedKey string   `json:"presharedKey,omitempty"`
@@ -67,12 +67,12 @@ type ServerStatusResponse struct {
 	Peers         []PeerStatus `json:"peers"`
 }
 
-// AgentAddress returns the canonical HTTP base URL for a site's wg-agent container on Docker bridge.
+// AgentAddress returns the canonical HTTP base URL for a site's WireGate container on Docker bridge.
 func AgentAddress(containerName string) string {
 	return fmt.Sprintf("http://%s:9100", containerName)
 }
 
-// Client is a lightweight authenticated HTTP client for communicating with a wg-agent container.
+// Client is a lightweight authenticated HTTP client for communicating with a WireGate container.
 type Client struct {
 	BaseURL string
 	Token   string
@@ -116,7 +116,7 @@ func (c *Client) do(ctx context.Context, method, path string, in any, out any) e
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("wg-agent %s %s returned %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(msg)))
+		return fmt.Errorf("WireGate %s %s returned %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(msg)))
 	}
 	if out != nil && resp.StatusCode != http.StatusNoContent {
 		return json.NewDecoder(resp.Body).Decode(out)

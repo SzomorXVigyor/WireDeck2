@@ -36,7 +36,7 @@ func TestWebViewOpenAPI_RoleSeparationAndPreUpgradeWSAuth(t *testing.T) {
 	}))
 	defer iamMock.Close()
 
-	cache := sitecache.New(internalclient.NewHTTPClient(iamMock.URL, "tok", 5*time.Second), nil, nil)
+	cache := sitecache.New(internalclient.NewHTTPClient(iamMock.URL, "tok", 5*time.Second), nil)
 	hub := engine.NewTelemetryHub(30*time.Second, nil)
 	svc := engine.NewService(nil, nil, cache, hub, nil, false)
 	handler := NewPublicRouter(svc, hub, verifier, cache, true)

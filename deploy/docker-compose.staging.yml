@@ -194,7 +194,6 @@ services:
       WG_CONF_ENCRYPTION_KEY: ${WG_CONF_ENCRYPTION_KEY}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN}
       RESERVED_CIDRS: ${RESERVED_CIDRS:-172.30.248.0/24,172.30.252.0/22}
-      ORCHESTRATOR_URL: http://runner-orchestrator-ctrl:8081
       WEBVIEW_INTERNAL_URL: http://webview-engine-ctrl:8081
       WEBVNC_INTERNAL_URL: http://webvnc-proxy-ctrl:8081
       MAILGOPHER_URL: http://mailgopher:8080
@@ -308,7 +307,6 @@ services:
       VALKEY_ADDR: valkey:6379
       VALKEY_PASSWORD: ${VALKEY_PASSWORD}
       CORE_IAM_INTERNAL_URL: http://core-iam:8081
-      ORCHESTRATOR_URL: http://runner-orchestrator-ctrl:8081
       JWKS_URL: http://core-iam:8080/api/v1/iam/.well-known/jwks.json
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN}
       MAILGOPHER_URL: http://mailgopher:8080
@@ -361,7 +359,6 @@ services:
       VALKEY_ADDR: valkey:6379
       VALKEY_PASSWORD: ${VALKEY_PASSWORD}
       CORE_IAM_INTERNAL_URL: http://core-iam:8081
-      ORCHESTRATOR_URL: http://runner-orchestrator-ctrl:8081
       JWKS_URL: http://core-iam:8080/api/v1/iam/.well-known/jwks.json
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN}
       VNC_PASSWORD_ENCRYPTION_KEY: ${VNC_PASSWORD_ENCRYPTION_KEY}

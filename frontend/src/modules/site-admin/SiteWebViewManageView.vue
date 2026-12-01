@@ -22,7 +22,6 @@ import {
 import { apiRequest } from '../../services/api'
 import { useSiteStore } from '../../stores/sites'
 import { useToastStore } from '../../stores/toast'
-import { useWebviewStore } from '../../stores/webview'
 import type { SiteMember } from '../../types/iam'
 import type {
   AlarmCondition,
@@ -74,7 +73,6 @@ const site = computed(() => siteStore.byId(siteId.value))
 const deviceHostPlaceholder = computed(() =>
   subnetPlaceholderIp(site.value?.wireguard?.lanSubnets ?? site.value?.lanSubnets),
 )
-const webviewStore = useWebviewStore()
 
 const PROTOCOL_OPTIONS: SelectOption<DeviceProtocol>[] = [
   { value: 'MODBUS_TCP', label: 'Modbus TCP' },
@@ -641,7 +639,6 @@ async function finishDashDrag() {
       method: 'POST',
       body: JSON.stringify({ dashboardIds: finalOrder.map((d) => d.id) }),
     })
-    webviewStore.setSiteDashboards(siteId.value, finalOrder)
   } catch (err) {
     toast.error(err, 'Failed to reorder dashboards')
     await loadAll()
@@ -673,7 +670,6 @@ async function loadAll() {
     alarmRules.value = aRes.rules || []
     policies.value = pRes.policies || []
     members.value = memRes.members || []
-    webviewStore.setSiteDashboards(siteId.value, dashboards.value)
 
     const queryDashId = typeof route.query.dashboard === 'string' ? route.query.dashboard : ''
     if (!selectedDashId.value && queryDashId && dashboards.value.some((d) => d.id === queryDashId)) {
@@ -901,7 +897,6 @@ async function updateSelectedDashLayout(patch: { density?: TileDensity }) {
       method: 'PATCH',
       body: JSON.stringify({ layout: nextLayout }),
     })
-    webviewStore.setSiteDashboards(siteId.value, dashboards.value)
   } catch (err) {
     toast.error(err, 'Failed to update dashboard layout')
     await loadAll()

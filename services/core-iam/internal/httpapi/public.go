@@ -70,15 +70,11 @@ type SiteDTO struct {
 // toSiteDTO maps Site to DTO. Full WireGuard metadata is Platform Admin only;
 // allowed LAN subnets are also exposed to Site Operators for target/device endpoint forms.
 func toSiteDTO(s models.Site, role string, includeWG bool) SiteDTO {
-	vpnMode := s.VPNMode
-	if vpnMode == "" {
-		vpnMode = models.VPNModeExternal
-	}
 	dto := SiteDTO{
 		ID:              s.ID,
 		Name:            s.Name,
 		Slug:            s.Slug,
-		VPNMode:         vpnMode,
+		VPNMode:         s.VPNMode,
 		Role:            role,
 		VncEnabled:      s.VncEnabled,
 		WebviewEnabled:  s.WebviewEnabled,
@@ -156,8 +152,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 	// 1. Public Authentication Endpoints (/api/v1/iam/auth/*)
 	// =========================================================================
 	type LoginInput struct {
-		UserAgent string `header:"User-Agent"`
-		Body      struct {
+		Body struct {
 			Email    string `json:"email" format:"email" required:"true"`
 			Password string `json:"password" minLength:"1" required:"true"`
 		}
@@ -178,7 +173,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		Summary:     "Authenticate with email and password",
 		Tags:        []string{"Auth"},
 	}, func(ctx context.Context, in *LoginInput) (*AuthResponse, error) {
-		res, err := svc.Login(ctx, in.Body.Email, in.Body.Password, in.UserAgent, "")
+		res, err := svc.Login(ctx, in.Body.Email, in.Body.Password)
 		if err != nil {
 			return nil, mapError(err)
 		}
@@ -190,7 +185,6 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 	})
 
 	type RefreshInput struct {
-		UserAgent     string      `header:"User-Agent"`
 		RefreshCookie http.Cookie `cookie:"wd2_refresh"`
 	}
 	huma.Register(humaAPI, huma.Operation{
@@ -200,7 +194,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		Summary:     "Rotate HttpOnly refresh cookie and issue a new RS256 access token",
 		Tags:        []string{"Auth"},
 	}, func(ctx context.Context, in *RefreshInput) (*AuthResponse, error) {
-		res, err := svc.Refresh(ctx, in.RefreshCookie.Value, in.UserAgent, "")
+		res, err := svc.Refresh(ctx, in.RefreshCookie.Value)
 		if err != nil {
 			return nil, mapError(err)
 		}
@@ -1093,24 +1087,6 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		out.Body.PendingAlarms = m.PendingAlarms
 		out.Body.CollectedAt = m.CollectedAt
 		return out, nil
-	})
-
-	type TSDBUsageOutput struct {
-		Body internalclient.TSDBUsageReport
-	}
-	huma.Register(platformGroup, huma.Operation{
-		OperationID: "adminGetTSDBUsage",
-		Method:      http.MethodGet,
-		Path:        "/api/v1/iam/admin/tsdb/usage",
-		Summary:     "Inspect TimescaleDB storage footprint and per-site sample usage across all sites (Platform Admin)",
-		Tags:        []string{"Platform Admin"},
-		Security:    []map[string][]string{{"BearerAuth": {}}},
-	}, func(ctx context.Context, _ *struct{}) (*TSDBUsageOutput, error) {
-		report, err := svc.GetTSDBUsage(ctx)
-		if err != nil {
-			return nil, mapError(err)
-		}
-		return &TSDBUsageOutput{Body: *report}, nil
 	})
 
 	huma.Register(platformGroup, huma.Operation{

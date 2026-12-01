@@ -39,12 +39,12 @@ const (
 )
 
 var (
-	ErrNotFound         = errors.New("not found")
-	ErrConflict         = errors.New("entry already exists on this site")
-	ErrHostOutOfSubnets = errors.New("device host IP is outside the site's allowed LAN subnets")
-	ErrReadOnlyMapping  = errors.New("register mapping is read-only")
-	ErrWriteForbidden   = errors.New("user does not have write permission on this site")
-	ErrInvalidTicket    = errors.New("invalid or expired WebSocket ticket")
+	ErrNotFound            = errors.New("not found")
+	ErrConflict            = errors.New("entry already exists on this site")
+	ErrHostOutOfSubnets    = errors.New("device host IP is outside the site's allowed LAN subnets")
+	ErrReadOnlyMapping     = errors.New("register mapping is read-only")
+	ErrWriteForbidden      = errors.New("user does not have write permission on this site")
+	ErrInvalidTicket       = errors.New("invalid or expired WebSocket ticket")
 	ErrForbidden           = errors.New("site WebView access denied")
 	ErrQuotaExceeded       = errors.New("site quota exceeded")
 	ErrDeviceCommunication = errors.New("failed to communicate with device")
@@ -486,7 +486,7 @@ func (s *Service) CreateMapping(ctx context.Context, siteID, deviceID uuid.UUID,
 	if err != nil {
 		return nil, api.WrapValidationError(err)
 	}
-	normAttrs, sum, err := prov.ValidateAttributes(rawAttrs)
+	normAttrs, err := prov.ValidateAttributes(rawAttrs)
 	if err != nil {
 		return nil, api.WrapValidationError(err)
 	}
@@ -505,12 +505,6 @@ func (s *Service) CreateMapping(ctx context.Context, siteID, deviceID uuid.UUID,
 		SiteID:             siteID,
 		Name:               trimmedName,
 		ProtocolAttributes: normAttrs,
-		FunctionCode:       sum.FunctionCode,
-		RegisterAddress:    sum.RegisterAddress,
-		RegisterCount:      sum.RegisterCount,
-		DataType:           sum.DataType,
-		WordOrder:          sum.WordOrder,
-		AccessMode:         sum.AccessMode,
 		IsActive:           true,
 		CreatedAt:          now,
 		UpdatedAt:          now,
@@ -559,17 +553,11 @@ func (s *Service) UpdateMapping(ctx context.Context, siteID, mappingID uuid.UUID
 		if err != nil {
 			return nil, api.WrapValidationError(err)
 		}
-		normAttrs, sum, err := prov.ValidateAttributes(in.ProtocolAttributes)
+		normAttrs, err := prov.ValidateAttributes(in.ProtocolAttributes)
 		if err != nil {
 			return nil, api.WrapValidationError(err)
 		}
 		m.ProtocolAttributes = normAttrs
-		m.FunctionCode = sum.FunctionCode
-		m.RegisterAddress = sum.RegisterAddress
-		m.RegisterCount = sum.RegisterCount
-		m.DataType = sum.DataType
-		m.WordOrder = sum.WordOrder
-		m.AccessMode = sum.AccessMode
 	}
 	if in.IsActive != nil {
 		m.IsActive = *in.IsActive
@@ -577,7 +565,7 @@ func (s *Service) UpdateMapping(ctx context.Context, siteID, mappingID uuid.UUID
 	m.UpdatedAt = time.Now().UTC()
 
 	if _, err := s.db.NewUpdate().Model(m).
-		Column("device_id", "name", "protocol_attributes", "function_code", "register_address", "register_count", "data_type", "word_order", "access_mode", "is_active", "updated_at").
+		Column("device_id", "name", "protocol_attributes", "is_active", "updated_at").
 		WherePK().Exec(ctx); err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
 			return nil, ErrConflict
@@ -1031,7 +1019,7 @@ func (s *Service) WriteRegister(ctx context.Context, siteID, userID uuid.UUID, a
 		}
 		return err
 	}
-	if m.AccessMode == "READ" {
+	if mode, _ := m.ProtocolAttributes["accessMode"].(string); mode == "READ" {
 		return ErrReadOnlyMapping
 	}
 
@@ -1443,7 +1431,7 @@ func (s *Service) ListHistoryKeys(ctx context.Context, siteID uuid.UUID) ([]Hist
 			DeviceName:          dev.Name,
 			Protocol:            dev.Protocol,
 			RegisterName:        m.Name,
-			DataType:            m.DataType,
+			DataType:            dataTypeOf(m),
 			Unit:                unit,
 			Precision:           prec,
 			PollIntervalSeconds: he.PollIntervalSeconds,
@@ -1527,4 +1515,10 @@ func (s *Service) PruneExpiredHistory(ctx context.Context) {
 			slog.Warn("history_prune_entry_failed", "mapping_id", he.RegisterMappingID, "error", err)
 		}
 	}
+}
+
+// dataTypeOf returns the normalized dataType stored in a mapping's protocol attributes.
+func dataTypeOf(m models.RegisterMapping) string {
+	dt, _ := m.ProtocolAttributes["dataType"].(string)
+	return dt
 }
