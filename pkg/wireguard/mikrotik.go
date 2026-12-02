@@ -15,8 +15,6 @@ const (
 	ConfigFormatWireguard = "WIREGUARD" // Standard WireGuard client .conf
 	ConfigFormatMikrotik  = "MIKROTIK"  // MikroTik RouterOS .rsc
 
-	MikrotikBaseListenPort = 13231
-
 	// MikrotikServiceUser is the dedicated RouterOS user the platform logs in with (REST API)
 	// for version checks and updates. It is created by the 05-service-access script section.
 	MikrotikServiceUser = "wiredeck"
@@ -112,17 +110,9 @@ func MikrotikInterfaceName(index int) string {
 	return fmt.Sprintf("wg%d", index)
 }
 
-// MikrotikListenPort returns the incremental RouterOS WireGuard listen port (13231, 13232, ...).
-func MikrotikListenPort(index int) int {
-	if index < 1 {
-		index = 1
-	}
-	return MikrotikBaseListenPort + index - 1
-}
-
 // MikrotikWireguardInterface holds the parameters for a single WireGuard interface/peer block on a MikroTik router.
 type MikrotikWireguardInterface struct {
-	Index           int // 1 -> wg1 (listen-port 13231), 2 -> wg2 (13232), ...
+	Index           int // 1 -> wg1, 2 -> wg2, ...
 	PrivateKey      string
 	ServerPublicKey string
 	PresharedKey    string
@@ -209,7 +199,6 @@ func renderMikrotikWGBlock(iface MikrotikWireguardInterface) (string, error) {
 		idx = 1
 	}
 	wgName := MikrotikInterfaceName(idx)
-	listenPort := MikrotikListenPort(idx)
 
 	pskPart := ""
 	if escPSK != "" {
@@ -222,7 +211,6 @@ func renderMikrotikWGBlock(iface MikrotikWireguardInterface) (string, error) {
 	}
 	replacer := strings.NewReplacer(
 		"{{WG_NAME}}", wgName,
-		"{{WG_LISTEN_PORT}}", fmt.Sprintf("%d", listenPort),
 		"{{WG_MTU}}", fmt.Sprintf("%d", mtu),
 		"{{WG_PRIVATE_KEY}}", escPriv,
 		"{{WG_PUBLIC_KEY}}", escSrvPub,

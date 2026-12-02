@@ -184,14 +184,15 @@ func TestRenderMikrotikRouterAndExtraInterfaces(t *testing.T) {
 		`connection-mark=no-mark hw-offload=yes`,
 		"/ip neighbor discovery-settings\nset discover-interface-list=LAN",
 		"/system package update\nset channel=long-term",
+		"/system ntp client\nset enabled=yes servers=time.cloudflare.com,pool.ntp.org",
 		`/user set [find name="admin"] password="P@ss\$w0rd\\\"\?1"`,
-		`add name="wg1" listen-port=13231 mtu=1420 private-key="` + priv1 + `"`,
+		`add name="wg1" mtu=1420 private-key="` + priv1 + `"`,
 		`add name="wg1peer" interface="wg1" public-key="` + srvPub + `" preshared-key="` + psk1 + `" endpoint-address="vpn1.wiredeck.remoteconnect.hu" endpoint-port=51820 allowed-address=0.0.0.0/0 persistent-keepalive=25s`,
 		`add address=172.22.2.1/32 interface="wg1"`,
 		`add name="to-wg1" fib`,
 		`add action=accept chain=dstnat in-interface="wg1" protocol=tcp dst-port=8291`,
 		`add action=accept chain=dstnat in-interface="wg1" protocol=icmp`,
-		`add name="wg2" listen-port=13232 mtu=1420 private-key="` + priv2 + `"`,
+		`add name="wg2" mtu=1420 private-key="` + priv2 + `"`,
 		`add name="wg2peer" interface="wg2" public-key="` + srvPub + `" preshared-key="` + psk2 + `"`,
 		`add address=172.22.2.2/32 interface="wg2"`,
 		`add name="to-wg2" fib`,
@@ -277,7 +278,7 @@ func TestRenderMikrotikRouterAndExtraInterfaces(t *testing.T) {
 	if strings.Contains(extraRSC, "/interface bridge") || strings.Contains(extraRSC, "/user set") {
 		t.Fatalf("extra WG snippet should not include board/base/password:\n%s", extraRSC)
 	}
-	if !strings.Contains(extraRSC, `add name="wg3" listen-port=13233`) || !strings.Contains(extraRSC, `add address=172.22.2.3/32 interface="wg3"`) {
+	if !strings.Contains(extraRSC, `add name="wg3" mtu=1420`) || strings.Contains(extraRSC, "listen-port") || !strings.Contains(extraRSC, `add address=172.22.2.3/32 interface="wg3"`) {
 		t.Fatalf("extra WG snippet missing expected wg3 config:\n%s", extraRSC)
 	}
 

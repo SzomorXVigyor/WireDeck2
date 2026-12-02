@@ -1,6 +1,6 @@
 # Interface & Peer
 /interface wireguard
-add name="{{WG_NAME}}" listen-port={{WG_LISTEN_PORT}} mtu={{WG_MTU}} private-key="{{WG_PRIVATE_KEY}}"
+add name="{{WG_NAME}}" mtu={{WG_MTU}} private-key="{{WG_PRIVATE_KEY}}"
 
 /interface wireguard peers
 add name="{{WG_NAME}}peer" interface="{{WG_NAME}}" public-key="{{WG_PUBLIC_KEY}}"{{WG_PSK_PART}} endpoint-address="{{WG_ENDPOINT}}" endpoint-port={{WG_ENDPOINT_PORT}} allowed-address=0.0.0.0/0 persistent-keepalive=25s

@@ -1,5 +1,7 @@
 /system clock
 set time-zone-autodetect=yes time-zone-name=Europe/Budapest
+/system ntp client
+set enabled=yes servers=hu.pool.ntp.org,pool.ntp.org
 /system identity
 set name="MikroTik remoteconnect.hu"
 /system note
