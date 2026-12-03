@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ExternalLink, KeyRound, Lock, Monitor, RefreshCw } from 'lucide-vue-next'
+import { ExternalLink, KeyRound, Lock, Monitor } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
 import type { VncTarget } from '../../types/vnc'
 
@@ -35,22 +35,11 @@ function sessionHref(targetId: string) {
 
 <template>
   <div class="w-full space-y-5 sm:space-y-6">
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <h2 class="text-lg font-semibold tracking-tight text-white sm:text-xl">WebVNC Endpoints</h2>
-        <p class="mt-0.5 text-xs text-slate-400">
-          Select an endpoint to open its remote desktop console in a new browser tab.
-        </p>
-      </div>
-
-      <button
-        type="button"
-        class="hidden h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 text-xs font-medium leading-none text-slate-200 transition hover:bg-slate-800 sm:inline-flex"
-        @click="loadTargets"
-      >
-        <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-        Refresh
-      </button>
+    <div>
+      <h2 class="text-lg font-semibold tracking-tight text-white sm:text-xl">WebVNC Endpoints</h2>
+      <p class="mt-0.5 text-xs text-slate-400">
+        Select an endpoint to open its remote desktop console in a new browser tab.
+      </p>
     </div>
 
     <div
@@ -78,7 +67,7 @@ function sessionHref(targetId: string) {
         :href="sessionHref(t.id)"
         target="_blank"
         rel="noopener noreferrer"
-        class="group flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-900/70 p-4 transition hover:border-emerald-500/50 hover:bg-slate-900"
+        class="wd-card-interactive group flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-900/70 p-4 hover:border-emerald-500/50 hover:bg-slate-900 sm:p-5"
       >
         <div class="flex items-start justify-between gap-3">
           <div class="flex min-w-0 items-center gap-3">

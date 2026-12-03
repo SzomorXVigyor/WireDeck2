@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import * as echarts from 'echarts'
-import { Calendar, ChevronDown, Download, LineChart, PanelLeftClose, PanelLeftOpen, Pause, Play, RefreshCw, Search } from 'lucide-vue-next'
+import { Calendar, ChevronDown, Download, LineChart, PanelLeftClose, PanelLeftOpen, Pause, Play, Search } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
 import { useAuthStore } from '../../stores/auth'
 import { useThemeStore } from '../../stores/theme'
@@ -493,7 +493,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="w-full space-y-5">
+  <div class="w-full space-y-5 sm:space-y-6">
     <!-- Top Header & Actions -->
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div class="flex flex-wrap items-center gap-2.5">
@@ -536,15 +536,6 @@ onUnmounted(() => {
         </button>
         <button
           type="button"
-          :disabled="loadingChart || selectedIds.length === 0"
-          class="hidden h-9 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium leading-none text-slate-200 transition hover:bg-slate-800 disabled:opacity-40 sm:inline-flex"
-          @click="queryHistory(false)"
-        >
-          <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingChart }" />
-          Refresh
-        </button>
-        <button
-          type="button"
           :disabled="exporting || selectedIds.length === 0"
           class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-sky-500 px-3.5 text-xs font-semibold leading-none text-slate-950 transition hover:bg-sky-400 disabled:opacity-40"
           @click="exportCsv"
@@ -556,7 +547,7 @@ onUnmounted(() => {
     </div>
 
     <!-- Time Range Bar -->
-    <div class="flex flex-col gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3 sm:px-4">
+    <div class="flex flex-col gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 sm:p-4">
       <div class="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
         <Calendar class="mr-1 h-4 w-4 shrink-0 text-slate-400" />
         <button
@@ -600,7 +591,7 @@ onUnmounted(() => {
     <!-- Empty State -->
     <div
       v-if="!loadingKeys && keys.length === 0"
-      class="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-16 text-center"
+      class="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-14 text-center"
     >
       <LineChart class="h-9 w-9 text-slate-700" />
       <p class="mt-3 text-sm font-medium text-slate-300">No history keys configured for this site</p>
@@ -683,7 +674,7 @@ onUnmounted(() => {
 
       <!-- Right Chart + Summary Table -->
       <div class="min-w-0 space-y-5" :class="keysPanelOpen ? 'lg:col-span-3' : 'lg:col-span-1'">
-        <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-3 sm:p-4">
+        <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
           <div class="relative h-[280px] w-full sm:h-[380px] lg:h-[420px]">
             <div ref="chartEl" class="h-full w-full" />
             <div

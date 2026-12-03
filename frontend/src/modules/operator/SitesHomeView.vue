@@ -3,7 +3,6 @@ import { computed, ref } from 'vue'
 import {
   AlertCircle,
   Bell,
-  RefreshCw,
   Search,
   Server,
   Shield,
@@ -15,65 +14,19 @@ import { useAuthStore } from '../../stores/auth'
 import { useSiteStore } from '../../stores/sites'
 import type { Site, SiteStatus } from '../../types/iam'
 
-type StatusFilter = 'ALL' | SiteStatus
-
 const siteStore = useSiteStore()
 const alarmStore = useAlarmStore()
 const auth = useAuthStore()
 
 const searchQuery = ref('')
-const statusFilter = ref<StatusFilter>('ALL')
-
-const statusCounts = computed(() => {
-  const counts: Record<SiteStatus, number> = {
-    ONLINE: 0,
-    DEGRADED: 0,
-    OFFLINE: 0,
-    UNKNOWN: 0,
-  }
-  for (const s of siteStore.sites) {
-    if (s.status in counts) {
-      counts[s.status]++
-    } else {
-      counts.UNKNOWN++
-    }
-  }
-  return counts
-})
-
-const filterOptions = computed<Array<{ value: StatusFilter; label: string; count: number; dotClass?: string }>>(() => {
-  const opts: Array<{ value: StatusFilter; label: string; count: number; dotClass?: string }> = [
-    { value: 'ALL', label: 'All', count: siteStore.sites.length },
-    { value: 'ONLINE', label: 'Online', count: statusCounts.value.ONLINE, dotClass: 'bg-emerald-400' },
-    { value: 'DEGRADED', label: 'Degraded', count: statusCounts.value.DEGRADED, dotClass: 'bg-amber-400' },
-    { value: 'OFFLINE', label: 'Offline', count: statusCounts.value.OFFLINE, dotClass: 'bg-rose-400' },
-  ]
-  if (statusCounts.value.UNKNOWN > 0) {
-    opts.push({ value: 'UNKNOWN', label: 'Unknown', count: statusCounts.value.UNKNOWN, dotClass: 'bg-slate-400' })
-  }
-  return opts
-})
 
 const filteredSites = computed<Site[]>(() => {
   const q = searchQuery.value.trim().toLowerCase()
-  return siteStore.sites.filter((site) => {
-    if (statusFilter.value !== 'ALL' && site.status !== statusFilter.value) {
-      return false
-    }
-    if (q && !site.name.toLowerCase().includes(q)) {
-      return false
-    }
-    return true
-  })
+  if (!q) return siteStore.sites
+  return siteStore.sites.filter((site) => site.name.toLowerCase().includes(q))
 })
 
 const showSkeleton = computed(() => !siteStore.loaded || (siteStore.loading && siteStore.sites.length === 0))
-const hasActiveFilters = computed(() => statusFilter.value !== 'ALL' || searchQuery.value.trim().length > 0)
-
-function clearFilters() {
-  searchQuery.value = ''
-  statusFilter.value = 'ALL'
-}
 
 function siteIconTint(status: SiteStatus): string {
   switch (status) {
@@ -100,23 +53,23 @@ function siteIconTint(status: SiteStatus): string {
         </p>
       </div>
 
-      <div class="flex items-center gap-2">
-        <RouterLink
-          v-if="auth.isPlatformAdmin"
-          to="/admin/sites"
-          class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium leading-none text-indigo-200 transition hover:bg-indigo-500/25"
-        >
-          <Shield class="h-3.5 w-3.5" />
-          Manage Sites
-        </RouterLink>
+      <div v-if="siteStore.sites.length > 0" class="relative w-full shrink-0 sm:w-64">
+        <Search class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" aria-hidden="true" />
+        <input
+          v-model="searchQuery"
+          type="text"
+          aria-label="Search sites"
+          placeholder="Search sites..."
+          class="h-10 w-full rounded-lg border border-slate-800 bg-slate-900/80 pl-8 pr-9 text-xs text-white placeholder-slate-500 focus:border-sky-500 sm:h-9"
+        />
         <button
+          v-if="searchQuery"
           type="button"
-          :disabled="siteStore.loading"
-          class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 text-xs font-medium leading-none text-slate-200 transition hover:bg-slate-800 disabled:opacity-60"
-          @click="siteStore.fetchSites()"
+          aria-label="Clear search"
+          class="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:text-white"
+          @click="searchQuery = ''"
         >
-          <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': siteStore.loading }" />
-          Refresh
+          <X class="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </div>
     </div>
@@ -140,52 +93,6 @@ function siteIconTint(status: SiteStatus): string {
       </button>
     </div>
 
-    <!-- Filter & Search Bar -->
-    <div
-      v-if="siteStore.sites.length > 0"
-      class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
-    >
-      <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter sites by status">
-        <button
-          v-for="opt in filterOptions"
-          :key="opt.value"
-          type="button"
-          class="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition"
-          :class="
-            statusFilter === opt.value
-              ? 'border-sky-500/50 bg-sky-500/15 text-sky-300'
-              : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:border-slate-700 hover:text-slate-200'
-          "
-          :aria-pressed="statusFilter === opt.value"
-          @click="statusFilter = opt.value"
-        >
-          <span v-if="opt.dotClass" class="h-1.5 w-1.5 rounded-full" :class="opt.dotClass" />
-          <span>{{ opt.label }}</span>
-          <span class="font-mono text-[11px] tabular-nums opacity-75">{{ opt.count }}</span>
-        </button>
-      </div>
-
-      <div class="relative w-full sm:w-64">
-        <Search class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
-        <input
-          v-model="searchQuery"
-          type="text"
-          aria-label="Search sites"
-          placeholder="Search sites..."
-          class="h-9 w-full rounded-lg border border-slate-800 bg-slate-900/80 pl-8 pr-8 text-xs text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none"
-        />
-        <button
-          v-if="searchQuery"
-          type="button"
-          aria-label="Clear search"
-          class="absolute right-2 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:text-white"
-          @click="searchQuery = ''"
-        >
-          <X class="h-3.5 w-3.5" />
-        </button>
-      </div>
-    </div>
-
     <!-- Loading Skeleton -->
     <div
       v-if="showSkeleton"
@@ -193,6 +100,7 @@ function siteIconTint(status: SiteStatus): string {
       aria-label="Loading sites"
       class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3 sm:gap-4"
     >
+      <span class="sr-only">Loading sites...</span>
       <div
         v-for="idx in 3"
         :key="idx"
@@ -227,24 +135,24 @@ function siteIconTint(status: SiteStatus): string {
       </RouterLink>
     </div>
 
-    <!-- Empty State: Filter Mismatch -->
+    <!-- Empty State: Search Mismatch -->
     <div
       v-else-if="filteredSites.length === 0"
       role="status"
-      class="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-12 text-center"
+      class="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-14 text-center"
     >
-      <Search class="h-8 w-8 text-slate-600" />
+      <Search class="h-8 w-8 text-slate-600" aria-hidden="true" />
       <h2 class="mt-3 text-sm font-semibold text-white">No matching sites</h2>
       <p class="mt-1 text-xs text-slate-400">
-        Try a different search term or switch the status filter.
+        Try a different search term.
       </p>
       <button
-        v-if="hasActiveFilters"
+        v-if="searchQuery.trim().length > 0"
         type="button"
         class="mt-4 inline-flex h-8 items-center rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
-        @click="clearFilters"
+        @click="searchQuery = ''"
       >
-        Clear filters
+        Clear search
       </button>
     </div>
 
@@ -257,7 +165,7 @@ function siteIconTint(status: SiteStatus): string {
         v-for="site in filteredSites"
         :key="site.id"
         :to="`/sites/${site.id}/overview`"
-        class="group flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-4 transition hover:border-sky-500/50 hover:bg-slate-900 sm:p-5"
+        class="wd-card-interactive group flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-4 hover:border-sky-500/50 hover:bg-slate-900 sm:p-5"
       >
         <div class="flex min-w-0 items-center gap-3">
           <div

@@ -9,7 +9,6 @@ import {
   Info,
   Mail,
   MailWarning,
-  RefreshCw,
   Search,
   WifiOff,
   X,
@@ -289,58 +288,44 @@ onUnmounted(() => {
 <template>
   <div class="w-full space-y-5 sm:space-y-6">
     <!-- Header -->
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <h2 class="flex items-center gap-2 text-lg font-semibold tracking-tight text-white sm:text-xl">
-          <Bell class="h-5 w-5 text-sky-400" />
-          {{ isGlobal ? 'Global Alarm Center' : 'Site Alarm Center' }}
-        </h2>
-        <p class="mt-0.5 text-xs text-slate-400">
-          {{
-            isGlobal
-              ? 'Cross-site latched alarm feed across all accessible sites.'
-              : 'Live latched alarms, stale outage freezes, and acknowledgement log for this site.'
-          }}
-        </p>
-      </div>
-
-      <div class="flex items-center gap-2">
-        <button
-          type="button"
-          class="hidden h-9 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 text-xs font-medium leading-none text-slate-200 transition hover:bg-slate-800 sm:inline-flex"
-          :disabled="loading"
-          @click="loadAlarms()"
-        >
-          <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-          Refresh
-        </button>
-      </div>
+    <div>
+      <h2 class="flex items-center gap-2 text-lg font-semibold tracking-tight text-white sm:text-xl">
+        <Bell class="h-5 w-5 text-sky-400" />
+        {{ isGlobal ? 'Global Alarm Center' : 'Site Alarm Center' }}
+      </h2>
+      <p class="mt-0.5 text-xs text-slate-400">
+        {{
+          isGlobal
+            ? 'Cross-site latched alarm feed across all accessible sites.'
+            : 'Live latched alarms, stale outage freezes, and acknowledgement log for this site.'
+        }}
+      </p>
     </div>
 
     <!-- Summary KPI Strip (2x2 on mobile, 4-up on desktop) -->
-    <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <div class="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 sm:p-4">
+    <div class="grid grid-cols-2 gap-3.5 sm:gap-4 lg:grid-cols-4">
+      <div class="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 sm:p-5">
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-medium text-rose-200">Active Critical</span>
           <AlertOctagon class="h-4 w-4 shrink-0 text-rose-400" />
         </div>
         <p class="mt-2 text-2xl font-bold tabular-nums text-white">{{ summary.activeCritical }}</p>
       </div>
-      <div class="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 sm:p-4">
+      <div class="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 sm:p-5">
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-medium text-amber-200">Active Warning</span>
           <AlertTriangle class="h-4 w-4 shrink-0 text-amber-400" />
         </div>
         <p class="mt-2 text-2xl font-bold tabular-nums text-white">{{ summary.activeWarning }}</p>
       </div>
-      <div class="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3.5 sm:p-4">
+      <div class="rounded-xl border border-sky-500/30 bg-sky-500/10 p-4 sm:p-5">
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-medium text-sky-200">Active Info</span>
           <Info class="h-4 w-4 shrink-0 text-sky-400" />
         </div>
         <p class="mt-2 text-2xl font-bold tabular-nums text-white">{{ summary.activeInfo }}</p>
       </div>
-      <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-3.5 sm:p-4">
+      <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-4 sm:p-5">
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-medium text-slate-300">Unacked Active</span>
           <CheckCircle2 class="h-4 w-4 shrink-0 text-slate-400" />
@@ -350,7 +335,7 @@ onUnmounted(() => {
     </div>
 
     <!-- Filters -->
-    <div class="grid grid-cols-1 gap-2.5 rounded-xl border border-slate-800 bg-slate-900/60 p-3 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
+    <div class="grid grid-cols-1 gap-2.5 rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 sm:flex sm:flex-wrap sm:items-center sm:gap-3 sm:p-4">
       <!-- State segmented pills -->
       <div class="grid grid-cols-3 rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs sm:inline-flex">
         <button

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { LayoutGrid, Pencil, RefreshCw } from 'lucide-vue-next'
+import { LayoutGrid, Pencil } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
 import { useSiteStore } from '../../stores/sites'
 import { useToastStore } from '../../stores/toast'
@@ -148,7 +148,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="w-full space-y-5">
+  <div class="w-full space-y-5 sm:space-y-6">
     <!-- Horizontal Dashboard Selector Bar (above the title) -->
     <nav
       v-if="workspace && workspace.dashboards.length > 0"
@@ -177,31 +177,21 @@ onUnmounted(() => {
         {{ activeDashboard?.name || 'WebView' }}
       </h2>
 
-      <div class="flex flex-wrap items-center gap-2 text-xs">
+      <div v-if="canOperate" class="flex flex-wrap items-center gap-2 text-xs">
         <RouterLink
-          v-if="canOperate"
           :to="editDashboardRoute"
           class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-amber-500/45 bg-amber-500/15 px-3 text-xs font-medium leading-none text-amber-200 transition hover:bg-amber-500/25"
         >
           <Pencil class="h-3.5 w-3.5" />
           Edit
         </RouterLink>
-
-        <button
-          type="button"
-          class="hidden h-9 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium leading-none text-slate-200 transition hover:bg-slate-800 sm:inline-flex"
-          @click="loadWorkspace"
-        >
-          <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-          Refresh
-        </button>
       </div>
     </div>
 
     <!-- Empty State -->
     <div
       v-if="!loading && (!workspace || workspace.dashboards.length === 0)"
-      class="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-16 text-center"
+      class="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-14 text-center"
     >
       <LayoutGrid class="h-9 w-9 text-slate-700" />
       <p class="mt-3 text-sm font-medium text-slate-300">No WebView dashboards configured</p>

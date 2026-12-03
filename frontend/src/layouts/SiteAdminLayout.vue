@@ -83,7 +83,7 @@ async function handleLogout() {
         </button>
       </div>
 
-      <nav class="flex-1 overflow-y-auto p-2.5 space-y-1">
+      <nav class="flex-1 overflow-y-auto px-3 py-4 space-y-1">
         <RouterLink
           :to="`/sites/${siteId}/manage/members`"
           title="Site Members & Invites"
@@ -145,7 +145,7 @@ async function handleLogout() {
         </div>
       </nav>
 
-      <div class="border-t border-slate-800 p-2.5 space-y-2">
+      <div class="border-t border-slate-800 p-3 space-y-2">
         <RouterLink
           :to="`/sites/${siteId}/overview`"
           title="Back to Live View"
@@ -329,8 +329,12 @@ async function handleLogout() {
         </div>
       </header>
 
-      <main class="safe-bottom flex-1 overflow-y-auto p-4 sm:p-6">
-        <RouterView />
+      <main class="safe-bottom flex-1 overflow-y-auto p-4 sm:p-6 lg:px-7 lg:py-6">
+        <RouterView v-slot="{ Component, route: currentRoute }">
+          <Transition name="wd-view" mode="out-in">
+            <component :is="Component" :key="currentRoute.path" />
+          </Transition>
+        </RouterView>
       </main>
     </div>
   </div>

@@ -1496,7 +1496,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
       <!-- Empty Dashboards State -->
       <div
         v-if="!selectedDash"
-        class="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-16 text-center"
+        class="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-14 text-center"
       >
         <LayoutGrid class="h-9 w-9 text-slate-700" />
         <p class="mt-3 text-sm font-medium text-slate-300">Create your first dashboard</p>
