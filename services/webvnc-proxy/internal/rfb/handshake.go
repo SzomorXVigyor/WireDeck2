@@ -19,16 +19,9 @@ const (
 	secTypeVNCAuth = 2
 )
 
-// ProxyHandshake terminates the RFB 3.x security handshake server-side (D25):
-//   - Authenticates against the remote VNC target using plaintext password (if configured)
-//     via RFB DES challenge-response (SecurityType 2) or None (SecurityType 1).
-//   - Presents SecurityType 1 (None) to the browser noVNC client so VNC passwords
-//     never leave the server or reach the browser.
-//
-// Once ProxyHandshake returns nil, both streams are aligned right before ClientInit
-// and can be bridged with raw full-duplex byte copying.
+// ProxyHandshake terminates RFB 3.x auth server-side using password (if any) and presents
+// SecurityType None to noVNC so VNC credentials never reach the browser. Returns aligned before ClientInit.
 func ProxyHandshake(browser io.ReadWriter, target io.ReadWriter, password string) error {
-	// 1. Read target server's 12-byte RFB version banner
 	var srvVerBuf [12]byte
 	if _, err := io.ReadFull(target, srvVerBuf[:]); err != nil {
 		return fmt.Errorf("read target RFB banner: %w", err)
@@ -39,7 +32,6 @@ func ProxyHandshake(browser io.ReadWriter, target io.ReadWriter, password string
 	}
 	minor := parseMinor(srvVer)
 
-	// 2. Negotiate RFB 3.8 with browser (noVNC)
 	if _, err := browser.Write([]byte(rfbVersion38)); err != nil {
 		return fmt.Errorf("write browser RFB banner: %w", err)
 	}
@@ -48,7 +40,6 @@ func ProxyHandshake(browser io.ReadWriter, target io.ReadWriter, password string
 		return fmt.Errorf("read browser RFB banner: %w", err)
 	}
 
-	// 3. Reply to target with supported protocol version (3.8, 3.7, or 3.3)
 	targetVer := rfbVersion38
 	if minor < 7 {
 		targetVer = "RFB 003.003\n"
@@ -60,7 +51,6 @@ func ProxyHandshake(browser io.ReadWriter, target io.ReadWriter, password string
 		return fmt.Errorf("write target RFB version: %w", err)
 	}
 
-	// 4. Authenticate with target VNC server
 	if minor < 7 {
 		if err := authTargetRFB33(target, password); err != nil {
 			WriteBrowserFailure(browser, true, err.Error())
@@ -73,7 +63,6 @@ func ProxyHandshake(browser io.ReadWriter, target io.ReadWriter, password string
 		}
 	}
 
-	// 5. Complete RFB 3.8 SecurityType=None (1) handshake with browser noVNC
 	if _, err := browser.Write([]byte{1, secTypeNone}); err != nil {
 		return fmt.Errorf("write browser security types: %w", err)
 	}

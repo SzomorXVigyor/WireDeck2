@@ -19,6 +19,7 @@ type ReadResult struct {
 
 // Provider abstracts protocol-specific device connections and register read/write
 // operations (e.g., MODBUS_TCP today, extensible to OPC-UA / MQTT / S7 later).
+// ValidateAttributes canonicalizes JSON before persistence; ReadBatch returns per-mapping results plus a connection-health flag.
 type Provider interface {
 	Protocol() string
 	ValidateAttributes(attrs map[string]any) (normalized map[string]any, err error)

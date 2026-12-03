@@ -30,6 +30,8 @@ func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) error {
 	return json.NewDecoder(r.Body).Decode(dst)
 }
 
+// validateVPNServerPayload checks IPv4 /16 subnet containment for the server, system relay, and every peer AllowedIP
+// before passing desired state to WireGate (skipped when DesiredState is STOPPED).
 func validateVPNServerPayload(req *internalclient.VPNServerConfPayload) error {
 	if req.DesiredState == "STOPPED" {
 		return nil
@@ -70,6 +72,7 @@ func validateVPNServerPayload(req *internalclient.VPNServerConfPayload) error {
 	return nil
 }
 
+// validateRouterRESTRequest restricts proxied MikroTik calls to 1..8 GET/POST /rest/ paths with valid JSON bodies.
 func validateRouterRESTRequest(req *internalclient.RouterRESTRequest) error {
 	if addr, err := netip.ParseAddr(req.Host); err != nil || !addr.Is4() {
 		return fmt.Errorf("host must be an IPv4 address")
@@ -97,6 +100,7 @@ func validateRouterRESTRequest(req *internalclient.RouterRESTRequest) error {
 	return nil
 }
 
+// detachedOpContext shields Docker container mutations from client disconnects while capping execution at dockerOpTimeout.
 func detachedOpContext(r *http.Request) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(r.Context()), dockerOpTimeout)
 }

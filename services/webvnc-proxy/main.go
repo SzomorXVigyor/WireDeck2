@@ -78,6 +78,7 @@ func main() {
 	internalToken := mustEnv("INTERNAL_API_TOKEN")
 	coreIAMClient := internalclient.NewHTTPClient(mustEnv("CORE_IAM_INTERNAL_URL"), internalToken, 10*time.Second)
 
+	// Drain live VNC sessions immediately whenever core-iam disables a site or its VNC flag.
 	var vncSvc *proxy.Service
 	cache := sitecache.New(coreIAMClient, func(siteID uuid.UUID, prev, cur internalclient.SiteRuntimeState) {
 		if vncSvc != nil && ((prev.VncEnabled && !cur.VncEnabled) || (prev.IsActive && !cur.IsActive)) {
@@ -97,6 +98,7 @@ func main() {
 	})
 	vncSvc.SetValkey(vkClient)
 
+	// Close orphaned DB session rows left behind by an abrupt restart before accepting new traffic.
 	if reaped, err := vncSvc.ReapStaleSessions(ctx); err != nil {
 		slog.Warn("reap_stale_vnc_sessions_failed", "error", err)
 	} else if reaped > 0 {
@@ -143,6 +145,7 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
+	// Bind to BIND_SUBNET when configured so HTTP listeners stay off WireGuard tunnel interfaces.
 	publicLn, err := api.ListenOnSubnet(publicAddr, bindSubnet)
 	if err != nil {
 		slog.Error("public_listener_bind_failed", "addr", publicAddr, "bind_subnet", bindSubnet, "error", err)

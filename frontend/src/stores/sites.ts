@@ -6,6 +6,7 @@ import { useAuthStore } from './auth'
 
 export const useSiteStore = defineStore('sites', () => {
   const sites = ref<Site[]>([])
+  // Track first fetch completion so views show a loading skeleton instead of flashing an empty state on mount.
   const loading = ref(false)
   const loaded = ref(false)
   const error = ref<string | null>(null)
@@ -52,7 +53,7 @@ export const useSiteStore = defineStore('sites', () => {
     return sites.value.find((s) => s.id === siteId)
   }
 
-  // Site Operator (or Platform Admin) can manage site members, VNC edge points, and WebView config.
+  // Platform Admins hold no explicit site_memberships rows and act as site operators implicitly across all sites.
   function canOperateSite(siteId: string): boolean {
     const auth = useAuthStore()
     if (auth.isPlatformAdmin) return true

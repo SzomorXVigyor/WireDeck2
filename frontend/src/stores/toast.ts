@@ -21,6 +21,7 @@ const DEFAULT_DURATIONS: Record<ToastKind, number> = {
 
 const MAX_TOASTS = 5
 
+// Global toast queue capped at MAX_TOASTS (oldest evicted first) with hover pause/resume timers.
 export const useToastStore = defineStore('toast', () => {
   const items = ref<ToastItem[]>([])
   const timers = new Map<number, number>()
@@ -77,6 +78,7 @@ export const useToastStore = defineStore('toast', () => {
     clearTimer(id)
   }
 
+  // Cap remaining duration after hover ends so resumed toasts clear promptly instead of restarting in full.
   function resume(id: number) {
     const item = items.value.find((t) => t.id === id)
     if (item) {
@@ -88,6 +90,7 @@ export const useToastStore = defineStore('toast', () => {
     return push('success', message, { title, durationMs })
   }
 
+  // Accepts raw Error/API rejections and formats a user-facing message via formatErrorMessage.
   function error(err: unknown, fallbackOrTitle?: string, durationMs?: number) {
     const msg = formatErrorMessage(err, fallbackOrTitle || 'Operation failed.')
     const title = err instanceof Error && fallbackOrTitle ? fallbackOrTitle : 'Error'

@@ -103,9 +103,7 @@ func NewPublicRouter(svc *proxy.Service, verifier *auth.Verifier, cache *sitecac
 
 	humaAPI := api.NewHumaAPI(r, "WireDeck WebVNC Proxy API", version.Version, "/api/v1/vnc", enableDocs)
 
-	// =========================================================================
-	// 1. Site Member Endpoints (/api/v1/vnc/sites/{siteId}/*)
-	// =========================================================================
+	// Site Member endpoints (/api/v1/vnc/sites/{siteId}/*)
 	memberGroup := huma.NewGroup(humaAPI)
 	memberGroup.UseMiddleware(humaAuthMiddleware(humaAPI, verifier), humaSiteAuthzMiddleware(humaAPI, cache, false))
 
@@ -168,9 +166,7 @@ func NewPublicRouter(svc *proxy.Service, verifier *auth.Verifier, cache *sitecac
 		return out, nil
 	})
 
-	// =========================================================================
-	// 2. Site Operator Endpoints (/api/v1/vnc/sites/{siteId}/operator/*)
-	// =========================================================================
+	// Site Operator endpoints (/api/v1/vnc/sites/{siteId}/operator/*)
 	opGroup := huma.NewGroup(humaAPI)
 	opGroup.UseMiddleware(humaAuthMiddleware(humaAPI, verifier), humaSiteAuthzMiddleware(humaAPI, cache, true))
 

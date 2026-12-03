@@ -174,7 +174,7 @@ func (s *Service) reloadAsync() {
 	}
 }
 
-// --- History Entries (Per-register key + poll interval + retention) ---
+// History entries (per-register key, poll interval, retention)
 
 func (s *Service) ListHistoryEntries(ctx context.Context, siteID uuid.UUID) ([]models.HistoryEntry, error) {
 	var list []models.HistoryEntry
@@ -263,7 +263,7 @@ func (s *Service) DeleteHistoryEntry(ctx context.Context, siteID, entryID uuid.U
 	return nil
 }
 
-// --- Service-Level Fine-Grained SITE_MEMBER Write Policies ---
+// Fine-grained SITE_MEMBER write policies
 
 func (s *Service) ListMemberPolicies(ctx context.Context, siteID uuid.UUID) ([]models.MemberPolicy, error) {
 	var list []models.MemberPolicy
@@ -311,7 +311,7 @@ func (s *Service) CanUserWrite(ctx context.Context, siteID, userID uuid.UUID, au
 	return p.CanWrite, nil
 }
 
-// --- Devices CRUD (strictly name, host, port, protocol) ---
+// Devices CRUD
 
 func (s *Service) ListDevices(ctx context.Context, siteID uuid.UUID) ([]models.Device, error) {
 	var list []models.Device
@@ -462,7 +462,7 @@ func (s *Service) DeleteDevice(ctx context.Context, siteID, deviceID uuid.UUID) 
 	return nil
 }
 
-// --- Register Mappings CRUD (dynamic protocolAttributes validated by Provider) ---
+// Register mappings CRUD (protocolAttributes validated by provider)
 
 func (s *Service) ListMappings(ctx context.Context, siteID uuid.UUID) ([]models.RegisterMapping, error) {
 	var list []models.RegisterMapping
@@ -618,7 +618,7 @@ func (s *Service) TestRead(ctx context.Context, siteID, mappingID uuid.UUID) (*V
 	return &sample, nil
 }
 
-// --- Dashboards & Widgets CRUD + Reorder ---
+// Dashboards and widgets CRUD and reorder
 
 func (s *Service) ListDashboards(ctx context.Context, siteID uuid.UUID) ([]models.Dashboard, error) {
 	var list []models.Dashboard
@@ -1000,7 +1000,7 @@ func (s *Service) DeleteWidget(ctx context.Context, siteID, widgetID uuid.UUID) 
 	return err
 }
 
-// --- REST Register Write (D15, D16) with optional server-side Button pulse (1 -> triggerTimeMs -> 0) ---
+// REST register write with optional server-side button pulse reset (1 -> triggerTimeMs -> 0)
 
 func (s *Service) WriteRegister(ctx context.Context, siteID, userID uuid.UUID, authz *internalclient.SiteAuthzResponse, mappingID uuid.UUID, value float64, pulseMs int) error {
 	canWrite, err := s.CanUserWrite(ctx, siteID, userID, authz)
@@ -1118,7 +1118,7 @@ func (s *Service) WaitPulseResets(ctx context.Context) {
 	}
 }
 
-// --- WebSocket Ticket Prep (Pre-upgrade Auth) ---
+// WebSocket ticket prep (pre-upgrade auth)
 
 func (s *Service) IssueWSTicket(siteID, userID uuid.UUID) (string, time.Time, error) {
 	return s.hub.IssueTicket(siteID, userID)
@@ -1136,7 +1136,7 @@ func (s *Service) PrepareWS(ctx context.Context, rawTicket string) (WSTicket, er
 	return ticket, nil
 }
 
-// --- Lifecycle Drain, Member Revocation & Site Deletion (D28) ---
+// Lifecycle drain, member revocation, and site deletion
 
 func (s *Service) DrainSite(siteID uuid.UUID) {
 	s.providers.DrainSite(siteID)
@@ -1343,7 +1343,7 @@ func (s *Service) GetTSDBUsage(ctx context.Context) (*internalclient.TSDBUsageRe
 	return report, nil
 }
 
-// --- History Query & Per-Entry Retention (Phase 4) ---
+// History query and per-entry retention
 
 type HistoryKeyInfo struct {
 	EntryID             uuid.UUID `json:"entryId"`

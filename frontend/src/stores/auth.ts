@@ -20,6 +20,7 @@ export const useAuthStore = defineStore('auth', () => {
   const isPlatformAdmin = computed(() => user.value?.isPlatformAdmin ?? false)
 
   let lastRefreshedAt = 0
+  // Cross-tab BroadcastChannel keeps refreshed tokens and logouts aligned across open browser tabs.
   const channel: BroadcastChannel | null =
     typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('wiredeck-auth') : null
 
@@ -97,6 +98,7 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  // Serializes refresh calls across tabs via Web Locks so rotating wd2_refresh cookies never trigger reuse-family revocation.
   async function refresh(): Promise<string | null> {
     if (sessionDead.value && initialized.value) {
       return null

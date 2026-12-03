@@ -48,7 +48,7 @@ const MATRIX_LINES: { label: string; colors: string[] }[] = [
   },
 ]
 
-// --- Cached custom colors (localStorage) ---
+// Cached custom colors (localStorage)
 function readCachedColors(): string[] {
   try {
     const raw = window.localStorage.getItem(CACHE_STORAGE_KEY)
@@ -99,7 +99,7 @@ function pushColorToCache(hex: string) {
   writeCachedColors(next)
 }
 
-// --- Color conversion helpers (HEX <-> RGB <-> HSV) ---
+// Color conversion helpers (HEX / RGB / HSV)
 function hexToRgbLocal(hex: string): { r: number; g: number; b: number } {
   const clean = hex.replace('#', '')
   return {
@@ -171,7 +171,7 @@ function hsvToRgb(h: number, s: number, v: number): { r: number; g: number; b: n
   }
 }
 
-// --- Popover state & positioning ---
+// Popover state and positioning
 const popoverOpen = ref(false)
 const triggerRef = ref<HTMLElement | null>(null)
 const popoverRef = ref<HTMLElement | null>(null)
@@ -297,7 +297,7 @@ function onRgbFieldBlur() {
   bInput.value = String(b)
 }
 
-// --- 2D Saturation/Value Plane & Hue Bar Pointer Dragging ---
+// Saturation/value plane and hue bar pointer dragging
 const svPlaneRef = ref<HTMLElement | null>(null)
 const hueBarRef = ref<HTMLElement | null>(null)
 const draggingSv = ref(false)
@@ -358,7 +358,7 @@ function onHuePointerUp() {
   }
 }
 
-// --- Popover Open / Close & Anchoring ---
+// Popover open/close and anchoring
 async function positionPopover() {
   await nextTick()
   const trigger = triggerRef.value

@@ -26,8 +26,9 @@ import (
 	"wiredeck/services/core-iam/internal/models"
 )
 
-// --- VPN Node & Managed VPN View DTOs ---
+// VPN node and managed VPN view DTOs
 
+// VPNNodeView merges persisted node port ranges with live heartbeat online status and active allocation counts.
 type VPNNodeView struct {
 	ID                uuid.UUID  `json:"id"`
 	Name              string     `json:"name"`
@@ -52,6 +53,7 @@ type VPNNodeView struct {
 	CreatedAt         time.Time  `json:"createdAt"`
 }
 
+// VPNPeerView projects a managed WireGuard peer with live WireGate handshake telemetry and caller-scoped download permission.
 type VPNPeerView struct {
 	ID                  uuid.UUID                   `json:"id"`
 	SiteID              uuid.UUID                   `json:"siteId"`
@@ -79,6 +81,7 @@ type VPNPeerView struct {
 	CreatedAt           time.Time                   `json:"createdAt"`
 }
 
+// SiteVPNServerView combines a site's managed WireGate config with observed runtime status and aggregate peer counts.
 type SiteVPNServerView struct {
 	ID             uuid.UUID  `json:"id"`
 	SiteID         uuid.UUID  `json:"siteId"`
@@ -120,7 +123,7 @@ type VPNPeerConfigDownload struct {
 	Content     string    `json:"content"`
 }
 
-// --- Universal Orchestrator Node Registration & Management ---
+// Orchestrator node registration and management
 
 func (s *IAMService) HandleVPNNodeHeartbeat(ctx context.Context, req internalclient.VPNNodeHeartbeatRequest) (*models.VPNNode, error) {
 	name := strings.TrimSpace(req.Name)
@@ -411,6 +414,8 @@ func (s *IAMService) tunnelClientForSite(ctx context.Context, site *models.Site)
 	return nil
 }
 
+// resolveTunnelNodeAndPortTx selects and row-locks (FOR UPDATE) a tunnel-enabled node so concurrent site creations
+// cannot allocate the same gRPC port.
 func (s *IAMService) resolveTunnelNodeAndPortTx(ctx context.Context, tx bun.Tx, requestedNodeID *uuid.UUID) (*models.VPNNode, int, error) {
 	node := new(models.VPNNode)
 	q := tx.NewSelect().Model(node)
@@ -470,7 +475,7 @@ func allocateTunnelPortTx(ctx context.Context, tx bun.Tx, node *models.VPNNode) 
 	return 0, api.ValidationErrorf("no free tunnel ports left on orchestrator %s (%d-%d)", node.Name, pMin, pMax)
 }
 
-// --- Managed Site Creation ---
+// Managed site creation
 
 func (s *IAMService) createManagedSite(ctx context.Context, in CreateSiteInput) (*models.Site, []string, error) {
 	subnetStr := strings.TrimSpace(in.VPNSubnetCIDR)
@@ -554,7 +559,7 @@ func (s *IAMService) createManagedSite(ctx context.Context, in CreateSiteInput) 
 	)
 
 	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		// 1. Resolve target VPN Server node (must be active & enable_vpn_servers)
+		// Resolve target VPN server node (must be active with VPN servers enabled)
 		qVPN := tx.NewSelect().Model(vpnNode)
 		if in.VPNNodeID != nil && *in.VPNNodeID != uuid.Nil {
 			qVPN = qVPN.Where("id = ?", *in.VPNNodeID)
@@ -574,7 +579,7 @@ func (s *IAMService) createManagedSite(ctx context.Context, in CreateSiteInput) 
 			return api.ValidationErrorf("orchestrator %q does not have VPN server deployment enabled", vpnNode.Name)
 		}
 
-		// 2. Resolve target Tunnel node (may be the same node or a separate orchestrator)
+		// Resolve target tunnel node (same node or a separate orchestrator)
 		if in.TunnelNodeID != nil && *in.TunnelNodeID == vpnNode.ID {
 			if !vpnNode.EnableTunnels {
 				return api.ValidationErrorf("orchestrator %q does not have tunnel deployment enabled", vpnNode.Name)
@@ -613,7 +618,7 @@ func (s *IAMService) createManagedSite(ctx context.Context, in CreateSiteInput) 
 			return err
 		}
 
-		// 3. Allocate or validate unique VPN UDP listen port on vpnNode
+		// Allocate or validate unique VPN UDP listen port on vpnNode
 		var usedPorts []int
 		if err := tx.NewSelect().Table("site_vpn_servers").Column("listen_port").Where("node_id = ?", vpnNode.ID).Scan(ctx, &usedPorts); err != nil {
 			return err
@@ -642,7 +647,7 @@ func (s *IAMService) createManagedSite(ctx context.Context, in CreateSiteInput) 
 			}
 		}
 
-		// 4. Build WireRelay client config (same node: internal Docker DNS; separate nodes: vpnNode.AccessHost:port)
+		// Build WireRelay client config (same node uses Docker DNS; separate nodes use vpnNode.AccessHost:port)
 		relayEndpointHost, relayEndpointPort := relayEndpointForNodes(vpnNode, tunnelNode, siteID, listenPort)
 		relayConfText = wireguard.BuildClientConfig(wireguard.ClientConfigParams{
 			PrivateKey:          relayPriv,
@@ -752,13 +757,13 @@ func (s *IAMService) createManagedSite(ctx context.Context, in CreateSiteInput) 
 		return nil, nil, err
 	}
 
-	// 1. Provision site-vpn on assigned VPN orchestrator first (best-effort; node syncs automatically if temporarily offline)
+	// Provision site-vpn first (best-effort; node syncs automatically if offline)
 	if _, err := s.vpnNodeClient(vpnNode).DoJSON(ctx, http.MethodPut, "/vpn-servers/"+siteID.String(), vpnPayload, nil); err != nil {
 		slog.Warn("vpn_server_sync_on_create_failed", "site_id", siteID, "node", vpnNode.Name, "error", err)
 		warnings = append(warnings, fmt.Sprintf("VPN orchestrator %s could not be reached immediately; it will sync automatically when online.", vpnNode.Name))
 	}
 
-	// 2. Provision WireRelay tunnel on assigned tunnel orchestrator if site is active
+	// Provision WireRelay tunnel on assigned tunnel orchestrator if site is active
 	if site.IsActive {
 		if err := s.syncRunner(ctx, site, relayConfText); err != nil {
 			slog.Warn("runner_sync_on_managed_create_failed", "site_id", siteID, "node", tunnelNode.Name, "error", err)
@@ -786,7 +791,7 @@ func relayEndpointForNodes(vpnNode, tunnelNode *models.VPNNode, siteID uuid.UUID
 	return host, listenPort
 }
 
-// --- Managed VPN Server Lifecycle ---
+// Managed VPN server lifecycle
 
 func (s *IAMService) SetSiteVPNActive(ctx context.Context, siteID uuid.UUID, active bool) (*SiteVPNDetails, error) {
 	srv, node, err := s.loadSiteVPNServerWithNode(ctx, siteID)
@@ -831,7 +836,7 @@ func (s *IAMService) deleteManagedVPNOnSiteDelete(ctx context.Context, siteID uu
 	}
 }
 
-// --- Managed VPN Details & Peer CRUD ---
+// Managed VPN details and peer CRUD
 
 func (s *IAMService) GetSiteVPNDetails(ctx context.Context, siteID uuid.UUID, includeSystem bool) (*SiteVPNDetails, error) {
 	srv, node, err := s.loadSiteVPNServerWithNode(ctx, siteID)
@@ -1027,6 +1032,7 @@ func canDownloadPeerConfig(p models.SiteVPNPeer, isPlatformAdmin bool) bool {
 	return p.PeerType == wireguard.PeerTypeUser
 }
 
+// orderPeersGrouped places each primary router peer immediately ahead of its child WireGuard interfaces (ordered by WgInterfaceIndex).
 func orderPeersGrouped(peers []models.SiteVPNPeer) []models.SiteVPNPeer {
 	if len(peers) <= 1 {
 		return peers
@@ -2075,12 +2081,8 @@ func (s *IAMService) renderPeerConfigObject(ctx context.Context, srv *models.Sit
 	}, nil
 }
 
-// ensureRouterServicePassword creates the router's REST service-user password the first time a
-// primary MikroTik router config is rendered. Rendering is the single place every path goes
-// through (create, key rotation, download, routers created before this existed), so the
-// password in the script and the one used for REST calls can never differ.
-// ponytail: no row lock; two concurrent first renders can each generate a password and the
-// last write wins. Add SELECT ... FOR UPDATE if that ever matters (remedy today: re-download).
+// ensureRouterServicePassword generates and stores the RouterOS REST service password on first config render.
+// Concurrent first renders have no row lock (last write wins; re-downloading resolves any mismatch).
 func (s *IAMService) ensureRouterServicePassword(ctx context.Context, peer *models.SiteVPNPeer, sec *models.VPNPeerSecrets) error {
 	if sec.ServicePassword != "" {
 		return nil
@@ -2165,7 +2167,7 @@ func (s *IAMService) refreshSystemRelayConf(ctx context.Context, siteID uuid.UUI
 	return nil
 }
 
-// --- Internal :8081 Node Sync & Telemetry Endpoints ---
+// Internal :8081 node sync and telemetry endpoints
 
 func (s *IAMService) InternalVPNNodeDesired(ctx context.Context, nodeName string) ([]internalclient.DesiredVPNServerSpec, error) {
 	node := new(models.VPNNode)
@@ -2230,7 +2232,7 @@ func (s *IAMService) InternalVPNNodeTelemetry(ctx context.Context, nodeName stri
 	return nil
 }
 
-// --- Helpers ---
+// Helpers
 
 func (s *IAMService) loadSiteVPNServerWithNode(ctx context.Context, siteID uuid.UUID) (*models.SiteVPNServer, *models.VPNNode, error) {
 	srv := new(models.SiteVPNServer)
@@ -2278,6 +2280,8 @@ func (s *IAMService) buildFullVPNServerPayload(ctx context.Context, srv *models.
 	return buildVPNServerConfPayload(srv, string(srvPrivBytes), withSec), nil
 }
 
+// buildVPNServerConfPayload constructs the canonical WireGate sync payload from enabled peers sorted by public key
+// and attaches a deterministic DesiredHash for drift detection.
 func buildVPNServerConfPayload(srv *models.SiteVPNServer, srvPriv string, enabledPeers []vpnPeerWithSecrets) internalclient.VPNServerConfPayload {
 	desired := "STOPPED"
 	if srv.IsActive {
@@ -2317,6 +2321,7 @@ func buildVPNServerConfPayload(srv *models.SiteVPNServer, srvPriv string, enable
 	return payload
 }
 
+// computeVPNDesiredHash hashes server parameters and sorted peer specs so orchestrators skip redundant WireGate reloads.
 func computeVPNDesiredHash(p internalclient.VPNServerConfPayload) string {
 	h := sha256.New()
 	fmt.Fprintf(h, "%s|%s|%d|%s|%s|%d|%s", p.SiteID, p.DesiredState, p.ListenPort, p.SubnetCIDR, p.ServerIP, p.MTU, p.PublicKey)

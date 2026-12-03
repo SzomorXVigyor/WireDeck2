@@ -1,3 +1,4 @@
+// Frontend DTOs mirroring webview-engine Huma v2 responses and WebSocket telemetry/alarm payloads.
 export type DeviceProtocol = 'MODBUS_TCP'
 
 export interface WebviewDevice {
@@ -51,6 +52,7 @@ export type GraphTimeRange = '5m' | '15m' | '1h' | '6h' | '24h' | '7d'
 export type FontSizeOption = 'sm' | 'md' | 'lg' | 'xl'
 export type LampMode = 'off' | 'blink' | 'on'
 export type ColorPresetOption = 'tile_accent' | 'emerald' | 'sky' | 'rose' | 'amber' | 'slate' | 'indigo'
+// `(string & {})` preserves IDE autocomplete for presets while allowing custom #rrggbb hex values.
 export type ColorOption = ColorPresetOption | (string & {})
 export type TileSize = 'sm' | 'wide' | 'tall' | 'lg' | 'xl'
 export type TileAccentPreset = 'default' | 'sky' | 'emerald' | 'amber' | 'rose' | 'indigo'
@@ -112,6 +114,7 @@ export interface MemberWritePolicy {
 
 export type TelemetryQuality = 'GOOD' | 'STALE' | 'BAD'
 
+// Live WS samples carry raw numeric values; decimal scaling is applied client-side via decodePrecision.
 export interface TelemetrySample {
   siteId: string
   mappingId: string
@@ -160,6 +163,7 @@ export interface HistoryQueryResponse {
   series: HistorySeries[]
 }
 
+// Alarm contracts mirror AlarmRuleView and AlarmEventView in services/webview-engine/internal/engine/alarms.go.
 export type AlarmCondition = 'GT' | 'GTE' | 'LT' | 'LTE' | 'EQ' | 'NEQ'
 export type AlarmSeverity = 'INFO' | 'WARNING' | 'CRITICAL'
 export type AlarmState = 'ACTIVE' | 'CLEARED'

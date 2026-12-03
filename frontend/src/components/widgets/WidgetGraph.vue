@@ -214,6 +214,7 @@ const topBarClass = computed(() => {
 
 const topBarStyle = computed(() => (isErrorState.value ? undefined : accentVisual.value.barStyle))
 
+// Grace window before showing "No telemetry data" so initial WebSocket samples have time to arrive.
 function armNoDataGraceTimer() {
   if (noDataTimer !== null) {
     window.clearTimeout(noDataTimer)
@@ -236,6 +237,7 @@ function pruneWindow(pts: Array<[number, number | null]>, cutoffMs: number): Arr
   return sliced.length > MAX_POINTS_PER_SERIES ? sliced.slice(sliced.length - MAX_POINTS_PER_SERIES) : sliced
 }
 
+// Loads archive points for the selected window; historyFetchSeq drops stale responses after range or site changes.
 async function fetchHistory() {
   if (props.preview || !props.siteId || resolvedSeries.value.length === 0) {
     historyLoaded.value = true
@@ -292,6 +294,7 @@ async function fetchHistory() {
   }
 }
 
+// Appends new GOOD WebSocket samples, deduplicating by timestamp and keeping each series monotonically ordered.
 function ingestLiveSamples() {
   if (props.preview || !props.samples || resolvedSeries.value.length === 0) return
   const now = Date.now()
@@ -326,6 +329,7 @@ function ingestLiveSamples() {
   }
 }
 
+// Rebuilds the ECharts option with animations disabled and notMerge=true so live updates stay snappy without stale series.
 function renderChart() {
   if (!chartEl.value) return
   if (!chartInstance) {
@@ -454,6 +458,7 @@ function renderChart() {
   chartInstance.setOption(option, true)
 }
 
+// Periodically reconciles archive history while the tab is visible to backfill gaps from brief WS drops.
 function resetHistoryPolling() {
   if (historyTimer !== null) {
     window.clearInterval(historyTimer)
@@ -510,6 +515,7 @@ watch(
   },
 )
 
+// Observe container dimensions so responsive grid reflows and tile size changes immediately resize ECharts.
 onMounted(() => {
   void nextTick(() => {
     if (chartEl.value) {

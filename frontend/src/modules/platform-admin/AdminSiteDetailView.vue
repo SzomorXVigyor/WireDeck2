@@ -709,9 +709,7 @@ onUnmounted(() => {
     </div>
 
     <template v-else-if="site">
-      <!-- =================================================================== -->
-      <!-- TAB 1: METRICS (Application-Level Telemetry)                        -->
-      <!-- =================================================================== -->
+      <!-- Metrics tab -->
       <div v-if="activeTab === 'metrics'" class="space-y-5 sm:space-y-6">
         <!-- Application-Level Summary Strip -->
         <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
@@ -1141,9 +1139,7 @@ onUnmounted(() => {
         </section>
       </div>
 
-      <!-- =================================================================== -->
-      <!-- TAB 2: SERVICES                                                     -->
-      <!-- =================================================================== -->
+      <!-- Services tab -->
       <div v-else-if="activeTab === 'services'" class="space-y-4">
         <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
           <div class="border-b border-slate-800 px-4 py-3 sm:px-5">
@@ -1190,9 +1186,7 @@ onUnmounted(() => {
         </section>
       </div>
 
-      <!-- =================================================================== -->
-      <!-- TAB 3: WIREGUARD                                                    -->
-      <!-- =================================================================== -->
+      <!-- WireGuard tab -->
       <div v-else-if="activeTab === 'wireguard'" class="space-y-5">
         <AdminSiteVpnPanel v-if="site.vpnMode === 'MANAGED'" :site-id="site.id" />
 
@@ -1293,9 +1287,7 @@ onUnmounted(() => {
         </template>
       </div>
 
-      <!-- =================================================================== -->
-      <!-- TAB 4: MEMBERS                                                      -->
-      <!-- =================================================================== -->
+      <!-- Members tab -->
       <div v-else-if="activeTab === 'members'" class="space-y-5">
         <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
           <h2 class="text-sm font-semibold text-white">Assign Site Member</h2>
@@ -1426,9 +1418,7 @@ onUnmounted(() => {
         </section>
       </div>
 
-      <!-- =================================================================== -->
-      <!-- TAB 5: SETTINGS & LIFECYCLE                                         -->
-      <!-- =================================================================== -->
+      <!-- Settings and lifecycle tab -->
       <div v-else-if="activeTab === 'settings'" class="space-y-5">
         <!-- General Info & Rename -->
         <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5 space-y-4">

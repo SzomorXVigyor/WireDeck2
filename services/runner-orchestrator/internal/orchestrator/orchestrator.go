@@ -219,6 +219,8 @@ func tokenFingerprint(plainToken string) string {
 	return h
 }
 
+// EnsureRunner reconciles a site's WireRelay container to RUNNING or STOPPED, preserving or minting its encrypted
+// gRPC auth token, draining downstream services on rotation, and pushing the WireGuard config over gRPC.
 func (s *Service) EnsureRunner(ctx context.Context, siteID uuid.UUID, req internalclient.EnsureRunnerRequest) (*internalclient.RunnerRecord, error) {
 	if !s.cfg.EnableTunnels || s.backend == nil {
 		return nil, ErrTunnelsDisabled
@@ -645,6 +647,8 @@ func (s *Service) CheckHealthOnce(ctx context.Context) {
 	}
 }
 
+// checkOneRunner probes GetHealth and best-effort GetStats for one runner, immediately reconfiguring containers
+// that restarted without in-memory WG state and invalidating site runtime caches on status transitions.
 func (s *Service) checkOneRunner(ctx context.Context, r models.Runner) valkey.RunnerRuntime {
 	prevRT, hasPrev := s.getRuntime(ctx, r.SiteID)
 	prevStatus := "UNKNOWN"
@@ -759,6 +763,7 @@ func (s *Service) checkOneRunner(ctx context.Context, r models.Runner) valkey.Ru
 	return rt
 }
 
+// buildRunnerStats maps WireRelay counters and derives RX/TX bytes/sec from the previous sample (ignoring counter resets or <0.5s deltas).
 func buildRunnerStats(resp *pb.StatsResponse, prev *valkey.RunnerStats, now time.Time) *valkey.RunnerStats {
 	if resp == nil {
 		return nil
@@ -924,6 +929,8 @@ func (s *Service) dropGRPCConn(siteID uuid.UUID) {
 	}
 }
 
+// drainDownstream asks webview-engine and webvnc-proxy to drop active tunnels before a runner stops or rotates,
+// falling back to core-iam's drain relay when running on a remote node without direct service URLs.
 func (s *Service) drainDownstream(ctx context.Context, siteID uuid.UUID) {
 	drainCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -966,6 +973,7 @@ func mapTunnelStatus(st pb.TunnelStatus) string {
 	}
 }
 
+// toDTO merges persisted Runner metadata with ephemeral Valkey/in-memory runtime telemetry for internal API callers.
 func (s *Service) toDTO(r models.Runner, rt *valkey.RunnerRuntime) internalclient.RunnerRecord {
 	statusStr := "UNKNOWN"
 	if r.DesiredState == "STOPPED" {

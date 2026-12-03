@@ -122,7 +122,7 @@ func NewInternalRouter(svc *service.IAMService, internalToken string, readyCheck
 			writeJSON(w, http.StatusOK, res)
 		})
 
-		// --- Universal Orchestrator Node Synchronization & Telemetry ---
+		// Universal orchestrator node synchronization and telemetry
 		handleHeartbeat := func(w http.ResponseWriter, r *http.Request) {
 			var req internalclient.VPNNodeHeartbeatRequest
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

@@ -1,3 +1,4 @@
+// Frontend DTOs mirroring webvnc-proxy target and audit session endpoints; stored VNC passwords are never returned.
 export interface VncTarget {
   id: string
   siteId: string

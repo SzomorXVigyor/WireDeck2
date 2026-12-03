@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Check, ChevronDown } from 'lucide-vue-next'
 
+// Replaces native <select> so dropdown menus stay consistently themed and escape overflow-hidden parents via Teleport.
 export interface SelectOption<T extends string | number = string> {
   value: T
   label: string
@@ -45,6 +46,7 @@ const menuStyle = ref<Record<string, string>>({})
 
 const selectedOption = computed(() => props.options.find((o) => o.value === props.modelValue) ?? null)
 
+// Clamps the teleported menu inside the viewport and flips it above the trigger when space below is tight.
 async function updatePosition() {
   await nextTick()
   const trigger = triggerRef.value
@@ -159,6 +161,7 @@ watch(
   },
 )
 
+// Capture phase on keydown/scroll lets Escape close the menu before parent modals and tracks scrolling ancestors.
 onMounted(() => {
   document.addEventListener('mousedown', onGlobalMouseDown)
   document.addEventListener('keydown', onGlobalKeydown, true)

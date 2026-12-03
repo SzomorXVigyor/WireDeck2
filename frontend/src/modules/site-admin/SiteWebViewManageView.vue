@@ -161,7 +161,7 @@ const deviceSelectOptions = computed<SelectOption<string>[]>(() =>
   devices.value.map((d) => ({ value: d.id, label: `${d.name} (${d.protocol})` })),
 )
 
-// --- Delete Confirm Modal State (zero window.confirm) ---
+// Delete confirm modal state
 const deleteModal = ref<{
   open: boolean
   title: string
@@ -186,7 +186,7 @@ async function runDeleteConfirm() {
   if (fn) await fn()
 }
 
-// --- Device Create/Edit Modal ---
+// Device modal state
 const deviceModalOpen = ref(false)
 const editingDeviceId = ref<string | null>(null)
 const devName = ref('')
@@ -231,7 +231,7 @@ function openEditDevice(d: WebviewDevice) {
   deviceModalOpen.value = true
 }
 
-// --- Register Create/Edit Modal (Dynamic Protocol Attributes) ---
+// Register modal state (protocol attributes validated by provider)
 const regModalOpen = ref(false)
 const editingRegId = ref<string | null>(null)
 const regDeviceId = ref('')
@@ -301,7 +301,7 @@ function openEditRegister(m: RegisterMapping) {
   regModalOpen.value = true
 }
 
-// --- Dashboard Create/Edit Modal ---
+// Dashboard modal state
 const dashModalOpen = ref(false)
 const editingDash = ref<WebviewDashboard | null>(null)
 const selectedDashId = ref('')
@@ -316,7 +316,7 @@ function openEditDashboard(d: WebviewDashboard) {
   dashModalOpen.value = true
 }
 
-// --- Widget Create/Edit Modal (WYSIWYG Tile Preview) ---
+// Widget modal state
 const widgetModalOpen = ref(false)
 const editingWidget = ref<WebviewWidget | null>(null)
 
@@ -330,7 +330,7 @@ function openEditWidget(w: WebviewWidget) {
   widgetModalOpen.value = true
 }
 
-// --- History Entry Create / Edit Modal ---
+// History entry modal state
 const histModalOpen = ref(false)
 const editingHistId = ref<string | null>(null)
 const histMappingId = ref('')
@@ -411,7 +411,7 @@ function openEditHistoryEntry(he: HistoryEntry) {
   histModalOpen.value = true
 }
 
-// --- Alarm Rule Create / Edit Modal ---
+// Alarm rule modal state
 const alarmModalOpen = ref(false)
 const editingAlarmId = ref<string | null>(null)
 const alarmName = ref('')
@@ -599,7 +599,7 @@ const policiesPag = usePagination(siteMembersOnly)
 
 const selectedDashLayout = computed(() => resolveDashboardLayout(selectedDash.value?.layout))
 
-// --- Drag-to-Reorder Dashboard Tabs ---
+// Drag-to-reorder dashboard tabs
 const draggedDashId = ref<string | null>(null)
 const dragDashList = ref<WebviewDashboard[] | null>(null)
 const orderedDashboards = computed(() => dragDashList.value ?? dashboards.value)
@@ -719,7 +719,7 @@ watch(
   },
 )
 
-// --- Device Actions ---
+// Device actions
 async function saveDevice() {
   devSubmitted.value = true
   const vErr = firstError(devErrors.value)
@@ -771,7 +771,7 @@ function confirmDeleteDevice(d: WebviewDevice) {
   })
 }
 
-// --- Register Actions ---
+// Register actions
 async function saveRegister() {
   regSubmitted.value = true
   const vErr = firstError(regErrors.value)
@@ -853,7 +853,7 @@ async function testRead(m: RegisterMapping) {
   }
 }
 
-// --- Dashboard Actions + Reorder + Layout ---
+// Dashboard actions, reorder, and layout
 async function saveDashboard(payload: DashboardOptionsPayload) {
   try {
     if (editingDash.value) {
@@ -917,7 +917,7 @@ function confirmDeleteDashboard(d: WebviewDashboard) {
   })
 }
 
-// --- Widget Actions + Live Canvas Resize / Reorder ---
+// Widget actions, canvas resize, and reorder
 async function saveWidget(payload: WidgetDraftPayload) {
   if (!selectedDash.value) return
   try {
@@ -997,7 +997,7 @@ function confirmDeleteWidget(w: WebviewWidget) {
   })
 }
 
-// --- History Entry Actions ---
+// History entry actions
 async function saveHistoryEntry() {
   try {
     if (editingHistId.value) {
@@ -1058,7 +1058,7 @@ async function toggleMemberWrite(member: SiteMember, canWrite: boolean) {
   }
 }
 
-// --- Alarm Rule Actions ---
+// Alarm rule actions
 async function saveAlarmRule() {
   alarmSubmitted.value = true
   if (alarmEmailDraft.value.trim()) {

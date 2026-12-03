@@ -27,7 +27,7 @@ const hostPlaceholder = computed(() =>
 const targets = ref<VncTarget[]>([])
 const sessions = ref<VncSession[]>([])
 
-// --- Reorder: drag rows on desktop, up/down buttons on mobile ---
+// Drag rows on desktop, up/down buttons on mobile to reorder targets
 const draggedTargetId = ref<string | null>(null)
 const dragTargetList = ref<VncTarget[] | null>(null)
 const orderedTargets = computed(() => dragTargetList.value ?? targets.value)

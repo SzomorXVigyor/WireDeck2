@@ -454,7 +454,7 @@ func (p *ModbusTCPProvider) Close() {
 	}
 }
 
-// --- Per-device TCP / WireRelay Transport ---
+// Per-device TCP and WireRelay transport
 
 type tcpDeviceClient struct {
 	mu       sync.Mutex
@@ -503,6 +503,8 @@ func (p *ModbusTCPProvider) getOrCreate(dev models.Device) *tcpDeviceClient {
 	return dc
 }
 
+// exchange serializes MBAP frames per device, reconnects on host/port change, and retries once
+// on transport errors (Modbus protocol exceptions return immediately without reconnecting).
 func (p *ModbusTCPProvider) exchange(ctx context.Context, dev models.Device, unitID byte, reqPDU []byte) ([]byte, error) {
 	dc := p.getOrCreate(dev)
 	dc.mu.Lock()
@@ -546,6 +548,8 @@ func (p *ModbusTCPProvider) exchange(ctx context.Context, dev models.Device, uni
 	return nil, errors.New("modbus TCP exchange failed")
 }
 
+// dialLocked opens either a direct TCP socket (dev mode) or a persistent WireRelay gRPC TunnelStream.
+// The stream uses a detached cancelable context so it outlives the caller's per-request timeout, while ctx bounds TunnelAck.
 func (p *ModbusTCPProvider) dialLocked(ctx context.Context, dc *tcpDeviceClient) error {
 	if p.devDirectDial {
 		addr := net.JoinHostPort(dc.host, strconv.Itoa(dc.port))
@@ -637,6 +641,7 @@ func (p *ModbusTCPProvider) dialLocked(ctx context.Context, dc *tcpDeviceClient)
 	return nil
 }
 
+// exchangeMBAP writes one MBAP frame and reads the matching response PDU, validating protocol ID 0, transaction ID, and unit ID.
 func exchangeMBAP(ctx context.Context, rw io.ReadWriter, expectedTxID uint16, expectedUnit byte, frame []byte) ([]byte, error) {
 	type result struct {
 		pdu []byte
@@ -691,6 +696,8 @@ func exchangeMBAP(ctx context.Context, rw io.ReadWriter, expectedTxID uint16, ex
 	}
 }
 
+// tunnelStreamConn adapts a WireRelay bidirectional gRPC TunnelStream into an io.ReadWriteCloser,
+// buffering unread bytes when a gRPC payload chunk is larger than the caller's Read slice.
 type tunnelStreamConn struct {
 	stream pb.WireRelayService_TunnelStreamClient
 	cancel context.CancelFunc
@@ -741,7 +748,7 @@ func (t *tunnelStreamConn) Close() error {
 	return nil
 }
 
-// --- Modbus PDU Codec & Coalescer ---
+// Modbus PDU codec and coalescer
 
 func readFCByte(name string) (byte, error) {
 	switch name {
@@ -798,6 +805,7 @@ func parseReadResponsePDU(expectedFC byte, pdu []byte) ([]byte, error) {
 	return pdu[2 : 2+byteCount], nil
 }
 
+// decodeValue extracts a single register or packed LSB-first bit at regOffset and converts it to float64 per DataType and WordOrder.
 func decodeValue(attrs models.ModbusTCPAttributes, payload []byte, regOffset int) (float64, error) {
 	fc, err := readFCByte(attrs.FunctionCode)
 	if err != nil {
@@ -852,6 +860,7 @@ func decodeValue(attrs models.ModbusTCPAttributes, payload []byte, regOffset int
 	}
 }
 
+// buildWritePDU encodes coil writes as FC 0x05 (0xFF00/0x0000), single-register writes as FC 0x06, and 32-bit writes as FC 0x10.
 func buildWritePDU(attrs models.ModbusTCPAttributes, value float64) (byte, []byte, error) {
 	if math.IsNaN(value) || math.IsInf(value, 0) {
 		return 0, nil, errors.New("write value must be a finite number")
@@ -994,6 +1003,8 @@ func coalesceModbusReads(mappings []models.RegisterMapping) []modbusBatch {
 	return coalesceModbusReadsWithGap(mappings, true)
 }
 
+// coalesceModbusReadsWithGap groups mappings by (slave, functionCode), sorts by address, and merges nearby spans
+// within Modbus PDU limits (125 registers / 2000 bits) and allowed gap thresholds (disabled per device after gap exceptions).
 func coalesceModbusReadsWithGap(mappings []models.RegisterMapping, allowGaps bool) []modbusBatch {
 	groups := make(map[groupKey][]batchItem)
 	for _, m := range mappings {

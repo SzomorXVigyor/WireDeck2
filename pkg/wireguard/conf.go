@@ -76,9 +76,8 @@ func ParseReservedCIDRs(csv string) ([]netip.Prefix, error) {
 	return out, nil
 }
 
-// ParseAndNormalize validates an uploaded WireGuard client .conf per docs/WIREGUARD-CONF.md,
-// strips DNS=, enforces single [Peer], checks CIDR overlaps, injects PersistentKeepalive = 25
-// if missing, and computes the canonical SHA-256 fingerprint.
+// ParseAndNormalize validates an uploaded WireGuard client .conf, strips DNS=, enforces a single
+// [Peer], checks CIDR overlaps, injects PersistentKeepalive = 25 if missing, and hashes the result.
 func ParseAndNormalize(ctx context.Context, rawConf string, opts Options) (*ParseResult, error) {
 	if strings.TrimSpace(rawConf) == "" {
 		return nil, errors.New("wireguard config is empty")
@@ -110,7 +109,6 @@ func ParseAndNormalize(ctx context.Context, rawConf string, opts Options) (*Pars
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
 			continue
 		}
-		// Strip inline comments
 		if idx := strings.IndexAny(line, "#;"); idx >= 0 {
 			line = strings.TrimSpace(line[:idx])
 			if line == "" {
@@ -335,7 +333,6 @@ func ParseAndNormalize(ctx context.Context, rawConf string, opts Options) (*Pars
 		warnings = append(warnings, "injected PersistentKeepalive = 25 to maintain tunnel health checks")
 	}
 
-	// Build canonical normalized config
 	var b strings.Builder
 	b.WriteString("[Interface]\n")
 	fmt.Fprintf(&b, "PrivateKey = %s\n", privateKey)

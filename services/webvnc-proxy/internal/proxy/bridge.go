@@ -121,7 +121,7 @@ func normalizeIPHost(raw string) string {
 	return s
 }
 
-// --- Target CRUD ---
+// Target CRUD
 
 func (s *Service) ListTargets(ctx context.Context, siteID uuid.UUID, activeOnly bool) ([]models.VncTarget, error) {
 	var list []models.VncTarget
@@ -255,7 +255,7 @@ func (s *Service) UpdateTarget(ctx context.Context, in UpdateTargetInput) (*mode
 		}
 		t.PasswordEncrypted = enc
 	} else if endpointChanged && len(t.PasswordEncrypted) > 0 {
-		// Security (P2-V2): never replay a stored VNC DES credential against a new host/port.
+		// Never replay a stored VNC DES credential against a changed host or port.
 		t.PasswordEncrypted = nil
 	}
 	if in.IsActive != nil {
@@ -329,7 +329,7 @@ func (s *Service) ListSessions(ctx context.Context, siteID uuid.UUID, limit int)
 	return list, err
 }
 
-// --- Single-Use WS Ticket ---
+// Single-use WS ticket
 
 func (s *Service) IssueTicket(ctx context.Context, siteID, targetID, userID uuid.UUID) (string, time.Time, error) {
 	if err := s.checkSessionLimits(siteID, userID); err != nil {
@@ -398,7 +398,7 @@ func (s *Service) consumeTicket(ctx context.Context, raw string) (Ticket, error)
 	return t, nil
 }
 
-// --- Startup Reaper, Periodic Revalidation, Drain & Site Deletion ---
+// Startup reaper, periodic revalidation, drain, and site deletion
 
 // ReapStaleSessions closes any vnc_sessions rows left with ended_at IS NULL by a prior crash or restart.
 func (s *Service) ReapStaleSessions(ctx context.Context) (int64, error) {
@@ -486,7 +486,7 @@ func (s *Service) RevalidateActiveSessions(ctx context.Context) {
 		return
 	}
 
-	// 1. Re-verify authz per unique (siteID, userID)
+	// Re-verify authz per unique (siteID, userID)
 	if s.cache != nil {
 		type pair struct {
 			siteID uuid.UUID
@@ -513,7 +513,7 @@ func (s *Service) RevalidateActiveSessions(ctx context.Context) {
 		}
 	}
 
-	// 2. Re-verify target active + host/port unchanged
+	// Re-verify target active state and unchanged host/port
 	if s.db != nil {
 		targetIDs := make([]uuid.UUID, 0, len(snap))
 		seen := make(map[uuid.UUID]struct{}, len(snap))
@@ -557,7 +557,7 @@ func (s *Service) DeleteSiteData(ctx context.Context, siteID uuid.UUID) error {
 	})
 }
 
-// --- Full-Duplex WebSocket <-> WireRelay Tunnel Bridge ---
+// Full-duplex WebSocket to WireRelay tunnel bridge
 
 // PreparedSession holds validated session state resolved before upgrading HTTP to WebSocket.
 type PreparedSession struct {
@@ -698,11 +698,7 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 	}
 	defer closeTarget()
 
-	// Dual-mode RFB authentication:
-	//   - Saved password configured on edge point -> 100% server-side RFB 3.8 DES auth (D25),
-	//     saved password never leaves the backend.
-	//   - No saved password -> transparent RFB passthrough so noVNC prompts the user
-	//     at connection time if the VNC server requests SecurityType 2, or connects directly for None.
+	// Server-side RFB DES auth when a password is stored; transparent passthrough to noVNC otherwise.
 	if plainPass != "" {
 		if err := rfb.ProxyHandshake(wsConn, targetRW, plainPass); err != nil {
 			slog.Warn("rfb_handshake_failed", "site_id", ticket.SiteID, "target_id", target.ID, "error", err)
@@ -766,8 +762,7 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 		}
 	}()
 
-	// Idle timeout watchdog (D14) + live Valkey session heartbeat.
-	// Uses browser->target input frames ONLY so live HMI framebuffer updates never defeat idle timeout.
+	// Idle timeout watchdog and Valkey heartbeat; counts browser->target input only so HMI screen updates do not reset idle time.
 	idleTickInterval := 10 * time.Second
 	if s.cfg.IdleTimeout < idleTickInterval {
 		idleTickInterval = max(s.cfg.IdleTimeout/2, 20*time.Millisecond)

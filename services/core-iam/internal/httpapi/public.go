@@ -30,8 +30,6 @@ type PublicRouterOptions struct {
 	CookieSecure bool
 }
 
-// --- DTOs ---
-
 type UserDTO struct {
 	ID              uuid.UUID `json:"id"`
 	Email           string    `json:"email"`
@@ -155,12 +153,7 @@ type SiteMemberDTO struct {
 }
 
 // NewPublicRouter builds the schema-validated Huma v2 public HTTP router for core-iam (:8080)
-// with strictly separated Auth, User, Site Operator, and Platform Admin groups.
-//
-// Valid roles across the entire platform:
-//   - Platform Admin (isPlatformAdmin = true): sole owner of sites, site features, WireGuard configs, runners, global users.
-//   - Site Operator (SITE_OPERATOR): manages site members (invites as SITE_MEMBER) and service-level config (VNC targets, WebView).
-//   - Site Member (SITE_MEMBER): uses enabled services (WebView, VNC); fine-grained policies live inside each service.
+// with separated Auth, User, Site Operator, and Platform Admin route groups.
 func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts PublicRouterOptions) http.Handler {
 	r := chi.NewRouter()
 	r.Use(telemetry.CorrelationIDMiddleware)
@@ -198,9 +191,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		}
 	}
 
-	// =========================================================================
-	// 1. Public Authentication Endpoints (/api/v1/iam/auth/*)
-	// =========================================================================
+	// Public authentication endpoints (/api/v1/iam/auth/*)
 	type LoginInput struct {
 		Body struct {
 			Email    string `json:"email" format:"email" required:"true"`
@@ -408,9 +399,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		return nil, nil
 	})
 
-	// =========================================================================
-	// 2. Authenticated User / Member Endpoints (/api/v1/iam/me/*, /sites*)
-	// =========================================================================
+	// Authenticated user and member endpoints (/api/v1/iam/me/*, /sites*)
 	userGroup := huma.NewGroup(humaAPI)
 	userGroup.UseMiddleware(humaAuthMiddleware(humaAPI, verifier, svc))
 
@@ -534,11 +523,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		return &SiteOutput{Body: toSiteDTO(item.Site, item.Role, claims.IsPlatformAdmin)}, nil
 	})
 
-	// =========================================================================
-	// 3. Site Operator Endpoints (/api/v1/iam/sites/{siteId}/operator/*)
-	//    Site Operators can list/invite/remove SITE_MEMBERs on their site.
-	//    They CANNOT access WireGuard configs or toggle site features.
-	// =========================================================================
+	// Site Operator endpoints (/api/v1/iam/sites/{siteId}/operator/*)
 	siteOpGroup := huma.NewGroup(humaAPI)
 	siteOpGroup.UseMiddleware(humaAuthMiddleware(humaAPI, verifier, svc), humaSiteOperatorMiddleware(humaAPI, svc))
 
@@ -691,11 +676,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		return &VPNPeerConfigOutput{Body: *dl}, nil
 	})
 
-	// =========================================================================
-	// 4. Platform Admin Endpoints (/api/v1/iam/admin/*)
-	//    Sole authority for sites, site features (WebView/VNC), WireGuard configs,
-	//    global users, SITE_OPERATOR assignments, and tunnel runners.
-	// =========================================================================
+	// Platform Admin endpoints (/api/v1/iam/admin/*)
 	platformGroup := huma.NewGroup(humaAPI)
 	platformGroup.UseMiddleware(humaAuthMiddleware(humaAPI, verifier, svc), humaPlatformAdminMiddleware(humaAPI, svc))
 
@@ -1169,7 +1150,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		return nil, nil
 	})
 
-	// --- Managed VPN Nodes, MikroTik Templates & Per-Site VPN Peer Management (Platform Admin) ---
+	// Managed VPN nodes, MikroTik templates, and per-site VPN peer management (Platform Admin)
 	type ListVPNServersOutput struct {
 		Body struct {
 			Servers []service.SiteVPNServerView `json:"servers"`
@@ -1496,7 +1477,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		return &VPNPeerConfigOutput{Body: *dl}, nil
 	})
 
-	// --- MikroTik router management over the site VPN (RouterOS REST via the site tunnel) ---
+	// MikroTik router management over the site VPN (RouterOS REST via site tunnel)
 	type RouterInfoOutput struct {
 		Body service.RouterInfoView
 	}
@@ -1594,7 +1575,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 	return r
 }
 
-// --- Huma RBAC Group Middlewares ---
+// Huma RBAC group middlewares
 
 func humaAuthMiddleware(humaAPI huma.API, verifier *auth.Verifier, svc *service.IAMService) func(huma.Context, func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {

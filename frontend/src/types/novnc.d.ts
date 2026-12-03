@@ -1,3 +1,4 @@
+// Minimal ambient types for the subset of @novnc/novnc RFB API used by VncView.vue.
 declare module '@novnc/novnc' {
   export default class RFB {
     constructor(target: HTMLElement, url: string, options?: Record<string, unknown>)

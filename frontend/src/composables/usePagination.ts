@@ -2,6 +2,7 @@ import { computed, ref, watch, type Ref } from 'vue'
 
 export const PAGE_SIZE_OPTIONS = [25, 50, 100] as const
 
+// Client-side table pagination that clamps page bounds automatically when filtering shrinks the list or pageSize changes.
 export function usePagination<T>(items: Ref<T[]> | (() => T[]), initialSize = 25) {
   const page = ref(1)
   const pageSize = ref(initialSize)

@@ -2,6 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { normalizeNumericText } from '../utils/precision'
 
+// Uses type="text" with inputmode instead of <input type="number"> to prevent accidental wheel increments
+// and browser-inconsistent decimal or leading-minus handling.
 const props = withDefaults(
   defineProps<{
     modelValue: string | number | null | undefined
@@ -102,6 +104,7 @@ function onKeyDown(e: KeyboardEvent) {
   e.preventDefault()
 }
 
+// Sanitizes typed or pasted values (including locale commas) and forces DOM sync when characters are stripped.
 function onInput(e: Event) {
   touched.value = true
   const el = e.target as HTMLInputElement

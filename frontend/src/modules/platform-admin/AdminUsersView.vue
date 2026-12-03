@@ -103,6 +103,7 @@ async function loadSites() {
   }
 }
 
+// Let open CustomSelect menus consume Escape before dismissing the invite modal.
 function onKeydown(e: KeyboardEvent) {
   if (e.key !== 'Escape' || !showInvite.value) return
   if (document.querySelector('[role="listbox"]')) return
@@ -135,6 +136,7 @@ async function createInvite() {
       email: inviteEmail.value.trim(),
       isPlatformAdmin: inviteAdmin.value,
     }
+    // Platform admins automatically get full site access, so explicit memberships only apply to standard users.
     if (!inviteAdmin.value && inviteMemberships.value.length > 0) {
       payload.memberships = inviteMemberships.value.map((m) => ({
         siteId: m.siteId,
@@ -178,6 +180,7 @@ async function resendInvite(u: User) {
     }
   } catch (err) {
     toast.error(err, 'Failed to resend invite')
+    // A 409 indicates the invitation was already accepted or purged; refresh so the table catches up.
     if (err instanceof ApiError && err.status === 409) {
       await loadUsers()
     }
@@ -204,6 +207,7 @@ function deleteUser(u: User) {
   userToDelete.value = u
 }
 
+// Deleting an INVITED user revokes the pending invitation; deleting an active/disabled user removes the account.
 async function confirmDeleteUser() {
   const u = userToDelete.value
   userToDelete.value = null

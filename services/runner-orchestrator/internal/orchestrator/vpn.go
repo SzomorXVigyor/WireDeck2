@@ -129,9 +129,8 @@ func (s *Service) decryptNodeVPNRow(row *models.NodeVPNServer) (*internalclient.
 	return &payload, nil
 }
 
-// EnsureVPNServer persists the desired VPN server configuration to the node's local Postgres DB
-// (for autonomous offline reboot recovery), ensures the site-vpn container is running/stopped,
-// and configures kernel wg0 + iptables via WireGate's authenticated HTTP API.
+// EnsureVPNServer persists the desired VPN server config in local Postgres, ensures the
+// site-vpn container state, and configures wg0 and iptables via WireGate's HTTP API.
 func (s *Service) EnsureVPNServer(ctx context.Context, siteID uuid.UUID, payload internalclient.VPNServerConfPayload) (*internalclient.VPNServerRecord, error) {
 	if !s.cfg.EnableVPNServers || s.vpnBackend == nil {
 		return nil, ErrVPNDisabled
@@ -552,10 +551,8 @@ func (s *Service) SendNodeHeartbeat(ctx context.Context) {
 	}
 }
 
-// SyncVPNFromMainOnce pulls authoritative desired VPN server specs for this node from Main Server
-// and persists encrypted snapshots into local Postgres (node_vpn_servers).
-// CRITICAL SAFETY INVARIANT: If Main Server is unreachable or returns a non-200 error, NOTHING is deleted;
-// local Postgres remains the authoritative desired state so this node runs autonomously offline.
+// SyncVPNFromMainOnce pulls desired VPN server specs from Main Server into local Postgres.
+// If Main Server is unreachable or returns non-200, nothing is deleted so the node keeps running offline.
 func (s *Service) SyncVPNFromMainOnce(ctx context.Context) {
 	if !s.cfg.EnableVPNServers || s.coreIAM == nil || s.coreIAM.BaseURL == "" || s.cfg.NodeName == "" {
 		return
@@ -602,9 +599,8 @@ func (s *Service) SyncVPNFromMainOnce(ctx context.Context) {
 		}
 	}
 
-	// Mass-deletion safeguard: refuse to wipe >1 local VPN servers when Main returns an empty list
-	// (protects against restored stale Main DB backups or node-name drift while still allowing
-	// legitimate single-site offline deletions to converge; direct admin DELETE still works).
+	// Refuse to wipe >1 local VPN servers on an empty Main response (protects against stale DB restores;
+	// direct admin DELETE still removes servers immediately).
 	if len(desiredList) == 0 && len(localRows) > 1 {
 		slog.Error("vpn_sync_refused_mass_delete",
 			"node", s.cfg.NodeName,

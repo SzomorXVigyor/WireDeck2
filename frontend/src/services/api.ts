@@ -124,6 +124,7 @@ export function configureApiAuth(getter: TokenGetter, refresher: RefreshFn, dead
   isSessionDead = deadGetter || (() => false)
 }
 
+// Coalesces concurrent 401 refresh calls into one network round-trip so parallel requests do not race cookie rotation.
 async function doRefreshOnce(): Promise<string | null> {
   if (!inflightRefresh) {
     inflightRefresh = refreshAccessToken().finally(() => {
@@ -133,6 +134,7 @@ async function doRefreshOnce(): Promise<string | null> {
   return inflightRefresh
 }
 
+// Sends authenticated JSON requests; retries once on 401 after refreshing the access token unless the session is already dead.
 export async function apiRequest<T>(
   path: string,
   options: RequestInit & { skipAuth?: boolean; _retried?: boolean } = {},

@@ -50,6 +50,7 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Valkey is optional; when configured it backs shared rate limits and cache invalidation.
 	var vkClient *valkey.Client
 	if vkAddr := strings.TrimSpace(os.Getenv("VALKEY_ADDR")); vkAddr != "" {
 		vkClient, err = valkey.Connect(ctx, vkAddr, os.Getenv("VALKEY_PASSWORD"))
@@ -113,11 +114,13 @@ func main() {
 
 	iamSvc.SetValkey(vkClient)
 
+	// Seed the initial platform admin on a fresh database when INIT_ADMIN_* vars are provided.
 	if err := iamSvc.BootstrapAdmin(ctx); err != nil {
 		slog.Error("bootstrap_admin_failed", "error", err)
 		os.Exit(1)
 	}
 
+	// Periodically reap expired invites past retention and expired refresh/user tokens.
 	go func() {
 		runPurge := func() {
 			pctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -156,6 +159,7 @@ func main() {
 		return nil
 	}
 
+	// Dual-port split: public (:8080) serves browser/API traffic; internal (:8081) serves peer services and /readyz.
 	publicAddr := getEnv("PUBLIC_ADDR", ":8080")
 	publicSrv := &http.Server{
 		Addr: publicAddr,
@@ -218,6 +222,7 @@ func isTruthy(v string) bool {
 	return s == "true" || s == "1" || s == "yes"
 }
 
+// parseDuration extends time.ParseDuration with an "<N>d" day suffix (for example "30d").
 func parseDuration(raw string, fallback time.Duration) time.Duration {
 	if strings.HasSuffix(raw, "d") {
 		var days int

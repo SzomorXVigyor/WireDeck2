@@ -8,6 +8,7 @@ import { useToastStore } from './toast'
 export const useWebviewStore = defineStore('webview', () => {
   const connectionState = ref<'disconnected' | 'connecting' | 'connected' | 'error'>('disconnected')
   const connectionError = ref('')
+  // shallowRef avoids deep reactivity overhead on high-frequency telemetry frames; applySamples replaces the map reference.
   const samples = shallowRef<Record<string, TelemetrySample>>({})
   const alarmListeners = new Set<(ev: AlarmEvent) => void>()
 
@@ -49,6 +50,7 @@ export const useWebviewStore = defineStore('webview', () => {
     return delay
   }
 
+  // Pause subscriptions while the tab is hidden so demand-driven PLC polling stops for background tabs.
   function handleVisibilityChange() {
     if (!ws || ws.readyState !== WebSocket.OPEN) return
     if (document.hidden) {
@@ -96,6 +98,7 @@ export const useWebviewStore = defineStore('webview', () => {
     connectionError.value = ''
   }
 
+  // Acquires a single-use 30s WS ticket before opening the socket; connectSeq discards stale async completions.
   async function openSocket(siteId: string) {
     const seq = ++connectSeq
     clearTimers()

@@ -30,7 +30,7 @@ import (
 
 type authzCtxKey struct{}
 
-// --- DTOs ---
+// DTOs
 
 type DeviceDTO struct {
 	ID        uuid.UUID `json:"id"`
@@ -290,9 +290,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		SiteID uuid.UUID `path:"siteId" format:"uuid"`
 	}
 
-	// =========================================================================
-	// 0. Authenticated User Cross-Site Alarm Feed (/api/v1/webview/alarms*)
-	// =========================================================================
+	// Authenticated user cross-site alarm feed (/api/v1/webview/alarms*)
 	userGroup := huma.NewGroup(humaAPI)
 	userGroup.UseMiddleware(humaAuthMiddleware(humaAPI, verifier))
 
@@ -377,9 +375,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		return out, nil
 	})
 
-	// =========================================================================
-	// 1. Site Member Endpoints (/api/v1/webview/sites/{siteId}/*)
-	// =========================================================================
+	// Site Member endpoints (/api/v1/webview/sites/{siteId}/*)
 	memberGroup := huma.NewGroup(humaAPI)
 	memberGroup.UseMiddleware(humaAuthMiddleware(humaAPI, verifier), humaSiteAuthzMiddleware(humaAPI, cache, false))
 
@@ -495,7 +491,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		return out, nil
 	})
 
-	// --- History Query & Configured Keys (Site Member+) ---
+	// History query and configured keys (Site Member+)
 	type HistoryKeysOutput struct {
 		Body struct {
 			Keys []engine.HistoryKeyInfo `json:"keys"`
@@ -546,7 +542,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		return &QueryHistoryOutput{Body: *res}, nil
 	})
 
-	// --- Site Alarms Feed & Acknowledge (Any Site Member+) ---
+	// Site alarms feed and acknowledgement (Site Member+)
 	type SiteAlarmsInput struct {
 		SiteID       uuid.UUID `path:"siteId" format:"uuid"`
 		State        string    `query:"state" doc:"ACTIVE | CLEARED | ALL"`
@@ -609,13 +605,11 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		return &AlarmEventOutput{Body: *ev}, nil
 	})
 
-	// =========================================================================
-	// 2. Site Operator Endpoints (/api/v1/webview/sites/{siteId}/operator/*)
-	// =========================================================================
+	// Site Operator endpoints (/api/v1/webview/sites/{siteId}/operator/*)
 	opGroup := huma.NewGroup(humaAPI)
 	opGroup.UseMiddleware(humaAuthMiddleware(humaAPI, verifier), humaSiteAuthzMiddleware(humaAPI, cache, true))
 
-	// --- Devices (name, host, port, protocol only) ---
+	// Devices (name, host, port, protocol)
 	type ListDevicesOutput struct {
 		Body struct {
 			Devices []DeviceDTO `json:"devices"`
@@ -738,7 +732,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		return nil, nil
 	})
 
-	// --- Register Mappings (dynamic protocolAttributes) ---
+	// Register mappings (protocolAttributes validated by provider)
 	type ListMappingsOutput struct {
 		Body struct {
 			Mappings []MappingDTO `json:"mappings"`
@@ -858,7 +852,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		return &TestReadOutput{Body: *sample}, nil
 	})
 
-	// --- History Entries (selected keys + poll interval + retention) ---
+	// History entries (selected keys, poll interval, retention)
 	type ListHistoryEntriesOutput struct {
 		Body struct {
 			Entries []HistoryEntryDTO `json:"entries"`
@@ -954,7 +948,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		return nil, nil
 	})
 
-	// --- Dashboards & Widgets (CRUD + Reorder) ---
+	// Dashboards and widgets (CRUD and reorder)
 	type ListDashboardsOutput struct {
 		Body struct {
 			Dashboards []DashboardDTO `json:"dashboards"`
@@ -1199,7 +1193,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		return nil, nil
 	})
 
-	// --- Service-Level Fine-Grained Member Write Policies ---
+	// Fine-grained member write policies
 	type ListPoliciesOutput struct {
 		Body struct {
 			Policies []MemberPolicyDTO `json:"policies"`
@@ -1277,7 +1271,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		return nil, nil
 	})
 
-	// --- Alarm Rules Management (Site Operator) ---
+	// Alarm rules management (Site Operator)
 	type ListAlarmRulesOutput struct {
 		Body struct {
 			Rules []engine.AlarmRuleView `json:"rules"`

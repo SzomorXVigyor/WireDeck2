@@ -11,8 +11,7 @@ const (
 	ConfigModeGRPC = "grpc"
 )
 
-// RunnerSpec is completely backend-agnostic (docs/k8s-host.md section 3.1):
-// no container IDs, no host paths, no IPs.
+// RunnerSpec is backend-agnostic (no container IDs, host paths, or IPs).
 type RunnerSpec struct {
 	SiteID           string
 	Image            string
@@ -36,8 +35,8 @@ type RunnerState struct {
 	ObservedState    string // running | exited | missing | ...
 }
 
-// RunnerBackend is the K8s-portability seam implemented by DockerBackend in v1
-// and swapped for client-go Deployments + headless Services + Secrets on Kubernetes.
+// RunnerBackend abstracts site runner lifecycle (Docker in Compose; Deployments and Services on Kubernetes).
+// Ensure is idempotent and recreates the workload if image, port, or token fingerprints drift.
 type RunnerBackend interface {
 	EnsureImage(ctx context.Context, imageRef string) error
 	Ensure(ctx context.Context, spec RunnerSpec) (RunnerState, error)

@@ -41,14 +41,11 @@ func effectiveInteractiveFloor(activeRegisterCount int) time.Duration {
 	return floor
 }
 
-// SampleHook lets Phase 4 History Ingester & Alarm Engine subscribe to polled samples.
+// SampleHook lets the history ingester and alarm engine subscribe to polled samples.
 type SampleHook func(sample ValueSample, mapping models.RegisterMapping, historyEntry *models.HistoryEntry)
 
-// Scheduler implements demand-driven polling via protocol Providers:
-//   - Polls a register ONLY if a dashboard is open somewhere (active WebSocket subscription
-//     + grace period) OR it has an active history_entries row (at its configured pollIntervalSeconds).
-//   - Primes newly subscribed registers immediately for <1s interactive startup.
-//   - Delegates batch reads to the device's protocol Provider with exponential backoff (1s -> 60s).
+// Scheduler polls registers only when demanded (active WS tab/grace, active history entry, or active alarm rule),
+// priming new subscriptions immediately and backing off failed devices from 1s to 60s.
 type Scheduler struct {
 	db            *bun.DB
 	providers     *provider.Registry
@@ -243,6 +240,8 @@ func (s *Scheduler) TriggerImmediate() {
 	}
 }
 
+// ReloadConfig refreshes active devices, mappings, history entries, and alarm intervals atomically;
+// when multiple alarm rules watch one register, the shortest poll interval wins.
 func (s *Scheduler) ReloadConfig(ctx context.Context) error {
 	var devs []models.Device
 	if err := s.db.NewSelect().Model(&devs).Where("is_active = TRUE").Scan(ctx); err != nil {
@@ -351,6 +350,8 @@ func (s *Scheduler) Run(ctx context.Context) {
 	}
 }
 
+// pollDue selects mappings whose fastest demanded interval (WS tab/grace, history, or alarm) has elapsed,
+// skipping devices already in flight or in backoff, and launches one pollDevice goroutine per due device.
 func (s *Scheduler) pollDue(ctx context.Context) {
 	now := time.Now()
 	activeIntervals := s.hub.ActiveMappingIntervals()
@@ -391,7 +392,7 @@ func (s *Scheduler) pollDue(ctx context.Context) {
 			}
 		}
 
-		// Demand check (D17): ONLY poll if dashboard is open (WS active/grace) OR has active history entry OR active alarm rule
+		// Poll only if demanded by an active dashboard, history entry, or alarm rule.
 		var effInterval time.Duration
 		subDur, isSub := activeIntervals[id]
 		inGrace := now.Before(s.graceUntil[id])
@@ -463,6 +464,8 @@ func (s *Scheduler) pollDue(ctx context.Context) {
 	}
 }
 
+// pollDevice runs a coalesced ReadBatch, applies exponential backoff (1s..60s) only on transport failures,
+// publishes samples to the WS hub, and invokes history/alarm hooks outside the scheduler mutex.
 func (s *Scheduler) pollDevice(ctx context.Context, dev models.Device, mappings []models.RegisterMapping) {
 	defer func() {
 		s.mu.Lock()

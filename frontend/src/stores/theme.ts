@@ -4,6 +4,7 @@ import { defineStore } from 'pinia'
 export type ThemeMode = 'system' | 'light' | 'dark'
 export type ResolvedTheme = 'light' | 'dark'
 
+// Storage key shared with pre-paint public/theme-init.js to avoid theme flash on initial load.
 const STORAGE_KEY = 'wd2_theme'
 
 function readStoredMode(): ThemeMode {

@@ -1,6 +1,8 @@
+// Client-side validators mirroring backend Huma and WireGuard constraints; each returns an error string or null.
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/
 
+// Rejects leading zeros in octets so inputs match Go netip parsing and avoid octal ambiguity.
 export function isValidIPv4(input: string): boolean {
   const parts = input.split('.')
   if (parts.length !== 4) return false
@@ -130,6 +132,7 @@ export function validateNumberRange(
   return null
 }
 
+// Validates comma-separated IPv4/IPv6 CIDR blocks for WireGuard AllowedIPs; empty input is valid because LAN subnets are optional.
 export function validateCidrList(value: string, label = 'LAN Subnets'): string | null {
   const raw = value.trim()
   if (!raw) return null

@@ -79,10 +79,8 @@ func (s *IAMService) GetRouterInfo(ctx context.Context, siteID, peerID uuid.UUID
 
 // CheckRouterUpdates asks the router to look for a newer RouterOS version, then returns fresh info.
 func (s *IAMService) CheckRouterUpdates(ctx context.Context, siteID, peerID uuid.UUID) (*RouterInfoView, error) {
-	// The body of the check call's reply is not relied on (a list of progress snapshots); the update
-	// menu read by GetRouterInfo afterwards is the source of truth. A slow or cut-off check is
-	// tolerated for the same reason, but a refusal by the router (for example a service user
-	// without the needed policies) must be shown, not hidden behind "not checked yet".
+	// Check reply body is ignored; GetRouterInfo reads the update menu as source of truth.
+	// Tolerate interrupted checks, but surface router refusals (such as missing user policies).
 	results, err := s.routerREST(ctx, siteID, peerID, routerCheckTimeoutSeconds, []internalclient.RouterRESTCall{
 		{Method: http.MethodPost, Path: "/rest/system/package/update/check-for-updates", Body: json.RawMessage(`{}`)},
 	})
@@ -146,9 +144,8 @@ func (s *IAMService) InstallRouterUpdate(ctx context.Context, siteID, peerID, ac
 	return nil
 }
 
-// routerUpdateInProgress reads RouterOS's free-text update status. Seen on 7.20: "calculating
-// download size...", "Downloaded 45% (12.3MiB)". "Downloaded, please reboot router to upgrade it"
-// is a finished manual download, not a running one, and must not block an install.
+// routerUpdateInProgress parses RouterOS free-text update status ("calculating...", "Downloaded 45%...").
+// "Downloaded, please reboot router to upgrade it" is a finished download and must not block installs.
 func routerUpdateInProgress(status string) bool {
 	st := strings.ToLower(status)
 	return strings.Contains(st, "download") && !strings.Contains(st, "reboot")

@@ -22,7 +22,7 @@ const (
 	maxSubscriptionsPerClient = 500
 )
 
-// ValueSample represents a live telemetry reading pushed to subscribers and Phase 4 consumers.
+// ValueSample represents a live telemetry reading pushed to subscribers and downstream hooks.
 type ValueSample struct {
 	SiteID    uuid.UUID `json:"siteId"`
 	MappingID uuid.UUID `json:"mappingId"`
@@ -287,7 +287,7 @@ func (h *TelemetryHub) Publish(samples []ValueSample) {
 	}
 }
 
-// MarkSiteStale marks all cached samples for a site as STALE and notifies live subscribers (D12).
+// MarkSiteStale marks all cached samples for a site as STALE and notifies live subscribers.
 func (h *TelemetryHub) MarkSiteStale(siteID uuid.UUID, reason string) {
 	now := time.Now().UTC()
 	var updates []ValueSample

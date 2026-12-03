@@ -114,6 +114,7 @@ type AlarmEventFilter struct {
 	Offset       int
 }
 
+// ToAlarmEventView projects a stored alarm event for API and WS clients, falling back to trigger values before the next poll sample arrives.
 func (s *Service) ToAlarmEventView(ev models.AlarmEvent) AlarmEventView {
 	siteName := ev.SiteID.String()[:8]
 	if s.cache != nil {
@@ -159,6 +160,7 @@ func (s *Service) ToAlarmEventView(ev models.AlarmEvent) AlarmEventView {
 	}
 }
 
+// normalizeEmails lowercases and deduplicates bare RFC 5322 addresses (rejecting display-name forms) with a 50-recipient cap.
 func normalizeEmails(raw []string) ([]string, error) {
 	if len(raw) == 0 {
 		return []string{}, nil
@@ -319,6 +321,7 @@ func (s *Service) CreateAlarmRule(ctx context.Context, siteID uuid.UUID, in Crea
 	if deadband < 0 {
 		return nil, api.NewValidationError("clear deadband cannot be negative")
 	}
+	// Hysteresis deadband does not apply to exact equality checks.
 	if cond == models.AlarmCondEQ || cond == models.AlarmCondNEQ {
 		deadband = 0
 	}
@@ -542,6 +545,7 @@ func (s *Service) queryAlarmEvents(ctx context.Context, siteIDs []uuid.UUID, fil
 		q = q.Where("acknowledged_at IS NULL")
 	}
 
+	// Keep ACTIVE alarms ahead of CLEARED ones, ordered newest trigger first within each group.
 	var rows []models.AlarmEvent
 	if err := q.OrderExpr("CASE WHEN state = 'ACTIVE' THEN 0 ELSE 1 END ASC, triggered_at DESC").
 		Limit(limit).
@@ -595,6 +599,7 @@ func (s *Service) ListSiteAlarmEvents(ctx context.Context, siteID uuid.UUID, fil
 	return s.queryAlarmEvents(ctx, []uuid.UUID{siteID}, filter)
 }
 
+// ListGlobalAlarmEvents re-checks the caller's active status and allowed sites via sitecache before querying across sites.
 func (s *Service) ListGlobalAlarmEvents(ctx context.Context, userID uuid.UUID, filter AlarmEventFilter) ([]AlarmEventView, AlarmSummary, error) {
 	allowed, err := s.cache.GetUserSites(ctx, userID)
 	if err != nil {
@@ -686,6 +691,7 @@ func (s *Service) AcknowledgeAlarmEvent(ctx context.Context, siteID, eventID, us
 		return nil, err
 	}
 
+	// Update the in-memory evaluator and push over WebSocket so open dashboards reflect the acknowledgement immediately.
 	if s.alarmEng != nil {
 		s.alarmEng.SyncAckEvent(*ev)
 	}

@@ -64,6 +64,7 @@ let resizeObserver: ResizeObserver | null = null
 let pollTimer: number | null = null
 let backgroundQueryInflight = false
 
+// Scale background poll cadence to the active window (disabled for fixed custom date ranges).
 const autoRefreshIntervalMs = computed(() => {
   switch (preset.value) {
     case '15m':
@@ -174,6 +175,7 @@ interface SeriesSummary {
   pointsCount: number
 }
 
+// Aggregates min/max/avg/latest per series, using bucket min/max bounds when TimescaleDB returns downsampled aggregates.
 const summaries = computed<SeriesSummary[]>(() => {
   if (!result.value) return []
   return result.value.series.map((s: HistorySeries) => {
@@ -213,6 +215,7 @@ const summaries = computed<SeriesSummary[]>(() => {
 
 const summaryPag = usePagination(summaries)
 
+// Rebuilds the ECharts option; when preserveZoom is set (silent poll), keeps the active dataZoom slice and disables animation.
 function renderChart(preserveZoom = false) {
   if (!chartEl.value) return
   if (!chartInstance) {
@@ -341,6 +344,7 @@ async function loadKeys() {
   }
 }
 
+// Queries historical series; silent background polls skip overlapping/hidden-tab calls and suppress error toasts.
 async function queryHistory(silent = false) {
   if (!siteId.value || selectedIds.value.length === 0) {
     result.value = null
@@ -396,6 +400,7 @@ function onVisibilityChange() {
   }
 }
 
+// Uses raw fetch instead of apiRequest to stream the CSV response as a Blob with an up-to-date bearer token.
 async function exportCsv() {
   if (!siteId.value || selectedIds.value.length === 0) return
   exporting.value = true

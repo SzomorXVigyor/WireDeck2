@@ -1,3 +1,4 @@
+// Frontend DTOs mirroring core-iam Huma v2 responses, runner-orchestrator records, and Valkey runtime snapshots.
 export type UserStatus = 'INVITED' | 'ACTIVE' | 'DISABLED'
 export type SiteRole = 'SITE_OPERATOR' | 'SITE_MEMBER'
 export type SiteStatus = 'ONLINE' | 'DEGRADED' | 'OFFLINE' | 'UNKNOWN'
@@ -32,6 +33,7 @@ export interface WireguardMeta {
   persistentKeepalive: number
 }
 
+// Persisted site settings overlaid with live runner status, handshake state, and caller-scoped role.
 export interface Site {
   id: string
   name: string
@@ -49,6 +51,7 @@ export interface Site {
   createdAt: string
 }
 
+// Autonomous runner/VPN orchestrator host with configured port pools and live heartbeat capacity counts.
 export interface VpnNode {
   id: string
   name: string
@@ -207,6 +210,7 @@ export interface RunnerStats {
   collectedAt: string
 }
 
+// Merges persisted runner config (desiredState, image, confFingerprint) with live gRPC health and traffic counters.
 export interface RunnerRecord {
   id: string
   siteId: string
@@ -316,6 +320,7 @@ export interface SiteTSDBMetrics extends SiteTSDBUsage {
   trackedTablesBytes: number
 }
 
+// Aggregated site diagnostics snapshot combining Valkey WebView/VNC/alarm telemetry and TimescaleDB usage.
 export interface SiteRuntimeMetricsResponse {
   site: Site
   webview?: WebviewRuntime

@@ -2,14 +2,13 @@ package k8s
 
 import "context"
 
-// LeaderElector wraps singleton background loops (e.g., runner reconcile, health poll,
-// site status projection). In Docker Compose v1 NoopLeader runs fn immediately;
-// on Kubernetes it swaps cleanly to client-go/tools/leaderelection.
+// LeaderElector guards singleton background loops; NoopLeader runs immediately in single-replica Compose
+// and swaps to Kubernetes Lease election when scaled.
 type LeaderElector interface {
 	RunAsLeader(ctx context.Context, lockName string, fn func(ctx context.Context))
 }
 
-// NoopLeader assumes single-instance ownership (Docker Compose v1).
+// NoopLeader runs background loops immediately without distributed locking.
 type NoopLeader struct{}
 
 func (NoopLeader) RunAsLeader(ctx context.Context, _ string, fn func(ctx context.Context)) {

@@ -26,6 +26,7 @@ export const useAlarmStore = defineStore('alarms', () => {
     }
   }
 
+  // Polls global active alarm counts every 15s while the tab is visible to drive sidebar and site-card badges.
   function startPolling() {
     if (pollTimer !== null) return
     void fetchSummary()

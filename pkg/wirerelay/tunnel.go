@@ -15,11 +15,8 @@ var ErrTargetDial = errors.New("tunnel target dial failed")
 
 const tunnelDialTimeoutMs = 5000
 
-// OpenTCPStream opens a TCP tunnel to host:port through a site runner and returns it as a byte stream.
-//
-// The stream lives inside ctx: when ctx is cancelled or its deadline passes, blocked reads and
-// writes return, so callers bound an exchange with context.WithTimeout instead of deadlines.
-// Close ends only this stream; it never closes the (shared) gRPC connection behind client.
+// OpenTCPStream opens a TCP tunnel to host:port through a site runner, bounded by ctx.
+// Close ends only this stream and never closes the shared gRPC connection behind client.
 func OpenTCPStream(ctx context.Context, client pb.WireRelayServiceClient, token, host string, port int) (io.ReadWriteCloser, error) {
 	streamCtx, cancel := context.WithCancel(WithAuthToken(ctx, token))
 	stream, err := client.TunnelStream(streamCtx)

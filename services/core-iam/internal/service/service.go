@@ -431,7 +431,7 @@ func (s *IAMService) BootstrapAdmin(ctx context.Context) error {
 	return nil
 }
 
-// --- Auth Flows ---
+// Auth flows
 
 type AuthResult struct {
 	AccessToken      string
@@ -580,7 +580,7 @@ func (s *IAMService) issueSession(ctx context.Context, u models.User) (*AuthResu
 	}, nil
 }
 
-// --- Invite & Password Flows ---
+// Invite and password flows
 
 type TokenCheckResult struct {
 	Valid  bool
@@ -786,7 +786,7 @@ func (s *IAMService) ResetPassword(ctx context.Context, rawToken, newPassword st
 	})
 }
 
-// --- User Management (Platform Admin) ---
+// User management (Platform Admin)
 
 type InitialMembership struct {
 	SiteID uuid.UUID
@@ -1216,7 +1216,7 @@ func (s *IAMService) DeleteUser(ctx context.Context, userID uuid.UUID) error {
 	return nil
 }
 
-// --- Site & Membership Management ---
+// Site and membership management
 
 type AccessibleSite struct {
 	Site models.Site
@@ -1701,7 +1701,7 @@ func (s *IAMService) notifyWebviewUserRevoked(ctx context.Context, userID uuid.U
 	}
 }
 
-// --- Runner Orchestrator Integration & Internal API Helpers ---
+// Runner orchestrator integration and internal API helpers
 
 func (s *IAMService) syncRunner(ctx context.Context, site *models.Site, normalizedConf string) error {
 	client := s.tunnelClientForSite(ctx, site)

@@ -33,7 +33,7 @@ const emit = defineEmits<{
 const resolvedLayout = computed(() => resolveDashboardLayout(props.layout))
 const gridClass = computed(() => `wd-density-${resolvedLayout.value.density}`)
 
-// --- Live Drag-to-Reorder ---
+// Live drag-to-reorder state
 const draggedId = ref<string | null>(null)
 const dragList = ref<WebviewWidget[] | null>(null)
 

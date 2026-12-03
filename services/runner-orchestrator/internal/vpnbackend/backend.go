@@ -27,6 +27,7 @@ type VPNServerState struct {
 }
 
 // VPNBackend abstracts container lifecycle for managed site-vpn servers (Docker in v1).
+// Ensure is idempotent and recreates the container if image, published UDP port, or auth token drifts.
 type VPNBackend interface {
 	EnsureImage(ctx context.Context, imageRef string) error
 	Ensure(ctx context.Context, spec VPNServerSpec) (VPNServerState, error)

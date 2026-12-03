@@ -182,6 +182,7 @@ const router = createRouter({
   ],
 })
 
+// Enforces auth, platform-admin, site-operator, and per-site feature flags; hydrates siteStore on direct deep links.
 router.beforeEach(async (to) => {
   const auth = useAuthStore()
   if (!auth.initialized) {

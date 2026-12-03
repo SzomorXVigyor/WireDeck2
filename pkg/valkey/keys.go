@@ -103,8 +103,6 @@ func KeyVPNNodeHeartbeat(nodeName string) string {
 	return "wd:vpn:node:hb:" + nodeName
 }
 
-// --- Shared Ephemeral Runtime Models ---
-
 // RunnerPeerStats captures per-WireGuard-peer cumulative transfer counters from WireRelay GetStats.
 type RunnerPeerStats struct {
 	PublicKey string `json:"publicKey"`

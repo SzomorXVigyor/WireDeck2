@@ -215,7 +215,7 @@ func (r *BunRepository) UpdateEventNotification(ctx context.Context, eventID uui
 	return err
 }
 
-// --- Pure Scaling & Evaluation Helpers ---
+// Scaling and evaluation helpers
 
 // ExtractUnitAndPrecision extracts optional unit and precision (-5..5) from protocolAttributes.
 func ExtractUnitAndPrecision(attrs map[string]any) (string, int) {
@@ -378,7 +378,7 @@ type emailJob struct {
 }
 
 // Engine evaluates incoming telemetry samples against active alarm rules using a
-// persistent latch/re-arm state machine (D10) and site-OFFLINE freeze semantics (D12).
+// persistent latch/re-arm state machine with site-offline freeze semantics.
 type Engine struct {
 	repo       Repository
 	mailer     Mailer
@@ -628,7 +628,7 @@ func (e *Engine) EvaluateSample(ctx context.Context, mapping models.RegisterMapp
 		return
 	}
 
-	// Non-GOOD sample: cancel pending holds and mark any active latched events stale (D12).
+	// Non-GOOD sample: cancel pending holds and mark active latched events stale.
 	if quality != "GOOD" || rawVal == nil {
 		for _, rule := range rules {
 			e.handleBadSampleForRule(ctx, rule)
@@ -751,7 +751,6 @@ func (e *Engine) evaluateRuleSample(ctx context.Context, rule models.AlarmRule, 
 		return
 	}
 
-	// Currently NORMAL or PENDING
 	if !IsViolated(rule.Condition, val, rule.Threshold) {
 		if isPending {
 			e.mu.Lock()
@@ -764,7 +763,6 @@ func (e *Engine) evaluateRuleSample(ctx context.Context, rule models.AlarmRule, 
 		return
 	}
 
-	// Violated! Check hold time.
 	if rule.HoldSeconds > 0 {
 		if !isPending {
 			ps := models.AlarmPendingState{
@@ -773,8 +771,7 @@ func (e *Engine) evaluateRuleSample(ctx context.Context, rule models.AlarmRule, 
 				SinceAt:   ts,
 				LastValue: val,
 			}
-			// Persist to Valkey on a best-effort basis; ALWAYS record in memory so hold-time
-			// alarms still fire even when Valkey is temporarily unreachable.
+			// Persist to Valkey best-effort; always record in memory so hold-time alarms fire during Valkey outages.
 			if err := e.repo.UpsertPendingState(ctx, ps); err != nil {
 				slog.Warn("alarm_upsert_pending_failed", "rule_id", rule.ID, "error", err)
 			}
@@ -784,7 +781,6 @@ func (e *Engine) evaluateRuleSample(ctx context.Context, rule models.AlarmRule, 
 			return
 		}
 		if ts.Sub(pending.SinceAt) < time.Duration(rule.HoldSeconds)*time.Second {
-			// Hold timer still running
 			pending.LastValue = val
 			e.mu.Lock()
 			e.pendingByRule[rule.ID] = pending
@@ -793,7 +789,6 @@ func (e *Engine) evaluateRuleSample(ctx context.Context, rule models.AlarmRule, 
 		}
 	}
 
-	// Latch ACTIVE!
 	ruleID := rule.ID
 	mapID := rule.RegisterMappingID
 	initLast := val
@@ -850,7 +845,7 @@ func (e *Engine) evaluateRuleSample(ctx context.Context, rule models.AlarmRule, 
 	}
 }
 
-// FreezeSiteOffline implements D12: freeze all ACTIVE alarms (is_stale=true) and cancel all PENDING timers.
+// FreezeSiteOffline marks all ACTIVE alarms for a site stale and cancels pending hold timers.
 func (e *Engine) FreezeSiteOffline(ctx context.Context, siteID uuid.UUID) {
 	if err := e.repo.DeleteSitePendingStates(ctx, siteID); err != nil {
 		slog.Warn("alarm_freeze_delete_pending_failed", "site_id", siteID, "error", err)

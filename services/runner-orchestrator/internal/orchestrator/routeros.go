@@ -27,10 +27,8 @@ var (
 
 const maxRouterRESTBodyBytes = 1 << 20 // 1 MiB
 
-// RouterREST sends REST calls to a router behind the site's tunnel, one tunnel stream per call
-// (Connection: close), and returns the router's own HTTP status and JSON body for each.
-// The returned error describes the transport only (no runner, runner down, router unreachable,
-// deadline); whatever the router answers, including 401, is data in the response.
+// RouterREST executes REST calls sequentially against a router over the site's tunnel (one stream per call).
+// Returned errors reflect transport failures only; router HTTP statuses (including 401) are returned as data.
 func (s *Service) RouterREST(ctx context.Context, siteID uuid.UUID, req internalclient.RouterRESTRequest) (*internalclient.RouterRESTResponse, error) {
 	if !s.cfg.EnableTunnels {
 		return nil, ErrTunnelsDisabled

@@ -24,6 +24,7 @@ const (
 	VPNModeManaged  = "MANAGED"
 )
 
+// User represents a platform account; invited users have a nil PasswordHash until activation.
 type User struct {
 	bun.BaseModel `bun:"table:users,alias:u"`
 
@@ -36,6 +37,7 @@ type User struct {
 	UpdatedAt       time.Time `bun:"updated_at,notnull,default:now()"`
 }
 
+// UserToken stores hashed single-use invite and password-reset tokens; UsedAt marks consumption.
 type UserToken struct {
 	bun.BaseModel `bun:"table:user_tokens,alias:ut"`
 
@@ -48,6 +50,7 @@ type UserToken struct {
 	CreatedAt time.Time  `bun:"created_at,notnull,default:now()"`
 }
 
+// RefreshToken tracks rotating browser sessions; ReplacedByID chains rotations to detect token reuse.
 type RefreshToken struct {
 	bun.BaseModel `bun:"table:refresh_tokens,alias:rt"`
 
@@ -60,6 +63,7 @@ type RefreshToken struct {
 	CreatedAt    time.Time  `bun:"created_at,notnull,default:now()"`
 }
 
+// Site is the persisted site record; Status, HandshakeState, and LastHandshakeAt are computed from live runner telemetry.
 type Site struct {
 	bun.BaseModel `bun:"table:sites,alias:s"`
 
@@ -81,6 +85,7 @@ type Site struct {
 	UpdatedAt              time.Time      `bun:"updated_at,notnull,default:now()"`
 }
 
+// VPNNode represents a runner/VPN host with dedicated UDP (PortMin..PortMax) and WireRelay gRPC (TunnelPortMin..TunnelPortMax) port pools.
 type VPNNode struct {
 	bun.BaseModel `bun:"table:vpn_nodes,alias:vn"`
 
@@ -101,6 +106,7 @@ type VPNNode struct {
 	UpdatedAt        time.Time `bun:"updated_at,notnull,default:now()"`
 }
 
+// SiteVPNServer holds the managed WireGate server configuration (1:1 with a MANAGED site); PrivateKeyEncrypted is AES-256-GCM sealed.
 type SiteVPNServer struct {
 	bun.BaseModel `bun:"table:site_vpn_servers,alias:svs"`
 
@@ -120,10 +126,8 @@ type SiteVPNServer struct {
 	Node *VPNNode `bun:"rel:belongs-to,join:node_id=id"`
 }
 
-// VPNPeerSecrets is stored as a single AES-256-GCM encrypted JSON blob in site_vpn_peers.secrets_encrypted.
-// AdminPassword and ServicePassword are only populated for primary MikroTik router peers.
-// ServicePassword belongs to the dedicated RouterOS user the platform uses for REST calls
-// (version check, update); it is generated on first config render and never shown in the UI.
+// VPNPeerSecrets is stored as an AES-256-GCM encrypted JSON blob in site_vpn_peers.secrets_encrypted.
+// AdminPassword and ServicePassword apply only to primary MikroTik router peers; ServicePassword is never shown in the UI.
 type VPNPeerSecrets struct {
 	PrivateKey      string `json:"privateKey"`
 	PresharedKey    string `json:"presharedKey,omitempty"`
@@ -131,6 +135,7 @@ type VPNPeerSecrets struct {
 	ServicePassword string `json:"servicePassword,omitempty"`
 }
 
+// SiteVPNPeer is a WireGuard peer on a managed SiteVPNServer; IsSystem peers back WireRelay tunnels, and child peers link via ParentPeerID.
 type SiteVPNPeer struct {
 	bun.BaseModel `bun:"table:site_vpn_peers,alias:svp"`
 
@@ -155,6 +160,7 @@ type SiteVPNPeer struct {
 	UpdatedAt      time.Time                  `bun:"updated_at,notnull,default:now()"`
 }
 
+// SiteMembership grants a standard user SITE_OPERATOR or SITE_MEMBER access to a site (platform admins bypass this table).
 type SiteMembership struct {
 	bun.BaseModel `bun:"table:site_memberships,alias:sm"`
 

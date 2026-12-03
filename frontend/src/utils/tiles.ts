@@ -229,6 +229,8 @@ export function graphTimeRangeMs(range: GraphTimeRange): number {
   return GRAPH_TIME_RANGES.find((r) => r.value === range)?.ms ?? 60 * 60 * 1000
 }
 
+// Normalizes widget.extra.series (capped at MAX_GRAPH_SERIES, precision clamped to -5..5)
+// and falls back to the legacy top-level registerMappingId when no series array is present.
 export function extractGraphSeries(widget: Pick<WebviewWidget, 'extra' | 'registerMappingId'> | undefined): GraphSeriesConfig[] {
   const raw = widget?.extra?.series
   const out: GraphSeriesConfig[] = []
@@ -262,6 +264,7 @@ export function extractGraphSeries(widget: Pick<WebviewWidget, 'extra' | 'regist
   return out
 }
 
+// Returns all mapping IDs a widget depends on so WS subscriptions and history fetches cover multi-series graphs.
 export function extractWidgetMappingIds(widget: Pick<WebviewWidget, 'widgetType' | 'registerMappingId' | 'extra'>): string[] {
   if (widget.widgetType === 'graph') {
     return extractGraphSeries(widget).map((s) => s.registerMappingId)
@@ -292,6 +295,7 @@ export interface ResolvedTileAccentVisual {
   surfaceStyle?: CSSProperties
 }
 
+// Custom hex accents emit inline styles because Tailwind cannot compile arbitrary runtime colors; presets use static utility classes.
 export function getTileAccentVisual(accent: TileAccent): ResolvedTileAccentVisual {
   if (isCustomHexColor(accent)) {
     const hex = normalizeHexColor(accent)

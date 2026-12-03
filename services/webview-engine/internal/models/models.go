@@ -7,6 +7,7 @@ import (
 	"github.com/uptrace/bun"
 )
 
+// MemberPolicy stores per-site register write permission for SITE_MEMBER users (operators and platform admins always can write).
 type MemberPolicy struct {
 	bun.BaseModel `bun:"table:member_policies,alias:mp"`
 
@@ -17,6 +18,7 @@ type MemberPolicy struct {
 	UpdatedAt time.Time `bun:",notnull,default:current_timestamp"`
 }
 
+// Device represents a field PLC or gateway reached through the site's WireGuard tunnel.
 type Device struct {
 	bun.BaseModel `bun:"table:devices,alias:d"`
 
@@ -45,6 +47,7 @@ type ModbusTCPAttributes struct {
 	WriteMax        *float64 `json:"writeMax,omitempty"`  // Optional maximum allowed raw write value
 }
 
+// RegisterMapping binds a named signal to a Device; ProtocolAttributes is validated and normalized by the device's Provider.
 type RegisterMapping struct {
 	bun.BaseModel `bun:"table:register_mappings,alias:rm"`
 
@@ -58,6 +61,7 @@ type RegisterMapping struct {
 	UpdatedAt          time.Time      `bun:",notnull,default:current_timestamp"`
 }
 
+// HistoryEntry opts a RegisterMapping into background TimescaleDB archiving at PollIntervalSeconds for RetentionDays.
 type HistoryEntry struct {
 	bun.BaseModel `bun:"table:history_entries,alias:he"`
 
@@ -87,6 +91,7 @@ type Dashboard struct {
 	Widgets []Widget `bun:"rel:has-many,join:id=dashboard_id"`
 }
 
+// Widget is a dashboard tile; RegisterMappingID is nil for multi-series graph widgets whose bindings live in Extra.series.
 type Widget struct {
 	bun.BaseModel `bun:"table:widgets,alias:w"`
 
@@ -118,6 +123,7 @@ const (
 	AlarmStateCleared = "CLEARED"
 )
 
+// AlarmRule defines a threshold condition with optional hysteresis (ClearDeadband) and sustained violation delay (HoldSeconds).
 type AlarmRule struct {
 	bun.BaseModel `bun:"table:alarm_rules,alias:ar"`
 
@@ -138,6 +144,7 @@ type AlarmRule struct {
 	UpdatedAt           time.Time `bun:",notnull,default:current_timestamp"`
 }
 
+// AlarmEvent records an alarm incident; rule metadata (name, threshold, unit) is snapshotted at trigger time so history survives rule edits or deletion.
 type AlarmEvent struct {
 	bun.BaseModel `bun:"table:alarm_events,alias:ae"`
 

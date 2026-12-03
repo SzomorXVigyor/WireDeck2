@@ -281,7 +281,7 @@ const boundTypeBounds = computed(() => {
   return effectiveDisplayBounds(dt, effectivePrecision.value)
 })
 
-// --- Runtime + On-Save Validation ---
+// Runtime and on-save validation
 const fieldErrors = computed<Record<string, string | null>>(() => {
   const errs: Record<string, string | null> = {
     name: validateRequiredText(widName.value, 'Tile title', { min: 1, max: 100 }),

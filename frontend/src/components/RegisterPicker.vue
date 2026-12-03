@@ -4,6 +4,7 @@ import { ChevronDown, Search, X } from 'lucide-vue-next'
 import type { RegisterMapping, WebviewDevice } from '../types/webview'
 import CustomSelect, { type SelectOption } from './CustomSelect.vue'
 
+// Two-step device filter + searchable register combobox with a teleported popup that clears modal overflow boundaries.
 const props = withDefaults(
   defineProps<{
     modelValue: string
@@ -78,6 +79,7 @@ const filteredMappings = computed(() => {
   })
 })
 
+// Clear the bound register when switching to a different device so the value stays within the active filter.
 function onDeviceChange() {
   if (props.modelValue && selectedDeviceId.value) {
     const cur = props.mappings.find((m) => m.id === props.modelValue)
@@ -87,6 +89,7 @@ function onDeviceChange() {
   }
 }
 
+// Clamp the teleported dropdown to the viewport and flip it above the trigger when space below is tight.
 async function updateMenuPosition() {
   await nextTick()
   const trigger = triggerBtnRef.value
