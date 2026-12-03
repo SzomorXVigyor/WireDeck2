@@ -2,8 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Mail, MailPlus, Trash2 } from 'lucide-vue-next'
-import { apiRequest } from '../../services/api'
-import { useAuthStore } from '../../stores/auth'
+import { ApiError, apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
 import type { SiteMember } from '../../types/iam'
 import { validateEmail } from '../../utils/validation'
@@ -13,7 +12,6 @@ import TablePagination from '../../components/TablePagination.vue'
 import { usePagination } from '../../composables/usePagination'
 
 const route = useRoute()
-const auth = useAuthStore()
 const toast = useToastStore()
 const siteId = computed(() => String(route.params.siteId || ''))
 
@@ -91,6 +89,9 @@ async function resendInvite(m: SiteMember) {
     }
   } catch (err) {
     toast.error(err, 'Failed to resend invite')
+    if (err instanceof ApiError && err.status === 409) {
+      await loadMembers()
+    }
   } finally {
     resendingId.value = null
   }
@@ -158,6 +159,9 @@ async function confirmRemoveMember() {
     <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
       <div class="px-4 pt-4 pb-3 sm:px-5 sm:pt-5">
         <h2 class="text-sm font-semibold text-white">Site Members</h2>
+        <p class="mt-0.5 text-xs text-slate-400">
+          Site Operators manage <code class="font-mono text-slate-300">SITE_MEMBER</code> access here. Site Operator assignments are managed in the Platform Admin panel.
+        </p>
       </div>
 
       <!-- Mobile Cards -->
@@ -167,14 +171,14 @@ async function confirmRemoveMember() {
             <p class="break-all font-mono text-sm text-slate-100">{{ m.email }}</p>
             <StatusBadge :status="m.status" size="sm" />
           </div>
-          <div class="flex items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <span
               class="rounded px-2 py-0.5 font-mono text-[11px]"
               :class="m.role === 'SITE_OPERATOR' ? 'bg-amber-500/15 text-amber-300' : 'bg-slate-800 text-slate-300'"
             >
               {{ m.role }}
             </span>
-            <div v-if="m.role === 'SITE_MEMBER' || auth.isPlatformAdmin" class="flex items-center gap-2">
+            <div v-if="m.role === 'SITE_MEMBER'" class="flex flex-wrap items-center gap-2">
               <button
                 v-if="m.status === 'INVITED'"
                 type="button"
@@ -221,7 +225,7 @@ async function confirmRemoveMember() {
               </td>
               <td class="px-4 py-2.5"><StatusBadge :status="m.status" size="sm" /></td>
               <td class="px-5 py-2.5 text-right">
-                <div v-if="m.role === 'SITE_MEMBER' || auth.isPlatformAdmin" class="inline-flex items-center justify-end gap-1.5">
+                <div v-if="m.role === 'SITE_MEMBER'" class="inline-flex items-center justify-end gap-1.5">
                   <button
                     v-if="m.status === 'INVITED'"
                     type="button"
@@ -256,9 +260,13 @@ async function confirmRemoveMember() {
 
     <DeleteConfirmModal
       :open="Boolean(memberToRemove)"
-      title="Remove Site Member"
+      :title="memberToRemove?.status === 'INVITED' ? 'Revoke Site Access' : 'Remove Site Member'"
       :item-name="memberToRemove?.email || ''"
-      description="This user will lose access to this site immediately."
+      :description="
+        memberToRemove?.status === 'INVITED'
+          ? 'This revokes this user\'s access to this site. Their pending platform invitation itself is not deleted; only a Platform Administrator can delete the invitation.'
+          : 'This user will lose access to this site immediately.'
+      "
       @close="memberToRemove = null"
       @confirm="confirmRemoveMember"
     />

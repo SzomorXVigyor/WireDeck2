@@ -129,6 +129,8 @@ const remainingExistingChildCount = computed(() =>
   extraInterfaceDrafts.value.filter((d) => Boolean(d.peerId) && !d.markedForDelete).length,
 )
 const selectedTemplate = computed(() => templates.value.find((t) => t.key === formDeviceTemplate.value) ?? null)
+const templatesLoading = ref(false)
+const templatesLoadFailed = ref(false)
 
 function loadDeviceSettings(s?: MikrotikSettings) {
   formLanSubnet.value = s?.lanSubnet || ''
@@ -139,10 +141,11 @@ function loadDeviceSettings(s?: MikrotikSettings) {
 }
 
 // Only the groups the selected device type supports are sent; the server validates them.
-function buildDeviceSettings(): MikrotikSettings {
+// Requires a loaded template so an empty/in-flight template list can never drop static WAN fields.
+function buildDeviceSettings(tpl: MikrotikTemplateSummary): MikrotikSettings {
   const s: MikrotikSettings = {}
   if (formLanSubnet.value.trim()) s.lanSubnet = formLanSubnet.value.trim()
-  if (selectedTemplate.value?.wanInterface && formWanMode.value === 'STATIC') {
+  if (tpl.wanInterface && formWanMode.value === 'STATIC') {
     s.wanMode = 'STATIC'
     s.wanAddress = formWanAddress.value.trim()
     s.wanGateway = formWanGateway.value.trim()
@@ -179,15 +182,22 @@ async function loadVPN(silent = false) {
   }
 }
 
-async function loadTemplates() {
+async function loadTemplates(notifyError = false) {
+  templatesLoading.value = true
   try {
     const res = await apiRequest<{ templates: MikrotikTemplateSummary[] }>('/api/v1/iam/admin/mikrotik-templates')
     templates.value = res.templates || []
+    templatesLoadFailed.value = false
     if (templates.value.length > 0 && !templates.value.some((t) => t.key === formDeviceTemplate.value)) {
       formDeviceTemplate.value = templates.value[0].key
     }
-  } catch {
-    // fallback silently
+  } catch (err) {
+    templatesLoadFailed.value = true
+    if (notifyError) {
+      toast.error(err, 'Failed to load MikroTik device templates')
+    }
+  } finally {
+    templatesLoading.value = false
   }
 }
 
@@ -285,6 +295,9 @@ function openCreatePeerModal() {
   extraInterfaceDrafts.value = []
   showAdminPass.value = false
   showPeerModal.value = true
+  if (templates.value.length === 0 && !templatesLoading.value) {
+    void loadTemplates(true)
+  }
 }
 
 function openEditPeerModal(p: VpnPeer) {
@@ -314,6 +327,9 @@ function openEditPeerModal(p: VpnPeer) {
     }))
   showAdminPass.value = false
   showPeerModal.value = true
+  if (templates.value.length === 0 && !templatesLoading.value) {
+    void loadTemplates(true)
+  }
 }
 
 function isRouterCapablePeer(p: VpnPeer): boolean {
@@ -395,7 +411,9 @@ async function submitPeerForm() {
         payload.configFormat = formConfigFormat.value
         if (formConfigFormat.value === 'MIKROTIK') {
           payload.deviceTemplateKey = formDeviceTemplate.value
-          payload.deviceSettings = buildDeviceSettings()
+          if (selectedTemplate.value) {
+            payload.deviceSettings = buildDeviceSettings(selectedTemplate.value)
+          }
           if (formAdminPass.value) {
             payload.adminPassword = formAdminPass.value
           }
@@ -454,7 +472,9 @@ async function submitPeerForm() {
         payload.configFormat = formConfigFormat.value
         if (formConfigFormat.value === 'MIKROTIK') {
           payload.deviceTemplateKey = formDeviceTemplate.value
-          payload.deviceSettings = buildDeviceSettings()
+          if (selectedTemplate.value) {
+            payload.deviceSettings = buildDeviceSettings(selectedTemplate.value)
+          }
           if (formAdminPass.value) {
             payload.adminPassword = formAdminPass.value
           }
@@ -1233,11 +1253,34 @@ function peerTypeBadge(t: VpnPeerType) {
                   <CustomSelect
                     v-model="formDeviceTemplate"
                     :options="templateOptions"
-                    placeholder="Select MikroTik board"
+                    :disabled="templatesLoading || templateOptions.length === 0"
+                    :placeholder="templatesLoading ? 'Loading MikroTik boards...' : 'Select MikroTik board'"
                     aria-label="Device Type"
                   />
                 </div>
 
+                <div
+                  v-if="!selectedTemplate"
+                  class="flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200"
+                >
+                  <span>
+                    {{
+                      templatesLoading
+                        ? 'Loading MikroTik device templates...'
+                        : 'Could not load MikroTik device templates. Saved LAN/WAN settings will be preserved unchanged.'
+                    }}
+                  </span>
+                  <button
+                    v-if="templatesLoadFailed && !templatesLoading"
+                    type="button"
+                    class="shrink-0 rounded border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 font-medium text-amber-100 hover:bg-amber-500/25"
+                    @click="loadTemplates(true)"
+                  >
+                    Retry
+                  </button>
+                </div>
+
+                <template v-else>
                 <!-- Setup group: LAN (every MikroTik device type) -->
                 <div class="space-y-2 border-t border-violet-500/20 pt-3">
                   <p class="text-xs font-medium text-slate-200">Local Network (LAN)</p>
@@ -1245,21 +1288,21 @@ function peerTypeBadge(t: VpnPeerType) {
                     <label class="mb-1 block text-xs text-slate-300">LAN Subnet</label>
                     <input
                       v-model="formLanSubnet"
-                      :placeholder="selectedTemplate?.defaultLanSubnet || '192.168.42.0/24'"
+                      :placeholder="selectedTemplate.defaultLanSubnet || '192.168.42.0/24'"
                       autocomplete="off"
                       spellcheck="false"
                       class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-violet-400 focus:outline-none"
                     />
                     <p class="mt-1 text-[11px] text-slate-400">
                       Inside 192.168.0.0/16 or 10.200.0.0/16, from /16 to /28. Leave blank for
-                      <span class="font-mono">{{ selectedTemplate?.defaultLanSubnet || '192.168.42.0/24' }}</span>.
+                      <span class="font-mono">{{ selectedTemplate.defaultLanSubnet || '192.168.42.0/24' }}</span>.
                       The router takes the first address and DHCP hands out the rest.
                     </p>
                   </div>
                 </div>
 
                 <!-- Setup group: wired WAN port (only device types that have one) -->
-                <div v-if="selectedTemplate?.wanInterface" class="space-y-2 border-t border-violet-500/20 pt-3">
+                <div v-if="selectedTemplate.wanInterface" class="space-y-2 border-t border-violet-500/20 pt-3">
                   <p class="text-xs font-medium text-slate-200">
                     WAN Port (<span class="font-mono">{{ selectedTemplate.wanInterface }}</span>)
                   </p>
@@ -1313,6 +1356,7 @@ function peerTypeBadge(t: VpnPeerType) {
                     </div>
                   </div>
                 </div>
+                </template>
                 <div>
                   <div class="mb-1 flex items-center justify-between">
                     <label class="text-xs text-slate-300">

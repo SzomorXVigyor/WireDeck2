@@ -195,7 +195,7 @@ const assignRole = ref<SiteRole>('SITE_MEMBER')
 const savingMember = ref(false)
 
 const userSelectOptions = computed<SelectOption<string>[]>(() =>
-  users.value.map((u) => ({ value: u.id, label: u.email })),
+  users.value.filter((u) => !u.isPlatformAdmin).map((u) => ({ value: u.id, label: u.email })),
 )
 
 let pollTimer: number | null = null
@@ -1300,7 +1300,7 @@ onUnmounted(() => {
         <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
           <h2 class="text-sm font-semibold text-white">Assign Site Member</h2>
           <p class="mt-0.5 text-xs text-slate-400">
-            Grant an existing platform user access to this site as a Site Member or Site Operator.
+            Grant an existing non-admin user access to this site as a Site Member or Site Operator. Platform Administrators already have operator access to all sites and are not listed here.
           </p>
           <form class="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-center" @submit.prevent="addOrUpdateMember">
             <CustomSelect

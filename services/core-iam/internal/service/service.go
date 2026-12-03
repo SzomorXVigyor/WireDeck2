@@ -763,6 +763,41 @@ type InitialMembership struct {
 	Role   string
 }
 
+// UserSiteMembershipView describes a user's explicit site role for Platform Admin listings.
+type UserSiteMembershipView struct {
+	SiteID   uuid.UUID
+	SiteName string
+	SiteSlug string
+	Role     string
+}
+
+// AdminUserView pairs a user record with their explicit site memberships.
+// Platform Administrators implicitly act as Site Operators on all sites and never hold explicit rows.
+type AdminUserView struct {
+	User        models.User
+	Memberships []UserSiteMembershipView
+}
+
+func validateInitialMemberships(isPlatformAdmin bool, memberships []InitialMembership) error {
+	if isPlatformAdmin && len(memberships) > 0 {
+		return api.NewValidationError("platform administrators already have operator access to all sites and cannot be assigned site roles")
+	}
+	seen := make(map[uuid.UUID]struct{}, len(memberships))
+	for _, m := range memberships {
+		if m.SiteID == uuid.Nil {
+			return api.NewValidationError("siteId is required for each membership")
+		}
+		if m.Role != models.RoleSiteOperator && m.Role != models.RoleSiteMember {
+			return api.ValidationErrorf("invalid site role %q", m.Role)
+		}
+		if _, dup := seen[m.SiteID]; dup {
+			return api.NewValidationError("duplicate site assignment in memberships")
+		}
+		seen[m.SiteID] = struct{}{}
+	}
+	return nil
+}
+
 func (s *IAMService) GetUser(ctx context.Context, id uuid.UUID) (*models.User, error) {
 	u := new(models.User)
 	if err := s.db.NewSelect().Model(u).Where("id = ?", id).Scan(ctx); err != nil {
@@ -780,8 +815,89 @@ func (s *IAMService) ListUsers(ctx context.Context) ([]models.User, error) {
 	return users, err
 }
 
+// ListUsersWithMemberships returns all platform users along with their assigned sites and roles.
+// Platform Administrators always have an empty membership list because they implicitly have access to all sites.
+func (s *IAMService) ListUsersWithMemberships(ctx context.Context) ([]AdminUserView, error) {
+	users, err := s.ListUsers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var allMemberships []models.SiteMembership
+	if err := s.db.NewSelect().
+		Model(&allMemberships).
+		Relation("Site").
+		Order("site.name ASC").
+		Scan(ctx); err != nil {
+		return nil, err
+	}
+
+	byUser := make(map[uuid.UUID][]UserSiteMembershipView, len(users))
+	for _, m := range allMemberships {
+		if m.Site == nil {
+			continue
+		}
+		byUser[m.UserID] = append(byUser[m.UserID], UserSiteMembershipView{
+			SiteID:   m.SiteID,
+			SiteName: m.Site.Name,
+			SiteSlug: m.Site.Slug,
+			Role:     m.Role,
+		})
+	}
+
+	out := make([]AdminUserView, len(users))
+	for i, u := range users {
+		var mems []UserSiteMembershipView
+		if !u.IsPlatformAdmin {
+			mems = byUser[u.ID]
+		}
+		if mems == nil {
+			mems = []UserSiteMembershipView{}
+		}
+		out[i] = AdminUserView{
+			User:        u,
+			Memberships: mems,
+		}
+	}
+	return out, nil
+}
+
+// GetUserMemberships returns the explicit site memberships for a non-admin user, ordered by site name.
+func (s *IAMService) GetUserMemberships(ctx context.Context, userID uuid.UUID, isPlatformAdmin bool) ([]UserSiteMembershipView, error) {
+	if isPlatformAdmin {
+		return []UserSiteMembershipView{}, nil
+	}
+	var memberships []models.SiteMembership
+	if err := s.db.NewSelect().
+		Model(&memberships).
+		Relation("Site").
+		Where("sm.user_id = ?", userID).
+		Order("site.name ASC").
+		Scan(ctx); err != nil {
+		return nil, err
+	}
+	out := make([]UserSiteMembershipView, 0, len(memberships))
+	for _, m := range memberships {
+		if m.Site == nil {
+			continue
+		}
+		out = append(out, UserSiteMembershipView{
+			SiteID:   m.SiteID,
+			SiteName: m.Site.Name,
+			SiteSlug: m.Site.Slug,
+			Role:     m.Role,
+		})
+	}
+	return out, nil
+}
+
 func (s *IAMService) CreateInvitedUser(ctx context.Context, email string, isPlatformAdmin bool, memberships []InitialMembership) (*models.User, bool, error) {
 	normEmail := strings.ToLower(strings.TrimSpace(email))
+	if normEmail == "" {
+		return nil, false, api.NewValidationError("email is required")
+	}
+	if err := validateInitialMemberships(isPlatformAdmin, memberships); err != nil {
+		return nil, false, err
+	}
 	raw, hash, err := wcrypto.GenerateToken(32)
 	if err != nil {
 		return nil, false, err
@@ -795,6 +911,20 @@ func (s *IAMService) CreateInvitedUser(ctx context.Context, email string, isPlat
 	}
 
 	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if len(memberships) > 0 {
+			siteIDs := make([]uuid.UUID, len(memberships))
+			for i, m := range memberships {
+				siteIDs[i] = m.SiteID
+			}
+			var existingCount int
+			existingCount, err := tx.NewSelect().Model((*models.Site)(nil)).Where("id IN (?)", bun.In(siteIDs)).Count(ctx)
+			if err != nil {
+				return err
+			}
+			if existingCount != len(siteIDs) {
+				return api.NewValidationError("one or more selected sites do not exist")
+			}
+		}
 		if _, err := tx.NewInsert().Model(u).Exec(ctx); err != nil {
 			if strings.Contains(err.Error(), "duplicate key") {
 				return ErrConflict
@@ -849,13 +979,17 @@ func (s *IAMService) ResendInvite(ctx context.Context, userID uuid.UUID) (bool, 
 		CreatedAt: now,
 	}
 	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		if _, err := tx.NewInsert().Model(ut).Exec(ctx); err != nil {
-			return err
-		}
-		_, err := tx.NewUpdate().Model((*models.User)(nil)).
+		res, err := tx.NewUpdate().Model((*models.User)(nil)).
 			Set("updated_at = ?", now).
 			Where("id = ? AND status = ?", u.ID, models.UserStatusInvited).
 			Exec(ctx)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return fmt.Errorf("%w: user is no longer in INVITED state", ErrConflict)
+		}
+		_, err = tx.NewInsert().Model(ut).Exec(ctx)
 		return err
 	})
 	if err != nil {
@@ -1011,7 +1145,19 @@ func (s *IAMService) UpdateUser(ctx context.Context, userID uuid.UUID, status *s
 		u.IsPlatformAdmin = *isPlatformAdmin
 	}
 	u.UpdatedAt = time.Now().UTC()
-	if _, err := s.db.NewUpdate().Model(u).Column("status", "is_platform_admin", "updated_at").WherePK().Exec(ctx); err != nil {
+	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if _, err := tx.NewUpdate().Model(u).Column("status", "is_platform_admin", "updated_at").WherePK().Exec(ctx); err != nil {
+			return err
+		}
+		// Platform Administrators act as Site Operators on all sites implicitly and never hold explicit site roles.
+		if !wasAdmin && u.IsPlatformAdmin {
+			if _, err := tx.NewDelete().Model((*models.SiteMembership)(nil)).Where("user_id = ?", u.ID).Exec(ctx); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 	if u.Status == models.UserStatusDisabled || (wasAdmin && !u.IsPlatformAdmin) {
@@ -1342,18 +1488,41 @@ func (s *IAMService) DeleteSite(ctx context.Context, siteID uuid.UUID) error {
 
 func (s *IAMService) ListSiteMembers(ctx context.Context, siteID uuid.UUID) ([]models.SiteMembership, error) {
 	var members []models.SiteMembership
-	err := s.db.NewSelect().Model(&members).Relation("User").Where("sm.site_id = ?", siteID).Order("sm.created_at ASC").Scan(ctx)
+	err := s.db.NewSelect().
+		Model(&members).
+		Relation("User").
+		Where("sm.site_id = ?", siteID).
+		Where(`"user".is_platform_admin = FALSE`).
+		Order("sm.created_at ASC").
+		Scan(ctx)
 	return members, err
 }
 
 func (s *IAMService) UpsertSiteMember(ctx context.Context, siteID, userID uuid.UUID, role string) (*models.SiteMembership, error) {
+	if role != models.RoleSiteOperator && role != models.RoleSiteMember {
+		return nil, api.ValidationErrorf("invalid site role %q", role)
+	}
+	u, err := s.GetUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if u.IsPlatformAdmin {
+		return nil, api.NewValidationError("platform administrators already have operator access to all sites and cannot be assigned site roles")
+	}
+	exists, err := s.db.NewSelect().Model((*models.Site)(nil)).Where("id = ?", siteID).Exists(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, ErrNotFound
+	}
 	sm := &models.SiteMembership{
 		ID:     uuid.New(),
 		SiteID: siteID,
 		UserID: userID,
 		Role:   role,
 	}
-	_, err := s.db.NewInsert().Model(sm).
+	_, err = s.db.NewInsert().Model(sm).
 		On("CONFLICT (user_id, site_id) DO UPDATE").
 		Set("role = EXCLUDED.role").
 		Returning("*").
@@ -1379,19 +1548,28 @@ func (s *IAMService) RemoveSiteMember(ctx context.Context, siteID, userID uuid.U
 	return nil
 }
 
-// OperatorInviteSiteMember lets a Site Operator (or Platform Admin) add an existing user
-// OR invite a brand-new email directly to a site with the SITE_MEMBER role.
+// OperatorInviteSiteMember lets a Site Operator add an existing non-admin user
+// OR invite a brand-new email directly to a site with the SITE_MEMBER role only.
 func (s *IAMService) OperatorInviteSiteMember(ctx context.Context, siteID uuid.UUID, email string) (*models.User, *models.SiteMembership, bool, bool, error) {
 	normEmail := strings.ToLower(strings.TrimSpace(email))
+	if normEmail == "" {
+		return nil, nil, false, false, api.NewValidationError("email is required")
+	}
 	existing := new(models.User)
 	err := s.db.NewSelect().Model(existing).Where("email = ?", normEmail).Scan(ctx)
 
 	if err == nil {
+		if existing.IsPlatformAdmin {
+			return nil, nil, false, false, api.NewValidationError("platform administrators already have operator access to all sites and cannot be added as site members")
+		}
 		// User already exists: ensure membership on site (never downgrade an existing SITE_OPERATOR).
 		sm := new(models.SiteMembership)
 		mErr := s.db.NewSelect().Model(sm).Where("site_id = ? AND user_id = ?", siteID, existing.ID).Scan(ctx)
 		if mErr == nil {
 			return existing, sm, false, false, nil
+		}
+		if !errors.Is(mErr, sql.ErrNoRows) {
+			return nil, nil, false, false, mErr
 		}
 		sm = &models.SiteMembership{
 			ID:     uuid.New(),
@@ -1421,17 +1599,17 @@ func (s *IAMService) OperatorInviteSiteMember(ctx context.Context, siteID uuid.U
 	return u, sm, true, sent, nil
 }
 
-// OperatorRemoveSiteMember removes a SITE_MEMBER from siteID.
-// Site Operators cannot remove another SITE_OPERATOR (only Platform Admins can).
-func (s *IAMService) OperatorRemoveSiteMember(ctx context.Context, siteID, targetUserID uuid.UUID, callerIsPlatformAdmin bool) error {
+// OperatorRemoveSiteMember revokes a SITE_MEMBER's access to siteID (without deleting the user or invitation).
+// Strictly limited to SITE_MEMBER rows; removing a SITE_OPERATOR happens only via the Platform Admin API.
+func (s *IAMService) OperatorRemoveSiteMember(ctx context.Context, siteID, targetUserID uuid.UUID) error {
 	sm := new(models.SiteMembership)
-	if err := s.db.NewSelect().Model(sm).Where("site_id = ? AND user_id = ?", siteID, targetUserID).Scan(ctx); err != nil {
+	if err := s.db.NewSelect().Model(sm).Relation("User").Where("sm.site_id = ? AND sm.user_id = ?", siteID, targetUserID).Scan(ctx); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
 		return err
 	}
-	if sm.Role == models.RoleSiteOperator && !callerIsPlatformAdmin {
+	if sm.Role != models.RoleSiteMember || (sm.User != nil && sm.User.IsPlatformAdmin) {
 		return ErrForbidden
 	}
 	_, err := s.db.NewDelete().Model(sm).WherePK().Exec(ctx)
@@ -1442,15 +1620,18 @@ func (s *IAMService) OperatorRemoveSiteMember(ctx context.Context, siteID, targe
 	return err
 }
 
-func (s *IAMService) OperatorResendInvite(ctx context.Context, siteID, targetUserID uuid.UUID, callerIsPlatformAdmin bool) (bool, error) {
+// OperatorResendInvite resends the invitation email for an INVITED SITE_MEMBER of siteID.
+// Strictly limited to non-admin SITE_MEMBER rows; resending invites for SITE_OPERATORs or admins
+// happens via the Platform Admin API.
+func (s *IAMService) OperatorResendInvite(ctx context.Context, siteID, targetUserID uuid.UUID) (bool, error) {
 	sm := new(models.SiteMembership)
-	if err := s.db.NewSelect().Model(sm).Where("site_id = ? AND user_id = ?", siteID, targetUserID).Scan(ctx); err != nil {
+	if err := s.db.NewSelect().Model(sm).Relation("User").Where("sm.site_id = ? AND sm.user_id = ?", siteID, targetUserID).Scan(ctx); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, ErrNotFound
 		}
 		return false, err
 	}
-	if sm.Role == models.RoleSiteOperator && !callerIsPlatformAdmin {
+	if sm.Role != models.RoleSiteMember || (sm.User != nil && sm.User.IsPlatformAdmin) {
 		return false, ErrForbidden
 	}
 	return s.ResendInvite(ctx, targetUserID)

@@ -1,9 +1,15 @@
 package service
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+
+	"wiredeck/pkg/api"
+	"wiredeck/services/core-iam/internal/models"
 )
 
 func TestInviteDefaultsAndEmailBody(t *testing.T) {
@@ -61,5 +67,63 @@ func TestLegalConfigSanitization(t *testing.T) {
 	emptySvc := NewIAMService(nil, Config{}, nil, nil, nil, nil, nil)
 	if emptySvc.RequiresLegalAcceptance() {
 		t.Fatal("expected RequiresLegalAcceptance() == false when no legal URLs are configured")
+	}
+}
+
+func TestValidateInitialMemberships(t *testing.T) {
+	siteA := uuid.New()
+	siteB := uuid.New()
+
+	// Platform Admins may not have explicit site memberships
+	if err := validateInitialMemberships(true, nil); err != nil {
+		t.Fatalf("expected nil error for platform admin with no memberships, got %v", err)
+	}
+	if err := validateInitialMemberships(true, []InitialMembership{{SiteID: siteA, Role: models.RoleSiteOperator}}); !api.IsValidationError(err) {
+		t.Fatalf("expected validation error for platform admin with memberships, got %v", err)
+	}
+
+	// Standard users can be invited with 0, 1, or multiple distinct sites (SITE_OPERATOR or SITE_MEMBER)
+	if err := validateInitialMemberships(false, nil); err != nil {
+		t.Fatalf("expected nil error for standard user with no memberships, got %v", err)
+	}
+	if err := validateInitialMemberships(false, []InitialMembership{
+		{SiteID: siteA, Role: models.RoleSiteOperator},
+		{SiteID: siteB, Role: models.RoleSiteMember},
+	}); err != nil {
+		t.Fatalf("expected nil error for valid multi-site memberships, got %v", err)
+	}
+
+	// Duplicate site IDs are rejected
+	if err := validateInitialMemberships(false, []InitialMembership{
+		{SiteID: siteA, Role: models.RoleSiteOperator},
+		{SiteID: siteA, Role: models.RoleSiteMember},
+	}); !api.IsValidationError(err) {
+		t.Fatalf("expected validation error for duplicate siteId, got %v", err)
+	}
+
+	// Invalid role or nil site ID are rejected
+	if err := validateInitialMemberships(false, []InitialMembership{{SiteID: siteA, Role: "PLATFORM_ADMIN"}}); !api.IsValidationError(err) {
+		t.Fatalf("expected validation error for invalid role, got %v", err)
+	}
+	if err := validateInitialMemberships(false, []InitialMembership{{SiteID: uuid.Nil, Role: models.RoleSiteMember}}); !api.IsValidationError(err) {
+		t.Fatalf("expected validation error for nil siteId, got %v", err)
+	}
+}
+
+func TestCreateInvitedUserValidationBeforeDB(t *testing.T) {
+	svc := NewIAMService(nil, Config{}, nil, nil, nil, nil, nil)
+	siteID := uuid.New()
+
+	if _, _, err := svc.CreateInvitedUser(context.Background(), "admin@example.com", true, []InitialMembership{
+		{SiteID: siteID, Role: models.RoleSiteOperator},
+	}); !api.IsValidationError(err) {
+		t.Fatalf("expected validation error when inviting platform admin with site roles, got %v", err)
+	}
+
+	if _, _, err := svc.CreateInvitedUser(context.Background(), "user@example.com", false, []InitialMembership{
+		{SiteID: siteID, Role: models.RoleSiteMember},
+		{SiteID: siteID, Role: models.RoleSiteOperator},
+	}); !api.IsValidationError(err) {
+		t.Fatalf("expected validation error for duplicate site assignments, got %v", err)
 	}
 }

@@ -50,6 +50,56 @@ func toUserDTO(u models.User) UserDTO {
 	}
 }
 
+type UserSiteMembershipDTO struct {
+	SiteID   uuid.UUID `json:"siteId"`
+	SiteName string    `json:"siteName"`
+	SiteSlug string    `json:"siteSlug"`
+	Role     string    `json:"role"`
+}
+
+type AdminUserDTO struct {
+	UserDTO
+	Memberships []UserSiteMembershipDTO `json:"memberships"`
+}
+
+func toAdminUserDTO(u models.User, mems []service.UserSiteMembershipView) AdminUserDTO {
+	out := make([]UserSiteMembershipDTO, 0, len(mems))
+	if !u.IsPlatformAdmin {
+		for _, m := range mems {
+			out = append(out, UserSiteMembershipDTO{
+				SiteID:   m.SiteID,
+				SiteName: m.SiteName,
+				SiteSlug: m.SiteSlug,
+				Role:     m.Role,
+			})
+		}
+	}
+	return AdminUserDTO{
+		UserDTO:     toUserDTO(u),
+		Memberships: out,
+	}
+}
+
+func toSiteMemberDTOs(members []models.SiteMembership) []SiteMemberDTO {
+	out := make([]SiteMemberDTO, 0, len(members))
+	for _, m := range members {
+		email := ""
+		st := ""
+		if m.User != nil {
+			email = m.User.Email
+			st = m.User.Status
+		}
+		out = append(out, SiteMemberDTO{
+			UserID:    m.UserID,
+			Email:     email,
+			Status:    st,
+			Role:      m.Role,
+			CreatedAt: m.CreatedAt,
+		})
+	}
+	return out
+}
+
 type SiteDTO struct {
 	ID              uuid.UUID       `json:"id"`
 	Name            string          `json:"name"`
@@ -497,29 +547,14 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 			return nil, mapError(err)
 		}
 		out := &ListMembersOutput{}
-		out.Body.Members = make([]SiteMemberDTO, 0, len(members))
-		for _, m := range members {
-			email := ""
-			st := ""
-			if m.User != nil {
-				email = m.User.Email
-				st = m.User.Status
-			}
-			out.Body.Members = append(out.Body.Members, SiteMemberDTO{
-				UserID:    m.UserID,
-				Email:     email,
-				Status:    st,
-				Role:      m.Role,
-				CreatedAt: m.CreatedAt,
-			})
-		}
+		out.Body.Members = toSiteMemberDTOs(members)
 		return out, nil
 	})
 
 	type OperatorInviteMemberInput struct {
 		SiteID uuid.UUID `path:"siteId" format:"uuid"`
 		Body   struct {
-			Email string `json:"email" format:"email" required:"true"`
+			Email string `json:"email" format:"email" maxLength:"254" required:"true"`
 		}
 	}
 	type OperatorInviteMemberOutput struct {
@@ -533,7 +568,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		OperationID:   "siteOperatorInviteMember",
 		Method:        http.MethodPost,
 		Path:          "/api/v1/iam/sites/{siteId}/operator/members/invite",
-		Summary:       "Add an existing user or invite a new email to the site as SITE_MEMBER (Site Operator)",
+		Summary:       "Add an existing non-admin user or invite a new email to the site as SITE_MEMBER (Site Operator)",
 		Tags:          []string{"Site Operator"},
 		Security:      []map[string][]string{{"BearerAuth": {}}},
 		DefaultStatus: http.StatusCreated,
@@ -559,27 +594,28 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		SiteID uuid.UUID `path:"siteId" format:"uuid"`
 		UserID uuid.UUID `path:"userId" format:"uuid"`
 	}
+	type ResendInviteOutput struct {
+		Body struct {
+			InviteSent bool `json:"inviteSent"`
+		}
+	}
 	huma.Register(siteOpGroup, huma.Operation{
 		OperationID:   "siteOperatorRemoveMember",
 		Method:        http.MethodDelete,
 		Path:          "/api/v1/iam/sites/{siteId}/operator/members/{userId}",
-		Summary:       "Remove a SITE_MEMBER from the site (Site Operator)",
+		Summary:       "Revoke a SITE_MEMBER's access to this site without deleting their user or invitation (Site Operator)",
 		Tags:          []string{"Site Operator"},
 		Security:      []map[string][]string{{"BearerAuth": {}}},
 		DefaultStatus: http.StatusNoContent,
 	}, func(ctx context.Context, in *SiteMemberUserInput) (*struct{}, error) {
-		claims, _ := auth.ClaimsFromContext(ctx)
-		if err := svc.OperatorRemoveSiteMember(ctx, in.SiteID, in.UserID, claims.IsPlatformAdmin); err != nil {
+		// Strictly enforce Site Operator least-privilege rules on this route: only SITE_MEMBER
+		// memberships can be revoked here. Platform Admins revoke SITE_OPERATORs via /admin/sites/{siteId}/members/{userId}.
+		if err := svc.OperatorRemoveSiteMember(ctx, in.SiteID, in.UserID); err != nil {
 			return nil, mapError(err)
 		}
 		return nil, nil
 	})
 
-	type OperatorResendInviteOutput struct {
-		Body struct {
-			InviteSent bool `json:"inviteSent"`
-		}
-	}
 	huma.Register(siteOpGroup, huma.Operation{
 		OperationID: "siteOperatorResendInvite",
 		Method:      http.MethodPost,
@@ -587,13 +623,14 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		Summary:     "Resend the invitation email of an INVITED SITE_MEMBER of this site (Site Operator)",
 		Tags:        []string{"Site Operator"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
-	}, func(ctx context.Context, in *SiteMemberUserInput) (*OperatorResendInviteOutput, error) {
-		claims, _ := auth.ClaimsFromContext(ctx)
-		sent, err := svc.OperatorResendInvite(ctx, in.SiteID, in.UserID, claims.IsPlatformAdmin)
+	}, func(ctx context.Context, in *SiteMemberUserInput) (*ResendInviteOutput, error) {
+		// Strictly enforce Site Operator least-privilege rules: only non-admin SITE_MEMBER invites
+		// can be resent here. Platform Admins resend any user's invite via /admin/users/{userId}/resend-invite.
+		sent, err := svc.OperatorResendInvite(ctx, in.SiteID, in.UserID)
 		if err != nil {
 			return nil, mapError(err)
 		}
-		out := &OperatorResendInviteOutput{}
+		out := &ResendInviteOutput{}
 		out.Body.InviteSent = sent
 		return out, nil
 	})
@@ -651,50 +688,51 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 
 	type ListUsersOutput struct {
 		Body struct {
-			Users []UserDTO `json:"users"`
+			Users []AdminUserDTO `json:"users"`
 		}
 	}
 	huma.Register(platformGroup, huma.Operation{
 		OperationID: "adminListUsers",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/iam/admin/users",
-		Summary:     "List all platform users (Platform Admin)",
+		Summary:     "List all platform users and their assigned sites/roles (Platform Admin)",
 		Tags:        []string{"Platform Admin"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, _ *struct{}) (*ListUsersOutput, error) {
-		users, err := svc.ListUsers(ctx)
+		users, err := svc.ListUsersWithMemberships(ctx)
 		if err != nil {
 			return nil, mapError(err)
 		}
 		out := &ListUsersOutput{}
-		out.Body.Users = make([]UserDTO, len(users))
+		out.Body.Users = make([]AdminUserDTO, len(users))
 		for i, u := range users {
-			out.Body.Users[i] = toUserDTO(u)
+			out.Body.Users[i] = toAdminUserDTO(u.User, u.Memberships)
 		}
 		return out, nil
 	})
 
+	type CreateUserMembershipInput struct {
+		SiteID uuid.UUID `json:"siteId" format:"uuid" required:"true"`
+		Role   string    `json:"role" enum:"SITE_OPERATOR,SITE_MEMBER" required:"true"`
+	}
 	type CreateUserInput struct {
 		Body struct {
-			Email           string `json:"email" format:"email" required:"true"`
-			IsPlatformAdmin bool   `json:"isPlatformAdmin,omitempty"`
-			Memberships     []struct {
-				SiteID uuid.UUID `json:"siteId" format:"uuid" required:"true"`
-				Role   string    `json:"role" enum:"SITE_OPERATOR,SITE_MEMBER" required:"true"`
-			} `json:"memberships,omitempty"`
+			Email           string                      `json:"email" format:"email" maxLength:"254" required:"true"`
+			IsPlatformAdmin bool                        `json:"isPlatformAdmin,omitempty"`
+			Memberships     []CreateUserMembershipInput `json:"memberships,omitempty" maxItems:"100"`
 		}
 	}
 	type CreateUserOutput struct {
 		Body struct {
-			User       UserDTO `json:"user"`
-			InviteSent bool    `json:"inviteSent"`
+			User       AdminUserDTO `json:"user"`
+			InviteSent bool         `json:"inviteSent"`
 		}
 	}
 	huma.Register(platformGroup, huma.Operation{
 		OperationID:   "adminCreateUser",
 		Method:        http.MethodPost,
 		Path:          "/api/v1/iam/admin/users",
-		Summary:       "Create a user and dispatch an email invite (Platform Admin)",
+		Summary:       "Create a user with optional initial site roles and dispatch an email invite (Platform Admin)",
 		Tags:          []string{"Platform Admin"},
 		Security:      []map[string][]string{{"BearerAuth": {}}},
 		DefaultStatus: http.StatusCreated,
@@ -707,19 +745,18 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		if err != nil {
 			return nil, mapError(err)
 		}
+		assigned, err := svc.GetUserMemberships(ctx, u.ID, u.IsPlatformAdmin)
+		if err != nil {
+			return nil, mapError(err)
+		}
 		out := &CreateUserOutput{}
-		out.Body.User = toUserDTO(*u)
+		out.Body.User = toAdminUserDTO(*u, assigned)
 		out.Body.InviteSent = sent
 		return out, nil
 	})
 
 	type UserIDInput struct {
 		UserID uuid.UUID `path:"userId" format:"uuid"`
-	}
-	type ResendInviteOutput struct {
-		Body struct {
-			InviteSent bool `json:"inviteSent"`
-		}
 	}
 	huma.Register(platformGroup, huma.Operation{
 		OperationID: "adminResendInvite",
@@ -745,6 +782,9 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 			IsPlatformAdmin *bool   `json:"isPlatformAdmin,omitempty"`
 		}
 	}
+	type AdminUserOutput struct {
+		Body AdminUserDTO
+	}
 	huma.Register(platformGroup, huma.Operation{
 		OperationID: "adminUpdateUser",
 		Method:      http.MethodPatch,
@@ -752,12 +792,16 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		Summary:     "Update user active status or platform admin role (Platform Admin)",
 		Tags:        []string{"Platform Admin"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
-	}, func(ctx context.Context, in *UpdateUserInput) (*MeOutput, error) {
+	}, func(ctx context.Context, in *UpdateUserInput) (*AdminUserOutput, error) {
 		u, err := svc.UpdateUser(ctx, in.UserID, in.Body.Status, in.Body.IsPlatformAdmin)
 		if err != nil {
 			return nil, mapError(err)
 		}
-		return &MeOutput{Body: toUserDTO(*u)}, nil
+		assigned, err := svc.GetUserMemberships(ctx, u.ID, u.IsPlatformAdmin)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &AdminUserOutput{Body: toAdminUserDTO(*u, assigned)}, nil
 	})
 
 	huma.Register(platformGroup, huma.Operation{
@@ -962,22 +1006,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 			return nil, mapError(err)
 		}
 		out := &ListMembersOutput{}
-		out.Body.Members = make([]SiteMemberDTO, 0, len(members))
-		for _, m := range members {
-			email := ""
-			st := ""
-			if m.User != nil {
-				email = m.User.Email
-				st = m.User.Status
-			}
-			out.Body.Members = append(out.Body.Members, SiteMemberDTO{
-				UserID:    m.UserID,
-				Email:     email,
-				Status:    st,
-				Role:      m.Role,
-				CreatedAt: m.CreatedAt,
-			})
-		}
+		out.Body.Members = toSiteMemberDTOs(members)
 		return out, nil
 	})
 

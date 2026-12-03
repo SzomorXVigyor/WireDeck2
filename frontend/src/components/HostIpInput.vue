@@ -66,8 +66,10 @@ async function place() {
 
 function onInput(e: Event) {
   const el = e.target as HTMLInputElement
-  // Only characters that can appear in an IPv4 or IPv6 address.
-  const cleaned = el.value.replace(/[^0-9a-fA-F:.]/g, '')
+  // Strip trailing CIDR prefix (e.g. "10.100.1.5/32" pasted from VPN tables) before removing
+  // non-IP characters so the prefix length is not concatenated onto the last octet.
+  const withoutCidr = el.value.trim().replace(/\/\d*$/, '')
+  const cleaned = withoutCidr.replace(/[^0-9a-fA-F:.]/g, '')
   if (cleaned !== el.value) el.value = cleaned
   emit('update:modelValue', cleaned)
   filtering.value = true
@@ -118,16 +120,36 @@ watch(activeIndex, async (idx) => {
   if (idx >= 0) document.getElementById(`${listId}-${idx}`)?.scrollIntoView({ block: 'nearest' })
 })
 
-onMounted(async () => {
+// Reload reachable VPN endpoints whenever siteId changes or siteStore finishes loading.
+// Only enabled MANAGEMENT (.1.x) and SITE (.2.x+) peers are offered; USER peers (.0.x)
+// are excluded by TargetDeviceSubnets() and would always be rejected with 422.
+watch(
+  () => [props.siteId, siteStore.byId(props.siteId)?.vpnMode] as const,
+  async ([id, mode], _, onCleanup) => {
+    let cancelled = false
+    onCleanup(() => {
+      cancelled = true
+    })
+    if (!id || mode !== 'MANAGED') {
+      peers.value = []
+      return
+    }
+    try {
+      const details = await apiRequest<SiteVpnDetails>(`/api/v1/iam/sites/${id}/operator/vpn/peers`)
+      if (cancelled) return
+      peers.value = (details.peers ?? []).filter(
+        (p) => (p.peerType === 'MANAGEMENT' || p.peerType === 'SITE') && p.isEnabled,
+      )
+    } catch {
+      if (!cancelled) peers.value = []
+    }
+  },
+  { immediate: true },
+)
+
+onMounted(() => {
   window.addEventListener('resize', place)
   window.addEventListener('scroll', place, true)
-  if (siteStore.byId(props.siteId)?.vpnMode !== 'MANAGED') return
-  try {
-    const details = await apiRequest<SiteVpnDetails>(`/api/v1/iam/sites/${props.siteId}/operator/vpn/peers`)
-    peers.value = details.peers ?? []
-  } catch {
-    // The list is a convenience. Without it this is still a working IP field.
-  }
 })
 
 onUnmounted(() => {

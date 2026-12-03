@@ -48,8 +48,13 @@ func TestOpenAPISchemaAndAdminSeparation(t *testing.T) {
 		"/api/v1/iam/me/change-password",
 		"/api/v1/iam/me/delete",
 		"/api/v1/iam/sites/{siteId}/operator/members/invite",
+		"/api/v1/iam/sites/{siteId}/operator/members/{userId}",
+		"/api/v1/iam/sites/{siteId}/operator/members/{userId}/resend-invite",
 		"/api/v1/iam/admin/sites/{siteId}/conf",
+		"/api/v1/iam/admin/sites/{siteId}/members",
+		"/api/v1/iam/admin/sites/{siteId}/members/{userId}",
 		"/api/v1/iam/admin/users",
+		"/api/v1/iam/admin/users/{userId}/resend-invite",
 		"/api/v1/iam/admin/sites",
 		"/api/v1/iam/admin/sites/{siteId}/vpn/peers/{peerId}/router",
 		"/api/v1/iam/admin/sites/{siteId}/vpn/peers/{peerId}/router/check-updates",
@@ -224,5 +229,58 @@ func TestOpenAPISchemaAndAdminSeparation(t *testing.T) {
 	handler.ServeHTTP(rec, emailInAcceptReq)
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("expected 422 when email field is supplied to accept-invite, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 11. Site Operator invite schema enforces least privilege: role and isPlatformAdmin are rejected with 422
+	siteID := uuid.New()
+	opInviteWithRole := httptest.NewRequest(http.MethodPost, "/api/v1/iam/sites/"+siteID.String()+"/operator/members/invite",
+		bytes.NewBufferString(`{"email":"member@example.com","role":"SITE_OPERATOR"}`))
+	opInviteWithRole.Header.Set("Content-Type", "application/json")
+	opInviteWithRole.Header.Set("Authorization", "Bearer "+adminTok)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, opInviteWithRole)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 when role is supplied to site operator invite, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	opInviteWithAdmin := httptest.NewRequest(http.MethodPost, "/api/v1/iam/sites/"+siteID.String()+"/operator/members/invite",
+		bytes.NewBufferString(`{"email":"member@example.com","isPlatformAdmin":true}`))
+	opInviteWithAdmin.Header.Set("Content-Type", "application/json")
+	opInviteWithAdmin.Header.Set("Authorization", "Bearer "+adminTok)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, opInviteWithAdmin)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 when isPlatformAdmin is supplied to site operator invite, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 12. Platform Admin invite schema & invariants: rejects invalid role enum, admin+memberships, and duplicate siteIds
+	adminInviteBadRole := httptest.NewRequest(http.MethodPost, "/api/v1/iam/admin/users",
+		bytes.NewBufferString(`{"email":"u@example.com","memberships":[{"siteId":"`+siteID.String()+`","role":"SUPERADMIN"}]}`))
+	adminInviteBadRole.Header.Set("Content-Type", "application/json")
+	adminInviteBadRole.Header.Set("Authorization", "Bearer "+adminTok)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, adminInviteBadRole)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for invalid membership role in admin invite, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	adminInviteAdminWithSites := httptest.NewRequest(http.MethodPost, "/api/v1/iam/admin/users",
+		bytes.NewBufferString(`{"email":"a@example.com","isPlatformAdmin":true,"memberships":[{"siteId":"`+siteID.String()+`","role":"SITE_OPERATOR"}]}`))
+	adminInviteAdminWithSites.Header.Set("Content-Type", "application/json")
+	adminInviteAdminWithSites.Header.Set("Authorization", "Bearer "+adminTok)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, adminInviteAdminWithSites)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 when platform admin invite also includes site memberships, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	adminInviteDupSites := httptest.NewRequest(http.MethodPost, "/api/v1/iam/admin/users",
+		bytes.NewBufferString(`{"email":"u@example.com","memberships":[{"siteId":"`+siteID.String()+`","role":"SITE_MEMBER"},{"siteId":"`+siteID.String()+`","role":"SITE_OPERATOR"}]}`))
+	adminInviteDupSites.Header.Set("Content-Type", "application/json")
+	adminInviteDupSites.Header.Set("Authorization", "Bearer "+adminTok)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, adminInviteDupSites)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for duplicate siteId in admin invite memberships, got %d: %s", rec.Code, rec.Body.String())
 	}
 }

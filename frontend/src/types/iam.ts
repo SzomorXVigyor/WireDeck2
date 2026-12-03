@@ -5,11 +5,19 @@ export type VpnMode = 'EXTERNAL' | 'MANAGED'
 export type VpnPeerType = 'SYSTEM_RELAY' | 'SYSTEM_ADMIN' | 'USER' | 'MANAGEMENT' | 'SITE'
 export type VpnConfigFormat = 'WIREGUARD' | 'MIKROTIK'
 
+export interface UserSiteMembership {
+  siteId: string
+  siteName: string
+  siteSlug: string
+  role: SiteRole
+}
+
 export interface User {
   id: string
   email: string
   status: UserStatus
   isPlatformAdmin: boolean
+  memberships?: UserSiteMembership[]
   createdAt: string
 }
 
