@@ -58,6 +58,7 @@ import CustomSelect, { type SelectOption } from '../../components/CustomSelect.v
 import StatusBadge from '../../components/StatusBadge.vue'
 import DeleteConfirmModal from '../../components/DeleteConfirmModal.vue'
 import NumericTextInput from '../../components/NumericTextInput.vue'
+import HostIpInput from '../../components/HostIpInput.vue'
 import RegisterPicker from '../../components/RegisterPicker.vue'
 import TablePagination from '../../components/TablePagination.vue'
 import DashboardTileGrid from '../../components/webview/DashboardTileGrid.vue'
@@ -1999,11 +2000,11 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
           <div class="grid gap-3 sm:grid-cols-3">
             <div class="sm:col-span-2">
               <label class="mb-1 block text-xs text-slate-400">IP Address</label>
-              <input
+              <HostIpInput
                 v-model="devHost"
+                :site-id="siteId"
                 :placeholder="deviceHostPlaceholder"
-                class="w-full rounded-lg border bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:outline-none"
-                :class="showDevErr('host') ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-amber-500'"
+                :invalid="!!showDevErr('host')"
                 @blur="devTouched.host = true"
               />
               <p v-if="showDevErr('host')" class="mt-1 text-[11px] text-rose-400">{{ showDevErr('host') }}</p>

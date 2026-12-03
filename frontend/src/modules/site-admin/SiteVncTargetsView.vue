@@ -10,6 +10,7 @@ import { subnetPlaceholderIp } from '../../utils/format'
 import { firstError, validateIpAddress, validatePort, validateRequiredText } from '../../utils/validation'
 import StatusBadge from '../../components/StatusBadge.vue'
 import NumericTextInput from '../../components/NumericTextInput.vue'
+import HostIpInput from '../../components/HostIpInput.vue'
 import DeleteConfirmModal from '../../components/DeleteConfirmModal.vue'
 import TablePagination from '../../components/TablePagination.vue'
 import { usePagination } from '../../composables/usePagination'
@@ -399,11 +400,11 @@ function formatBytes(n: number): string {
             <div class="grid gap-3 sm:grid-cols-3">
               <div class="sm:col-span-2">
                 <label class="mb-1 block text-xs text-slate-400">Host IP (inside site LAN)</label>
-                <input
+                <HostIpInput
                   v-model="formHost"
+                  :site-id="siteId"
                   :placeholder="hostPlaceholder"
-                  class="w-full rounded-lg border bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:outline-none"
-                  :class="showFormErr('host') ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-amber-500'"
+                  :invalid="!!showFormErr('host')"
                   @blur="formTouched.host = true"
                 />
                 <p v-if="showFormErr('host')" class="mt-1 text-[11px] text-rose-400">{{ showFormErr('host') }}</p>
