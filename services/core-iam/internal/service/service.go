@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/mail"
 	"net/netip"
 	"net/url"
 	"regexp"
@@ -58,7 +59,12 @@ type Config struct {
 	PrivacyPolicyURL    string
 	TermsOfServiceURL   string
 	LegalDocsInlineView bool
+	SupportEmail        string
 	InternalAPIToken    string
+}
+
+type PublicConfig struct {
+	SupportEmail string `json:"supportEmail,omitempty"`
 }
 
 type LegalConfig struct {
@@ -113,6 +119,7 @@ func NewIAMService(
 	}
 	cfg.PrivacyPolicyURL = sanitizeExternalURL(cfg.PrivacyPolicyURL)
 	cfg.TermsOfServiceURL = sanitizeExternalURL(cfg.TermsOfServiceURL)
+	cfg.SupportEmail = sanitizeSupportEmail(cfg.SupportEmail)
 	return &IAMService{
 		db:       db,
 		cfg:      cfg,
@@ -125,6 +132,13 @@ func NewIAMService(
 }
 
 func (s *IAMService) Signer() *auth.Signer { return s.signer }
+
+// PublicConfig returns public UI configuration such as the configured support email address.
+func (s *IAMService) PublicConfig() PublicConfig {
+	return PublicConfig{
+		SupportEmail: s.cfg.SupportEmail,
+	}
+}
 
 // LegalConfig returns the configured external legal document URLs (empty strings if unset).
 func (s *IAMService) LegalConfig() LegalConfig {
@@ -229,6 +243,22 @@ func sanitizeExternalURL(raw string) string {
 		return ""
 	}
 	return u.String()
+}
+
+func sanitizeSupportEmail(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || len(trimmed) > 254 || strings.ContainsAny(trimmed, "\r\n\t ") {
+		return ""
+	}
+	addr, err := mail.ParseAddress(trimmed)
+	if err != nil || addr.Address != trimmed {
+		return ""
+	}
+	at := strings.LastIndexByte(addr.Address, '@')
+	if at <= 0 || at >= len(addr.Address)-1 {
+		return ""
+	}
+	return addr.Address
 }
 
 // SetValkey attaches the shared Valkey runtime/cache client to IAMService.

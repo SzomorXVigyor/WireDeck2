@@ -59,13 +59,18 @@ async function handleLogout() {
         class="flex h-14 shrink-0 items-center border-b border-amber-500/25 bg-amber-950/30 px-3"
         :class="desktopCollapsed ? 'justify-center' : 'justify-between gap-2'"
       >
-        <div v-if="!desktopCollapsed" class="flex min-w-0 items-center gap-2.5 pl-1">
+        <RouterLink
+          v-if="!desktopCollapsed"
+          to="/"
+          title="All Sites"
+          class="flex min-w-0 items-center gap-2.5 rounded-lg py-1 pl-1 pr-2 transition hover:bg-amber-500/15"
+        >
           <WireDeckLogo size="md" variant="operator" class="shrink-0" />
           <div class="min-w-0">
             <p class="truncate text-[10px] font-semibold uppercase tracking-wider text-amber-300">Site Operator</p>
             <p class="truncate text-sm font-semibold text-white">{{ site?.name ?? siteId }}</p>
           </div>
-        </div>
+        </RouterLink>
         <button
           type="button"
           class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white"
@@ -191,13 +196,18 @@ async function handleLogout() {
         <div class="fixed inset-0 bg-black/65 backdrop-blur-xs" @click="closeMobileDrawer" />
         <aside class="safe-top safe-bottom relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r border-amber-500/25 bg-slate-900 text-slate-100 shadow-2xl">
           <div class="flex h-14 shrink-0 items-center justify-between border-b border-amber-500/25 bg-amber-950/30 px-4">
-            <div class="flex min-w-0 items-center gap-2.5">
+            <RouterLink
+              to="/"
+              title="All Sites"
+              class="flex min-w-0 items-center gap-2.5 rounded-lg py-1 pr-2 transition hover:bg-amber-500/15"
+              @click="closeMobileDrawer"
+            >
               <WireDeckLogo size="md" variant="operator" class="shrink-0" />
               <div class="min-w-0">
                 <p class="truncate text-[10px] font-semibold uppercase tracking-wider text-amber-300">Site Operator</p>
                 <p class="truncate text-sm font-semibold text-white">{{ site?.name ?? siteId }}</p>
               </div>
-            </div>
+            </RouterLink>
             <button
               type="button"
               aria-label="Close navigation menu"

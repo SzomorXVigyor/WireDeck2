@@ -39,6 +39,7 @@ func TestOpenAPISchemaAndAdminSeparation(t *testing.T) {
 	}
 	paths, _ := spec["paths"].(map[string]any)
 	for _, wantPath := range []string{
+		"/api/v1/iam/public-config",
 		"/api/v1/iam/legal",
 		"/api/v1/iam/legal/{doc}",
 		"/api/v1/iam/auth/login",
@@ -160,12 +161,43 @@ func TestOpenAPISchemaAndAdminSeparation(t *testing.T) {
 		t.Fatalf("expected 403 for platform admin deleting own user via /admin/users/{id}, got %d: %s", rec.Code, rec.Body.String())
 	}
 
-	// 8. Public legal links endpoint returns configured URLs and accept-invite enforces acceptance when configured
+	// 8. Public legal links & public config endpoints return configured values and sanitize invalid support emails
 	legalSvc := service.NewIAMService(nil, service.Config{
 		PrivacyPolicyURL:  "https://storage.example.com/privacy.txt",
 		TermsOfServiceURL: "https://storage.example.com/terms.txt",
+		SupportEmail:      "  support@example.com  ",
 	}, signer, nil, nil, nil, nil)
 	legalHandler := NewPublicRouter(legalSvc, verifier, PublicRouterOptions{EnableDocs: false, CookieSecure: false})
+
+	rec = httptest.NewRecorder()
+	legalHandler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/iam/public-config", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 from /public-config, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var pubCfg service.PublicConfig
+	if err := json.Unmarshal(rec.Body.Bytes(), &pubCfg); err != nil {
+		t.Fatalf("invalid JSON from /public-config: %v", err)
+	}
+	if pubCfg.SupportEmail != "support@example.com" {
+		t.Fatalf("unexpected public config: %+v", pubCfg)
+	}
+
+	badSupportSvc := service.NewIAMService(nil, service.Config{
+		SupportEmail: "Display <bad@example.com>\r\nBcc: evil@example.com",
+	}, signer, nil, nil, nil, nil)
+	badSupportHandler := NewPublicRouter(badSupportSvc, verifier, PublicRouterOptions{EnableDocs: false, CookieSecure: false})
+	rec = httptest.NewRecorder()
+	badSupportHandler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/iam/public-config", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 from /public-config with invalid email, got %d", rec.Code)
+	}
+	pubCfg = service.PublicConfig{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &pubCfg); err != nil {
+		t.Fatalf("invalid JSON from /public-config: %v", err)
+	}
+	if pubCfg.SupportEmail != "" {
+		t.Fatalf("expected invalid support email to be sanitized to empty, got %q", pubCfg.SupportEmail)
+	}
 
 	rec = httptest.NewRecorder()
 	legalHandler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/iam/legal", nil))

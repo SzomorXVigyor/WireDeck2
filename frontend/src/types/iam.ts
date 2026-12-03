@@ -331,3 +331,7 @@ export interface AuthResponse {
   expiresAt: string
   user: User
 }
+
+export interface PublicConfig {
+  supportEmail?: string
+}

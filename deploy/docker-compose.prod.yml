@@ -201,6 +201,7 @@ services:
       PRIVACY_POLICY_URL: ${PRIVACY_POLICY_URL:-}
       TERMS_OF_SERVICE_URL: ${TERMS_OF_SERVICE_URL:-}
       LEGAL_DOCS_INLINE_VIEW: ${LEGAL_DOCS_INLINE_VIEW:-false}
+      SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
     healthcheck:
       test: ["CMD", "/core-iam", "-healthcheck"]
       interval: 15s

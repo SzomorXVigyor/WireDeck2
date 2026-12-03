@@ -301,6 +301,19 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		return out, nil
 	})
 
+	type PublicConfigOutput struct {
+		Body service.PublicConfig
+	}
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "getPublicConfig",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/iam/public-config",
+		Summary:     "Return public login/support configuration such as support email",
+		Tags:        []string{"Auth"},
+	}, func(_ context.Context, _ *struct{}) (*PublicConfigOutput, error) {
+		return &PublicConfigOutput{Body: svc.PublicConfig()}, nil
+	})
+
 	type LegalOutput struct {
 		Body service.LegalConfig
 	}

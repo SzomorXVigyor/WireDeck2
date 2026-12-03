@@ -7,6 +7,7 @@ import { useAuthStore } from './auth'
 export const useSiteStore = defineStore('sites', () => {
   const sites = ref<Site[]>([])
   const loading = ref(false)
+  const loaded = ref(false)
   const error = ref<string | null>(null)
   let pollTimer: number | null = null
 
@@ -20,6 +21,7 @@ export const useSiteStore = defineStore('sites', () => {
       error.value = err instanceof Error ? err.message : 'Failed to load sites'
     } finally {
       loading.value = false
+      loaded.value = true
     }
   }
 
@@ -42,6 +44,7 @@ export const useSiteStore = defineStore('sites', () => {
     stopPolling()
     sites.value = []
     loading.value = false
+    loaded.value = false
     error.value = null
   }
 
@@ -59,6 +62,7 @@ export const useSiteStore = defineStore('sites', () => {
   return {
     sites,
     loading,
+    loaded,
     error,
     fetchSites,
     startPolling,

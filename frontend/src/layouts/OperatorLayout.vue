@@ -5,6 +5,7 @@ import {
   Activity,
   Bell,
   ChevronDown,
+  LayoutGrid,
   LineChart,
   LogOut,
   Menu,
@@ -154,13 +155,18 @@ function siteInitials(name: string): string {
         class="flex h-14 shrink-0 items-center border-b border-slate-800 px-3"
         :class="desktopCollapsed ? 'justify-center' : 'justify-between gap-2'"
       >
-        <div v-if="!desktopCollapsed" class="flex min-w-0 items-center gap-2.5 pl-1">
+        <RouterLink
+          v-if="!desktopCollapsed"
+          to="/"
+          title="All Sites"
+          class="flex min-w-0 items-center gap-2.5 rounded-lg py-1 pl-1 pr-2 transition hover:bg-slate-800/70"
+        >
           <WireDeckLogo size="md" class="shrink-0" />
           <div class="min-w-0 leading-tight">
             <p class="truncate text-sm font-semibold tracking-tight text-white">WireDeck</p>
             <p class="truncate text-[10px] uppercase tracking-wider text-slate-400">Operations</p>
           </div>
-        </div>
+        </RouterLink>
         <button
           type="button"
           class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white"
@@ -175,6 +181,17 @@ function siteInitials(name: string): string {
 
       <!-- Sidebar Body -->
       <div class="flex-1 overflow-y-auto px-2.5 py-3.5 space-y-4">
+        <RouterLink
+          v-if="desktopCollapsed"
+          to="/"
+          title="All Sites"
+          aria-label="All Sites"
+          class="flex items-center justify-center rounded-lg p-2.5 text-slate-300 transition hover:bg-slate-800/70 hover:text-white"
+          :class="route.name === 'home' ? 'bg-sky-500/15 text-sky-300' : ''"
+        >
+          <LayoutGrid class="h-4 w-4 shrink-0" />
+        </RouterLink>
+
         <!-- Accessible Sites Section -->
         <div>
           <button
@@ -362,13 +379,18 @@ function siteInitials(name: string): string {
         />
         <aside class="safe-top safe-bottom relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r border-slate-800 bg-slate-900 text-slate-100 shadow-2xl">
           <div class="flex h-14 shrink-0 items-center justify-between border-b border-slate-800 px-4">
-            <div class="flex items-center gap-2.5">
+            <RouterLink
+              to="/"
+              title="All Sites"
+              class="flex min-w-0 items-center gap-2.5 rounded-lg py-1 pr-2 transition hover:bg-slate-800/70"
+              @click="closeMobileDrawer"
+            >
               <WireDeckLogo size="md" />
               <div class="leading-tight">
                 <p class="text-sm font-semibold tracking-tight text-white">WireDeck</p>
                 <p class="text-[10px] uppercase tracking-wider text-slate-400">Operations</p>
               </div>
-            </div>
+            </RouterLink>
             <button
               type="button"
               aria-label="Close navigation menu"
@@ -511,16 +533,18 @@ function siteInitials(name: string): string {
             >
               <Menu class="h-5 w-5" />
             </button>
-            <div class="flex min-w-0 items-center gap-2">
+            <div v-if="activeSite" class="flex min-w-0 items-center gap-2">
               <span
-                v-if="activeSite"
                 class="h-2.5 w-2.5 shrink-0 rounded-full"
                 :class="dotColor(activeSite.status)"
                 :title="activeSite.status"
               />
-              <WireDeckLogo v-else size="sm" class="shrink-0" />
               <span class="truncate text-sm font-semibold leading-none text-white">{{ mobileHeaderTitle }}</span>
             </div>
+            <RouterLink v-else to="/" title="All Sites" class="flex min-w-0 items-center gap-2 rounded-lg py-1 pr-1 transition hover:opacity-90">
+              <WireDeckLogo size="sm" class="shrink-0" />
+              <span class="truncate text-sm font-semibold leading-none text-white">{{ mobileHeaderTitle }}</span>
+            </RouterLink>
           </div>
 
           <div class="flex shrink-0 items-center gap-1.5">

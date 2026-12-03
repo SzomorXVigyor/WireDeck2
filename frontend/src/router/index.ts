@@ -9,7 +9,7 @@ import ForgotPasswordView from '../views/auth/ForgotPasswordView.vue'
 import ResetPasswordView from '../views/auth/ResetPasswordView.vue'
 import PasswordChangedView from '../views/auth/PasswordChangedView.vue'
 import OperatorLayout from '../layouts/OperatorLayout.vue'
-import HomeRedirectView from '../modules/operator/HomeRedirectView.vue'
+import SitesHomeView from '../modules/operator/SitesHomeView.vue'
 import SiteOverviewView from '../modules/operator/SiteOverviewView.vue'
 import ProfileView from '../modules/operator/ProfileView.vue'
 import PreferencesView from '../modules/operator/PreferencesView.vue'
@@ -36,7 +36,7 @@ const router = createRouter({
       component: OperatorLayout,
       meta: { requiresAuth: true },
       children: [
-        { path: '', name: 'home', component: HomeRedirectView },
+        { path: '', name: 'home', component: SitesHomeView },
         { path: 'profile', name: 'profile', component: ProfileView },
         { path: 'preferences', name: 'preferences', component: PreferencesView },
         { path: 'profile/preferences', redirect: '/preferences' },

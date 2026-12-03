@@ -101,6 +101,7 @@ func main() {
 			PrivacyPolicyURL:    os.Getenv("PRIVACY_POLICY_URL"),
 			TermsOfServiceURL:   os.Getenv("TERMS_OF_SERVICE_URL"),
 			LegalDocsInlineView: isTruthy(os.Getenv("LEGAL_DOCS_INLINE_VIEW")),
+			SupportEmail:        os.Getenv("SUPPORT_EMAIL"),
 			InternalAPIToken:    internalToken,
 		},
 		signer,
