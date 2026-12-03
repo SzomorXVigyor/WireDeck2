@@ -125,7 +125,7 @@ func normalizeIPHost(raw string) string {
 
 func (s *Service) ListTargets(ctx context.Context, siteID uuid.UUID, activeOnly bool) ([]models.VncTarget, error) {
 	var list []models.VncTarget
-	q := s.db.NewSelect().Model(&list).Where("site_id = ?", siteID).Order("name ASC")
+	q := s.db.NewSelect().Model(&list).Where("site_id = ?", siteID).Order("sort_order ASC", "name ASC")
 	if activeOnly {
 		q = q.Where("is_active = TRUE")
 	}
@@ -177,6 +177,13 @@ func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (*mode
 		Port:              port,
 		PasswordEncrypted: encPass,
 		IsActive:          true,
+	}
+	// New targets go to the end of the site's list.
+	if err := s.db.NewSelect().Model((*models.VncTarget)(nil)).
+		ColumnExpr("COALESCE(MAX(sort_order) + 1, 0)").
+		Where("site_id = ?", in.SiteID).
+		Scan(ctx, &t.SortOrder); err != nil {
+		return nil, err
 	}
 	if _, err := s.db.NewInsert().Model(t).Exec(ctx); err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
@@ -276,6 +283,23 @@ func (s *Service) UpdateTarget(ctx context.Context, in UpdateTargetInput) (*mode
 		go s.DrainTarget(context.Background(), in.SiteID, in.TargetID, reason)
 	}
 	return t, nil
+}
+
+// ReorderTargets stores the display order of a site's targets. IDs that do not
+// belong to the site are ignored.
+func (s *Service) ReorderTargets(ctx context.Context, siteID uuid.UUID, orderedIDs []uuid.UUID) error {
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		now := time.Now().UTC()
+		for idx, id := range orderedIDs {
+			if _, err := tx.NewUpdate().Model((*models.VncTarget)(nil)).
+				Set("sort_order = ?, updated_at = ?", idx, now).
+				Where("id = ? AND site_id = ?", id, siteID).
+				Exec(ctx); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (s *Service) DeleteTarget(ctx context.Context, siteID, targetID uuid.UUID) error {

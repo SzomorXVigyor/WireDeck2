@@ -17,6 +17,7 @@ type VncTarget struct {
 	Port              int       `bun:"port,notnull,default:5900"`
 	PasswordEncrypted []byte    `bun:"password_encrypted"`
 	IsActive          bool      `bun:"is_active,notnull,default:true"`
+	SortOrder         int       `bun:"sort_order,notnull,default:0"`
 	CreatedAt         time.Time `bun:"created_at,notnull,default:now()"`
 	UpdatedAt         time.Time `bun:"updated_at,notnull,default:now()"`
 }

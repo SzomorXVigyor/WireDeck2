@@ -268,6 +268,27 @@ func NewPublicRouter(svc *proxy.Service, verifier *auth.Verifier, cache *sitecac
 		return &TargetOutput{Body: toTargetDTO(*t)}, nil
 	})
 
+	type ReorderTargetsInput struct {
+		SiteID uuid.UUID `path:"siteId" format:"uuid"`
+		Body   struct {
+			TargetIDs []uuid.UUID `json:"targetIds" minItems:"1" maxItems:"500"`
+		}
+	}
+	huma.Register(opGroup, huma.Operation{
+		OperationID:   "vncOperatorReorderTargets",
+		Method:        http.MethodPost,
+		Path:          "/api/v1/vnc/sites/{siteId}/operator/targets/reorder",
+		Summary:       "Persist display order for site VNC edge points (Site Operator)",
+		Tags:          []string{"Site Operator"},
+		Security:      []map[string][]string{{"BearerAuth": {}}},
+		DefaultStatus: http.StatusNoContent,
+	}, func(ctx context.Context, in *ReorderTargetsInput) (*struct{}, error) {
+		if err := svc.ReorderTargets(ctx, in.SiteID, in.Body.TargetIDs); err != nil {
+			return nil, mapError(err)
+		}
+		return nil, nil
+	})
+
 	type TargetIDInput struct {
 		SiteID   uuid.UUID `path:"siteId" format:"uuid"`
 		TargetID uuid.UUID `path:"targetId" format:"uuid"`

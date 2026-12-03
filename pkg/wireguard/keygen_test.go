@@ -184,7 +184,7 @@ func TestRenderMikrotikRouterAndExtraInterfaces(t *testing.T) {
 		`connection-mark=no-mark hw-offload=yes`,
 		"/ip neighbor discovery-settings\nset discover-interface-list=LAN",
 		"/system package update\nset channel=long-term",
-		"/system ntp client\nset enabled=yes servers=time.cloudflare.com,pool.ntp.org",
+		"/system ntp client\nset enabled=yes servers=hu.pool.ntp.org,pool.ntp.org",
 		`/user set [find name="admin"] password="P@ss\$w0rd\\\"\?1"`,
 		`add name="wg1" mtu=1420 private-key="` + priv1 + `"`,
 		`add name="wg1peer" interface="wg1" public-key="` + srvPub + `" preshared-key="` + psk1 + `" endpoint-address="vpn1.wiredeck.remoteconnect.hu" endpoint-port=51820 allowed-address=0.0.0.0/0 persistent-keepalive=25s`,

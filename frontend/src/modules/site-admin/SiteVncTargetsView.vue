@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Edit3, KeyRound, Monitor, Plus, Trash2, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, Edit3, GripVertical, KeyRound, Monitor, Plus, Trash2, X } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
 import { useSiteStore } from '../../stores/sites'
 import { useToastStore } from '../../stores/toast'
@@ -26,7 +26,12 @@ const hostPlaceholder = computed(() =>
 
 const targets = ref<VncTarget[]>([])
 const sessions = ref<VncSession[]>([])
-const targetPag = usePagination(targets)
+
+// --- Reorder: drag rows on desktop, up/down buttons on mobile ---
+const draggedTargetId = ref<string | null>(null)
+const dragTargetList = ref<VncTarget[] | null>(null)
+const orderedTargets = computed(() => dragTargetList.value ?? targets.value)
+const targetPag = usePagination(orderedTargets)
 const sessionPag = usePagination(sessions)
 
 // Create / Edit modal state
@@ -64,6 +69,56 @@ async function loadData() {
   } catch (err) {
     toast.error(err, 'Failed to load VNC edge points')
   }
+}
+
+async function saveOrder(next: VncTarget[]) {
+  if (next.every((t, i) => t.id === targets.value[i]?.id)) return
+  targets.value = next
+  try {
+    await apiRequest(`/api/v1/vnc/sites/${siteId.value}/operator/targets/reorder`, {
+      method: 'POST',
+      body: JSON.stringify({ targetIds: next.map((t) => t.id) }),
+    })
+  } catch (err) {
+    toast.error(err, 'Failed to reorder VNC edge points')
+    await loadData()
+  }
+}
+
+function onTargetDragStart(e: DragEvent, id: string) {
+  draggedTargetId.value = id
+  dragTargetList.value = [...targets.value]
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', id)
+  }
+}
+
+function onTargetDragOver(overId: string) {
+  const list = dragTargetList.value
+  if (!list || !draggedTargetId.value || draggedTargetId.value === overId) return
+  const from = list.findIndex((t) => t.id === draggedTargetId.value)
+  const to = list.findIndex((t) => t.id === overId)
+  if (from === -1 || to === -1) return
+  const next = [...list]
+  next.splice(to, 0, ...next.splice(from, 1))
+  dragTargetList.value = next
+}
+
+function finishTargetDrag() {
+  const next = dragTargetList.value
+  draggedTargetId.value = null
+  dragTargetList.value = null
+  if (next) void saveOrder(next)
+}
+
+function moveTarget(id: string, dir: -1 | 1) {
+  const from = targets.value.findIndex((t) => t.id === id)
+  const to = from + dir
+  if (from === -1 || to < 0 || to >= targets.value.length) return
+  const next = [...targets.value]
+  next.splice(to, 0, ...next.splice(from, 1))
+  void saveOrder(next)
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -202,7 +257,7 @@ function formatBytes(n: number): string {
     <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
       <!-- Mobile Cards -->
       <div class="divide-y divide-slate-800/70 md:hidden">
-        <div v-for="t in targetPag.paginatedItems.value" :key="t.id" class="space-y-2.5 p-4 text-xs">
+        <div v-for="(t, idx) in targetPag.paginatedItems.value" :key="t.id" class="space-y-2.5 p-4 text-xs">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <p class="flex items-center gap-2 text-sm font-semibold text-white">
@@ -223,6 +278,24 @@ function formatBytes(n: number): string {
             <span v-else class="text-slate-500">No stored password</span>
           </div>
           <div class="flex items-center gap-2 pt-0.5">
+            <button
+              type="button"
+              aria-label="Move up"
+              class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 disabled:opacity-30"
+              :disabled="targetPag.startIndex.value + idx === 0"
+              @click="moveTarget(t.id, -1)"
+            >
+              <ChevronUp class="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label="Move down"
+              class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 disabled:opacity-30"
+              :disabled="targetPag.startIndex.value + idx === targets.length - 1"
+              @click="moveTarget(t.id, 1)"
+            >
+              <ChevronDown class="h-3.5 w-3.5" />
+            </button>
             <button
               type="button"
               class="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 text-[11px] font-medium text-slate-200 hover:bg-slate-700"
@@ -250,6 +323,7 @@ function formatBytes(n: number): string {
         <table class="w-full text-left text-xs">
           <thead class="border-b border-slate-800 text-slate-400">
             <tr>
+              <th class="w-8 py-3 pl-3 pr-0"><span class="sr-only">Order</span></th>
               <th class="px-4 py-3">Name</th>
               <th class="px-4 py-3">Endpoint</th>
               <th class="px-4 py-3">Auth</th>
@@ -258,7 +332,20 @@ function formatBytes(n: number): string {
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-800/70">
-            <tr v-for="t in targetPag.paginatedItems.value" :key="t.id" class="hover:bg-slate-800/30">
+            <tr
+              v-for="t in targetPag.paginatedItems.value"
+              :key="t.id"
+              draggable="true"
+              class="hover:bg-slate-800/30"
+              :class="draggedTargetId === t.id ? 'opacity-40' : ''"
+              @dragstart="onTargetDragStart($event, t.id)"
+              @dragover.prevent="onTargetDragOver(t.id)"
+              @drop.prevent="finishTargetDrag"
+              @dragend="finishTargetDrag"
+            >
+              <td class="py-3 pl-3 pr-0 text-slate-500" title="Drag to reorder">
+                <GripVertical class="h-3.5 w-3.5" :class="draggedTargetId === t.id ? 'cursor-grabbing' : 'cursor-grab'" />
+              </td>
               <td class="px-4 py-3 font-medium text-white">
                 <span class="inline-flex items-center gap-2">
                   <Monitor class="h-3.5 w-3.5 text-emerald-400" />
@@ -297,7 +384,7 @@ function formatBytes(n: number): string {
               </td>
             </tr>
             <tr v-if="targets.length === 0">
-              <td colspan="5" class="px-4 py-8 text-center text-slate-500">No VNC edge points configured yet.</td>
+              <td colspan="6" class="px-4 py-8 text-center text-slate-500">No VNC edge points configured yet.</td>
             </tr>
           </tbody>
         </table>
