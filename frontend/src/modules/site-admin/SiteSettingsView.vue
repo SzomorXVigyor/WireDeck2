@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { MailPlus, Trash2 } from 'lucide-vue-next'
+import { Mail, MailPlus, Trash2 } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
 import { useAuthStore } from '../../stores/auth'
 import { useToastStore } from '../../stores/toast'
@@ -72,6 +72,27 @@ async function inviteMember() {
     toast.error(err, 'Failed to add member')
   } finally {
     submitting.value = false
+  }
+}
+
+const resendingId = ref<string | null>(null)
+
+async function resendInvite(m: SiteMember) {
+  resendingId.value = m.userId
+  try {
+    const res = await apiRequest<{ inviteSent: boolean }>(
+      `/api/v1/iam/sites/${siteId.value}/operator/members/${m.userId}/resend-invite`,
+      { method: 'POST' },
+    )
+    if (res.inviteSent) {
+      toast.success(`Re-sent invite email to ${m.email}.`)
+    } else {
+      toast.warning(`Failed to queue invite email to ${m.email}.`)
+    }
+  } catch (err) {
+    toast.error(err, 'Failed to resend invite')
+  } finally {
+    resendingId.value = null
   }
 }
 
@@ -153,14 +174,24 @@ async function confirmRemoveMember() {
             >
               {{ m.role }}
             </span>
-            <button
-              v-if="m.role === 'SITE_MEMBER' || auth.isPlatformAdmin"
-              type="button"
-              class="inline-flex h-8 items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 text-[11px] font-medium text-rose-300 hover:bg-rose-500/20"
-              @click="removeMember(m)"
-            >
-              <Trash2 class="h-3 w-3" /> Remove
-            </button>
+            <div v-if="m.role === 'SITE_MEMBER' || auth.isPlatformAdmin" class="flex items-center gap-2">
+              <button
+                v-if="m.status === 'INVITED'"
+                type="button"
+                :disabled="resendingId === m.userId"
+                class="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 text-[11px] font-medium text-amber-200 hover:bg-amber-500/20 disabled:opacity-50"
+                @click="resendInvite(m)"
+              >
+                <Mail class="h-3 w-3" /> Resend Invite
+              </button>
+              <button
+                type="button"
+                class="inline-flex h-8 items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 text-[11px] font-medium text-rose-300 hover:bg-rose-500/20"
+                @click="removeMember(m)"
+              >
+                <Trash2 class="h-3 w-3" /> Remove
+              </button>
+            </div>
           </div>
         </div>
         <div v-if="members.length === 0" class="px-4 py-6 text-center text-xs text-slate-500">No members assigned yet.</div>
@@ -190,14 +221,24 @@ async function confirmRemoveMember() {
               </td>
               <td class="px-4 py-2.5"><StatusBadge :status="m.status" size="sm" /></td>
               <td class="px-5 py-2.5 text-right">
-                <button
-                  v-if="m.role === 'SITE_MEMBER' || auth.isPlatformAdmin"
-                  type="button"
-                  class="inline-flex items-center gap-1 rounded border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-[11px] text-rose-300 transition hover:bg-rose-500/20"
-                  @click="removeMember(m)"
-                >
-                  <Trash2 class="h-3 w-3" /> Remove
-                </button>
+                <div v-if="m.role === 'SITE_MEMBER' || auth.isPlatformAdmin" class="inline-flex items-center justify-end gap-1.5">
+                  <button
+                    v-if="m.status === 'INVITED'"
+                    type="button"
+                    :disabled="resendingId === m.userId"
+                    class="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-50"
+                    @click="resendInvite(m)"
+                  >
+                    <Mail class="h-3 w-3" /> Resend Invite
+                  </button>
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-1 rounded border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-[11px] text-rose-300 transition hover:bg-rose-500/20"
+                    @click="removeMember(m)"
+                  >
+                    <Trash2 class="h-3 w-3" /> Remove
+                  </button>
+                </div>
               </td>
             </tr>
             <tr v-if="members.length === 0">

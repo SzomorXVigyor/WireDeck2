@@ -575,6 +575,29 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		return nil, nil
 	})
 
+	type OperatorResendInviteOutput struct {
+		Body struct {
+			InviteSent bool `json:"inviteSent"`
+		}
+	}
+	huma.Register(siteOpGroup, huma.Operation{
+		OperationID: "siteOperatorResendInvite",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/iam/sites/{siteId}/operator/members/{userId}/resend-invite",
+		Summary:     "Resend the invitation email of an INVITED SITE_MEMBER of this site (Site Operator)",
+		Tags:        []string{"Site Operator"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *SiteMemberUserInput) (*OperatorResendInviteOutput, error) {
+		claims, _ := auth.ClaimsFromContext(ctx)
+		sent, err := svc.OperatorResendInvite(ctx, in.SiteID, in.UserID, claims.IsPlatformAdmin)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		out := &OperatorResendInviteOutput{}
+		out.Body.InviteSent = sent
+		return out, nil
+	})
+
 	type SiteVPNDetailsOutput struct {
 		Body service.SiteVPNDetails
 	}

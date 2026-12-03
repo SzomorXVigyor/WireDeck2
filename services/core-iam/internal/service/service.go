@@ -1442,6 +1442,20 @@ func (s *IAMService) OperatorRemoveSiteMember(ctx context.Context, siteID, targe
 	return err
 }
 
+func (s *IAMService) OperatorResendInvite(ctx context.Context, siteID, targetUserID uuid.UUID, callerIsPlatformAdmin bool) (bool, error) {
+	sm := new(models.SiteMembership)
+	if err := s.db.NewSelect().Model(sm).Where("site_id = ? AND user_id = ?", siteID, targetUserID).Scan(ctx); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, ErrNotFound
+		}
+		return false, err
+	}
+	if sm.Role == models.RoleSiteOperator && !callerIsPlatformAdmin {
+		return false, ErrForbidden
+	}
+	return s.ResendInvite(ctx, targetUserID)
+}
+
 func (s *IAMService) notifyWebviewMemberRemoved(ctx context.Context, siteID, userID uuid.UUID) {
 	nctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
