@@ -53,29 +53,30 @@ type VPNNodeView struct {
 }
 
 type VPNPeerView struct {
-	ID                  uuid.UUID  `json:"id"`
-	SiteID              uuid.UUID  `json:"siteId"`
-	ParentPeerID        *uuid.UUID `json:"parentPeerId,omitempty"`
-	ParentPeerName      string     `json:"parentPeerName,omitempty"`
-	WgInterfaceIndex    *int       `json:"wgInterfaceIndex,omitempty"`
-	WgInterfaceName     string     `json:"wgInterfaceName,omitempty"`
-	Name                string     `json:"name"`
-	PeerType            string     `json:"peerType"`
-	IsSystem            bool       `json:"isSystem"`
-	AssignedIP          string     `json:"assignedIp"`
-	PublicKey           string     `json:"publicKey"`
-	IsEnabled           bool       `json:"isEnabled"`
-	ConfigFormat        string     `json:"configFormat"`
-	DeviceTemplateKey   string     `json:"deviceTemplateKey,omitempty"`
-	Notes               string     `json:"notes,omitempty"`
-	Connected           bool       `json:"connected"`
-	Endpoint            string     `json:"endpoint,omitempty"`
-	LastHandshakeAt     *time.Time `json:"lastHandshakeAt,omitempty"`
-	HandshakeAgeSeconds *int64     `json:"handshakeAgeSeconds,omitempty"`
-	RxBytes             uint64     `json:"rxBytes"`
-	TxBytes             uint64     `json:"txBytes"`
-	CanDownloadConfig   bool       `json:"canDownloadConfig"`
-	CreatedAt           time.Time  `json:"createdAt"`
+	ID                  uuid.UUID                   `json:"id"`
+	SiteID              uuid.UUID                   `json:"siteId"`
+	ParentPeerID        *uuid.UUID                  `json:"parentPeerId,omitempty"`
+	ParentPeerName      string                      `json:"parentPeerName,omitempty"`
+	WgInterfaceIndex    *int                        `json:"wgInterfaceIndex,omitempty"`
+	WgInterfaceName     string                      `json:"wgInterfaceName,omitempty"`
+	Name                string                      `json:"name"`
+	PeerType            string                      `json:"peerType"`
+	IsSystem            bool                        `json:"isSystem"`
+	AssignedIP          string                      `json:"assignedIp"`
+	PublicKey           string                      `json:"publicKey"`
+	IsEnabled           bool                        `json:"isEnabled"`
+	ConfigFormat        string                      `json:"configFormat"`
+	DeviceTemplateKey   string                      `json:"deviceTemplateKey,omitempty"`
+	DeviceSettings      *wireguard.MikrotikSettings `json:"deviceSettings,omitempty"`
+	Notes               string                      `json:"notes,omitempty"`
+	Connected           bool                        `json:"connected"`
+	Endpoint            string                      `json:"endpoint,omitempty"`
+	LastHandshakeAt     *time.Time                  `json:"lastHandshakeAt,omitempty"`
+	HandshakeAgeSeconds *int64                      `json:"handshakeAgeSeconds,omitempty"`
+	RxBytes             uint64                      `json:"rxBytes"`
+	TxBytes             uint64                      `json:"txBytes"`
+	CanDownloadConfig   bool                        `json:"canDownloadConfig"`
+	CreatedAt           time.Time                   `json:"createdAt"`
 }
 
 type SiteVPNServerView struct {
@@ -1103,6 +1104,10 @@ func buildVPNPeerView(p models.SiteVPNPeer, isPlatformAdmin bool, peerNameByID m
 	}
 	if p.DeviceTemplateKey != nil {
 		pv.DeviceTemplateKey = *p.DeviceTemplateKey
+		if p.ParentPeerID == nil && p.ConfigFormat == wireguard.ConfigFormatMikrotik {
+			settings := p.DeviceSettings
+			pv.DeviceSettings = &settings
+		}
 	}
 	return pv
 }
@@ -1117,11 +1122,12 @@ type ExtraWGInterfaceInput struct {
 
 type CreateVPNPeerInput struct {
 	Name              string
-	PeerType          string // USER | MANAGEMENT | SITE
-	AssignedIP        string // Optional; auto-allocated if empty (applies to primary endpoint)
-	ConfigFormat      string // MIKROTIK (default for MANAGEMENT & SITE) | WIREGUARD
-	DeviceTemplateKey string // Board template key when MIKROTIK (hap-lite, hap, hap-wan5, wap-r)
-	AdminPassword     string // Optional/used only when MIKROTIK
+	PeerType          string                     // USER | MANAGEMENT | SITE
+	AssignedIP        string                     // Optional; auto-allocated if empty (applies to primary endpoint)
+	ConfigFormat      string                     // MIKROTIK (default for MANAGEMENT & SITE) | WIREGUARD
+	DeviceTemplateKey string                     // Board template key when MIKROTIK (hap-lite, hap, hap-wan5, wap-r)
+	AdminPassword     string                     // Optional/used only when MIKROTIK
+	DeviceSettings    wireguard.MikrotikSettings // LAN / WAN setup groups, used only when MIKROTIK
 	ExtraInterfaces   []ExtraWGInterfaceInput
 	Notes             string
 }
@@ -1139,6 +1145,7 @@ func (s *IAMService) CreateVPNPeer(ctx context.Context, siteID uuid.UUID, in Cre
 	var (
 		cfgFormat      = wireguard.ConfigFormatWireguard
 		devTplPtr      *string
+		devSettings    wireguard.MikrotikSettings
 		adminPass      string
 		extraSpecs     []ExtraWGInterfaceInput
 		wgCount        = 1
@@ -1158,10 +1165,16 @@ func (s *IAMService) CreateVPNPeer(ctx context.Context, siteID uuid.UUID, in Cre
 			if tplKey == "" {
 				tplKey = wireguard.DefaultMikrotikTemplateKey()
 			}
-			if _, ok := wireguard.GetMikrotikTemplate(tplKey); !ok {
+			tpl, ok := wireguard.GetMikrotikTemplate(tplKey)
+			if !ok {
 				return nil, nil, nil, nil, api.ValidationErrorf("unknown device template %q", tplKey)
 			}
 			devTplPtr = &tplKey
+			settings, err := in.DeviceSettings.Normalize(tpl)
+			if err != nil {
+				return nil, nil, nil, nil, api.WrapValidationError(err)
+			}
+			devSettings = settings
 			if in.AdminPassword != "" {
 				if _, err := wireguard.EscapeRouterOSString(in.AdminPassword); err != nil {
 					return nil, nil, nil, nil, api.ValidationErrorf("invalid MikroTik admin password: %v", err)
@@ -1283,6 +1296,7 @@ func (s *IAMService) CreateVPNPeer(ctx context.Context, siteID uuid.UUID, in Cre
 			IsEnabled:         true,
 			ConfigFormat:      cfgFormat,
 			DeviceTemplateKey: devTplPtr,
+			DeviceSettings:    devSettings,
 			Notes:             notes,
 		}
 		if _, err := tx.NewInsert().Model(peer).Exec(ctx); err != nil {
@@ -1561,6 +1575,7 @@ type UpdateVPNPeerInput struct {
 	ConfigFormat      *string
 	DeviceTemplateKey *string
 	AdminPassword     *string
+	DeviceSettings    *wireguard.MikrotikSettings // replaces the whole LAN / WAN setup when set
 }
 
 func (s *IAMService) UpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID, in UpdateVPNPeerInput) (*VPNPeerView, []string, error) {
@@ -1602,8 +1617,8 @@ func (s *IAMService) UpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID
 
 	if peer.ParentPeerID != nil {
 		// Extra WG interface on a router: device template & password belong to the parent router
-		if in.ConfigFormat != nil || in.DeviceTemplateKey != nil || in.AdminPassword != nil {
-			return nil, nil, api.NewValidationError("device template, config format, and admin password are managed on the parent MikroTik router")
+		if in.ConfigFormat != nil || in.DeviceTemplateKey != nil || in.AdminPassword != nil || in.DeviceSettings != nil {
+			return nil, nil, api.NewValidationError("device template, config format, router settings, and admin password are managed on the parent MikroTik router")
 		}
 	} else if isRouterCapablePeerType(peer.PeerType) {
 		if in.ConfigFormat != nil {
@@ -1620,6 +1635,7 @@ func (s *IAMService) UpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID
 					return nil, nil, api.NewValidationError("remove extra WireGuard interfaces from this router before switching to standard WireGuard")
 				}
 				peer.DeviceTemplateKey = nil
+				peer.DeviceSettings = wireguard.MikrotikSettings{}
 				peer.WgInterfaceIndex = nil
 				if secrets.AdminPassword != "" || secrets.ServicePassword != "" {
 					secrets.AdminPassword = ""
@@ -1650,6 +1666,25 @@ func (s *IAMService) UpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID
 				}
 				peer.DeviceTemplateKey = &tplKey
 			}
+			// Re-check the settings against the (possibly new) template, e.g. a static WAN
+			// is refused when switching to a board without a wired WAN port.
+			if peer.DeviceTemplateKey == nil {
+				def := wireguard.DefaultMikrotikTemplateKey()
+				peer.DeviceTemplateKey = &def
+			}
+			tpl, ok := wireguard.GetMikrotikTemplate(*peer.DeviceTemplateKey)
+			if !ok {
+				return nil, nil, api.ValidationErrorf("unknown device template %q", *peer.DeviceTemplateKey)
+			}
+			settings := peer.DeviceSettings
+			if in.DeviceSettings != nil {
+				settings = *in.DeviceSettings
+			}
+			normalized, err := settings.Normalize(tpl)
+			if err != nil {
+				return nil, nil, api.WrapValidationError(err)
+			}
+			peer.DeviceSettings = normalized
 			if in.AdminPassword != nil {
 				if *in.AdminPassword != "" {
 					if _, err := wireguard.EscapeRouterOSString(*in.AdminPassword); err != nil {
@@ -1671,7 +1706,7 @@ func (s *IAMService) UpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID
 	}
 	peer.UpdatedAt = time.Now().UTC()
 	if _, err := s.db.NewUpdate().Model(peer).
-		Column("name", "is_enabled", "notes", "config_format", "device_template_key", "wg_interface_index", "secrets_encrypted", "updated_at").
+		Column("name", "is_enabled", "notes", "config_format", "device_template_key", "device_settings", "wg_interface_index", "secrets_encrypted", "updated_at").
 		WherePK().Exec(ctx); err != nil {
 		return nil, nil, err
 	}
@@ -2001,6 +2036,7 @@ func (s *IAMService) renderPeerConfigObject(ctx context.Context, srv *models.Sit
 			Interfaces:       ifaces,
 			ServicePassword:  secrets.ServicePassword,
 			ServiceAllowedIP: wireguard.SystemRelayIP(subnet16).String(),
+			Settings:         peer.DeviceSettings,
 		})
 		if err != nil {
 			return nil, err

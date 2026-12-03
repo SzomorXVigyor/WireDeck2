@@ -1,0 +1,9 @@
+/ip address
+add address={{WAN_ADDRESS}} interface={{WAN_INTERFACE}} comment="WAN"
+
+/ip route
+add dst-address=0.0.0.0/0 gateway={{WAN_GATEWAY}} distance=1 comment="primary"
+
+# Static WAN gets no DNS from DHCP; the router needs these to resolve the VPN endpoint and NTP servers
+/ip dns
+set servers={{WAN_DNS}}

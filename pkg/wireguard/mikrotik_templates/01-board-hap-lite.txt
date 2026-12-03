@@ -23,15 +23,14 @@ add interface=ether2 list=LAN
 add interface=ether3 list=LAN
 add interface=ether4 list=LAN
 
-# WAN Uplink & Local Subnet (192.168.42.0/24)
-/ip dhcp-client
-add interface=ether1 default-route-distance=1 comment="primary"
+# WAN Uplink & Local Subnet ({{LAN_CIDR}})
+{{WAN_CONFIG}}
 
 /ip address
-add address=192.168.42.1/24 interface=bridge1 network=192.168.42.0
+add address={{LAN_ROUTER_IP}}/{{LAN_PREFIX_LEN}} interface=bridge1 network={{LAN_NETWORK}}
 
 /ip pool
-add name=dhcp ranges=192.168.42.2-192.168.42.250
+add name=dhcp ranges={{LAN_POOL}}
 
 /ip dhcp-server network
-add address=192.168.42.0/24 domain=remoteconnect.hu gateway=192.168.42.1
+add address={{LAN_CIDR}} domain=remoteconnect.hu gateway={{LAN_ROUTER_IP}}

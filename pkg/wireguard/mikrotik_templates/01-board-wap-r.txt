@@ -22,12 +22,12 @@ add interface=4G list=WAN
 add interface=bridge1 list=LAN
 add interface=ether1 list=LAN
 
-# Board-specific Local Subnet (192.168.43.0/24)
+# Board-specific Local Subnet ({{LAN_CIDR}})
 /ip address
-add address=192.168.43.1/24 interface=bridge1 network=192.168.43.0
+add address={{LAN_ROUTER_IP}}/{{LAN_PREFIX_LEN}} interface=bridge1 network={{LAN_NETWORK}}
 
 /ip pool
-add name=dhcp ranges=192.168.43.2-192.168.43.250
+add name=dhcp ranges={{LAN_POOL}}
 
 /ip dhcp-server network
-add address=192.168.43.0/24 domain=remoteconnect.hu gateway=192.168.43.1
+add address={{LAN_CIDR}} domain=remoteconnect.hu gateway={{LAN_ROUTER_IP}}

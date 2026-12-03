@@ -1294,6 +1294,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 			ConfigFormat      string                          `json:"configFormat,omitempty" enum:"MIKROTIK,WIREGUARD"`
 			DeviceTemplateKey string                          `json:"deviceTemplateKey,omitempty" maxLength:"80"`
 			AdminPassword     string                          `json:"adminPassword,omitempty" maxLength:"128"`
+			DeviceSettings    *wireguard.MikrotikSettings     `json:"deviceSettings,omitempty"`
 			ExtraInterfaces   []service.ExtraWGInterfaceInput `json:"extraInterfaces,omitempty" maxItems:"9"`
 			Notes             string                          `json:"notes,omitempty" maxLength:"500"`
 		}
@@ -1315,6 +1316,10 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		Security:      []map[string][]string{{"BearerAuth": {}}},
 		DefaultStatus: http.StatusCreated,
 	}, func(ctx context.Context, in *CreateVPNPeerReq) (*CreateVPNPeerOutput, error) {
+		var devSettings wireguard.MikrotikSettings
+		if in.Body.DeviceSettings != nil {
+			devSettings = *in.Body.DeviceSettings
+		}
 		peer, extraPeers, dl, warnings, err := svc.CreateVPNPeer(ctx, in.SiteID, service.CreateVPNPeerInput{
 			Name:              in.Body.Name,
 			PeerType:          in.Body.PeerType,
@@ -1322,6 +1327,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 			ConfigFormat:      in.Body.ConfigFormat,
 			DeviceTemplateKey: in.Body.DeviceTemplateKey,
 			AdminPassword:     in.Body.AdminPassword,
+			DeviceSettings:    devSettings,
 			ExtraInterfaces:   in.Body.ExtraInterfaces,
 			Notes:             in.Body.Notes,
 		})
@@ -1373,12 +1379,13 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		SiteID uuid.UUID `path:"siteId" format:"uuid"`
 		PeerID uuid.UUID `path:"peerId" format:"uuid"`
 		Body   struct {
-			Name              *string `json:"name,omitempty" minLength:"2" maxLength:"100"`
-			IsEnabled         *bool   `json:"isEnabled,omitempty"`
-			Notes             *string `json:"notes,omitempty" maxLength:"500"`
-			ConfigFormat      *string `json:"configFormat,omitempty" enum:"MIKROTIK,WIREGUARD"`
-			DeviceTemplateKey *string `json:"deviceTemplateKey,omitempty" maxLength:"80"`
-			AdminPassword     *string `json:"adminPassword,omitempty" maxLength:"128"`
+			Name              *string                     `json:"name,omitempty" minLength:"2" maxLength:"100"`
+			IsEnabled         *bool                       `json:"isEnabled,omitempty"`
+			Notes             *string                     `json:"notes,omitempty" maxLength:"500"`
+			ConfigFormat      *string                     `json:"configFormat,omitempty" enum:"MIKROTIK,WIREGUARD"`
+			DeviceTemplateKey *string                     `json:"deviceTemplateKey,omitempty" maxLength:"80"`
+			AdminPassword     *string                     `json:"adminPassword,omitempty" maxLength:"128"`
+			DeviceSettings    *wireguard.MikrotikSettings `json:"deviceSettings,omitempty"`
 		}
 	}
 	type UpdateVPNPeerOutput struct {
@@ -1402,6 +1409,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 			ConfigFormat:      in.Body.ConfigFormat,
 			DeviceTemplateKey: in.Body.DeviceTemplateKey,
 			AdminPassword:     in.Body.AdminPassword,
+			DeviceSettings:    in.Body.DeviceSettings,
 		})
 		if err != nil {
 			return nil, mapError(err)

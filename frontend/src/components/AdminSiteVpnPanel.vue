@@ -24,6 +24,7 @@ import { apiRequest } from '../services/api'
 import { useToastStore } from '../stores/toast'
 import { copyToClipboard } from '../utils/clipboard'
 import type {
+  MikrotikSettings,
   MikrotikTemplateSummary,
   SiteVpnDetails,
   VpnPeer,
@@ -110,6 +111,12 @@ const formNotes = ref('')
 const formConfigFormat = ref<VpnConfigFormat>('MIKROTIK')
 const formDeviceTemplate = ref('hap-lite')
 const formAdminPass = ref('')
+const DEFAULT_WAN_DNS = '1.1.1.1, 8.8.8.8'
+const formLanSubnet = ref('')
+const formWanMode = ref<'DHCP' | 'STATIC'>('DHCP')
+const formWanAddress = ref('')
+const formWanGateway = ref('')
+const formWanDns = ref(DEFAULT_WAN_DNS)
 const extraInterfaceDrafts = ref<ExtraInterfaceDraft[]>([])
 const showAdminPass = ref(false)
 const savingPeer = ref(false)
@@ -121,6 +128,29 @@ const totalPlannedInterfaces = computed(() => 1 + activeExtraDrafts.value.length
 const remainingExistingChildCount = computed(() =>
   extraInterfaceDrafts.value.filter((d) => Boolean(d.peerId) && !d.markedForDelete).length,
 )
+const selectedTemplate = computed(() => templates.value.find((t) => t.key === formDeviceTemplate.value) ?? null)
+
+function loadDeviceSettings(s?: MikrotikSettings) {
+  formLanSubnet.value = s?.lanSubnet || ''
+  formWanMode.value = s?.wanMode === 'STATIC' ? 'STATIC' : 'DHCP'
+  formWanAddress.value = s?.wanAddress || ''
+  formWanGateway.value = s?.wanGateway || ''
+  formWanDns.value = s?.wanDns?.length ? s.wanDns.join(', ') : DEFAULT_WAN_DNS
+}
+
+// Only the groups the selected device type supports are sent; the server validates them.
+function buildDeviceSettings(): MikrotikSettings {
+  const s: MikrotikSettings = {}
+  if (formLanSubnet.value.trim()) s.lanSubnet = formLanSubnet.value.trim()
+  if (selectedTemplate.value?.wanInterface && formWanMode.value === 'STATIC') {
+    s.wanMode = 'STATIC'
+    s.wanAddress = formWanAddress.value.trim()
+    s.wanGateway = formWanGateway.value.trim()
+    s.wanDns = formWanDns.value.split(/[\s,]+/).filter(Boolean)
+  }
+  return s
+}
+
 const templateOptions = computed<SelectOption[]>(() =>
   templates.value.map((t) => ({
     value: t.key,
@@ -251,6 +281,7 @@ function openCreatePeerModal() {
   formConfigFormat.value = 'MIKROTIK'
   formDeviceTemplate.value = templates.value[0]?.key || 'hap-lite'
   formAdminPass.value = ''
+  loadDeviceSettings()
   extraInterfaceDrafts.value = []
   showAdminPass.value = false
   showPeerModal.value = true
@@ -266,6 +297,7 @@ function openEditPeerModal(p: VpnPeer) {
   formConfigFormat.value = p.configFormat
   formDeviceTemplate.value = p.deviceTemplateKey || templates.value[0]?.key || 'hap-lite'
   formAdminPass.value = ''
+  loadDeviceSettings(p.deviceSettings)
   extraInterfaceDrafts.value = allPeers.value
     .filter((ch) => ch.parentPeerId === p.id)
     .map((ch, idx) => ({
@@ -363,6 +395,7 @@ async function submitPeerForm() {
         payload.configFormat = formConfigFormat.value
         if (formConfigFormat.value === 'MIKROTIK') {
           payload.deviceTemplateKey = formDeviceTemplate.value
+          payload.deviceSettings = buildDeviceSettings()
           if (formAdminPass.value) {
             payload.adminPassword = formAdminPass.value
           }
@@ -421,6 +454,7 @@ async function submitPeerForm() {
         payload.configFormat = formConfigFormat.value
         if (formConfigFormat.value === 'MIKROTIK') {
           payload.deviceTemplateKey = formDeviceTemplate.value
+          payload.deviceSettings = buildDeviceSettings()
           if (formAdminPass.value) {
             payload.adminPassword = formAdminPass.value
           }
@@ -1202,6 +1236,82 @@ function peerTypeBadge(t: VpnPeerType) {
                     placeholder="Select MikroTik board"
                     aria-label="Device Type"
                   />
+                </div>
+
+                <!-- Setup group: LAN (every MikroTik device type) -->
+                <div class="space-y-2 border-t border-violet-500/20 pt-3">
+                  <p class="text-xs font-medium text-slate-200">Local Network (LAN)</p>
+                  <div>
+                    <label class="mb-1 block text-xs text-slate-300">LAN Subnet</label>
+                    <input
+                      v-model="formLanSubnet"
+                      :placeholder="selectedTemplate?.defaultLanSubnet || '192.168.42.0/24'"
+                      autocomplete="off"
+                      spellcheck="false"
+                      class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-violet-400 focus:outline-none"
+                    />
+                    <p class="mt-1 text-[11px] text-slate-400">
+                      Inside 192.168.0.0/16 or 10.200.0.0/16, from /16 to /28. Leave blank for
+                      <span class="font-mono">{{ selectedTemplate?.defaultLanSubnet || '192.168.42.0/24' }}</span>.
+                      The router takes the first address and DHCP hands out the rest.
+                    </p>
+                  </div>
+                </div>
+
+                <!-- Setup group: wired WAN port (only device types that have one) -->
+                <div v-if="selectedTemplate?.wanInterface" class="space-y-2 border-t border-violet-500/20 pt-3">
+                  <p class="text-xs font-medium text-slate-200">
+                    WAN Port (<span class="font-mono">{{ selectedTemplate.wanInterface }}</span>)
+                  </p>
+                  <div class="grid grid-cols-2 gap-2">
+                    <button
+                      v-for="mode in (['DHCP', 'STATIC'] as const)"
+                      :key="mode"
+                      type="button"
+                      class="rounded-lg border px-3 py-2 text-center text-xs font-semibold transition"
+                      :class="
+                        formWanMode === mode
+                          ? 'border-violet-400 bg-violet-500/20 text-white'
+                          : 'border-slate-700 bg-slate-950 text-slate-400 hover:text-slate-200'
+                      "
+                      @click="formWanMode = mode"
+                    >
+                      {{ mode === 'DHCP' ? 'DHCP Client' : 'Static IP' }}
+                    </button>
+                  </div>
+                  <div v-if="formWanMode === 'STATIC'" class="grid gap-2 sm:grid-cols-2">
+                    <div>
+                      <label class="mb-1 block text-xs text-slate-300">WAN Address / Prefix</label>
+                      <input
+                        v-model="formWanAddress"
+                        placeholder="203.0.113.10/24"
+                        autocomplete="off"
+                        spellcheck="false"
+                        class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-violet-400 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label class="mb-1 block text-xs text-slate-300">Gateway</label>
+                      <input
+                        v-model="formWanGateway"
+                        placeholder="203.0.113.1"
+                        autocomplete="off"
+                        spellcheck="false"
+                        class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-violet-400 focus:outline-none"
+                      />
+                    </div>
+                    <div class="sm:col-span-2">
+                      <label class="mb-1 block text-xs text-slate-300">DNS Servers (up to 3)</label>
+                      <input
+                        v-model="formWanDns"
+                        placeholder="1.1.1.1, 8.8.8.8"
+                        autocomplete="off"
+                        spellcheck="false"
+                        class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-violet-400 focus:outline-none"
+                      />
+                      <p class="mt-1 text-[11px] text-slate-400">The WAN subnet must not overlap the LAN subnet.</p>
+                    </div>
+                  </div>
                 </div>
                 <div>
                   <div class="mb-1 flex items-center justify-between">

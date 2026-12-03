@@ -27,6 +27,8 @@ const (
 	mikrotikAdminPasswordFile = "mikrotik_templates/03-admin-password.txt"
 	mikrotikWGPeerFile        = "mikrotik_templates/04-wg-peer-template.txt"
 	mikrotikServiceAccessFile = "mikrotik_templates/05-service-access.txt"
+	mikrotikWanDHCPFile   = "mikrotik_templates/wan-dhcp.txt"
+	mikrotikWanStaticFile = "mikrotik_templates/wan-static.txt"
 )
 
 // MikrotikTemplate describes an embedded RouterOS board base configuration.
@@ -38,6 +40,11 @@ type MikrotikTemplate struct {
 	DeviceType  string `json:"deviceType"`
 	Description string `json:"description"`
 	FileName    string `json:"-"`
+
+	// DefaultLANSubnet is used when a router has no LAN subnet set.
+	DefaultLANSubnet string `json:"defaultLanSubnet"`
+	// WANInterface is the wired WAN port, or empty for boards without one (LTE).
+	WANInterface string `json:"wanInterface,omitempty"`
 }
 
 // MikrotikTemplateSummary is returned to Platform Admin UI dropdowns.
@@ -46,6 +53,9 @@ type MikrotikTemplateSummary struct {
 	Name        string `json:"name"`
 	DeviceType  string `json:"deviceType"`
 	Description string `json:"description"`
+
+	DefaultLANSubnet string `json:"defaultLanSubnet"`
+	WANInterface     string `json:"wanInterface,omitempty"`
 }
 
 var mikrotikTemplateRegistry = []MikrotikTemplate{
@@ -53,29 +63,40 @@ var mikrotikTemplateRegistry = []MikrotikTemplate{
 		Key:         "hap-lite",
 		Name:        "MikroTik hAP lite",
 		DeviceType:  "hAP lite (RB941-2nD)",
-		Description: "4-port Ethernet (ether1 WAN, ether2-4 bridge1, 192.168.42.0/24, status LEDs).",
+		Description: "4-port Ethernet (ether1 WAN, ether2-4 bridge1, status LEDs).",
 		FileName:    "mikrotik_templates/01-board-hap-lite.txt",
+
+		DefaultLANSubnet: "192.168.42.0/24",
+		WANInterface:     "ether1",
 	},
 	{
 		Key:         "hap",
 		Name:        "MikroTik hAP",
 		DeviceType:  "hAP (5-port Ethernet)",
-		Description: "5-port Ethernet (ether1 WAN, ether2-5 bridge1, 192.168.42.0/24).",
+		Description: "5-port Ethernet (ether1 WAN, ether2-5 bridge1).",
 		FileName:    "mikrotik_templates/01-board-hap.txt",
+
+		DefaultLANSubnet: "192.168.42.0/24",
+		WANInterface:     "ether1",
 	},
 	{
 		Key:         "hap-wan5",
 		Name:        "MikroTik hAP (WAN on ether5)",
 		DeviceType:  "hAP (5-port Ethernet)",
-		Description: "5-port Ethernet (ether5 WAN, PoE-out left at factory auto-on, ether1-4 bridge1, 192.168.42.0/24).",
+		Description: "5-port Ethernet (ether5 WAN, PoE-out left at factory auto-on, ether1-4 bridge1).",
 		FileName:    "mikrotik_templates/01-board-hap-wan5.txt",
+
+		DefaultLANSubnet: "192.168.42.0/24",
+		WANInterface:     "ether5",
 	},
 	{
 		Key:         "wap-r",
 		Name:        "MikroTik wAP R",
 		DeviceType:  "wAP R (4G LTE/PPP)",
-		Description: "4G LTE/PPP WAN uplink (usb1) with ether1 bridge1 (192.168.43.0/24).",
+		Description: "4G LTE/PPP WAN uplink (usb1) with ether1 bridge1.",
 		FileName:    "mikrotik_templates/01-board-wap-r.txt",
+
+		DefaultLANSubnet: "192.168.43.0/24",
 	},
 }
 
@@ -88,6 +109,9 @@ func ListMikrotikTemplates() []MikrotikTemplateSummary {
 			Name:        t.Name,
 			DeviceType:  t.DeviceType,
 			Description: t.Description,
+
+			DefaultLANSubnet: t.DefaultLANSubnet,
+			WANInterface:     t.WANInterface,
 		})
 	}
 	return out
@@ -138,6 +162,8 @@ type MikrotikRouterRenderParams struct {
 	// ServiceAllowedIP is the only source address that user may log in from (the site relay IP).
 	ServicePassword  string
 	ServiceAllowedIP string
+	// Settings fill the LAN and WAN parts of the board template; zero value = template defaults.
+	Settings MikrotikSettings
 }
 
 // EscapeRouterOSString escapes characters with special meaning inside RouterOS double-quoted strings
@@ -258,6 +284,13 @@ func RenderMikrotikRouterConfig(p MikrotikRouterRenderParams) (string, error) {
 
 	boardText, err := readEmbeddedTemplate(tpl.FileName)
 	if err != nil {
+		return "", err
+	}
+	settings, err := p.Settings.Normalize(tpl)
+	if err != nil {
+		return "", fmt.Errorf("invalid router settings: %w", err)
+	}
+	if boardText, err = settings.renderBoard(tpl, boardText); err != nil {
 		return "", err
 	}
 	commonText, err := readEmbeddedTemplate(mikrotikBaseCommonFile)

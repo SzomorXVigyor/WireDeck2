@@ -1,0 +1,2 @@
+/ip dhcp-client
+add interface={{WAN_INTERFACE}} default-route-distance=1 comment="primary"

@@ -70,6 +70,18 @@ export interface MikrotikTemplateSummary {
   name: string
   deviceType: string
   description: string
+  defaultLanSubnet: string
+  // Wired WAN port (e.g. ether1); absent for boards without one (LTE).
+  wanInterface?: string
+}
+
+// Mirror of pkg/wireguard.MikrotikSettings. Empty fields mean the template default.
+export interface MikrotikSettings {
+  lanSubnet?: string
+  wanMode?: 'DHCP' | 'STATIC'
+  wanAddress?: string
+  wanGateway?: string
+  wanDns?: string[]
 }
 
 export interface VpnPeer {
@@ -87,6 +99,7 @@ export interface VpnPeer {
   isEnabled: boolean
   configFormat: VpnConfigFormat
   deviceTemplateKey?: string
+  deviceSettings?: MikrotikSettings
   notes?: string
   connected: boolean
   endpoint?: string

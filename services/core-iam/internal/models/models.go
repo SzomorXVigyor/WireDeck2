@@ -148,9 +148,11 @@ type SiteVPNPeer struct {
 	IsEnabled         bool       `bun:"is_enabled,notnull,default:true"`
 	ConfigFormat      string     `bun:"config_format,notnull,default:'WIREGUARD'"`
 	DeviceTemplateKey *string    `bun:"device_template_key"`
-	Notes             string     `bun:"notes,notnull,default:''"`
-	CreatedAt         time.Time  `bun:"created_at,notnull,default:now()"`
-	UpdatedAt         time.Time  `bun:"updated_at,notnull,default:now()"`
+	// DeviceSettings is the MikroTik setup (LAN subnet, WAN mode) of a primary router peer.
+	DeviceSettings wireguard.MikrotikSettings `bun:"device_settings,type:jsonb,notnull,default:'{}'"`
+	Notes          string                     `bun:"notes,notnull,default:''"`
+	CreatedAt      time.Time                  `bun:"created_at,notnull,default:now()"`
+	UpdatedAt      time.Time                  `bun:"updated_at,notnull,default:now()"`
 }
 
 type SiteMembership struct {
