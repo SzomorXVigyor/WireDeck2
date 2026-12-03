@@ -1887,15 +1887,29 @@ func (s *IAMService) RenderVPNPeerConfig(ctx context.Context, siteID, peerID uui
 	return s.renderPeerConfigObject(ctx, srv, node, peer, secrets)
 }
 
+func peerConfigFileSlug(peer *models.SiteVPNPeer, siteName string) string {
+	name := peer.Name
+	if peer.PeerType == wireguard.PeerTypeUser {
+		name = siteName
+	}
+	if slug := sanitizeSlug(name); slug != "" {
+		return slug
+	}
+	return "endpoint"
+}
+
 func (s *IAMService) renderPeerConfigObject(ctx context.Context, srv *models.SiteVPNServer, node *models.VPNNode, peer *models.SiteVPNPeer, secrets models.VPNPeerSecrets) (*VPNPeerConfigDownload, error) {
 	subnet16, err := netip.ParsePrefix(srv.SubnetCIDR)
 	if err != nil {
 		return nil, err
 	}
-	fileSlug := sanitizeSlug(peer.Name)
-	if fileSlug == "" {
-		fileSlug = "endpoint"
+	siteName := ""
+	if peer.PeerType == wireguard.PeerTypeUser {
+		if err := s.db.NewSelect().Table("sites").Column("name").Where("id = ?", srv.SiteID).Scan(ctx, &siteName); err != nil {
+			return nil, err
+		}
 	}
+	fileSlug := peerConfigFileSlug(peer, siteName)
 
 	if peerUsesMikrotikRSC(*peer) {
 		// Extra WG interface (child of a router): render standalone WG interface .rsc snippet

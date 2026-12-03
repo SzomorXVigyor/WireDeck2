@@ -139,3 +139,20 @@ func TestOrderPeersGroupedAndFormatName(t *testing.T) {
 		t.Fatalf("extra name exceeded 100 chars: len=%d", len(got))
 	}
 }
+
+func TestPeerConfigFileSlug(t *testing.T) {
+	cases := []struct {
+		peerType, peerName, siteName, want string
+	}{
+		{wireguard.PeerTypeUser, "John Doe", "Plant North #2", "plant-north-2"},
+		{wireguard.PeerTypeUser, "John Doe", "", "endpoint"},
+		{wireguard.PeerTypeManagement, "Office Router", "Plant North #2", "office-router"},
+		{wireguard.PeerTypeSystemAdmin, "", "Plant North #2", "endpoint"},
+	}
+	for _, c := range cases {
+		got := peerConfigFileSlug(&models.SiteVPNPeer{PeerType: c.peerType, Name: c.peerName}, c.siteName)
+		if got != c.want {
+			t.Errorf("peerConfigFileSlug(%s, %q, site %q) = %q, want %q", c.peerType, c.peerName, c.siteName, got, c.want)
+		}
+	}
+}
