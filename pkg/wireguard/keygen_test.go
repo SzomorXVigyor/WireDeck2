@@ -135,12 +135,12 @@ func TestRenderMikrotikRouterAndExtraInterfaces(t *testing.T) {
 	psk1, _ := GeneratePresharedKey()
 	psk2, _ := GeneratePresharedKey()
 
-	// 0. All 3 board templates are listed and loadable
+	// 0. All 4 board templates are listed and loadable
 	tpls := ListMikrotikTemplates()
-	if len(tpls) != 3 {
-		t.Fatalf("expected 3 board templates, got %d", len(tpls))
+	if len(tpls) != 4 {
+		t.Fatalf("expected 4 board templates, got %d", len(tpls))
 	}
-	for _, key := range []string{"hap-lite", "hap", "wap-r"} {
+	for _, key := range []string{"hap-lite", "hap", "hap-wan5", "wap-r"} {
 		if _, ok := GetMikrotikTemplate(key); !ok {
 			t.Fatalf("expected template %q to exist", key)
 		}
@@ -229,6 +229,32 @@ func TestRenderMikrotikRouterAndExtraInterfaces(t *testing.T) {
 	}
 	if strings.Contains(fullRSC, "action=dst-nat") || strings.Contains(fullRSC, "TARGET_LAN_IP") {
 		t.Fatalf("router .rsc must not contain automatic dst-nat TARGET_LAN_IP rule:\n%s", fullRSC)
+	}
+
+	// 1b. hAP with WAN on ether5: ether5 is the only WAN member and DHCP client, ether1-4 are LAN.
+	wan5RSC, err := RenderMikrotikRouterConfig(MikrotikRouterRenderParams{
+		TemplateKey: "hap-wan5",
+		Interfaces: []MikrotikWireguardInterface{{
+			Index: 1, PrivateKey: priv1, ServerPublicKey: srvPub,
+			EndpointHost: "vpn1.wiredeck.remoteconnect.hu", EndpointPort: 51820, PeerIP: "172.22.1.1/16",
+		}},
+	})
+	if err != nil {
+		t.Fatalf("RenderMikrotikRouterConfig hap-wan5 failed: %v", err)
+	}
+	for _, want := range []string{
+		"add interface=ether5 list=WAN",
+		"add interface=ether1 bridge=bridge1",
+		"add interface=ether5 default-route-distance=1",
+	} {
+		if !strings.Contains(wan5RSC, want) {
+			t.Fatalf("hap-wan5 .rsc missing %q:\n%s", want, wan5RSC)
+		}
+	}
+	for _, bad := range []string{"poe-out", "interface=ether5 bridge=bridge1", "interface=ether5 list=LAN", "interface=ether1 list=WAN", "dhcp-client\nadd interface=ether1"} {
+		if strings.Contains(wan5RSC, bad) {
+			t.Fatalf("hap-wan5 .rsc must not contain %q:\n%s", bad, wan5RSC)
+		}
 	}
 
 	// 2. wAP R board template uses 192.168.43.0/24 and 4G PPP/LTE config

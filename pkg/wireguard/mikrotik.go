@@ -64,6 +64,13 @@ var mikrotikTemplateRegistry = []MikrotikTemplate{
 		FileName:    "mikrotik_templates/01-board-hap.txt",
 	},
 	{
+		Key:         "hap-wan5",
+		Name:        "MikroTik hAP (WAN on ether5)",
+		DeviceType:  "hAP (5-port Ethernet)",
+		Description: "5-port Ethernet (ether5 WAN, PoE-out left at factory auto-on, ether1-4 bridge1, 192.168.42.0/24).",
+		FileName:    "mikrotik_templates/01-board-hap-wan5.txt",
+	},
+	{
 		Key:         "wap-r",
 		Name:        "MikroTik wAP R",
 		DeviceType:  "wAP R (4G LTE/PPP)",

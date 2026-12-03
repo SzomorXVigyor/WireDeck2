@@ -1120,7 +1120,7 @@ type CreateVPNPeerInput struct {
 	PeerType          string // USER | MANAGEMENT | SITE
 	AssignedIP        string // Optional; auto-allocated if empty (applies to primary endpoint)
 	ConfigFormat      string // MIKROTIK (default for MANAGEMENT & SITE) | WIREGUARD
-	DeviceTemplateKey string // Board template key when MIKROTIK (hap-lite, hap, wap-r)
+	DeviceTemplateKey string // Board template key when MIKROTIK (hap-lite, hap, hap-wan5, wap-r)
 	AdminPassword     string // Optional/used only when MIKROTIK
 	ExtraInterfaces   []ExtraWGInterfaceInput
 	Notes             string
