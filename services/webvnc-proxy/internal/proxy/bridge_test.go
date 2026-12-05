@@ -1,7 +1,10 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -218,5 +221,95 @@ func TestSessionLimitsAndScopedDrains(t *testing.T) {
 	svc.DrainAll(context.Background(), "proxy_shutdown")
 	if *r2 != "proxy_shutdown" {
 		t.Fatalf("expected proxy_shutdown on s2, got %q", *r2)
+	}
+}
+
+func TestHandleStream_ViewOnlyEnforcesRFBFilterAndSurvivesExtendedClipboard(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	receivedCh := make(chan []byte, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		all, _ := io.ReadAll(c)
+		receivedCh <- all
+	}()
+
+	host, portStr, _ := net.SplitHostPort(ln.Addr().String())
+	var port int
+	for _, ch := range portStr {
+		port = port*10 + int(ch-'0')
+	}
+
+	svc := NewService(nil, nil, nil, Config{
+		IdleTimeout:   time.Minute,
+		MaxSession:    time.Minute,
+		DevDirectDial: true,
+	})
+
+	siteID := uuid.New()
+	done := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+		if err != nil {
+			return
+		}
+		defer close(done)
+		svc.HandleStream(r.Context(), ws, &PreparedSession{
+			Ticket: Ticket{SiteID: siteID, TargetID: uuid.New(), UserID: uuid.New(), ViewOnly: true},
+			Target: &models.VncTarget{ID: uuid.New(), SiteID: siteID, Name: "ReadOnlyHMI", Host: host, Port: port, AccessMode: models.AccessModeViewOnly},
+		})
+	}))
+	defer srv.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
+	cliWS, _, err := websocket.Dial(context.Background(), wsURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var payload bytes.Buffer
+	payload.WriteString("RFB 003.008\n")
+	payload.WriteByte(1) // SecurityType None
+	payload.WriteByte(0) // ClientInit non-shared (must be rewritten to shared=1)
+	// KeyEvent (8B, drop)
+	payload.Write([]byte{4, 1, 0, 0, 0, 0, 0, 'x'})
+	// ExtendedClipboard ClientCutText caps (-16 signed length = 0xFFFFFFF0, 24B, drop)
+	extCut := make([]byte, 8+16)
+	extCut[0] = 6
+	neg16 := int32(-16)
+	binary.BigEndian.PutUint32(extCut[4:8], uint32(neg16))
+	payload.Write(extCut)
+	// FramebufferUpdateRequest (10B, keep)
+	fbReq := []byte{3, 1, 0, 0, 0, 0, 4, 0, 3, 0}
+	payload.Write(fbReq)
+
+	if err := cliWS.Write(context.Background(), websocket.MessageBinary, payload.Bytes()); err != nil {
+		t.Fatalf("ws write failed: %v", err)
+	}
+	_ = cliWS.Close(websocket.StatusNormalClosure, "done")
+
+	var got []byte
+	select {
+	case got = <-receivedCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("target did not receive filtered RFB stream")
+	}
+
+	var want bytes.Buffer
+	want.WriteString("RFB 003.008\n")
+	want.WriteByte(1)
+	want.WriteByte(1) // shared=1 forced
+	want.Write(fbReq)
+
+	if !bytes.Equal(got, want.Bytes()) {
+		t.Fatalf("target received unexpected bytes:\ngot  %x\nwant %x", got, want.Bytes())
 	}
 }

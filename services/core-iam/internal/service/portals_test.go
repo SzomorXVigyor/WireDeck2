@@ -4,6 +4,8 @@ import (
 	"net/netip"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"wiredeck/pkg/internalclient"
 	"wiredeck/services/core-iam/internal/models"
 )
@@ -20,9 +22,6 @@ func TestCapabilitiesFromFlagsBoundedByParentSite(t *testing.T) {
 	}
 	if !got.Webview.Enabled || !got.History.Enabled || !got.Alarms.Enabled {
 		t.Fatalf("expected webview/history/alarms to follow parent webviewEnabled=true")
-	}
-	if got.Vnc.DefaultMode != "INTERACTIVE" || !got.Vnc.AllowCtrlAltDel {
-		t.Fatalf("expected standard interactive VNC capability, got %+v", got.Vnc)
 	}
 
 	// Verify normalizePortalCapabilities clamps legacy stored capabilities against parent flags.
@@ -57,5 +56,38 @@ func TestCidrContainedInAny(t *testing.T) {
 		if got := cidrContainedInAny(pfx, parents); got != tc.want {
 			t.Errorf("cidrContainedInAny(%s) = %v, want %v", tc.cidr, got, tc.want)
 		}
+	}
+}
+
+func TestFilterOutOfBoundsPortalEndpoints(t *testing.T) {
+	portalA := uuid.New()
+	portalB := uuid.New()
+	portalC := uuid.New()
+
+	epKeep1 := uuid.New()
+	epStale1 := uuid.New()
+	epStale2 := uuid.New()
+	epKeep2 := uuid.New()
+	epMalformed := uuid.New()
+
+	eps := []models.SitePortalEndpoint{
+		{ID: epKeep1, PortalID: portalA, CIDR: "192.168.10.5/32"},
+		{ID: epStale1, PortalID: portalA, CIDR: "192.168.20.5/32"},
+		{ID: epStale2, PortalID: portalB, CIDR: "192.168.20.0/24"},
+		{ID: epKeep2, PortalID: portalC, CIDR: "192.168.10.128/25"},
+		{ID: epMalformed, PortalID: portalA, CIDR: "not-a-cidr"},
+	}
+
+	// Narrow parent LAN subnets to 192.168.10.0/24 only.
+	staleIDs, affectedPortals := filterOutOfBoundsPortalEndpoints(eps, []string{"192.168.10.0/24"})
+	if len(staleIDs) != 3 {
+		t.Fatalf("expected 3 stale endpoint IDs, got %d (%v)", len(staleIDs), staleIDs)
+	}
+	if staleIDs[0] != epStale1 || staleIDs[1] != epStale2 || staleIDs[2] != epMalformed {
+		t.Fatalf("unexpected stale endpoint order/contents: %v", staleIDs)
+	}
+	// portalA had 2 stale endpoints but should appear once; portalC had none.
+	if len(affectedPortals) != 2 || affectedPortals[0] != portalA || affectedPortals[1] != portalB {
+		t.Fatalf("expected affectedPortals [portalA, portalB], got %v", affectedPortals)
 	}
 }

@@ -25,15 +25,23 @@ const (
 	msgClientCutText            = 6
 	msgEnableContinuousUpdates  = 150
 	msgClientFence              = 248
+	msgXVP                      = 250
 	msgSetDesktopSize           = 251
 	msgQEMUClientMessage        = 255
 
 	maxRFBMessageBytes = 4 * 1024 * 1024 // 4 MiB safety cap for ClientCutText
+
+	// Input/clipboard/power pseudo-encodings stripped from SetEncodings in view-only mode.
+	pseudoEncQEMUExtendedKeyEvent uint32 = 0xFFFFFEFE // -258
+	pseudoEncXVP                  uint32 = 0xFFFFFECB // -309
+	pseudoEncExtendedMouseButtons uint32 = 0xFFFFFEC4 // -316
+	pseudoEncExtendedClipboard    uint32 = 0xC0A1E5CE // -1063131698
 )
 
-// ViewOnlyWriter frames RFB 3.x client-to-server traffic and silently drops all input messages
-// (KeyEvent, PointerEvent, ClientCutText, SetDesktopSize, QEMU ExtendedKeyEvent) server-side
-// so view-only enforcement cannot be bypassed by modifying client JavaScript or sending raw frames.
+// ViewOnlyWriter frames RFB 3.x client-to-server traffic and silently drops all input, clipboard,
+// resize, and power messages (KeyEvent, PointerEvent, standard & ExtendedClipboard ClientCutText,
+// XVP, SetDesktopSize, QEMU ExtendedKeyEvent) server-side so view-only enforcement cannot be
+// bypassed by modifying client JavaScript or sending raw WebSocket frames.
 type ViewOnlyWriter struct {
 	dst   io.Writer
 	phase filterPhase
@@ -53,6 +61,59 @@ func NewViewOnlyWriter(dst io.Writer, afterHandshake bool) *ViewOnlyWriter {
 	}
 }
 
+func writeFull(w io.Writer, b []byte) error {
+	for len(b) > 0 {
+		n, err := w.Write(b)
+		if err != nil {
+			return err
+		}
+		if n <= 0 {
+			return io.ErrShortWrite
+		}
+		b = b[n:]
+	}
+	return nil
+}
+
+func isStrippedViewOnlyEncoding(enc uint32) bool {
+	switch enc {
+	case pseudoEncQEMUExtendedKeyEvent,
+		pseudoEncXVP,
+		pseudoEncExtendedMouseButtons,
+		pseudoEncExtendedClipboard:
+		return true
+	default:
+		return false
+	}
+}
+
+// filterSetEncodings removes input/clipboard/power pseudo-encodings from a complete SetEncodings frame.
+func filterSetEncodings(frame []byte) []byte {
+	count := int(binary.BigEndian.Uint16(frame[2:4]))
+	kept := make([]uint32, 0, count)
+	stripped := false
+	for i := 0; i < count; i++ {
+		off := 4 + 4*i
+		enc := binary.BigEndian.Uint32(frame[off : off+4])
+		if isStrippedViewOnlyEncoding(enc) {
+			stripped = true
+			continue
+		}
+		kept = append(kept, enc)
+	}
+	if !stripped {
+		return frame
+	}
+	out := make([]byte, 4+4*len(kept))
+	out[0] = msgSetEncodings
+	out[1] = frame[1]
+	binary.BigEndian.PutUint16(out[2:4], uint16(len(kept)))
+	for i, enc := range kept {
+		binary.BigEndian.PutUint32(out[4+4*i:8+4*i], enc)
+	}
+	return out
+}
+
 func (w *ViewOnlyWriter) Write(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
@@ -64,7 +125,7 @@ func (w *ViewOnlyWriter) Write(p []byte) (int, error) {
 			if len(w.buf) < 12 {
 				return len(p), nil
 			}
-			if _, err := w.dst.Write(w.buf[:12]); err != nil {
+			if err := writeFull(w.dst, w.buf[:12]); err != nil {
 				return 0, err
 			}
 			w.buf = w.buf[12:]
@@ -72,7 +133,7 @@ func (w *ViewOnlyWriter) Write(p []byte) (int, error) {
 
 		case phaseSecurityType:
 			secType := w.buf[0]
-			if _, err := w.dst.Write(w.buf[:1]); err != nil {
+			if err := writeFull(w.dst, w.buf[:1]); err != nil {
 				return 0, err
 			}
 			w.buf = w.buf[1:]
@@ -89,14 +150,15 @@ func (w *ViewOnlyWriter) Write(p []byte) (int, error) {
 			if len(w.buf) < 16 {
 				return len(p), nil
 			}
-			if _, err := w.dst.Write(w.buf[:16]); err != nil {
+			if err := writeFull(w.dst, w.buf[:16]); err != nil {
 				return 0, err
 			}
 			w.buf = w.buf[16:]
 			w.phase = phaseClientInit
 
 		case phaseClientInit:
-			if _, err := w.dst.Write(w.buf[:1]); err != nil {
+			// Force shared-flag=1 so a view-only client cannot evict active interactive sessions.
+			if err := writeFull(w.dst, []byte{1}); err != nil {
 				return 0, err
 			}
 			w.buf = w.buf[1:]
@@ -111,7 +173,11 @@ func (w *ViewOnlyWriter) Write(p []byte) (int, error) {
 				return len(p), nil
 			}
 			if !drop {
-				if _, err := w.dst.Write(w.buf[:msgLen]); err != nil {
+				frame := w.buf[:msgLen]
+				if frame[0] == msgSetEncodings {
+					frame = filterSetEncodings(frame)
+				}
+				if err := writeFull(w.dst, frame); err != nil {
 					return 0, err
 				}
 			}
@@ -167,11 +233,18 @@ func parseClientMessage(buf []byte) (msgLen int, drop bool, needMore bool, err e
 		if len(buf) < 8 {
 			return 0, true, true, nil
 		}
-		textLen := binary.BigEndian.Uint32(buf[4:8])
-		if textLen > maxRFBMessageBytes {
-			return 0, true, false, fmt.Errorf("RFB ClientCutText exceeds limit (%d bytes)", textLen)
+		// RFB ExtendedClipboard encodes payload byte length as a negative signed 32-bit integer.
+		rawLen := int32(binary.BigEndian.Uint32(buf[4:8]))
+		var payloadLen int64
+		if rawLen < 0 {
+			payloadLen = -int64(rawLen)
+		} else {
+			payloadLen = int64(rawLen)
 		}
-		total := 8 + int(textLen)
+		if payloadLen > maxRFBMessageBytes {
+			return 0, true, false, fmt.Errorf("RFB ClientCutText exceeds limit (%d bytes)", payloadLen)
+		}
+		total := 8 + int(payloadLen)
 		if len(buf) < total {
 			return 0, true, true, nil
 		}
@@ -193,6 +266,12 @@ func parseClientMessage(buf []byte) (msgLen int, drop bool, needMore bool, err e
 			return 0, false, true, nil
 		}
 		return total, false, false, nil
+
+	case msgXVP:
+		if len(buf) < 4 {
+			return 0, true, true, nil
+		}
+		return 4, true, false, nil
 
 	case msgSetDesktopSize:
 		if len(buf) < 8 {

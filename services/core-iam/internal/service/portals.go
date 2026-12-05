@@ -103,9 +103,7 @@ func capabilitiesFromFlags(vncEnabled, webviewEnabled bool, site *models.Site) i
 	}
 	return internalclient.PortalCapabilities{
 		Vnc: internalclient.VncCapability{
-			Enabled:         vncEnabled,
-			DefaultMode:     "INTERACTIVE",
-			AllowCtrlAltDel: true,
+			Enabled: vncEnabled,
 		},
 		Webview: internalclient.WebviewCapability{
 			Enabled:   webviewEnabled,
@@ -661,6 +659,108 @@ func cidrContainedInAny(sub netip.Prefix, parents []string) bool {
 		}
 	}
 	return false
+}
+
+// filterOutOfBoundsPortalEndpoints identifies portal endpoint rows whose CIDR is invalid or no longer
+// contained within the parent site's allowed LAN subnets.
+func filterOutOfBoundsPortalEndpoints(eps []models.SitePortalEndpoint, allowedParents []string) (staleEndpointIDs []uuid.UUID, affectedPortalIDs []uuid.UUID) {
+	seenPortals := make(map[uuid.UUID]struct{})
+	for _, ep := range eps {
+		pfx, err := netip.ParsePrefix(strings.TrimSpace(ep.CIDR))
+		if err == nil && cidrContainedInAny(pfx, allowedParents) {
+			continue
+		}
+		staleEndpointIDs = append(staleEndpointIDs, ep.ID)
+		if _, dup := seenPortals[ep.PortalID]; !dup {
+			seenPortals[ep.PortalID] = struct{}{}
+			affectedPortalIDs = append(affectedPortalIDs, ep.PortalID)
+		}
+	}
+	return staleEndpointIDs, affectedPortalIDs
+}
+
+// pruneOutOfBoundsPortalEndpointsTx deletes any sub-site endpoint rows on site.ID whose CIDR falls
+// outside targetLanSubnetsForSite(site), returning affected portal IDs and removed endpoint count.
+func pruneOutOfBoundsPortalEndpointsTx(ctx context.Context, tx bun.IDB, site *models.Site) ([]uuid.UUID, int, error) {
+	var portalIDs []uuid.UUID
+	if err := tx.NewSelect().
+		Table("site_portals").
+		Column("id").
+		Where("site_id = ?", site.ID).
+		Scan(ctx, &portalIDs); err != nil {
+		return nil, 0, err
+	}
+	if len(portalIDs) == 0 {
+		return nil, 0, nil
+	}
+
+	var eps []models.SitePortalEndpoint
+	if err := tx.NewSelect().
+		Model(&eps).
+		Where("portal_id IN (?)", bun.List(portalIDs)).
+		Order("created_at ASC").
+		Scan(ctx); err != nil {
+		return nil, 0, err
+	}
+	staleIDs, affectedPortals := filterOutOfBoundsPortalEndpoints(eps, targetLanSubnetsForSite(site))
+	if len(staleIDs) == 0 {
+		return nil, 0, nil
+	}
+	if _, err := tx.NewDelete().
+		Model((*models.SitePortalEndpoint)(nil)).
+		Where("id IN (?)", bun.List(staleIDs)).
+		Exec(ctx); err != nil {
+		return nil, 0, err
+	}
+	return affectedPortals, len(staleIDs), nil
+}
+
+// syncAffectedPortals refreshes Valkey authz caches, pushes updated WireRelay token policies (when
+// pushRunnerTokens is true), and notifies WebView/WebVNC for each affected sub-site portal.
+func (s *IAMService) syncAffectedPortals(ctx context.Context, siteID uuid.UUID, portalIDs []uuid.UUID, pushRunnerTokens bool) []string {
+	if s.db == nil || len(portalIDs) == 0 {
+		return nil
+	}
+	uniq := make([]uuid.UUID, 0, len(portalIDs))
+	seen := make(map[uuid.UUID]struct{}, len(portalIDs))
+	for _, pid := range portalIDs {
+		if pid == uuid.Nil {
+			continue
+		}
+		if _, dup := seen[pid]; !dup {
+			seen[pid] = struct{}{}
+			uniq = append(uniq, pid)
+		}
+	}
+	if len(uniq) == 0 {
+		return nil
+	}
+
+	site := new(models.Site)
+	if err := s.db.NewSelect().Model(site).Where("id = ?", siteID).Scan(ctx); err != nil {
+		return nil
+	}
+	var portals []models.SitePortal
+	if err := s.db.NewSelect().
+		Model(&portals).
+		Where("site_id = ? AND id IN (?)", siteID, bun.List(uniq)).
+		Scan(ctx); err != nil {
+		return nil
+	}
+
+	var warnings []string
+	for i := range portals {
+		p := &portals[i]
+		_, cidrs, _ := s.loadPortalEndpoints(ctx, p.ID)
+		if pushRunnerTokens {
+			if w := s.pushPortalTokenPolicy(ctx, site, p, cidrs); w != "" {
+				warnings = append(warnings, w)
+			}
+		}
+		s.invalidatePortalCache(ctx, p.ID)
+		s.notifyDownstreamPortalEndpointsChanged(ctx, p.ID, cidrs)
+	}
+	return warnings
 }
 
 // SetPortalEndpoints replaces the attached VPN endpoints for a sub-site and pushes the updated

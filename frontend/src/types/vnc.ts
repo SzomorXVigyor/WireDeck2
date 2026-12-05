@@ -10,7 +10,6 @@ export interface VncTarget {
   port?: number
   accessMode?: VncAccessMode
   viewOnly?: boolean
-  allowCtrlAltDel?: boolean
   hasPassword?: boolean
   isActive: boolean
   createdAt: string

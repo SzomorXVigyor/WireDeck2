@@ -7,6 +7,11 @@ import (
 	"github.com/uptrace/bun"
 )
 
+const (
+	AccessModeInteractive = "INTERACTIVE"
+	AccessModeViewOnly    = "VIEW_ONLY"
+)
+
 type VncTarget struct {
 	bun.BaseModel `bun:"table:vnc_targets,alias:vt"`
 

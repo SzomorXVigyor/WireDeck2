@@ -27,8 +27,10 @@ CREATE INDEX IF NOT EXISTS vnc_sessions_portal_time_idx
   WHERE portal_id IS NOT NULL;
 
 -- +goose Down
+DELETE FROM vnc_sessions WHERE portal_id IS NOT NULL;
 DROP INDEX IF EXISTS vnc_sessions_portal_time_idx;
 ALTER TABLE vnc_sessions DROP COLUMN IF EXISTS portal_id;
+DELETE FROM vnc_targets WHERE portal_id IS NOT NULL;
 DROP INDEX IF EXISTS vnc_targets_portal_idx;
 DROP INDEX IF EXISTS vnc_targets_portal_name_uidx;
 DROP INDEX IF EXISTS vnc_targets_site_name_uidx;

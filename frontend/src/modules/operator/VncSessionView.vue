@@ -44,7 +44,6 @@ const statusMsg = ref<string>('Loading endpoint...')
 const scaleViewport = ref(true)
 const viewOnly = ref(false)
 const viewOnlyLocked = computed(() => Boolean(target.value?.viewOnly))
-const allowCtrlAltDel = computed(() => !viewOnlyLocked.value && target.value?.allowCtrlAltDel !== false)
 const qualityPreset = ref<QualityPresetKey>('balanced')
 const isFullscreen = ref(false)
 const barHidden = ref(false)
@@ -441,7 +440,7 @@ onUnmounted(() => {
             <span
               v-if="viewOnlyLocked"
               class="inline-flex h-8 items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-2.5 text-xs leading-none text-amber-200"
-              title="This session is locked to view-only mode by policy"
+              title="This VNC endpoint is configured as read-only"
             >
               <Eye class="h-3.5 w-3.5" />
               Read-only
@@ -465,7 +464,7 @@ onUnmounted(() => {
             </button>
 
             <button
-              v-if="allowCtrlAltDel"
+              v-if="!viewOnlyLocked"
               type="button"
               :disabled="status !== 'connected' || viewOnly"
               class="inline-flex h-8 items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2.5 leading-none text-slate-200 hover:bg-slate-700 disabled:opacity-40"
@@ -555,7 +554,7 @@ onUnmounted(() => {
                 </button>
 
                 <button
-                  v-if="allowCtrlAltDel"
+                  v-if="!viewOnlyLocked"
                   type="button"
                   :disabled="status !== 'connected' || viewOnly"
                   class="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-40"

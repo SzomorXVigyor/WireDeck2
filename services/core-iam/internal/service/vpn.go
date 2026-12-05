@@ -1858,22 +1858,36 @@ func (s *IAMService) DeleteVPNPeer(ctx context.Context, siteID, peerID uuid.UUID
 		return nil, ErrForbidden
 	}
 
-	// Collect public keys of any child WG interfaces before ON DELETE CASCADE removes them
+	// Collect IDs and public keys of any child WG interfaces before ON DELETE CASCADE removes them
+	deletedPeerIDs := []uuid.UUID{peer.ID}
 	pubKeysToRevoke := []string{peer.PublicKey}
-	var childPubKeys []string
+	var childPeers []struct {
+		ID        uuid.UUID `bun:"id"`
+		PublicKey string    `bun:"public_key"`
+	}
 	if err := s.db.NewSelect().
 		Table("site_vpn_peers").
-		Column("public_key").
+		Column("id", "public_key").
 		Where("parent_peer_id = ?", peer.ID).
-		Scan(ctx, &childPubKeys); err == nil && len(childPubKeys) > 0 {
-		pubKeysToRevoke = append(pubKeysToRevoke, childPubKeys...)
+		Scan(ctx, &childPeers); err == nil && len(childPeers) > 0 {
+		for _, cp := range childPeers {
+			deletedPeerIDs = append(deletedPeerIDs, cp.ID)
+			pubKeysToRevoke = append(pubKeysToRevoke, cp.PublicKey)
+		}
 	}
+
+	var affectedPortalIDs []uuid.UUID
+	_ = s.db.NewSelect().
+		Table("site_portal_endpoints").
+		ColumnExpr("DISTINCT portal_id").
+		Where("vpn_peer_id IN (?)", bun.List(deletedPeerIDs)).
+		Scan(ctx, &affectedPortalIDs)
 
 	if _, err := s.db.NewDelete().Model(peer).WherePK().Exec(ctx); err != nil {
 		return nil, err
 	}
 
-	var warnings []string
+	warnings := s.syncAffectedPortals(ctx, siteID, affectedPortalIDs, true)
 	fullPayload, err := s.buildFullVPNServerPayload(ctx, srv)
 	if err != nil {
 		slog.Warn("vpn_peer_delete_build_payload_failed", "site_id", siteID, "peer_id", peerID, "error", err)

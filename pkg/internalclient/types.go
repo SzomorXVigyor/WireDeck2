@@ -27,11 +27,9 @@ type PortalCapabilities struct {
 }
 
 type VncCapability struct {
-	Enabled               bool   `json:"enabled"`
-	DefaultMode           string `json:"defaultMode"` // VIEW_ONLY | INTERACTIVE
-	AllowCtrlAltDel       bool   `json:"allowCtrlAltDel"`
-	MaxConcurrentSessions int    `json:"maxConcurrentSessions,omitempty"`
-	MaxSessionMinutes     int    `json:"maxSessionMinutes,omitempty"`
+	Enabled               bool `json:"enabled"`
+	MaxConcurrentSessions int  `json:"maxConcurrentSessions,omitempty"`
+	MaxSessionMinutes     int  `json:"maxSessionMinutes,omitempty"`
 }
 
 type WebviewCapability struct {
@@ -56,8 +54,6 @@ func DefaultPortalCapabilities() PortalCapabilities {
 	return PortalCapabilities{
 		Vnc: VncCapability{
 			Enabled:               false,
-			DefaultMode:           "VIEW_ONLY",
-			AllowCtrlAltDel:       false,
 			MaxConcurrentSessions: 2,
 			MaxSessionMinutes:     0,
 		},
@@ -82,12 +78,12 @@ func DefaultPortalCapabilities() PortalCapabilities {
 // Resolves both physical sites (ScopeType="SITE") and sub-site portals (ScopeType="PORTAL").
 type SiteAuthzResponse struct {
 	Allowed          bool                `json:"allowed"`
-	ScopeType        string              `json:"scopeType,omitempty"`        // SITE | PORTAL (empty treated as SITE)
-	SiteID           uuid.UUID           `json:"siteId,omitempty"`           // Always the physical site ID
-	PortalID         *uuid.UUID          `json:"portalId,omitempty"`         // Non-nil when ScopeType == PORTAL
-	TransportID      uuid.UUID           `json:"transportId,omitempty"`      // Scope ID passed to runner-auth (portalID or siteID)
-	DisplayName      string              `json:"displayName,omitempty"`      // Portal display name when ScopeType == PORTAL
-	Role             string              `json:"role"`                       // SITE_OPERATOR | SITE_MEMBER
+	ScopeType        string              `json:"scopeType,omitempty"`   // SITE | PORTAL (empty treated as SITE)
+	SiteID           uuid.UUID           `json:"siteId,omitempty"`      // Always the physical site ID
+	PortalID         *uuid.UUID          `json:"portalId,omitempty"`    // Non-nil when ScopeType == PORTAL
+	TransportID      uuid.UUID           `json:"transportId,omitempty"` // Scope ID passed to runner-auth (portalID or siteID)
+	DisplayName      string              `json:"displayName,omitempty"` // Portal display name when ScopeType == PORTAL
+	Role             string              `json:"role"`                  // SITE_OPERATOR | SITE_MEMBER
 	IsPlatformAdmin  bool                `json:"isPlatformAdmin"`
 	IsActive         bool                `json:"isActive"`
 	Status           string              `json:"status"`

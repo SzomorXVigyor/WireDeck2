@@ -314,12 +314,35 @@ func (s *IAMService) hydrateSiteRuntime(ctx context.Context, site *models.Site) 
 	s.hydrateSitesRuntime(ctx, []*models.Site{site})
 }
 
-func (s *IAMService) invalidateSiteCache(ctx context.Context, siteID uuid.UUID) {
+func (s *IAMService) childPortalIDs(ctx context.Context, siteID uuid.UUID) []uuid.UUID {
+	if s.db == nil {
+		return nil
+	}
+	var ids []uuid.UUID
+	_ = s.db.NewSelect().
+		Table("site_portals").
+		Column("id").
+		Where("site_id = ?", siteID).
+		Scan(ctx, &ids)
+	return ids
+}
+
+func (s *IAMService) invalidateSiteCache(ctx context.Context, siteID uuid.UUID, extraPortalIDs ...uuid.UUID) {
 	if s.vk == nil {
 		return
 	}
 	_ = s.vk.Del(ctx, valkey.KeySitesRuntime())
 	_ = s.vk.DelByPrefix(ctx, valkey.PrefixAuthzSite(siteID))
+	seen := make(map[uuid.UUID]struct{})
+	for _, pid := range append(s.childPortalIDs(ctx, siteID), extraPortalIDs...) {
+		if pid == uuid.Nil {
+			continue
+		}
+		if _, dup := seen[pid]; !dup {
+			seen[pid] = struct{}{}
+			_ = s.vk.DelByPrefix(ctx, valkey.PrefixAuthzPortal(pid))
+		}
+	}
 	_ = s.vk.DelByPrefix(ctx, valkey.PrefixUserSitesAll())
 }
 
@@ -327,7 +350,11 @@ func (s *IAMService) invalidateMembershipCache(ctx context.Context, siteID, user
 	if s.vk == nil {
 		return
 	}
-	_ = s.vk.Del(ctx, valkey.KeyAuthz(siteID, userID), valkey.KeyUserSites(userID))
+	keys := []string{valkey.KeyAuthz(siteID, userID), valkey.KeyUserSites(userID)}
+	for _, pid := range s.childPortalIDs(ctx, siteID) {
+		keys = append(keys, valkey.KeyAuthz(pid, userID))
+	}
+	_ = s.vk.Del(ctx, keys...)
 }
 
 func (s *IAMService) invalidateUserCache(ctx context.Context, userID uuid.UUID) {
@@ -1178,9 +1205,12 @@ func (s *IAMService) UpdateUser(ctx context.Context, userID uuid.UUID, status *s
 		if _, err := tx.NewUpdate().Model(u).Column("status", "is_platform_admin", "updated_at").WherePK().Exec(ctx); err != nil {
 			return err
 		}
-		// Platform Administrators act as Site Operators on all sites implicitly and never hold explicit site roles.
+		// Platform Administrators act as Site Operators on all sites and sub-sites implicitly and never hold explicit site roles.
 		if !wasAdmin && u.IsPlatformAdmin {
 			if _, err := tx.NewDelete().Model((*models.SiteMembership)(nil)).Where("user_id = ?", u.ID).Exec(ctx); err != nil {
+				return err
+			}
+			if _, err := tx.NewDelete().Model((*models.SitePortalMember)(nil)).Where("user_id = ?", u.ID).Exec(ctx); err != nil {
 				return err
 			}
 		}
@@ -1196,8 +1226,8 @@ func (s *IAMService) UpdateUser(ctx context.Context, userID uuid.UUID, status *s
 			Exec(ctx)
 	}
 	s.invalidateUserCache(ctx, u.ID)
-	if u.Status == models.UserStatusDisabled {
-		s.notifyWebviewUserRevoked(ctx, u.ID)
+	if u.Status == models.UserStatusDisabled || (wasAdmin && !u.IsPlatformAdmin) {
+		s.notifyWebviewUserRevoked(ctx, userID)
 	}
 	return u, nil
 }
@@ -1605,19 +1635,43 @@ func (s *IAMService) UpdateSiteConf(ctx context.Context, siteID uuid.UUID, rawCo
 	site.WireguardConfEncrypted = enc
 	site.WireguardMeta = parsed.Meta
 	site.UpdatedAt = time.Now().UTC()
-	if _, err := s.db.NewUpdate().Model(site).
-		Column("wireguard_conf_encrypted", "wireguard_meta", "updated_at").
-		WherePK().Exec(ctx); err != nil {
+
+	var (
+		affectedPortals []uuid.UUID
+		prunedCount     int
+	)
+	if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if _, err := tx.NewUpdate().Model(site).
+			Column("wireguard_conf_encrypted", "wireguard_meta", "updated_at").
+			WherePK().Exec(ctx); err != nil {
+			return err
+		}
+		var pErr error
+		affectedPortals, prunedCount, pErr = pruneOutOfBoundsPortalEndpointsTx(ctx, tx, site)
+		return pErr
+	}); err != nil {
 		return nil, nil, err
 	}
+
+	warnings := append([]string(nil), parsed.Warnings...)
+	if prunedCount > 0 {
+		warnings = append(warnings, fmt.Sprintf("Removed %d sub-site endpoint(s) outside updated parent LAN subnets.", prunedCount))
+	}
+
+	runnerSynced := false
 	if site.IsActive {
 		if err := s.syncRunner(ctx, site, parsed.NormalizedConf); err != nil {
 			slog.Warn("runner_sync_on_conf_rotate_failed", "site_id", site.ID, "error", err)
+		} else {
+			runnerSynced = true
 		}
+	}
+	if len(affectedPortals) > 0 {
+		warnings = append(warnings, s.syncAffectedPortals(ctx, site.ID, affectedPortals, !runnerSynced)...)
 	}
 	s.invalidateSiteCache(ctx, site.ID)
 	s.hydrateSiteRuntime(ctx, site)
-	return site, parsed.Warnings, nil
+	return site, warnings, nil
 }
 
 func (s *IAMService) SetSiteActive(ctx context.Context, siteID uuid.UUID, active bool) (*models.Site, error) {
@@ -1646,10 +1700,11 @@ func (s *IAMService) SetSiteActive(ctx context.Context, siteID uuid.UUID, active
 }
 
 func (s *IAMService) DeleteSite(ctx context.Context, siteID uuid.UUID) error {
-	// Resolve site's tunnel orchestrator client & remove managed VPN server BEFORE deleting the site row
+	// Resolve site's tunnel orchestrator client, child portals, & remove managed VPN server BEFORE deleting the site row
 	site := new(models.Site)
 	_ = s.db.NewSelect().Model(site).Where("id = ?", siteID).Scan(ctx)
 	tunnelClient := s.tunnelClientForSite(ctx, site)
+	portalIDs := s.childPortalIDs(ctx, siteID)
 
 	s.deleteManagedVPNOnSiteDelete(ctx, siteID)
 
@@ -1660,7 +1715,7 @@ func (s *IAMService) DeleteSite(ctx context.Context, siteID uuid.UUID) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	s.invalidateSiteCache(ctx, siteID)
+	s.invalidateSiteCache(ctx, siteID, portalIDs...)
 	if s.vk != nil {
 		_ = s.vk.Del(ctx,
 			valkey.KeyRunnerRuntime(siteID),
@@ -1744,6 +1799,13 @@ func (s *IAMService) UpsertSiteMember(ctx context.Context, siteID, userID uuid.U
 	if !exists {
 		return nil, ErrNotFound
 	}
+	var prevRole string
+	_ = s.db.NewSelect().
+		Table("site_memberships").
+		Column("role").
+		Where("site_id = ? AND user_id = ?", siteID, userID).
+		Scan(ctx, &prevRole)
+
 	sm := &models.SiteMembership{
 		ID:     uuid.New(),
 		SiteID: siteID,
@@ -1757,6 +1819,9 @@ func (s *IAMService) UpsertSiteMember(ctx context.Context, siteID, userID uuid.U
 		Exec(ctx)
 	if err == nil {
 		s.invalidateMembershipCache(ctx, siteID, userID)
+		if prevRole == models.RoleSiteOperator && role != models.RoleSiteOperator {
+			s.notifyWebviewMemberRemoved(ctx, siteID, userID)
+		}
 	}
 	return sm, err
 }

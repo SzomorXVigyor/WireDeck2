@@ -57,7 +57,6 @@ type Ticket struct {
 	TargetID              uuid.UUID  `json:"targetId"`
 	UserID                uuid.UUID  `json:"userId"`
 	ViewOnly              bool       `json:"viewOnly"`
-	AllowCtrlAltDel       bool       `json:"allowCtrlAltDel"`
 	MaxConcurrentSessions int        `json:"maxConcurrentSessions,omitempty"`
 	MaxSessionMinutes     int        `json:"maxSessionMinutes,omitempty"`
 	ExpiresAt             time.Time  `json:"expiresAt"`
@@ -71,6 +70,7 @@ type activeSession struct {
 	userID     uuid.UUID
 	targetHost string
 	targetPort int
+	viewOnly   bool
 	cancel     func(reason string)
 	done       chan struct{}
 }
@@ -188,8 +188,11 @@ func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (*mode
 		return nil, api.NewValidationError("ports 80 and 8291 are reserved for router management and cannot be used as VNC targets")
 	}
 	accessMode := strings.TrimSpace(in.AccessMode)
-	if accessMode != "VIEW_ONLY" {
-		accessMode = "INTERACTIVE"
+	if accessMode == "" {
+		accessMode = models.AccessModeInteractive
+	}
+	if accessMode != models.AccessModeViewOnly && accessMode != models.AccessModeInteractive {
+		return nil, api.NewValidationError("accessMode must be VIEW_ONLY or INTERACTIVE")
 	}
 	var encPass []byte
 	if in.Password != "" {
@@ -261,6 +264,7 @@ func (s *Service) UpdateTarget(ctx context.Context, in UpdateTargetInput) (*mode
 		return nil, err
 	}
 	endpointChanged := false
+	modeChanged := false
 	deactivated := false
 
 	if in.Name != nil {
@@ -300,11 +304,11 @@ func (s *Service) UpdateTarget(ctx context.Context, in UpdateTargetInput) (*mode
 	}
 	if in.AccessMode != nil {
 		m := strings.TrimSpace(*in.AccessMode)
-		if m != "VIEW_ONLY" && m != "INTERACTIVE" {
+		if m != models.AccessModeViewOnly && m != models.AccessModeInteractive {
 			return nil, api.NewValidationError("accessMode must be VIEW_ONLY or INTERACTIVE")
 		}
 		if t.AccessMode != m {
-			endpointChanged = true
+			modeChanged = true
 		}
 		t.AccessMode = m
 	}
@@ -337,7 +341,7 @@ func (s *Service) UpdateTarget(ctx context.Context, in UpdateTargetInput) (*mode
 		}
 		return nil, err
 	}
-	if endpointChanged || deactivated {
+	if endpointChanged || modeChanged || deactivated {
 		reason := "target_changed"
 		if deactivated {
 			reason = "target_disabled"
@@ -413,8 +417,6 @@ func (s *Service) IssueTicket(ctx context.Context, scopeID uuid.UUID, az *intern
 	}
 	var portalID *uuid.UUID
 	var maxConcurrent, maxMins int
-	viewOnly := false
-	allowCAD := true
 	transportID := physSiteID
 
 	if az != nil && az.ScopeType == "PORTAL" && az.PortalID != nil {
@@ -428,10 +430,6 @@ func (s *Service) IssueTicket(ctx context.Context, scopeID uuid.UUID, az *intern
 		if az.Capabilities != nil {
 			maxConcurrent = az.Capabilities.Vnc.MaxConcurrentSessions
 			maxMins = az.Capabilities.Vnc.MaxSessionMinutes
-			allowCAD = az.Capabilities.Vnc.AllowCtrlAltDel
-			if az.Capabilities.Vnc.DefaultMode == "VIEW_ONLY" {
-				viewOnly = true
-			}
 		}
 	}
 
@@ -456,12 +454,6 @@ func (s *Service) IssueTicket(ctx context.Context, scopeID uuid.UUID, az *intern
 		if len(az.AllowedEndpoints) == 0 || !wireguard.ContainsHost(target.Host, az.AllowedEndpoints) {
 			return "", time.Time{}, ErrForbidden
 		}
-		if target.AccessMode == "VIEW_ONLY" {
-			viewOnly = true
-		}
-		if viewOnly {
-			allowCAD = false
-		}
 	}
 
 	raw, _, err := wcrypto.GenerateToken(32)
@@ -476,8 +468,7 @@ func (s *Service) IssueTicket(ctx context.Context, scopeID uuid.UUID, az *intern
 		TransportID:           transportID,
 		TargetID:              targetID,
 		UserID:                userID,
-		ViewOnly:              viewOnly,
-		AllowCtrlAltDel:       allowCAD,
+		ViewOnly:              target.AccessMode == models.AccessModeViewOnly,
 		MaxConcurrentSessions: maxConcurrent,
 		MaxSessionMinutes:     maxMins,
 		ExpiresAt:             exp,
@@ -707,7 +698,8 @@ func (s *Service) RevalidateActiveSessions(ctx context.Context) {
 		}
 		for _, h := range snap {
 			t, ok := byID[h.targetID]
-			if !ok || !t.IsActive || normalizeIPHost(t.Host) != normalizeIPHost(h.targetHost) || t.Port != h.targetPort {
+			wantViewOnly := t.AccessMode == models.AccessModeViewOnly
+			if !ok || !t.IsActive || normalizeIPHost(t.Host) != normalizeIPHost(h.targetHost) || t.Port != h.targetPort || wantViewOnly != h.viewOnly {
 				h.cancel("target_changed")
 			}
 		}
@@ -770,9 +762,9 @@ func (s *Service) PrepareStream(ctx context.Context, rawTicket string) (*Prepare
 		if len(authz.AllowedEndpoints) == 0 || !wireguard.ContainsHost(target.Host, authz.AllowedEndpoints) {
 			return nil, ErrForbidden
 		}
-		if target.AccessMode == "VIEW_ONLY" || (authz.Capabilities != nil && authz.Capabilities.Vnc.DefaultMode == "VIEW_ONLY") {
-			ticket.ViewOnly = true
-		}
+	}
+	if target.AccessMode == models.AccessModeViewOnly {
+		ticket.ViewOnly = true
 	}
 
 	var plainPass string
@@ -849,6 +841,7 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 		userID:     ticket.UserID,
 		targetHost: target.Host,
 		targetPort: target.Port,
+		viewOnly:   ticket.ViewOnly,
 		cancel:     cancelWithReason,
 		done:       doneCh,
 	}) {
@@ -998,7 +991,7 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 	var wg sync.WaitGroup
 	wg.Add(2)
 
-	// Browser -> Target (wrap in server-side RFB ViewOnlyWriter when view-only policy applies)
+	// Browser -> Target (wrap in server-side RFB ViewOnlyWriter when target is read-only)
 	var browserToTarget io.Writer = targetRW
 	if ticket.ViewOnly {
 		browserToTarget = rfb.NewViewOnlyWriter(targetRW, plainPass != "")
