@@ -399,7 +399,7 @@ func (s *Service) ListSessions(ctx context.Context, siteID uuid.UUID, portalID *
 		q = q.Where("target.portal_id = ?", *portalID)
 	}
 	err := q.Order("vs.started_at DESC").
-		Limit(limit).
+		Limit(int64(limit)).
 		Scan(ctx)
 	return list, err
 }

@@ -946,12 +946,11 @@ func (s *IAMService) CreateInvitedUser(ctx context.Context, email string, isPlat
 			for i, m := range memberships {
 				siteIDs[i] = m.SiteID
 			}
-			var existingCount int
 			existingCount, err := tx.NewSelect().Model((*models.Site)(nil)).Where("id IN (?)", bun.In(siteIDs)).Count(ctx)
 			if err != nil {
 				return err
 			}
-			if existingCount != len(siteIDs) {
+			if existingCount != int64(len(siteIDs)) {
 				return api.NewValidationError("one or more selected sites do not exist")
 			}
 		}

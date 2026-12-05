@@ -340,6 +340,11 @@ func (s *Service) configureWGAgentWithRetry(ctx context.Context, siteID uuid.UUI
 			slog.Info("vpn_server_configured", "site_id", siteID, "port", payload.ListenPort, "peers", len(peers))
 			return nil
 		}
+		// Do not retry permanent 4xx validation/auth errors for 20s.
+		var statusErr *vpnagent.HTTPStatusError
+		if errors.As(err, &statusErr) && (statusErr.StatusCode == http.StatusBadRequest || statusErr.StatusCode == http.StatusUnauthorized) {
+			return fmt.Errorf("configure WireGate for %s rejected: %w", siteID, err)
+		}
 		lastErr = err
 		if time.Now().After(deadline) {
 			return fmt.Errorf("timed out configuring WireGate for %s: %w", siteID, lastErr)
@@ -519,13 +524,15 @@ func (s *Service) SendNodeHeartbeat(ctx context.Context) {
 	if s.coreIAM == nil || s.coreIAM.BaseURL == "" || s.cfg.NodeName == "" {
 		return
 	}
-	activeVPNCount := 0
+	var activeVPNCount int
 	if s.cfg.EnableVPNServers {
-		activeVPNCount, _ = s.db.NewSelect().Model((*models.NodeVPNServer)(nil)).Where("desired_state = ?", "RUNNING").Count(ctx)
+		cnt, _ := s.db.NewSelect().Model((*models.NodeVPNServer)(nil)).Where("desired_state = ?", "RUNNING").Count(ctx)
+		activeVPNCount = int(cnt)
 	}
-	activeTunnelCount := 0
+	var activeTunnelCount int
 	if s.cfg.EnableTunnels {
-		activeTunnelCount, _ = s.db.NewSelect().Model((*models.Runner)(nil)).Where("desired_state = ?", "RUNNING").Count(ctx)
+		cnt, _ := s.db.NewSelect().Model((*models.Runner)(nil)).Where("desired_state = ?", "RUNNING").Count(ctx)
+		activeTunnelCount = int(cnt)
 	}
 	req := internalclient.VPNNodeHeartbeatRequest{
 		Name:              s.cfg.NodeName,

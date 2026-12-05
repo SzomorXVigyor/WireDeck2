@@ -664,7 +664,7 @@ func (s *Service) CreateDashboard(ctx context.Context, siteID uuid.UUID, name st
 		Name:           trimmedName,
 		Layout:         layout,
 		IsDefault:      isDefault,
-		SortOrder:      cnt,
+		SortOrder:      int(cnt),
 		PollIntervalMs: pollIntervalMs,
 		CreatedAt:      now,
 		UpdatedAt:      now,
@@ -922,7 +922,7 @@ func (s *Service) CreateWidget(ctx context.Context, siteID, dashboardID uuid.UUI
 		return nil, err
 	}
 	if w.SortOrder == 0 {
-		w.SortOrder = cnt
+		w.SortOrder = int(cnt)
 	}
 	if w.Style == nil {
 		w.Style = map[string]any{}

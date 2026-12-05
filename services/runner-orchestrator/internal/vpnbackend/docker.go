@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -96,8 +97,13 @@ func (d *DockerVPNBackend) resolveOrchestratorIP(ctx context.Context) string {
 		if cfg.Subnet == "" {
 			continue
 		}
+		if pfx, err := netip.ParsePrefix(strings.TrimSpace(cfg.Subnet)); err != nil || !pfx.Addr().Is4() {
+			continue
+		}
 		if ip, err := api.ResolveSubnetIP(cfg.Subnet); err == nil && ip != "" {
-			return ip
+			if addr, err := netip.ParseAddr(ip); err == nil && addr.Is4() && !addr.IsUnspecified() {
+				return addr.String()
+			}
 		}
 	}
 	return ""

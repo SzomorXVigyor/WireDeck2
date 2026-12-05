@@ -1333,8 +1333,8 @@ func (s *Service) ListPortalAlarmEvents(ctx context.Context, az *internalclient.
 
 	var rows []models.AlarmEvent
 	if err := q.OrderExpr("CASE WHEN state = 'ACTIVE' THEN 0 ELSE 1 END ASC, triggered_at DESC").
-		Limit(limit).
-		Offset(offset).
+		Limit(int64(limit)).
+		Offset(int64(offset)).
 		Scan(ctx, &rows); err != nil {
 		return nil, AlarmSummary{}, err
 	}

@@ -69,8 +69,8 @@ services:
       TUNNEL_PORT_MIN: ${TUNNEL_PORT_MIN:-19000}
       TUNNEL_PORT_MAX: ${TUNNEL_PORT_MAX:-19999}
       TUNNEL_PUBLISH_PORTS: ${TUNNEL_PUBLISH_PORTS:-true}
-      WIREGATE_IMAGE: ${WIREGATE_IMAGE_URL:-ghcr.io/szomorxvigyor/wiregate:v1.0.0}
-      RUNNER_IMAGE: ${WIRERELAY_IMAGE_URL:-ghcr.io/szomorxvigyor/wirerelay:v1.2.0}
+      WIREGATE_IMAGE: ${WIREGATE_IMAGE_URL:-ghcr.io/szomorxvigyor/wiregate:v1.0.2}
+      RUNNER_IMAGE: ${WIRERELAY_IMAGE_URL:-ghcr.io/szomorxvigyor/wirerelay:v1.3.1}
       RUNNER_NETWORK: wiredeck-node-workloads
       VPN_NETWORK: wiredeck-node-workloads
       RUNNER_TOKEN_ENCRYPTION_KEY: ${NODE_ENCRYPTION_KEY}
