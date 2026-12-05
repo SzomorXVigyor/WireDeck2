@@ -9,6 +9,7 @@ import {
   Monitor,
   PanelLeftClose,
   PanelLeftOpen,
+  Share2,
   ShieldCheck,
   Sliders,
   Users,
@@ -35,6 +36,11 @@ const {
 
 const siteId = computed(() => String(route.params.siteId || ''))
 const site = computed(() => siteStore.byId(siteId.value))
+const isSubSite = computed(() => site.value?.scopeType === 'PORTAL')
+const workspaceTitle = computed(() => {
+  const s = site.value
+  return s ? siteStore.displayName(s) : siteId.value
+})
 
 onMounted(() => {
   if (siteStore.sites.length === 0) {
@@ -68,7 +74,7 @@ async function handleLogout() {
           <WireDeckLogo size="md" variant="operator" class="shrink-0" />
           <div class="min-w-0">
             <p class="truncate text-[10px] font-semibold uppercase tracking-wider text-amber-300">Site Operator</p>
-            <p class="truncate text-sm font-semibold text-white">{{ site?.name ?? siteId }}</p>
+            <p class="truncate text-sm font-semibold text-white" :title="workspaceTitle">{{ workspaceTitle }}</p>
           </div>
         </RouterLink>
         <button
@@ -93,6 +99,17 @@ async function handleLogout() {
         >
           <Users class="h-4 w-4 shrink-0" />
           <span v-if="!desktopCollapsed" class="truncate">Site Members & Invites</span>
+        </RouterLink>
+        <RouterLink
+          v-if="!isSubSite"
+          :to="`/sites/${siteId}/manage/sub-sites`"
+          title="Sub-Sites"
+          class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
+          :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
+          active-class="bg-amber-500/15 text-amber-200 font-medium"
+        >
+          <Share2 class="h-4 w-4 shrink-0" />
+          <span v-if="!desktopCollapsed" class="truncate">Sub-Sites</span>
         </RouterLink>
         <RouterLink
           v-if="site?.vncEnabled"
@@ -122,7 +139,7 @@ async function handleLogout() {
             Connectivity
           </p>
           <RouterLink
-            v-if="site?.vpnMode === 'MANAGED'"
+            v-if="!isSubSite && site?.vpnMode === 'MANAGED'"
             :to="`/sites/${siteId}/manage/vpn`"
             title="VPN Endpoints"
             class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
@@ -205,7 +222,7 @@ async function handleLogout() {
               <WireDeckLogo size="md" variant="operator" class="shrink-0" />
               <div class="min-w-0">
                 <p class="truncate text-[10px] font-semibold uppercase tracking-wider text-amber-300">Site Operator</p>
-                <p class="truncate text-sm font-semibold text-white">{{ site?.name ?? siteId }}</p>
+                <p class="truncate text-sm font-semibold text-white" :title="workspaceTitle">{{ workspaceTitle }}</p>
               </div>
             </RouterLink>
             <button
@@ -226,6 +243,15 @@ async function handleLogout() {
             >
               <Users class="h-4 w-4" />
               Site Members & Invites
+            </RouterLink>
+            <RouterLink
+              v-if="!isSubSite"
+              :to="`/sites/${siteId}/manage/sub-sites`"
+              class="flex min-h-[42px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
+              active-class="bg-amber-500/15 text-amber-200 font-medium"
+            >
+              <Share2 class="h-4 w-4" />
+              Sub-Sites
             </RouterLink>
             <RouterLink
               v-if="site?.vncEnabled"
@@ -249,7 +275,7 @@ async function handleLogout() {
             <div class="mt-3 border-t border-slate-800/80 pt-3 space-y-1">
               <p class="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Connectivity</p>
               <RouterLink
-                v-if="site?.vpnMode === 'MANAGED'"
+                v-if="!isSubSite && site?.vpnMode === 'MANAGED'"
                 :to="`/sites/${siteId}/manage/vpn`"
                 class="flex min-h-[42px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
                 active-class="bg-amber-500/15 text-amber-200 font-medium"
@@ -314,7 +340,7 @@ async function handleLogout() {
             <WireDeckLogo size="sm" variant="operator" class="shrink-0 lg:hidden" />
             <div class="min-w-0 leading-tight">
               <p class="truncate text-[10px] font-semibold uppercase tracking-wider text-amber-300">Site Operator Workspace</p>
-              <p class="truncate text-sm font-semibold text-white">{{ site?.name ?? siteId }}</p>
+              <p class="truncate text-sm font-semibold text-white" :title="workspaceTitle">{{ workspaceTitle }}</p>
             </div>
           </div>
 

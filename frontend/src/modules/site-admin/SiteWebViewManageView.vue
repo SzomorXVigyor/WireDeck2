@@ -284,7 +284,7 @@ function openCreateRegister() {
 
 function openEditRegister(m: RegisterMapping) {
   editingRegId.value = m.id
-  regDeviceId.value = m.deviceId
+  regDeviceId.value = m.deviceId || ''
   regName.value = m.name
   regActive.value = m.isActive
   const a = m.protocolAttributes
@@ -647,7 +647,7 @@ async function finishDashDrag() {
 }
 
 function registerKeyLabel(m: RegisterMapping): string {
-  const dev = deviceMap.value[m.deviceId]
+  const dev = m.deviceId ? deviceMap.value[m.deviceId] : undefined
   const a = m.protocolAttributes
   const devPart = dev ? `${dev.name} (${dev.protocol})` : 'Device'
   return `${devPart} / ${m.name} [unit=${a?.slaveAddress ?? 1} ${a?.functionCode ?? ''}@${a?.registerAddress ?? 0}]`
@@ -1308,7 +1308,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
                 <p class="truncate text-sm font-semibold text-white">{{ m.name }}</p>
-                <p class="text-[11px] text-slate-400">{{ deviceMap[m.deviceId]?.name || m.deviceId }}</p>
+                <p class="text-[11px] text-slate-400">{{ (m.deviceId && deviceMap[m.deviceId]?.name) || m.deviceId || '-' }}</p>
               </div>
               <span class="shrink-0 rounded bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-slate-300">
                 {{ m.protocolAttributes?.accessMode === 'READ_WRITE' ? 'R/W' : 'R' }}
@@ -1377,7 +1377,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
             <tbody class="divide-y divide-slate-800/70">
               <tr v-for="m in mappingsPag.paginatedItems.value" :key="m.id" class="hover:bg-slate-800/30">
                 <td class="px-4 py-3 font-medium text-white">{{ m.name }}</td>
-                <td class="px-4 py-3 text-slate-300">{{ deviceMap[m.deviceId]?.name || m.deviceId }}</td>
+                <td class="px-4 py-3 text-slate-300">{{ (m.deviceId && deviceMap[m.deviceId]?.name) || m.deviceId || '-' }}</td>
                 <td class="px-4 py-3 font-mono text-slate-300">
                   unit {{ m.protocolAttributes?.slaveAddress ?? 1 }} |
                   {{ m.protocolAttributes?.functionCode }} @ {{ m.protocolAttributes?.registerAddress }}

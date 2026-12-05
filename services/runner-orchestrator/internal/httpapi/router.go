@@ -167,6 +167,88 @@ func NewRouter(svc *orchestrator.Service, internalToken string, readyCheck func(
 			writeJSON(w, http.StatusOK, res)
 		})
 
+		ar.Get("/runners/{siteId}/tokens/{tokenId}", func(w http.ResponseWriter, r *http.Request) {
+			siteID, err := uuid.Parse(chi.URLParam(r, "siteId"))
+			if err != nil {
+				http.Error(w, "invalid siteId", http.StatusBadRequest)
+				return
+			}
+			tokenID := strings.TrimSpace(chi.URLParam(r, "tokenId"))
+			if tokenID == "" {
+				http.Error(w, "invalid tokenId", http.StatusBadRequest)
+				return
+			}
+			res, err := svc.GetScopedRunnerAuth(r.Context(), siteID, tokenID)
+			if err != nil {
+				if errors.Is(err, orchestrator.ErrNotFound) {
+					http.Error(w, "runner token not found", http.StatusNotFound)
+					return
+				}
+				internalErr(w, "get_scoped_runner_auth", err)
+				return
+			}
+			writeJSON(w, http.StatusOK, res)
+		})
+
+		ar.Put("/runners/{siteId}/tokens/{tokenId}", func(w http.ResponseWriter, r *http.Request) {
+			siteID, err := uuid.Parse(chi.URLParam(r, "siteId"))
+			if err != nil {
+				http.Error(w, "invalid siteId", http.StatusBadRequest)
+				return
+			}
+			tokenID := strings.TrimSpace(chi.URLParam(r, "tokenId"))
+			if tokenID == "" {
+				http.Error(w, "invalid tokenId", http.StatusBadRequest)
+				return
+			}
+			var req internalclient.UpsertRunnerTokenRequest
+			if err := decodeJSONBody(w, r, &req); err != nil {
+				http.Error(w, "invalid JSON payload", http.StatusBadRequest)
+				return
+			}
+			req.Policy.TokenID = tokenID
+			opCtx, cancel := detachedOpContext(r)
+			defer cancel()
+			if err := svc.UpsertRunnerToken(opCtx, siteID, req); err != nil {
+				switch {
+				case errors.Is(err, orchestrator.ErrNotFound):
+					http.Error(w, "runner not found", http.StatusNotFound)
+				case errors.Is(err, orchestrator.ErrTunnelsDisabled):
+					http.Error(w, err.Error(), http.StatusServiceUnavailable)
+				default:
+					internalErr(w, "upsert_runner_token", err)
+				}
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
+
+		ar.Delete("/runners/{siteId}/tokens/{tokenId}", func(w http.ResponseWriter, r *http.Request) {
+			siteID, err := uuid.Parse(chi.URLParam(r, "siteId"))
+			if err != nil {
+				http.Error(w, "invalid siteId", http.StatusBadRequest)
+				return
+			}
+			tokenID := strings.TrimSpace(chi.URLParam(r, "tokenId"))
+			if tokenID == "" {
+				http.Error(w, "invalid tokenId", http.StatusBadRequest)
+				return
+			}
+			var req internalclient.DeleteRunnerTokenRequest
+			_ = decodeJSONBody(w, r, &req)
+			opCtx, cancel := detachedOpContext(r)
+			defer cancel()
+			if err := svc.DeleteRunnerToken(opCtx, siteID, tokenID, req.TokensFingerprint); err != nil {
+				if errors.Is(err, orchestrator.ErrTunnelsDisabled) {
+					http.Error(w, err.Error(), http.StatusServiceUnavailable)
+					return
+				}
+				internalErr(w, "delete_runner_token", err)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
+
 		// Generic "send these REST calls to a router behind this site's tunnel" executor.
 		// The HTTP status of this route describes the transport only; the router's own status
 		// (including 401) is returned as data. The body carries credentials and is never logged.

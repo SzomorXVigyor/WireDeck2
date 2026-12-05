@@ -192,19 +192,19 @@ func TestSessionLimitsAndScopedDrains(t *testing.T) {
 	s4, r4 := mkSess(userB, target1)
 	s5, _ := mkSess(userB, target2)
 
-	if !svc.registerSession(siteID, uuid.New(), s1) {
+	if !svc.registerSession(siteID, nil, 0, uuid.New(), s1) {
 		t.Fatal("session 1 should register")
 	}
-	if !svc.registerSession(siteID, uuid.New(), s2) {
+	if !svc.registerSession(siteID, nil, 0, uuid.New(), s2) {
 		t.Fatal("session 2 should register")
 	}
-	if svc.registerSession(siteID, uuid.New(), s3) {
+	if svc.registerSession(siteID, nil, 0, uuid.New(), s3) {
 		t.Fatal("session 3 for userA should hit per-user-per-site cap (2)")
 	}
-	if !svc.registerSession(siteID, uuid.New(), s4) {
+	if !svc.registerSession(siteID, nil, 0, uuid.New(), s4) {
 		t.Fatal("session 4 for userB should register (site total 3)")
 	}
-	if svc.registerSession(siteID, uuid.New(), s5) {
+	if svc.registerSession(siteID, nil, 0, uuid.New(), s5) {
 		t.Fatal("session 5 should hit per-site cap (3)")
 	}
 

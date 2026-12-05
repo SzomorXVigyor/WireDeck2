@@ -23,7 +23,7 @@ const searchQuery = ref('')
 const filteredSites = computed<Site[]>(() => {
   const q = searchQuery.value.trim().toLowerCase()
   if (!q) return siteStore.sites
-  return siteStore.sites.filter((site) => site.name.toLowerCase().includes(q))
+  return siteStore.sites.filter((site) => siteStore.displayName(site).toLowerCase().includes(q))
 })
 
 const showSkeleton = computed(() => !siteStore.loaded || (siteStore.loading && siteStore.sites.length === 0))
@@ -175,8 +175,11 @@ function siteIconTint(status: SiteStatus): string {
             <Server class="h-5 w-5" />
           </div>
           <div class="flex min-w-0 items-center gap-2">
-            <h2 class="truncate text-sm font-semibold text-white transition group-hover:text-sky-300">
-              {{ site.name }}
+            <h2
+              class="truncate text-sm font-semibold text-white transition group-hover:text-sky-300"
+              :title="siteStore.displayName(site)"
+            >
+              {{ siteStore.displayName(site) }}
             </h2>
             <span
               v-if="!site.isActive"
@@ -189,7 +192,7 @@ function siteIconTint(status: SiteStatus): string {
 
         <div class="flex shrink-0 items-center gap-2">
           <span
-            v-if="site.webviewEnabled && alarmStore.siteActiveCount(site.id) > 0"
+            v-if="siteStore.canViewAlarms(site) && alarmStore.siteActiveCount(site.id) > 0"
             :title="`${alarmStore.siteActiveCount(site.id)} active alarm${alarmStore.siteActiveCount(site.id) === 1 ? '' : 's'}`"
             class="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/15 px-2 py-0.5 text-[11px] font-semibold leading-none tabular-nums text-rose-300"
           >

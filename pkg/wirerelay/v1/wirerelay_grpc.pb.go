@@ -19,11 +19,14 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	WireRelayService_GetHealth_FullMethodName    = "/wirerelay.v1.WireRelayService/GetHealth"
-	WireRelayService_PingTarget_FullMethodName   = "/wirerelay.v1.WireRelayService/PingTarget"
-	WireRelayService_TunnelStream_FullMethodName = "/wirerelay.v1.WireRelayService/TunnelStream"
-	WireRelayService_Configure_FullMethodName    = "/wirerelay.v1.WireRelayService/Configure"
-	WireRelayService_GetStats_FullMethodName     = "/wirerelay.v1.WireRelayService/GetStats"
+	WireRelayService_GetHealth_FullMethodName         = "/wirerelay.v1.WireRelayService/GetHealth"
+	WireRelayService_PingTarget_FullMethodName        = "/wirerelay.v1.WireRelayService/PingTarget"
+	WireRelayService_TunnelStream_FullMethodName      = "/wirerelay.v1.WireRelayService/TunnelStream"
+	WireRelayService_Configure_FullMethodName         = "/wirerelay.v1.WireRelayService/Configure"
+	WireRelayService_GetStats_FullMethodName          = "/wirerelay.v1.WireRelayService/GetStats"
+	WireRelayService_SyncTokenPolicies_FullMethodName = "/wirerelay.v1.WireRelayService/SyncTokenPolicies"
+	WireRelayService_UpsertTokenPolicy_FullMethodName = "/wirerelay.v1.WireRelayService/UpsertTokenPolicy"
+	WireRelayService_DeleteTokenPolicy_FullMethodName = "/wirerelay.v1.WireRelayService/DeleteTokenPolicy"
 )
 
 // WireRelayServiceClient is the client API for WireRelayService service.
@@ -43,6 +46,15 @@ type WireRelayServiceClient interface {
 	Configure(ctx context.Context, in *ConfigureRequest, opts ...grpc.CallOption) (*ConfigureResponse, error)
 	// GetStats returns WireGuard traffic counters and relay stream runtime statistics.
 	GetStats(ctx context.Context, in *StatsRequest, opts ...grpc.CallOption) (*StatsResponse, error)
+	// SyncTokenPolicies replaces the active set of scoped data-plane token policies atomically.
+	// Admin token only. Terminates active streams whose token was removed or target is no longer allowed.
+	SyncTokenPolicies(ctx context.Context, in *SyncTokenPoliciesRequest, opts ...grpc.CallOption) (*SyncTokenPoliciesResponse, error)
+	// UpsertTokenPolicy adds or updates a single scoped token policy without restarting WireRelay.
+	// Admin token only. Terminates active streams for this token whose target is no longer allowed.
+	UpsertTokenPolicy(ctx context.Context, in *UpsertTokenPolicyRequest, opts ...grpc.CallOption) (*UpsertTokenPolicyResponse, error)
+	// DeleteTokenPolicy revokes a scoped token policy and immediately terminates its active streams.
+	// Admin token only.
+	DeleteTokenPolicy(ctx context.Context, in *DeleteTokenPolicyRequest, opts ...grpc.CallOption) (*DeleteTokenPolicyResponse, error)
 }
 
 type wireRelayServiceClient struct {
@@ -106,6 +118,36 @@ func (c *wireRelayServiceClient) GetStats(ctx context.Context, in *StatsRequest,
 	return out, nil
 }
 
+func (c *wireRelayServiceClient) SyncTokenPolicies(ctx context.Context, in *SyncTokenPoliciesRequest, opts ...grpc.CallOption) (*SyncTokenPoliciesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SyncTokenPoliciesResponse)
+	err := c.cc.Invoke(ctx, WireRelayService_SyncTokenPolicies_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *wireRelayServiceClient) UpsertTokenPolicy(ctx context.Context, in *UpsertTokenPolicyRequest, opts ...grpc.CallOption) (*UpsertTokenPolicyResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpsertTokenPolicyResponse)
+	err := c.cc.Invoke(ctx, WireRelayService_UpsertTokenPolicy_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *wireRelayServiceClient) DeleteTokenPolicy(ctx context.Context, in *DeleteTokenPolicyRequest, opts ...grpc.CallOption) (*DeleteTokenPolicyResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteTokenPolicyResponse)
+	err := c.cc.Invoke(ctx, WireRelayService_DeleteTokenPolicy_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // WireRelayServiceServer is the server API for WireRelayService service.
 // All implementations must embed UnimplementedWireRelayServiceServer
 // for forward compatibility.
@@ -123,6 +165,15 @@ type WireRelayServiceServer interface {
 	Configure(context.Context, *ConfigureRequest) (*ConfigureResponse, error)
 	// GetStats returns WireGuard traffic counters and relay stream runtime statistics.
 	GetStats(context.Context, *StatsRequest) (*StatsResponse, error)
+	// SyncTokenPolicies replaces the active set of scoped data-plane token policies atomically.
+	// Admin token only. Terminates active streams whose token was removed or target is no longer allowed.
+	SyncTokenPolicies(context.Context, *SyncTokenPoliciesRequest) (*SyncTokenPoliciesResponse, error)
+	// UpsertTokenPolicy adds or updates a single scoped token policy without restarting WireRelay.
+	// Admin token only. Terminates active streams for this token whose target is no longer allowed.
+	UpsertTokenPolicy(context.Context, *UpsertTokenPolicyRequest) (*UpsertTokenPolicyResponse, error)
+	// DeleteTokenPolicy revokes a scoped token policy and immediately terminates its active streams.
+	// Admin token only.
+	DeleteTokenPolicy(context.Context, *DeleteTokenPolicyRequest) (*DeleteTokenPolicyResponse, error)
 	mustEmbedUnimplementedWireRelayServiceServer()
 }
 
@@ -147,6 +198,15 @@ func (UnimplementedWireRelayServiceServer) Configure(context.Context, *Configure
 }
 func (UnimplementedWireRelayServiceServer) GetStats(context.Context, *StatsRequest) (*StatsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetStats not implemented")
+}
+func (UnimplementedWireRelayServiceServer) SyncTokenPolicies(context.Context, *SyncTokenPoliciesRequest) (*SyncTokenPoliciesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SyncTokenPolicies not implemented")
+}
+func (UnimplementedWireRelayServiceServer) UpsertTokenPolicy(context.Context, *UpsertTokenPolicyRequest) (*UpsertTokenPolicyResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpsertTokenPolicy not implemented")
+}
+func (UnimplementedWireRelayServiceServer) DeleteTokenPolicy(context.Context, *DeleteTokenPolicyRequest) (*DeleteTokenPolicyResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteTokenPolicy not implemented")
 }
 func (UnimplementedWireRelayServiceServer) mustEmbedUnimplementedWireRelayServiceServer() {}
 func (UnimplementedWireRelayServiceServer) testEmbeddedByValue()                          {}
@@ -248,6 +308,60 @@ func _WireRelayService_GetStats_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _WireRelayService_SyncTokenPolicies_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SyncTokenPoliciesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(WireRelayServiceServer).SyncTokenPolicies(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: WireRelayService_SyncTokenPolicies_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(WireRelayServiceServer).SyncTokenPolicies(ctx, req.(*SyncTokenPoliciesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _WireRelayService_UpsertTokenPolicy_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpsertTokenPolicyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(WireRelayServiceServer).UpsertTokenPolicy(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: WireRelayService_UpsertTokenPolicy_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(WireRelayServiceServer).UpsertTokenPolicy(ctx, req.(*UpsertTokenPolicyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _WireRelayService_DeleteTokenPolicy_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteTokenPolicyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(WireRelayServiceServer).DeleteTokenPolicy(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: WireRelayService_DeleteTokenPolicy_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(WireRelayServiceServer).DeleteTokenPolicy(ctx, req.(*DeleteTokenPolicyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // WireRelayService_ServiceDesc is the grpc.ServiceDesc for WireRelayService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -270,6 +384,18 @@ var WireRelayService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetStats",
 			Handler:    _WireRelayService_GetStats_Handler,
+		},
+		{
+			MethodName: "SyncTokenPolicies",
+			Handler:    _WireRelayService_SyncTokenPolicies_Handler,
+		},
+		{
+			MethodName: "UpsertTokenPolicy",
+			Handler:    _WireRelayService_UpsertTokenPolicy_Handler,
+		},
+		{
+			MethodName: "DeleteTokenPolicy",
+			Handler:    _WireRelayService_DeleteTokenPolicy_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

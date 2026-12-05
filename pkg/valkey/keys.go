@@ -37,6 +37,10 @@ func PrefixAuthzSite(siteID uuid.UUID) string {
 	return "wd:cache:authz:" + siteID.String() + ":"
 }
 
+func PrefixAuthzPortal(portalID uuid.UUID) string {
+	return "wd:cache:authz:" + portalID.String() + ":"
+}
+
 func PrefixAuthzAll() string {
 	return "wd:cache:authz:"
 }
@@ -110,20 +114,30 @@ type RunnerPeerStats struct {
 	TxBytes   uint64 `json:"txBytes"`
 }
 
+// RunnerTokenStats captures per-scoped-token transfer, stream, and denied-dial counters from WireRelay GetStats.
+type RunnerTokenStats struct {
+	TokenID          string `json:"tokenId"`
+	RxBytes          uint64 `json:"rxBytes"`
+	TxBytes          uint64 `json:"txBytes"`
+	ActiveStreams    uint32 `json:"activeStreams"`
+	DeniedDialsTotal uint64 `json:"deniedDialsTotal"`
+}
+
 // RunnerStats captures live WireRelay tunnel throughput, stream load, and error counters.
 type RunnerStats struct {
-	Interface            string            `json:"interface,omitempty"`
-	RxBytes              uint64            `json:"rxBytes"`
-	TxBytes              uint64            `json:"txBytes"`
-	RxBytesPerSec        float64           `json:"rxBytesPerSec"`
-	TxBytesPerSec        float64           `json:"txBytesPerSec"`
-	UptimeSeconds        int64             `json:"uptimeSeconds"`
-	ActiveStreams        int64             `json:"activeStreams"`
-	MaxStreams           int64             `json:"maxStreams"`
-	DialErrorsTotal      uint64            `json:"dialErrorsTotal"`
-	StreamsRejectedTotal uint64            `json:"streamsRejectedTotal"`
-	Peers                []RunnerPeerStats `json:"peers,omitempty"`
-	CollectedAt          time.Time         `json:"collectedAt"`
+	Interface            string             `json:"interface,omitempty"`
+	RxBytes              uint64             `json:"rxBytes"`
+	TxBytes              uint64             `json:"txBytes"`
+	RxBytesPerSec        float64            `json:"rxBytesPerSec"`
+	TxBytesPerSec        float64            `json:"txBytesPerSec"`
+	UptimeSeconds        int64              `json:"uptimeSeconds"`
+	ActiveStreams        int64              `json:"activeStreams"`
+	MaxStreams           int64              `json:"maxStreams"`
+	DialErrorsTotal      uint64             `json:"dialErrorsTotal"`
+	StreamsRejectedTotal uint64             `json:"streamsRejectedTotal"`
+	Peers                []RunnerPeerStats  `json:"peers,omitempty"`
+	TokenStats           []RunnerTokenStats `json:"tokenStats,omitempty"`
+	CollectedAt          time.Time          `json:"collectedAt"`
 }
 
 // RunnerRuntime stores all ephemeral runtime status, handshake health, and live stats for a site runner.

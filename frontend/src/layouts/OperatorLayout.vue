@@ -25,6 +25,7 @@ import { useShellNav } from '../composables/useShellNav'
 import { useAuthStore } from '../stores/auth'
 import { useSiteStore } from '../stores/sites'
 import { useAlarmStore } from '../stores/alarms'
+import type { Site } from '../types/iam'
 
 const appVersion = __APP_VERSION__
 
@@ -53,16 +54,22 @@ const activeSite = computed(() =>
   activeSiteId.value ? siteStore.byId(activeSiteId.value) : undefined,
 )
 
+function siteDisplayName(s: Site): string {
+  return siteStore.displayName(s)
+}
+
 const filteredSites = computed(() => {
   const q = siteFilter.value.trim().toLowerCase()
   if (!q) return siteStore.sites
   return siteStore.sites.filter(
-    (s) => s.name.toLowerCase().includes(q) || s.slug.toLowerCase().includes(q),
+    (s) =>
+      siteStore.displayName(s).toLowerCase().includes(q) ||
+      (s.slug || '').toLowerCase().includes(q),
   )
 })
 
 const mobileHeaderTitle = computed(() => {
-  if (activeSite.value) return activeSite.value.name
+  if (activeSite.value) return siteDisplayName(activeSite.value)
   switch (route.name) {
     case 'global-alarms':
       return 'Global Alarm Center'
@@ -230,7 +237,7 @@ function siteInitials(name: string): string {
               v-for="site in desktopCollapsed ? siteStore.sites : filteredSites"
               :key="site.id"
               :to="`/sites/${site.id}/overview`"
-              :title="`${site.name} (${site.status})`"
+              :title="`${siteDisplayName(site)} (${site.status})`"
               class="flex items-center rounded-lg text-sm transition"
               :class="[
                 desktopCollapsed ? 'justify-center p-2 relative' : 'justify-between gap-2 px-2.5 py-2',
@@ -249,7 +256,7 @@ function siteInitials(name: string): string {
                 />
               </template>
               <template v-else>
-                <span class="truncate">{{ site.name }}</span>
+                <span class="truncate">{{ siteDisplayName(site) }}</span>
                 <span
                   class="h-2 w-2 shrink-0 rounded-full"
                   :class="dotColor(site.status)"
@@ -269,6 +276,7 @@ function siteInitials(name: string): string {
         <!-- Global Workspace Links -->
         <div class="border-t border-slate-800/80 pt-3.5 space-y-1">
           <RouterLink
+            v-if="siteStore.hasAnyAlarms"
             to="/alarms"
             title="Global Alarm Center"
             class="relative flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800/70 hover:text-white"
@@ -442,7 +450,7 @@ function siteInitials(name: string): string {
                       : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
                   "
                 >
-                  <span class="truncate">{{ site.name }}</span>
+                  <span class="truncate">{{ siteDisplayName(site) }}</span>
                   <span class="h-2.5 w-2.5 shrink-0 rounded-full" :class="dotColor(site.status)" :title="site.status" />
                 </RouterLink>
               </nav>
@@ -450,6 +458,7 @@ function siteInitials(name: string): string {
 
             <div class="border-t border-slate-800/80 pt-4 space-y-1">
               <RouterLink
+                v-if="siteStore.hasAnyAlarms"
                 to="/alarms"
                 class="flex h-10 items-center justify-between gap-2 rounded-lg px-3 text-sm text-slate-300 hover:bg-slate-800/70 hover:text-white"
                 active-class="bg-sky-500/15 text-sky-300 font-medium"
@@ -558,7 +567,7 @@ function siteInitials(name: string): string {
               <span class="sm:hidden">Manage</span>
             </RouterLink>
             <RouterLink
-              v-else-if="alarmStore.summary.activeCount > 0 && route.name !== 'global-alarms'"
+              v-else-if="siteStore.hasAnyAlarms && alarmStore.summary.activeCount > 0 && route.name !== 'global-alarms'"
               to="/alarms"
               aria-label="Active alarms"
               class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 text-xs font-semibold leading-none text-rose-200"
@@ -585,7 +594,7 @@ function siteInitials(name: string): string {
             <component :is="currentSiteSection.icon" class="h-4 w-4 text-sky-400" />
             <span>{{ currentSiteSection.label }}</span>
             <span
-              v-if="activeSite.webviewEnabled && alarmStore.siteActiveCount(activeSite.id) > 0 && route.name !== 'site-alarms'"
+              v-if="siteStore.canViewAlarms(activeSite) && alarmStore.siteActiveCount(activeSite.id) > 0 && route.name !== 'site-alarms'"
               class="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-white"
             >
               {{ alarmStore.siteActiveCount(activeSite.id) }}
@@ -610,7 +619,7 @@ function siteInitials(name: string): string {
             <Activity class="h-4 w-4" /> Overview
           </RouterLink>
           <RouterLink
-            v-if="activeSite.vncEnabled"
+            v-if="siteStore.canViewVnc(activeSite)"
             :to="`/sites/${activeSite.id}/vnc`"
             class="flex h-10 items-center gap-2.5 rounded-lg px-3 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
             active-class="bg-slate-800 text-white"
@@ -618,7 +627,7 @@ function siteInitials(name: string): string {
             <Monitor class="h-4 w-4" /> VNC
           </RouterLink>
           <RouterLink
-            v-if="activeSite.webviewEnabled"
+            v-if="siteStore.canViewWebview(activeSite)"
             :to="`/sites/${activeSite.id}/webview`"
             class="flex h-10 items-center gap-2.5 rounded-lg px-3 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
             active-class="bg-slate-800 text-white"
@@ -626,7 +635,7 @@ function siteInitials(name: string): string {
             <Sliders class="h-4 w-4" /> WebView
           </RouterLink>
           <RouterLink
-            v-if="activeSite.webviewEnabled"
+            v-if="siteStore.canViewHistory(activeSite)"
             :to="`/sites/${activeSite.id}/history`"
             class="flex h-10 items-center gap-2.5 rounded-lg px-3 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
             active-class="bg-slate-800 text-white"
@@ -634,7 +643,7 @@ function siteInitials(name: string): string {
             <LineChart class="h-4 w-4" /> History
           </RouterLink>
           <RouterLink
-            v-if="activeSite.webviewEnabled"
+            v-if="siteStore.canViewAlarms(activeSite)"
             :to="`/sites/${activeSite.id}/alarms`"
             class="flex h-10 items-center justify-between gap-2 rounded-lg px-3 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
             active-class="bg-slate-800 text-white"
@@ -660,7 +669,9 @@ function siteInitials(name: string): string {
         <div class="flex min-w-0 items-center gap-4">
           <div class="flex min-w-0 items-center gap-2">
             <span class="h-2 w-2 shrink-0 rounded-full" :class="dotColor(activeSite.status)" :title="activeSite.status" />
-            <h1 class="truncate text-sm font-semibold leading-none text-white">{{ activeSite.name }}</h1>
+            <h1 class="truncate text-sm font-semibold leading-none text-white" :title="siteDisplayName(activeSite)">
+              {{ siteDisplayName(activeSite) }}
+            </h1>
           </div>
 
           <nav aria-label="Site sections" class="flex items-center gap-1">
@@ -672,7 +683,7 @@ function siteInitials(name: string): string {
               <Activity class="h-3.5 w-3.5" /> Overview
             </RouterLink>
             <RouterLink
-              v-if="activeSite.vncEnabled"
+              v-if="siteStore.canViewVnc(activeSite)"
               :to="`/sites/${activeSite.id}/vnc`"
               class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium leading-none text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
               active-class="bg-slate-800 text-white"
@@ -680,7 +691,7 @@ function siteInitials(name: string): string {
               <Monitor class="h-3.5 w-3.5" /> VNC
             </RouterLink>
             <RouterLink
-              v-if="activeSite.webviewEnabled"
+              v-if="siteStore.canViewWebview(activeSite)"
               :to="`/sites/${activeSite.id}/webview`"
               class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium leading-none text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
               active-class="bg-slate-800 text-white"
@@ -688,7 +699,7 @@ function siteInitials(name: string): string {
               <Sliders class="h-3.5 w-3.5" /> WebView
             </RouterLink>
             <RouterLink
-              v-if="activeSite.webviewEnabled"
+              v-if="siteStore.canViewHistory(activeSite)"
               :to="`/sites/${activeSite.id}/history`"
               class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium leading-none text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
               active-class="bg-slate-800 text-white"
@@ -696,7 +707,7 @@ function siteInitials(name: string): string {
               <LineChart class="h-3.5 w-3.5" /> History
             </RouterLink>
             <RouterLink
-              v-if="activeSite.webviewEnabled"
+              v-if="siteStore.canViewAlarms(activeSite)"
               :to="`/sites/${activeSite.id}/alarms`"
               class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium leading-none text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
               active-class="bg-slate-800 text-white"

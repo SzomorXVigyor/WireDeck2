@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Check,
+  ChevronRight,
   Copy,
   Cpu,
   Database,
@@ -19,15 +20,18 @@ import {
   Radio,
   RefreshCw,
   Settings,
+  Share2,
   ShieldCheck,
   Trash2,
   Users,
+  X,
 } from 'lucide-vue-next'
 import { ApiError, apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
+import { useSiteStore } from '../../stores/sites'
 import { copyToClipboard } from '../../utils/clipboard'
-import { validateCidrList, validateRequiredText } from '../../utils/validation'
-import type { Site, SiteMember, SiteRole, SiteRuntimeMetricsResponse, User } from '../../types/iam'
+import { validateCidrList, validateOptionalText, validateRequiredText } from '../../utils/validation'
+import type { PortalDetail, PortalSummary, Site, SiteMember, SiteRole, SiteRuntimeMetricsResponse, User } from '../../types/iam'
 import type { AlarmSummary } from '../../types/webview'
 import {
   formatBytes,
@@ -45,7 +49,7 @@ import AdminSiteVpnPanel from '../../components/AdminSiteVpnPanel.vue'
 import TablePagination from '../../components/TablePagination.vue'
 import { usePagination } from '../../composables/usePagination'
 
-type SiteTab = 'metrics' | 'services' | 'wireguard' | 'members' | 'settings'
+type SiteTab = 'metrics' | 'services' | 'wireguard' | 'sub-sites' | 'members' | 'settings'
 type ServiceKey = 'webviewEnabled' | 'vncEnabled'
 
 interface PlatformServiceDef {
@@ -79,6 +83,7 @@ const TABS: { id: SiteTab; label: string; icon: typeof Activity }[] = [
   { id: 'metrics', label: 'Metrics', icon: Activity },
   { id: 'services', label: 'Services', icon: Layers },
   { id: 'wireguard', label: 'WireGuard', icon: ShieldCheck },
+  { id: 'sub-sites', label: 'Sub-Sites', icon: Share2 },
   { id: 'members', label: 'Members', icon: Users },
   { id: 'settings', label: 'Settings', icon: Settings },
 ]
@@ -86,12 +91,13 @@ const TABS: { id: SiteTab; label: string; icon: typeof Activity }[] = [
 const route = useRoute()
 const router = useRouter()
 const toast = useToastStore()
+const siteStore = useSiteStore()
 
 const siteId = computed(() => String(route.params.siteId || ''))
 
 function parseTab(val: unknown): SiteTab {
   const s = typeof val === 'string' ? val : ''
-  if (s === 'services' || s === 'wireguard' || s === 'members' || s === 'settings') return s
+  if (s === 'services' || s === 'wireguard' || s === 'sub-sites' || s === 'members' || s === 'settings') return s
   return 'metrics'
 }
 
@@ -102,6 +108,9 @@ function setTab(tab: SiteTab) {
   void router.replace({ query: { ...route.query, tab } })
   if (tab === 'members' && !membersLoaded.value) {
     void loadMembersAndUsers()
+  }
+  if (tab === 'sub-sites' && !subSitesLoaded.value) {
+    void loadSubSites()
   }
   if (tab === 'metrics') {
     void loadMetrics(true)
@@ -119,6 +128,9 @@ watch(
       activeTab.value = next
       if (next === 'members' && !membersLoaded.value) {
         void loadMembersAndUsers()
+      }
+      if (next === 'sub-sites' && !subSitesLoaded.value) {
+        void loadSubSites()
       }
     }
   },
@@ -193,6 +205,102 @@ const users = ref<User[]>([])
 const assignUserId = ref('')
 const assignRole = ref<SiteRole>('SITE_MEMBER')
 const savingMember = ref(false)
+
+// Sub-Sites state
+const subSitesLoaded = ref(false)
+const loadingSubSites = ref(false)
+const subSitesError = ref<string | null>(null)
+const subSites = ref<PortalSummary[]>([])
+const subSitesPag = usePagination(subSites)
+const showCreateSubSite = ref(false)
+const creatingSubSite = ref(false)
+const newSubSiteName = ref('')
+const newSubSiteDesc = ref('')
+const newSubSiteServices = ref<Record<ServiceKey, boolean>>({
+  vncEnabled: true,
+  webviewEnabled: true,
+})
+const newSubSiteActive = ref(true)
+const createSubSiteSubmitted = ref(false)
+
+const newSubSiteNameErr = computed(() =>
+  createSubSiteSubmitted.value
+    ? validateRequiredText(newSubSiteName.value, 'Sub-site name', { min: 1, max: 120 })
+    : null,
+)
+const newSubSiteDescErr = computed(() =>
+  createSubSiteSubmitted.value ? validateOptionalText(newSubSiteDesc.value, 'Description', 500) : null,
+)
+
+async function loadSubSites() {
+  if (!siteId.value) return
+  loadingSubSites.value = true
+  subSitesError.value = null
+  try {
+    const res = await apiRequest<{ portals: PortalSummary[] }>(
+      `/api/v1/iam/admin/sites/${siteId.value}/portals`,
+    )
+    subSites.value = res.portals || []
+    subSitesLoaded.value = true
+  } catch (err) {
+    subSitesError.value = err instanceof Error ? err.message : 'Failed to load sub-sites'
+    toast.error(err, 'Failed to load sub-sites')
+  } finally {
+    loadingSubSites.value = false
+  }
+}
+
+function openCreateSubSiteModal() {
+  createSubSiteSubmitted.value = false
+  newSubSiteName.value = ''
+  newSubSiteDesc.value = ''
+  newSubSiteServices.value = {
+    vncEnabled: Boolean(site.value?.vncEnabled),
+    webviewEnabled: Boolean(site.value?.webviewEnabled),
+  }
+  newSubSiteActive.value = true
+  showCreateSubSite.value = true
+}
+
+function toggleNewSubSiteService(key: ServiceKey) {
+  if (!site.value?.[key]) return
+  newSubSiteServices.value = {
+    ...newSubSiteServices.value,
+    [key]: !newSubSiteServices.value[key],
+  }
+}
+
+async function createSubSite() {
+  if (!site.value || creatingSubSite.value) return
+  createSubSiteSubmitted.value = true
+  const nErr = validateRequiredText(newSubSiteName.value, 'Sub-site name', { min: 1, max: 120 })
+  const dErr = validateOptionalText(newSubSiteDesc.value, 'Description', 500)
+  if (nErr || dErr) {
+    toast.error(nErr || dErr || 'Validation Error', 'Validation Error')
+    return
+  }
+  creatingSubSite.value = true
+  try {
+    const created = await apiRequest<PortalDetail>(`/api/v1/iam/admin/sites/${site.value.id}/portals`, {
+      method: 'POST',
+      body: JSON.stringify({
+        name: newSubSiteName.value.trim(),
+        description: newSubSiteDesc.value.trim(),
+        vncEnabled: Boolean(site.value.vncEnabled && newSubSiteServices.value.vncEnabled),
+        webviewEnabled: Boolean(site.value.webviewEnabled && newSubSiteServices.value.webviewEnabled),
+        isActive: newSubSiteActive.value,
+      }),
+    })
+    showCreateSubSite.value = false
+    toast.success(`Created sub-site "${created.name}".`)
+    void siteStore.fetchSites()
+    await router.push(`/admin/sites/${site.value.id}/sub-sites/${created.id}?tab=endpoints`)
+  } catch (err) {
+    toast.error(err, 'Failed to create sub-site')
+  } finally {
+    creatingSubSite.value = false
+  }
+}
 
 const userSelectOptions = computed<SelectOption<string>[]>(() =>
   users.value.filter((u) => !u.isPlatformAdmin).map((u) => ({ value: u.id, label: u.email })),
@@ -302,6 +410,9 @@ async function loadAll() {
   await Promise.all([loadSiteRecord(), loadMetrics(false)])
   if (activeTab.value === 'members') {
     await loadMembersAndUsers()
+  }
+  if (activeTab.value === 'sub-sites') {
+    await loadSubSites()
   }
 }
 
@@ -558,6 +669,9 @@ watch(siteId, () => {
   data.value = null
   membersLoaded.value = false
   siteMembers.value = []
+  subSitesLoaded.value = false
+  subSites.value = []
+  subSitesError.value = null
   editName.value = ''
   editNameTouched.value = false
   editNameSubmitted.value = false
@@ -568,7 +682,14 @@ watch(siteId, () => {
   void loadAll()
 })
 
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && showCreateSubSite.value) {
+    showCreateSubSite.value = false
+  }
+}
+
 onMounted(() => {
+  document.addEventListener('keydown', onKeydown)
   void loadAll()
   startPolling()
   clockTimer = window.setInterval(() => {
@@ -577,6 +698,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  document.removeEventListener('keydown', onKeydown)
   stopPolling()
   if (clockTimer !== null) {
     window.clearInterval(clockTimer)
@@ -1287,6 +1409,153 @@ onUnmounted(() => {
         </template>
       </div>
 
+      <!-- Sub-Sites tab -->
+      <div v-else-if="activeTab === 'sub-sites'" class="space-y-4">
+        <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
+          <div class="flex flex-col gap-3 border-b border-slate-800 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+            <div>
+              <h2 class="text-sm font-semibold text-white">Sub-Sites</h2>
+              <p class="mt-0.5 text-xs text-slate-400">
+                Create scoped sub-sites sharing this site's WireRelay tunnel with isolated per-token VPN endpoint allowlists.
+              </p>
+            </div>
+            <button
+              type="button"
+              class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-indigo-500 px-3.5 text-xs font-semibold text-white transition hover:bg-indigo-400"
+              @click="openCreateSubSiteModal"
+            >
+              <Plus class="h-4 w-4" />
+              Create Sub-Site
+            </button>
+          </div>
+
+          <div v-if="loadingSubSites && !subSitesLoaded" class="px-4 py-6 text-center text-xs text-slate-500">
+            Loading sub-sites...
+          </div>
+
+          <div
+            v-else-if="subSitesError && subSites.length === 0"
+            class="flex flex-col items-start justify-between gap-3 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
+          >
+            <span>{{ subSitesError }}</span>
+            <button
+              type="button"
+              class="inline-flex h-8 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3 text-xs font-medium text-rose-100 hover:bg-rose-500/30"
+              @click="loadSubSites"
+            >
+              Retry
+            </button>
+          </div>
+
+          <div v-else-if="subSites.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
+            No sub-sites created under this site yet.
+          </div>
+
+          <div v-else>
+            <!-- Mobile Cards -->
+            <div class="divide-y divide-slate-800/70 md:hidden">
+              <div v-for="p in subSitesPag.paginatedItems.value" :key="p.id" class="space-y-2.5 p-4 text-xs">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <RouterLink
+                      :to="`/admin/sites/${site.id}/sub-sites/${p.id}`"
+                      class="truncate text-sm font-semibold text-white transition hover:text-indigo-300"
+                    >
+                      {{ p.name }}
+                    </RouterLink>
+                    <p class="mt-0.5 truncate font-mono text-[11px] text-slate-500">{{ p.slug }}</p>
+                  </div>
+                  <StatusBadge :status="p.status" size="sm" class="shrink-0" />
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <template v-for="svc in PLATFORM_SERVICES" :key="svc.key">
+                      <span v-if="p[svc.key]" class="rounded px-2 py-0.5 font-medium" :class="svc.badgeClass">
+                        {{ svc.name }}
+                      </span>
+                    </template>
+                    <span class="font-mono text-slate-400">
+                      {{ p.endpointCount }} endpoints | {{ p.memberCount }} members
+                    </span>
+                  </div>
+                  <RouterLink
+                    :to="`/admin/sites/${site.id}/sub-sites/${p.id}`"
+                    class="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/25"
+                  >
+                    Manage
+                    <ChevronRight class="h-3.5 w-3.5" />
+                  </RouterLink>
+                </div>
+              </div>
+            </div>
+
+            <!-- Desktop Table -->
+            <div class="hidden overflow-x-auto md:block">
+              <table class="w-full text-left text-xs">
+                <thead class="border-b border-slate-800 text-slate-400">
+                  <tr>
+                    <th class="px-4 py-2.5 sm:px-5">Sub-Site</th>
+                    <th class="px-4 py-2.5">Status</th>
+                    <th class="px-4 py-2.5">Services</th>
+                    <th class="px-4 py-2.5 text-right">VPN Endpoints</th>
+                    <th class="px-4 py-2.5 text-right">Members</th>
+                    <th class="px-4 py-2.5 text-right sm:px-5">Actions</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/70">
+                  <tr v-for="p in subSitesPag.paginatedItems.value" :key="p.id" class="hover:bg-slate-800/30">
+                    <td class="px-4 py-2.5 sm:px-5">
+                      <RouterLink
+                        :to="`/admin/sites/${site.id}/sub-sites/${p.id}`"
+                        class="font-medium text-white transition hover:text-indigo-300"
+                      >
+                        {{ p.name }}
+                      </RouterLink>
+                      <p class="font-mono text-[11px] text-slate-500">{{ p.slug }}</p>
+                    </td>
+                    <td class="space-y-0.5 px-4 py-2.5">
+                      <StatusBadge :status="p.status" size="sm" />
+                      <p class="font-mono text-[10px] text-slate-500">{{ p.isActive ? 'ACTIVE' : 'STOPPED' }}</p>
+                    </td>
+                    <td class="px-4 py-2.5 text-[11px]">
+                      <div class="flex flex-wrap gap-1.5">
+                        <template v-for="svc in PLATFORM_SERVICES" :key="svc.key">
+                          <span v-if="p[svc.key]" class="rounded px-1.5 py-0.5 font-medium" :class="svc.badgeClass">
+                            {{ svc.name }}
+                          </span>
+                        </template>
+                        <span v-if="!PLATFORM_SERVICES.some((svc) => p[svc.key])" class="text-slate-500">None</span>
+                      </div>
+                    </td>
+                    <td class="px-4 py-2.5 text-right font-mono tabular-nums text-slate-200">
+                      {{ p.endpointCount }}
+                    </td>
+                    <td class="px-4 py-2.5 text-right font-mono tabular-nums text-slate-200">
+                      {{ p.memberCount }}
+                    </td>
+                    <td class="px-4 py-2.5 text-right sm:px-5">
+                      <RouterLink
+                        :to="`/admin/sites/${site.id}/sub-sites/${p.id}`"
+                        class="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 py-1.5 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/25"
+                      >
+                        Manage
+                        <ChevronRight class="h-3.5 w-3.5" />
+                      </RouterLink>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <TablePagination
+            v-model:page="subSitesPag.page.value"
+            v-model:page-size="subSitesPag.pageSize.value"
+            :total-items="subSitesPag.totalItems.value"
+          />
+        </section>
+      </div>
+
       <!-- Members tab -->
       <div v-else-if="activeTab === 'members'" class="space-y-5">
         <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
@@ -1536,5 +1805,116 @@ onUnmounted(() => {
       @close="showDeleteModal = false"
       @confirm="confirmDeleteSite"
     />
+
+    <!-- Create Sub-Site Modal -->
+    <Teleport to="body">
+      <div
+        v-if="showCreateSubSite && site"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+        @click.self="showCreateSubSite = false"
+      >
+        <div class="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl sm:p-6">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-base font-semibold text-white">Create Sub-Site</h2>
+            <button
+              type="button"
+              aria-label="Close modal"
+              class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
+              @click="showCreateSubSite = false"
+            >
+              <X class="h-4 w-4" />
+            </button>
+          </div>
+          <p class="mt-1 text-xs text-slate-400">
+            Parent site: <span class="font-medium text-slate-200">{{ site.name }}</span>
+          </p>
+
+          <form novalidate class="mt-4 space-y-4" @submit.prevent="createSubSite">
+            <div>
+              <label class="mb-1 block text-xs text-slate-400">Sub-Site Name</label>
+              <input
+                v-model="newSubSiteName"
+                placeholder="Partner Line A"
+                class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white focus:outline-none"
+                :class="newSubSiteNameErr ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-indigo-500'"
+              />
+              <p v-if="newSubSiteNameErr" class="mt-1 text-[11px] text-rose-400">{{ newSubSiteNameErr }}</p>
+            </div>
+
+            <div>
+              <label class="mb-1 block text-xs text-slate-400">Description (optional)</label>
+              <input
+                v-model="newSubSiteDesc"
+                placeholder="External partner access"
+                class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white focus:outline-none"
+                :class="newSubSiteDescErr ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-indigo-500'"
+              />
+              <p v-if="newSubSiteDescErr" class="mt-1 text-[11px] text-rose-400">{{ newSubSiteDescErr }}</p>
+            </div>
+
+            <div class="space-y-2">
+              <p class="text-xs font-medium uppercase tracking-wider text-slate-400">Sub-Site Services</p>
+              <div class="divide-y divide-slate-800 rounded-xl border border-slate-800 bg-slate-950/70">
+                <div
+                  v-for="svc in PLATFORM_SERVICES"
+                  :key="svc.key"
+                  class="flex items-center justify-between gap-3 px-3.5 py-2.5"
+                >
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <p class="text-xs font-medium text-white">{{ svc.name }}</p>
+                      <span
+                        v-if="!site[svc.key]"
+                        class="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-300"
+                      >
+                        Disabled on parent
+                      </span>
+                    </div>
+                    <p class="text-[11px] text-slate-400">{{ svc.description }}</p>
+                  </div>
+                  <button
+                    type="button"
+                    :disabled="!site[svc.key]"
+                    class="inline-flex shrink-0 items-center gap-1 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40"
+                    :class="
+                      site[svc.key] && newSubSiteServices[svc.key]
+                        ? 'border-rose-500/40 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20'
+                        : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20'
+                    "
+                    @click="toggleNewSubSiteService(svc.key)"
+                  >
+                    <Minus v-if="site[svc.key] && newSubSiteServices[svc.key]" class="h-3 w-3" />
+                    <Plus v-else class="h-3 w-3" />
+                    {{ site[svc.key] && newSubSiteServices[svc.key] ? 'Remove' : 'Add' }}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <label class="inline-flex items-center gap-2 text-xs text-slate-200">
+              <input v-model="newSubSiteActive" type="checkbox" />
+              Activate sub-site immediately
+            </label>
+
+            <div class="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                class="inline-flex h-9 items-center justify-center rounded-lg border border-slate-700 px-3.5 text-xs font-medium leading-none text-slate-300 hover:bg-slate-800"
+                @click="showCreateSubSite = false"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                :disabled="creatingSubSite"
+                class="inline-flex h-9 items-center justify-center rounded-lg bg-indigo-500 px-4 text-xs font-semibold leading-none text-white hover:bg-indigo-400 disabled:opacity-50"
+              >
+                {{ creatingSubSite ? 'Creating...' : 'Create Sub-Site' }}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>

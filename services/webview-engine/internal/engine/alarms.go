@@ -13,6 +13,7 @@ import (
 	"github.com/uptrace/bun"
 
 	"wiredeck/pkg/api"
+	"wiredeck/pkg/internalclient"
 	"wiredeck/services/webview-engine/internal/alarm"
 	"wiredeck/services/webview-engine/internal/models"
 )
@@ -599,7 +600,7 @@ func (s *Service) ListSiteAlarmEvents(ctx context.Context, siteID uuid.UUID, fil
 	return s.queryAlarmEvents(ctx, []uuid.UUID{siteID}, filter)
 }
 
-// ListGlobalAlarmEvents re-checks the caller's active status and allowed sites via sitecache before querying across sites.
+// ListGlobalAlarmEvents re-checks the caller's active status and allowed sites/portals via sitecache before querying.
 func (s *Service) ListGlobalAlarmEvents(ctx context.Context, userID uuid.UUID, filter AlarmEventFilter) ([]AlarmEventView, AlarmSummary, error) {
 	allowed, err := s.cache.GetUserSites(ctx, userID)
 	if err != nil {
@@ -608,21 +609,87 @@ func (s *Service) ListGlobalAlarmEvents(ctx context.Context, userID uuid.UUID, f
 	if !allowed.Active {
 		return nil, AlarmSummary{}, ErrForbidden
 	}
+
 	siteIDs := allowed.SiteIDs
+	portalScopes := allowed.PortalScopes
+
 	if filter.SiteID != nil {
-		found := false
+		var matchedSites []uuid.UUID
 		for _, id := range siteIDs {
 			if id == *filter.SiteID {
-				found = true
+				matchedSites = []uuid.UUID{id}
 				break
 			}
 		}
-		if !found {
-			return []AlarmEventView{}, AlarmSummary{}, nil
+		var matchedPortals []internalclient.UserPortalScope
+		for _, ps := range portalScopes {
+			if ps.PortalID == *filter.SiteID {
+				matchedPortals = []internalclient.UserPortalScope{ps}
+				break
+			}
 		}
-		siteIDs = []uuid.UUID{*filter.SiteID}
+		siteIDs = matchedSites
+		portalScopes = matchedPortals
 	}
-	return s.queryAlarmEvents(ctx, siteIDs, filter)
+
+	var allEvents []AlarmEventView
+	var totalSum AlarmSummary
+
+	if len(siteIDs) > 0 {
+		evs, sum, err := s.queryAlarmEvents(ctx, siteIDs, filter)
+		if err != nil {
+			return nil, AlarmSummary{}, err
+		}
+		allEvents = append(allEvents, evs...)
+		totalSum.ActiveCount += sum.ActiveCount
+		totalSum.ActiveCritical += sum.ActiveCritical
+		totalSum.ActiveWarning += sum.ActiveWarning
+		totalSum.ActiveInfo += sum.ActiveInfo
+		totalSum.UnacknowledgedCount += sum.UnacknowledgedCount
+	}
+
+	for _, ps := range portalScopes {
+		if !ps.AlarmsEnabled {
+			continue
+		}
+		pid := ps.PortalID
+		az := &internalclient.SiteAuthzResponse{
+			Allowed:          true,
+			ScopeType:        "PORTAL",
+			SiteID:           ps.SiteID,
+			PortalID:         &pid,
+			DisplayName:      ps.DisplayName,
+			AllowedEndpoints: ps.AllowedEndpoints,
+			Capabilities: &internalclient.PortalCapabilities{
+				Alarms: internalclient.AlarmsCapability{
+					Enabled:              ps.AlarmsEnabled,
+					AllowAcknowledge:     ps.AllowAcknowledge,
+					HideOperatorIdentity: ps.HideOperatorIdentity,
+				},
+			},
+		}
+		pevs, psum, err := s.ListPortalAlarmEvents(ctx, az, filter)
+		if err != nil {
+			return nil, AlarmSummary{}, err
+		}
+		allEvents = append(allEvents, pevs...)
+		totalSum.ActiveCount += psum.ActiveCount
+		totalSum.ActiveCritical += psum.ActiveCritical
+		totalSum.ActiveWarning += psum.ActiveWarning
+		totalSum.ActiveInfo += psum.ActiveInfo
+		totalSum.UnacknowledgedCount += psum.UnacknowledgedCount
+	}
+
+	if allEvents == nil {
+		allEvents = []AlarmEventView{}
+	}
+	if len(portalScopes) > 0 && len(allEvents) > 1 {
+		sortAlarmViews(allEvents)
+		if filter.Limit > 0 && len(allEvents) > filter.Limit {
+			allEvents = allEvents[:filter.Limit]
+		}
+	}
+	return allEvents, totalSum, nil
 }
 
 func (s *Service) GetGlobalAlarmSummary(ctx context.Context, userID uuid.UUID) (AlarmSummary, map[string]int, error) {
@@ -633,39 +700,75 @@ func (s *Service) GetGlobalAlarmSummary(ctx context.Context, userID uuid.UUID) (
 	if !allowed.Active {
 		return AlarmSummary{}, nil, ErrForbidden
 	}
-	if len(allowed.SiteIDs) == 0 {
-		return AlarmSummary{}, map[string]int{}, nil
-	}
-	var active []struct {
-		SiteID         uuid.UUID  `bun:"site_id"`
-		Severity       string     `bun:"severity"`
-		AcknowledgedAt *time.Time `bun:"acknowledged_at"`
-	}
-	err = s.db.NewSelect().
-		Table("alarm_events").
-		Column("site_id", "severity", "acknowledged_at").
-		Where("site_id IN (?) AND state = ?", bun.In(allowed.SiteIDs), models.AlarmStateActive).
-		Scan(ctx, &active)
-	if err != nil {
-		return AlarmSummary{}, nil, err
-	}
+
 	var sum AlarmSummary
 	bySite := make(map[string]int)
-	sum.ActiveCount = len(active)
-	for _, r := range active {
-		bySite[r.SiteID.String()]++
-		switch r.Severity {
-		case models.AlarmSeverityCritical:
-			sum.ActiveCritical++
-		case models.AlarmSeverityWarning:
-			sum.ActiveWarning++
-		case models.AlarmSeverityInfo:
-			sum.ActiveInfo++
+
+	if len(allowed.SiteIDs) > 0 {
+		var active []struct {
+			SiteID         uuid.UUID  `bun:"site_id"`
+			Severity       string     `bun:"severity"`
+			AcknowledgedAt *time.Time `bun:"acknowledged_at"`
 		}
-		if r.AcknowledgedAt == nil {
-			sum.UnacknowledgedCount++
+		err = s.db.NewSelect().
+			Table("alarm_events").
+			Column("site_id", "severity", "acknowledged_at").
+			Where("site_id IN (?) AND state = ?", bun.In(allowed.SiteIDs), models.AlarmStateActive).
+			Scan(ctx, &active)
+		if err != nil {
+			return AlarmSummary{}, nil, err
+		}
+		sum.ActiveCount += len(active)
+		for _, r := range active {
+			bySite[r.SiteID.String()]++
+			switch r.Severity {
+			case models.AlarmSeverityCritical:
+				sum.ActiveCritical++
+			case models.AlarmSeverityWarning:
+				sum.ActiveWarning++
+			case models.AlarmSeverityInfo:
+				sum.ActiveInfo++
+			}
+			if r.AcknowledgedAt == nil {
+				sum.UnacknowledgedCount++
+			}
 		}
 	}
+
+	for _, ps := range allowed.PortalScopes {
+		if !ps.AlarmsEnabled {
+			continue
+		}
+		pid := ps.PortalID
+		az := &internalclient.SiteAuthzResponse{
+			Allowed:          true,
+			ScopeType:        "PORTAL",
+			SiteID:           ps.SiteID,
+			PortalID:         &pid,
+			DisplayName:      ps.DisplayName,
+			AllowedEndpoints: ps.AllowedEndpoints,
+			Capabilities: &internalclient.PortalCapabilities{
+				Alarms: internalclient.AlarmsCapability{
+					Enabled:              ps.AlarmsEnabled,
+					AllowAcknowledge:     ps.AllowAcknowledge,
+					HideOperatorIdentity: ps.HideOperatorIdentity,
+				},
+			},
+		}
+		_, psum, err := s.ListPortalAlarmEvents(ctx, az, AlarmEventFilter{State: models.AlarmStateActive, Limit: 1})
+		if err != nil {
+			return AlarmSummary{}, nil, err
+		}
+		if psum.ActiveCount > 0 {
+			bySite[ps.PortalID.String()] = psum.ActiveCount
+		}
+		sum.ActiveCount += psum.ActiveCount
+		sum.ActiveCritical += psum.ActiveCritical
+		sum.ActiveWarning += psum.ActiveWarning
+		sum.ActiveInfo += psum.ActiveInfo
+		sum.UnacknowledgedCount += psum.UnacknowledgedCount
+	}
+
 	return sum, bySite, nil
 }
 

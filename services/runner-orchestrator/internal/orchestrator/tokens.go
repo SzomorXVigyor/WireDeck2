@@ -1,0 +1,393 @@
+package orchestrator
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	wcrypto "wiredeck/pkg/crypto"
+	"wiredeck/pkg/internalclient"
+	"wiredeck/pkg/wirerelay"
+	pb "wiredeck/pkg/wirerelay/v1"
+	"wiredeck/services/runner-orchestrator/internal/models"
+)
+
+const (
+	SiteDataTokenID = "site-data"
+)
+
+func sha256Hex(raw string) string {
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
+}
+
+func tokenModelToProto(m models.RunnerToken) *pb.TokenPolicy {
+	return &pb.TokenPolicy{
+		TokenId:              m.TokenID,
+		TokenHash:            m.TokenHash,
+		AllowedCidrs:         append([]string(nil), m.AllowedCIDRs...),
+		DeniedPorts:          append([]uint32(nil), m.DeniedPorts...),
+		MaxConcurrentStreams: uint32(max(m.MaxConcurrentStreams, 1)),
+		MaxBps:               uint64(max(m.MaxBps, 0)),
+		AllowPing:            m.AllowPing,
+		AllowTunnel:          m.AllowTunnel,
+		IsReservedPool:       m.IsReservedPool,
+	}
+}
+
+func (s *Service) getAdminRunnerToken(ctx context.Context, siteID uuid.UUID) (string, error) {
+	r := new(models.Runner)
+	if err := s.db.NewSelect().Model(r).Where("site_id = ?", siteID).Scan(ctx); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", ErrNotFound
+		}
+		return "", err
+	}
+	if len(r.AuthTokenEncrypted) == 0 {
+		return "", nil
+	}
+	dec, err := s.tokenCipher.Decrypt(r.AuthTokenEncrypted)
+	if err != nil {
+		return "", err
+	}
+	return string(dec), nil
+}
+
+func (s *Service) runnerDialAddress(r *models.Runner) string {
+	addr := wirerelay.RunnerAddress(r.SiteID.String())
+	if s.cfg.TunnelPublishPorts && r.GRPCPort > 0 && s.cfg.NodeAccessHost != "" {
+		addr = fmt.Sprintf("%s:%d", s.cfg.NodeAccessHost, r.GRPCPort)
+	}
+	return addr
+}
+
+// GetScopedRunnerAuth returns the dial address and decrypted scoped bearer token for tokenID
+// on siteID. When tokenID is SiteDataTokenID and no row exists yet (rolling upgrade), it falls
+// back to the runner's legacy token until the next reconcile syncs runner_tokens.
+func (s *Service) GetScopedRunnerAuth(ctx context.Context, siteID uuid.UUID, tokenID string) (*internalclient.RunnerAuthResponse, error) {
+	tokenID = strings.TrimSpace(tokenID)
+	if tokenID == "" {
+		tokenID = SiteDataTokenID
+	}
+	r := new(models.Runner)
+	if err := s.db.NewSelect().Model(r).Where("site_id = ?", siteID).Scan(ctx); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+
+	rt := new(models.RunnerToken)
+	err := s.db.NewSelect().Model(rt).
+		Where("site_id = ? AND token_id = ?", siteID, tokenID).
+		Scan(ctx)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			if tokenID == SiteDataTokenID && len(r.AuthTokenEncrypted) > 0 {
+				dec, decErr := s.tokenCipher.Decrypt(r.AuthTokenEncrypted)
+				if decErr != nil {
+					return nil, decErr
+				}
+				return &internalclient.RunnerAuthResponse{
+					SiteID:    siteID,
+					Address:   s.runnerDialAddress(r),
+					AuthToken: string(dec),
+				}, nil
+			}
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+
+	dec, err := s.tokenCipher.Decrypt(rt.TokenEncrypted)
+	if err != nil {
+		return nil, err
+	}
+	return &internalclient.RunnerAuthResponse{
+		SiteID:    siteID,
+		Address:   s.runnerDialAddress(r),
+		AuthToken: string(dec),
+	}, nil
+}
+
+// upsertTokenRow persists a RunnerToken row while preserving its existing secret token if present.
+func (s *Service) upsertTokenRow(ctx context.Context, siteID uuid.UUID, spec internalclient.RunnerTokenPolicySpec) (*models.RunnerToken, error) {
+	tokenID := strings.TrimSpace(spec.TokenID)
+	if tokenID == "" {
+		return nil, fmt.Errorf("tokenId is required")
+	}
+	scopeType := strings.TrimSpace(spec.ScopeType)
+	if scopeType != "SITE_DATA" && scopeType != "PORTAL" {
+		if tokenID == SiteDataTokenID {
+			scopeType = "SITE_DATA"
+		} else {
+			scopeType = "PORTAL"
+		}
+	}
+
+	existing := new(models.RunnerToken)
+	err := s.db.NewSelect().Model(existing).
+		Where("site_id = ? AND token_id = ?", siteID, tokenID).
+		Scan(ctx)
+	isNew := errors.Is(err, sql.ErrNoRows)
+	if err != nil && !isNew {
+		return nil, err
+	}
+
+	var encToken []byte
+	var tokenHash string
+	if !isNew && len(existing.TokenEncrypted) > 0 && existing.TokenHash != "" {
+		encToken = existing.TokenEncrypted
+		tokenHash = existing.TokenHash
+	} else {
+		raw, _, genErr := wcrypto.GenerateToken(32)
+		if genErr != nil {
+			return nil, genErr
+		}
+		enc, encErr := s.tokenCipher.Encrypt([]byte(raw))
+		if encErr != nil {
+			return nil, encErr
+		}
+		encToken = enc
+		tokenHash = sha256Hex(raw)
+	}
+
+	cidrs := spec.AllowedCIDRs
+	if cidrs == nil {
+		cidrs = []string{}
+	}
+	denied := spec.DeniedPorts
+	if denied == nil {
+		denied = []uint32{80, 8291}
+	}
+	maxStreams := int(spec.MaxConcurrentStreams)
+	if maxStreams <= 0 {
+		maxStreams = 16
+	}
+
+	row := &models.RunnerToken{
+		SiteID:               siteID,
+		TokenID:              tokenID,
+		ScopeType:            scopeType,
+		TokenEncrypted:       encToken,
+		TokenHash:            tokenHash,
+		AllowedCIDRs:         cidrs,
+		DeniedPorts:          denied,
+		MaxConcurrentStreams: maxStreams,
+		MaxBps:               int64(spec.MaxBps),
+		AllowPing:            spec.AllowPing,
+		AllowTunnel:          spec.AllowTunnel,
+		IsReservedPool:       spec.IsReservedPool,
+		UpdatedAt:            time.Now().UTC(),
+	}
+	if isNew {
+		if _, err := s.db.NewInsert().Model(row).Exec(ctx); err != nil {
+			return nil, err
+		}
+	} else {
+		if _, err := s.db.NewUpdate().Model(row).
+			Column("scope_type", "token_encrypted", "token_hash", "allowed_cidrs", "denied_ports", "max_concurrent_streams", "max_bps", "allow_ping", "allow_tunnel", "is_reserved_pool", "updated_at").
+			Where("site_id = ? AND token_id = ?", siteID, tokenID).
+			Exec(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return row, nil
+}
+
+// syncSiteTokens reconciles runner_tokens for siteID against specs (preserving existing secrets)
+// and pushes the full snapshot atomically to WireRelay via SyncTokenPolicies.
+func (s *Service) syncSiteTokens(ctx context.Context, siteID uuid.UUID, specs []internalclient.RunnerTokenPolicySpec, tokensFP string) error {
+	if len(specs) == 0 && tokensFP == "" {
+		// No policy snapshot supplied (e.g., older caller); still re-push any persisted tokens to WireRelay.
+		return s.pushAllTokensToRunner(ctx, siteID)
+	}
+	if tokensFP == "" {
+		tokensFP = internalclient.ComputeTokensFingerprint(specs)
+	}
+
+	keepIDs := make(map[string]struct{}, len(specs))
+	for _, spec := range specs {
+		row, err := s.upsertTokenRow(ctx, siteID, spec)
+		if err != nil {
+			return err
+		}
+		keepIDs[row.TokenID] = struct{}{}
+	}
+
+	var existing []models.RunnerToken
+	if err := s.db.NewSelect().Model(&existing).Where("site_id = ?", siteID).Scan(ctx); err != nil {
+		return err
+	}
+	for _, row := range existing {
+		if _, keep := keepIDs[row.TokenID]; !keep {
+			if _, err := s.db.NewDelete().Model((*models.RunnerToken)(nil)).
+				Where("site_id = ? AND token_id = ?", siteID, row.TokenID).
+				Exec(ctx); err != nil {
+				return err
+			}
+		}
+	}
+
+	if _, err := s.db.NewUpdate().Model((*models.Runner)(nil)).
+		Set("tokens_fingerprint = ?, updated_at = ?", tokensFP, time.Now().UTC()).
+		Where("site_id = ?", siteID).
+		Exec(ctx); err != nil {
+		return err
+	}
+
+	return s.pushAllTokensToRunner(ctx, siteID)
+}
+
+// pushAllTokensToRunner sends all persisted runner_tokens for siteID to WireRelay via SyncTokenPolicies.
+func (s *Service) pushAllTokensToRunner(ctx context.Context, siteID uuid.UUID) error {
+	adminTok, err := s.getAdminRunnerToken(ctx, siteID)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		return err
+	}
+	var rows []models.RunnerToken
+	if err := s.db.NewSelect().Model(&rows).Where("site_id = ?", siteID).Scan(ctx); err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	protos := make([]*pb.TokenPolicy, 0, len(rows))
+	for _, row := range rows {
+		protos = append(protos, tokenModelToProto(row))
+	}
+
+	client, err := s.getGRPCClient(siteID)
+	if err != nil {
+		return err
+	}
+	callCtx, cancel := context.WithTimeout(wirerelay.WithAuthToken(ctx, adminTok), 5*time.Second)
+	defer cancel()
+	resp, err := client.SyncTokenPolicies(callCtx, &pb.SyncTokenPoliciesRequest{Policies: protos})
+	if err != nil {
+		if status.Code(err) == codes.Unimplemented {
+			slog.Warn("wirerelay_sync_token_policies_unimplemented", "site_id", siteID)
+			return nil
+		}
+		return err
+	}
+	slog.Info("wirerelay_tokens_synced", "site_id", siteID, "policies", resp.GetActivePolicies(), "terminated", resp.GetStreamsTerminated())
+	return nil
+}
+
+// UpsertRunnerToken persists one scoped token policy and pushes it live to WireRelay (<5ms, zero restart).
+func (s *Service) UpsertRunnerToken(ctx context.Context, siteID uuid.UUID, req internalclient.UpsertRunnerTokenRequest) error {
+	if !s.cfg.EnableTunnels || s.backend == nil {
+		return ErrTunnelsDisabled
+	}
+	r := new(models.Runner)
+	if err := s.db.NewSelect().Model(r).Where("site_id = ?", siteID).Scan(ctx); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+
+	row, err := s.upsertTokenRow(ctx, siteID, req.Policy)
+	if err != nil {
+		return err
+	}
+	if req.TokensFingerprint != "" {
+		_, _ = s.db.NewUpdate().Model((*models.Runner)(nil)).
+			Set("tokens_fingerprint = ?, updated_at = ?", req.TokensFingerprint, time.Now().UTC()).
+			Where("site_id = ?", siteID).
+			Exec(ctx)
+	}
+
+	if r.DesiredState != "RUNNING" {
+		return nil
+	}
+	adminTok, err := s.getAdminRunnerToken(ctx, siteID)
+	if err != nil {
+		return err
+	}
+	client, err := s.getGRPCClient(siteID)
+	if err != nil {
+		return err
+	}
+	callCtx, cancel := context.WithTimeout(wirerelay.WithAuthToken(ctx, adminTok), 5*time.Second)
+	defer cancel()
+	resp, err := client.UpsertTokenPolicy(callCtx, &pb.UpsertTokenPolicyRequest{
+		Policy: tokenModelToProto(*row),
+	})
+	if err != nil {
+		if status.Code(err) == codes.Unimplemented {
+			slog.Warn("wirerelay_upsert_token_policy_unimplemented", "site_id", siteID, "token_id", row.TokenID)
+			return nil
+		}
+		return err
+	}
+	slog.Info("wirerelay_token_upserted", "site_id", siteID, "token_id", row.TokenID, "terminated", resp.GetStreamsTerminated())
+	return nil
+}
+
+// DeleteRunnerToken removes one scoped token policy and immediately terminates its active streams on WireRelay.
+func (s *Service) DeleteRunnerToken(ctx context.Context, siteID uuid.UUID, tokenID string, tokensFP string) error {
+	if !s.cfg.EnableTunnels || s.backend == nil {
+		return ErrTunnelsDisabled
+	}
+	tokenID = strings.TrimSpace(tokenID)
+	if tokenID == "" || tokenID == SiteDataTokenID {
+		return fmt.Errorf("invalid tokenId %q", tokenID)
+	}
+	r := new(models.Runner)
+	if err := s.db.NewSelect().Model(r).Where("site_id = ?", siteID).Scan(ctx); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	}
+
+	if _, err := s.db.NewDelete().Model((*models.RunnerToken)(nil)).
+		Where("site_id = ? AND token_id = ?", siteID, tokenID).
+		Exec(ctx); err != nil {
+		return err
+	}
+	if tokensFP != "" {
+		_, _ = s.db.NewUpdate().Model((*models.Runner)(nil)).
+			Set("tokens_fingerprint = ?, updated_at = ?", tokensFP, time.Now().UTC()).
+			Where("site_id = ?", siteID).
+			Exec(ctx)
+	}
+
+	if r.DesiredState != "RUNNING" {
+		return nil
+	}
+	adminTok, err := s.getAdminRunnerToken(ctx, siteID)
+	if err != nil {
+		return err
+	}
+	client, err := s.getGRPCClient(siteID)
+	if err != nil {
+		return err
+	}
+	callCtx, cancel := context.WithTimeout(wirerelay.WithAuthToken(ctx, adminTok), 5*time.Second)
+	defer cancel()
+	resp, err := client.DeleteTokenPolicy(callCtx, &pb.DeleteTokenPolicyRequest{TokenId: tokenID})
+	if err != nil {
+		if status.Code(err) == codes.Unimplemented {
+			return nil
+		}
+		return err
+	}
+	slog.Info("wirerelay_token_deleted", "site_id", siteID, "token_id", tokenID, "terminated", resp.GetStreamsTerminated())
+	return nil
+}

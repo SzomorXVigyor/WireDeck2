@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ExternalLink, KeyRound, Lock, Monitor } from 'lucide-vue-next'
+import { ExternalLink, Eye, KeyRound, Lock, Monitor } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
+import { useSiteStore } from '../../stores/sites'
 import type { VncTarget } from '../../types/vnc'
 
 const route = useRoute()
+const siteStore = useSiteStore()
 const siteId = computed(() => String(route.params.siteId || ''))
+const isPortal = computed(() => siteStore.byId(siteId.value)?.scopeType === 'PORTAL')
 
 const targets = ref<VncTarget[]>([])
 const loading = ref(false)
@@ -55,8 +58,11 @@ function sessionHref(targetId: string) {
     >
       <Monitor class="h-9 w-9 text-slate-700" />
       <p class="mt-3 text-sm font-medium text-slate-300">No active VNC endpoints</p>
-      <p class="mt-1 max-w-md text-xs text-slate-500">
+      <p v-if="!isPortal" class="mt-1 max-w-md text-xs text-slate-500">
         Ask a Site Operator to add VNC edge points under Manage Site -> VNC Edge Points.
+      </p>
+      <p v-else class="mt-1 max-w-md text-xs text-slate-500">
+        No remote consoles are currently assigned to this workspace.
       </p>
     </div>
 
@@ -80,7 +86,7 @@ function sessionHref(targetId: string) {
               <h3 class="truncate text-sm font-semibold text-white group-hover:text-emerald-300">
                 {{ t.name }}
               </h3>
-              <p class="mt-0.5 truncate font-mono text-xs text-slate-400">
+              <p v-if="t.host" class="mt-0.5 truncate font-mono text-xs text-slate-400">
                 {{ t.host }}:{{ t.port }}
               </p>
             </div>
@@ -92,20 +98,31 @@ function sessionHref(targetId: string) {
         </div>
 
         <div class="mt-4 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-3 text-[11px]">
-          <span
-            v-if="t.hasPassword"
-            class="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-300"
-          >
-            <Lock class="h-3 w-3" />
-            Server-side auth
-          </span>
-          <span
-            v-else
-            class="inline-flex items-center gap-1 rounded-full bg-slate-800 px-2 py-0.5 font-medium text-slate-300"
-          >
-            <KeyRound class="h-3 w-3" />
-            Prompt on connect
-          </span>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span
+              v-if="t.viewOnly"
+              class="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-medium text-amber-300"
+            >
+              <Eye class="h-3 w-3" />
+              Read-only
+            </span>
+            <template v-if="t.host">
+              <span
+                v-if="t.hasPassword"
+                class="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-300"
+              >
+                <Lock class="h-3 w-3" />
+                Server-side auth
+              </span>
+              <span
+                v-else
+                class="inline-flex items-center gap-1 rounded-full bg-slate-800 px-2 py-0.5 font-medium text-slate-300"
+              >
+                <KeyRound class="h-3 w-3" />
+                Prompt on connect
+              </span>
+            </template>
+          </div>
 
           <span class="shrink-0 font-medium text-emerald-400 opacity-85 group-hover:opacity-100">
             Open console

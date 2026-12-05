@@ -182,6 +182,462 @@ func (TransportProtocol) EnumDescriptor() ([]byte, []int) {
 	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{2}
 }
 
+type TokenPolicy struct {
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	TokenId              string                 `protobuf:"bytes,1,opt,name=token_id,json=tokenId,proto3" json:"token_id,omitempty"`                                           // Stable ID (e.g. "site-data" or portal UUID)
+	TokenHash            string                 `protobuf:"bytes,2,opt,name=token_hash,json=tokenHash,proto3" json:"token_hash,omitempty"`                                     // Lowercase hex SHA-256 of the raw bearer token
+	AllowedCidrs         []string               `protobuf:"bytes,3,rep,name=allowed_cidrs,json=allowedCidrs,proto3" json:"allowed_cidrs,omitempty"`                            // Literal IP/CIDR allowlist (non-empty required for scoped tokens)
+	DeniedPorts          []uint32               `protobuf:"varint,4,rep,packed,name=denied_ports,json=deniedPorts,proto3" json:"denied_ports,omitempty"`                       // Blocked destination ports (e.g. 80, 8291)
+	MaxConcurrentStreams uint32                 `protobuf:"varint,5,opt,name=max_concurrent_streams,json=maxConcurrentStreams,proto3" json:"max_concurrent_streams,omitempty"` // Per-token stream cap (0 uses default)
+	MaxBps               uint64                 `protobuf:"varint,6,opt,name=max_bps,json=maxBps,proto3" json:"max_bps,omitempty"`                                             // Optional per-token bandwidth cap in bytes/sec (0 = unlimited)
+	AllowPing            bool                   `protobuf:"varint,7,opt,name=allow_ping,json=allowPing,proto3" json:"allow_ping,omitempty"`                                    // Allow PingTarget RPC
+	AllowTunnel          bool                   `protobuf:"varint,8,opt,name=allow_tunnel,json=allowTunnel,proto3" json:"allow_tunnel,omitempty"`                              // Allow TunnelStream RPC
+	IsReservedPool       bool                   `protobuf:"varint,9,opt,name=is_reserved_pool,json=isReservedPool,proto3" json:"is_reserved_pool,omitempty"`                   // True for site operator token (can use reserved stream headroom)
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *TokenPolicy) Reset() {
+	*x = TokenPolicy{}
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TokenPolicy) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TokenPolicy) ProtoMessage() {}
+
+func (x *TokenPolicy) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TokenPolicy.ProtoReflect.Descriptor instead.
+func (*TokenPolicy) Descriptor() ([]byte, []int) {
+	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *TokenPolicy) GetTokenId() string {
+	if x != nil {
+		return x.TokenId
+	}
+	return ""
+}
+
+func (x *TokenPolicy) GetTokenHash() string {
+	if x != nil {
+		return x.TokenHash
+	}
+	return ""
+}
+
+func (x *TokenPolicy) GetAllowedCidrs() []string {
+	if x != nil {
+		return x.AllowedCidrs
+	}
+	return nil
+}
+
+func (x *TokenPolicy) GetDeniedPorts() []uint32 {
+	if x != nil {
+		return x.DeniedPorts
+	}
+	return nil
+}
+
+func (x *TokenPolicy) GetMaxConcurrentStreams() uint32 {
+	if x != nil {
+		return x.MaxConcurrentStreams
+	}
+	return 0
+}
+
+func (x *TokenPolicy) GetMaxBps() uint64 {
+	if x != nil {
+		return x.MaxBps
+	}
+	return 0
+}
+
+func (x *TokenPolicy) GetAllowPing() bool {
+	if x != nil {
+		return x.AllowPing
+	}
+	return false
+}
+
+func (x *TokenPolicy) GetAllowTunnel() bool {
+	if x != nil {
+		return x.AllowTunnel
+	}
+	return false
+}
+
+func (x *TokenPolicy) GetIsReservedPool() bool {
+	if x != nil {
+		return x.IsReservedPool
+	}
+	return false
+}
+
+type SyncTokenPoliciesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Policies      []*TokenPolicy         `protobuf:"bytes,1,rep,name=policies,proto3" json:"policies,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SyncTokenPoliciesRequest) Reset() {
+	*x = SyncTokenPoliciesRequest{}
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncTokenPoliciesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncTokenPoliciesRequest) ProtoMessage() {}
+
+func (x *SyncTokenPoliciesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncTokenPoliciesRequest.ProtoReflect.Descriptor instead.
+func (*SyncTokenPoliciesRequest) Descriptor() ([]byte, []int) {
+	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *SyncTokenPoliciesRequest) GetPolicies() []*TokenPolicy {
+	if x != nil {
+		return x.Policies
+	}
+	return nil
+}
+
+type SyncTokenPoliciesResponse struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	ActivePolicies    uint32                 `protobuf:"varint,1,opt,name=active_policies,json=activePolicies,proto3" json:"active_policies,omitempty"`
+	StreamsTerminated uint32                 `protobuf:"varint,2,opt,name=streams_terminated,json=streamsTerminated,proto3" json:"streams_terminated,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *SyncTokenPoliciesResponse) Reset() {
+	*x = SyncTokenPoliciesResponse{}
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncTokenPoliciesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncTokenPoliciesResponse) ProtoMessage() {}
+
+func (x *SyncTokenPoliciesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncTokenPoliciesResponse.ProtoReflect.Descriptor instead.
+func (*SyncTokenPoliciesResponse) Descriptor() ([]byte, []int) {
+	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *SyncTokenPoliciesResponse) GetActivePolicies() uint32 {
+	if x != nil {
+		return x.ActivePolicies
+	}
+	return 0
+}
+
+func (x *SyncTokenPoliciesResponse) GetStreamsTerminated() uint32 {
+	if x != nil {
+		return x.StreamsTerminated
+	}
+	return 0
+}
+
+type UpsertTokenPolicyRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Policy        *TokenPolicy           `protobuf:"bytes,1,opt,name=policy,proto3" json:"policy,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpsertTokenPolicyRequest) Reset() {
+	*x = UpsertTokenPolicyRequest{}
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpsertTokenPolicyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpsertTokenPolicyRequest) ProtoMessage() {}
+
+func (x *UpsertTokenPolicyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpsertTokenPolicyRequest.ProtoReflect.Descriptor instead.
+func (*UpsertTokenPolicyRequest) Descriptor() ([]byte, []int) {
+	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *UpsertTokenPolicyRequest) GetPolicy() *TokenPolicy {
+	if x != nil {
+		return x.Policy
+	}
+	return nil
+}
+
+type UpsertTokenPolicyResponse struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	StreamsTerminated uint32                 `protobuf:"varint,1,opt,name=streams_terminated,json=streamsTerminated,proto3" json:"streams_terminated,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *UpsertTokenPolicyResponse) Reset() {
+	*x = UpsertTokenPolicyResponse{}
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpsertTokenPolicyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpsertTokenPolicyResponse) ProtoMessage() {}
+
+func (x *UpsertTokenPolicyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpsertTokenPolicyResponse.ProtoReflect.Descriptor instead.
+func (*UpsertTokenPolicyResponse) Descriptor() ([]byte, []int) {
+	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *UpsertTokenPolicyResponse) GetStreamsTerminated() uint32 {
+	if x != nil {
+		return x.StreamsTerminated
+	}
+	return 0
+}
+
+type DeleteTokenPolicyRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TokenId       string                 `protobuf:"bytes,1,opt,name=token_id,json=tokenId,proto3" json:"token_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteTokenPolicyRequest) Reset() {
+	*x = DeleteTokenPolicyRequest{}
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteTokenPolicyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteTokenPolicyRequest) ProtoMessage() {}
+
+func (x *DeleteTokenPolicyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteTokenPolicyRequest.ProtoReflect.Descriptor instead.
+func (*DeleteTokenPolicyRequest) Descriptor() ([]byte, []int) {
+	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *DeleteTokenPolicyRequest) GetTokenId() string {
+	if x != nil {
+		return x.TokenId
+	}
+	return ""
+}
+
+type DeleteTokenPolicyResponse struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	StreamsTerminated uint32                 `protobuf:"varint,1,opt,name=streams_terminated,json=streamsTerminated,proto3" json:"streams_terminated,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *DeleteTokenPolicyResponse) Reset() {
+	*x = DeleteTokenPolicyResponse{}
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteTokenPolicyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteTokenPolicyResponse) ProtoMessage() {}
+
+func (x *DeleteTokenPolicyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteTokenPolicyResponse.ProtoReflect.Descriptor instead.
+func (*DeleteTokenPolicyResponse) Descriptor() ([]byte, []int) {
+	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *DeleteTokenPolicyResponse) GetStreamsTerminated() uint32 {
+	if x != nil {
+		return x.StreamsTerminated
+	}
+	return 0
+}
+
+type TokenTransferStats struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	TokenId          string                 `protobuf:"bytes,1,opt,name=token_id,json=tokenId,proto3" json:"token_id,omitempty"`
+	RxBytes          uint64                 `protobuf:"varint,2,opt,name=rx_bytes,json=rxBytes,proto3" json:"rx_bytes,omitempty"`
+	TxBytes          uint64                 `protobuf:"varint,3,opt,name=tx_bytes,json=txBytes,proto3" json:"tx_bytes,omitempty"`
+	ActiveStreams    uint32                 `protobuf:"varint,4,opt,name=active_streams,json=activeStreams,proto3" json:"active_streams,omitempty"`
+	DeniedDialsTotal uint64                 `protobuf:"varint,5,opt,name=denied_dials_total,json=deniedDialsTotal,proto3" json:"denied_dials_total,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *TokenTransferStats) Reset() {
+	*x = TokenTransferStats{}
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TokenTransferStats) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TokenTransferStats) ProtoMessage() {}
+
+func (x *TokenTransferStats) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TokenTransferStats.ProtoReflect.Descriptor instead.
+func (*TokenTransferStats) Descriptor() ([]byte, []int) {
+	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *TokenTransferStats) GetTokenId() string {
+	if x != nil {
+		return x.TokenId
+	}
+	return ""
+}
+
+func (x *TokenTransferStats) GetRxBytes() uint64 {
+	if x != nil {
+		return x.RxBytes
+	}
+	return 0
+}
+
+func (x *TokenTransferStats) GetTxBytes() uint64 {
+	if x != nil {
+		return x.TxBytes
+	}
+	return 0
+}
+
+func (x *TokenTransferStats) GetActiveStreams() uint32 {
+	if x != nil {
+		return x.ActiveStreams
+	}
+	return 0
+}
+
+func (x *TokenTransferStats) GetDeniedDialsTotal() uint64 {
+	if x != nil {
+		return x.DeniedDialsTotal
+	}
+	return 0
+}
+
 type StatsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Interface     string                 `protobuf:"bytes,1,opt,name=interface,proto3" json:"interface,omitempty"` // Optional: defaults to WIRERELAY_IFACE ("wg0")
@@ -191,7 +647,7 @@ type StatsRequest struct {
 
 func (x *StatsRequest) Reset() {
 	*x = StatsRequest{}
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[0]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -203,7 +659,7 @@ func (x *StatsRequest) String() string {
 func (*StatsRequest) ProtoMessage() {}
 
 func (x *StatsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[0]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -216,7 +672,7 @@ func (x *StatsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatsRequest.ProtoReflect.Descriptor instead.
 func (*StatsRequest) Descriptor() ([]byte, []int) {
-	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{0}
+	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *StatsRequest) GetInterface() string {
@@ -237,7 +693,7 @@ type PeerTransferStats struct {
 
 func (x *PeerTransferStats) Reset() {
 	*x = PeerTransferStats{}
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[1]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -249,7 +705,7 @@ func (x *PeerTransferStats) String() string {
 func (*PeerTransferStats) ProtoMessage() {}
 
 func (x *PeerTransferStats) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[1]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -262,7 +718,7 @@ func (x *PeerTransferStats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PeerTransferStats.ProtoReflect.Descriptor instead.
 func (*PeerTransferStats) Descriptor() ([]byte, []int) {
-	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{1}
+	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *PeerTransferStats) GetPublicKey() string {
@@ -299,13 +755,14 @@ type StatsResponse struct {
 	Peers                []*PeerTransferStats   `protobuf:"bytes,9,rep,name=peers,proto3" json:"peers,omitempty"`
 	Timestamp            int64                  `protobuf:"varint,10,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
 	ErrorMessage         string                 `protobuf:"bytes,11,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"` // Non-empty if WireGuard transfer inspection failed
+	TokenStats           []*TokenTransferStats  `protobuf:"bytes,12,rep,name=token_stats,json=tokenStats,proto3" json:"token_stats,omitempty"`
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
 
 func (x *StatsResponse) Reset() {
 	*x = StatsResponse{}
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[2]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -317,7 +774,7 @@ func (x *StatsResponse) String() string {
 func (*StatsResponse) ProtoMessage() {}
 
 func (x *StatsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[2]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -330,7 +787,7 @@ func (x *StatsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatsResponse.ProtoReflect.Descriptor instead.
 func (*StatsResponse) Descriptor() ([]byte, []int) {
-	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{2}
+	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *StatsResponse) GetInterface() string {
@@ -410,6 +867,13 @@ func (x *StatsResponse) GetErrorMessage() string {
 	return ""
 }
 
+func (x *StatsResponse) GetTokenStats() []*TokenTransferStats {
+	if x != nil {
+		return x.TokenStats
+	}
+	return nil
+}
+
 type ConfigureRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Interface     string                 `protobuf:"bytes,1,opt,name=interface,proto3" json:"interface,omitempty"`                         // Optional: defaults to WIRERELAY_IFACE ("wg0")
@@ -421,7 +885,7 @@ type ConfigureRequest struct {
 
 func (x *ConfigureRequest) Reset() {
 	*x = ConfigureRequest{}
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[3]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -433,7 +897,7 @@ func (x *ConfigureRequest) String() string {
 func (*ConfigureRequest) ProtoMessage() {}
 
 func (x *ConfigureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[3]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -446,7 +910,7 @@ func (x *ConfigureRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigureRequest.ProtoReflect.Descriptor instead.
 func (*ConfigureRequest) Descriptor() ([]byte, []int) {
-	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{3}
+	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ConfigureRequest) GetInterface() string {
@@ -481,7 +945,7 @@ type ConfigureResponse struct {
 
 func (x *ConfigureResponse) Reset() {
 	*x = ConfigureResponse{}
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[4]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -493,7 +957,7 @@ func (x *ConfigureResponse) String() string {
 func (*ConfigureResponse) ProtoMessage() {}
 
 func (x *ConfigureResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[4]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -506,7 +970,7 @@ func (x *ConfigureResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigureResponse.ProtoReflect.Descriptor instead.
 func (*ConfigureResponse) Descriptor() ([]byte, []int) {
-	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{4}
+	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ConfigureResponse) GetApplied() bool {
@@ -539,7 +1003,7 @@ type HealthRequest struct {
 
 func (x *HealthRequest) Reset() {
 	*x = HealthRequest{}
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[5]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -551,7 +1015,7 @@ func (x *HealthRequest) String() string {
 func (*HealthRequest) ProtoMessage() {}
 
 func (x *HealthRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[5]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -564,7 +1028,7 @@ func (x *HealthRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthRequest.ProtoReflect.Descriptor instead.
 func (*HealthRequest) Descriptor() ([]byte, []int) {
-	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{5}
+	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *HealthRequest) GetInterface() string {
@@ -585,7 +1049,7 @@ type PeerHealth struct {
 
 func (x *PeerHealth) Reset() {
 	*x = PeerHealth{}
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[6]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -597,7 +1061,7 @@ func (x *PeerHealth) String() string {
 func (*PeerHealth) ProtoMessage() {}
 
 func (x *PeerHealth) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[6]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -610,7 +1074,7 @@ func (x *PeerHealth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PeerHealth.ProtoReflect.Descriptor instead.
 func (*PeerHealth) Descriptor() ([]byte, []int) {
-	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{6}
+	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *PeerHealth) GetPublicKey() string {
@@ -650,7 +1114,7 @@ type HealthResponse struct {
 
 func (x *HealthResponse) Reset() {
 	*x = HealthResponse{}
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[7]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -662,7 +1126,7 @@ func (x *HealthResponse) String() string {
 func (*HealthResponse) ProtoMessage() {}
 
 func (x *HealthResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[7]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -675,7 +1139,7 @@ func (x *HealthResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthResponse.ProtoReflect.Descriptor instead.
 func (*HealthResponse) Descriptor() ([]byte, []int) {
-	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{7}
+	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *HealthResponse) GetInterface() string {
@@ -745,7 +1209,7 @@ type PingRequest struct {
 
 func (x *PingRequest) Reset() {
 	*x = PingRequest{}
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[8]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -757,7 +1221,7 @@ func (x *PingRequest) String() string {
 func (*PingRequest) ProtoMessage() {}
 
 func (x *PingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[8]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -770,7 +1234,7 @@ func (x *PingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PingRequest.ProtoReflect.Descriptor instead.
 func (*PingRequest) Descriptor() ([]byte, []int) {
-	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{8}
+	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *PingRequest) GetTargetHost() string {
@@ -805,7 +1269,7 @@ type PingResponse struct {
 
 func (x *PingResponse) Reset() {
 	*x = PingResponse{}
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[9]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -817,7 +1281,7 @@ func (x *PingResponse) String() string {
 func (*PingResponse) ProtoMessage() {}
 
 func (x *PingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[9]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -830,7 +1294,7 @@ func (x *PingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PingResponse.ProtoReflect.Descriptor instead.
 func (*PingResponse) Descriptor() ([]byte, []int) {
-	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{9}
+	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *PingResponse) GetReachable() bool {
@@ -866,7 +1330,7 @@ type TunnelHeader struct {
 
 func (x *TunnelHeader) Reset() {
 	*x = TunnelHeader{}
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[10]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -878,7 +1342,7 @@ func (x *TunnelHeader) String() string {
 func (*TunnelHeader) ProtoMessage() {}
 
 func (x *TunnelHeader) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[10]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -891,7 +1355,7 @@ func (x *TunnelHeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TunnelHeader.ProtoReflect.Descriptor instead.
 func (*TunnelHeader) Descriptor() ([]byte, []int) {
-	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{10}
+	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *TunnelHeader) GetTargetHost() string {
@@ -933,7 +1397,7 @@ type TunnelAck struct {
 
 func (x *TunnelAck) Reset() {
 	*x = TunnelAck{}
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[11]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -945,7 +1409,7 @@ func (x *TunnelAck) String() string {
 func (*TunnelAck) ProtoMessage() {}
 
 func (x *TunnelAck) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[11]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -958,7 +1422,7 @@ func (x *TunnelAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TunnelAck.ProtoReflect.Descriptor instead.
 func (*TunnelAck) Descriptor() ([]byte, []int) {
-	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{11}
+	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *TunnelAck) GetSuccess() bool {
@@ -992,7 +1456,7 @@ type TunnelClose struct {
 
 func (x *TunnelClose) Reset() {
 	*x = TunnelClose{}
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[12]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1004,7 +1468,7 @@ func (x *TunnelClose) String() string {
 func (*TunnelClose) ProtoMessage() {}
 
 func (x *TunnelClose) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[12]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1017,7 +1481,7 @@ func (x *TunnelClose) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TunnelClose.ProtoReflect.Descriptor instead.
 func (*TunnelClose) Descriptor() ([]byte, []int) {
-	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{12}
+	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *TunnelClose) GetReason() string {
@@ -1042,7 +1506,7 @@ type TunnelFrame struct {
 
 func (x *TunnelFrame) Reset() {
 	*x = TunnelFrame{}
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[13]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1054,7 +1518,7 @@ func (x *TunnelFrame) String() string {
 func (*TunnelFrame) ProtoMessage() {}
 
 func (x *TunnelFrame) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[13]
+	mi := &file_proto_wirerelay_v1_wirerelay_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1067,7 +1531,7 @@ func (x *TunnelFrame) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TunnelFrame.ProtoReflect.Descriptor instead.
 func (*TunnelFrame) Descriptor() ([]byte, []int) {
-	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{13}
+	return file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *TunnelFrame) GetFrame() isTunnelFrame_Frame {
@@ -1148,14 +1612,45 @@ var File_proto_wirerelay_v1_wirerelay_proto protoreflect.FileDescriptor
 
 const file_proto_wirerelay_v1_wirerelay_proto_rawDesc = "" +
 	"\n" +
-	"\"proto/wirerelay/v1/wirerelay.proto\x12\fwirerelay.v1\",\n" +
+	"\"proto/wirerelay/v1/wirerelay.proto\x12\fwirerelay.v1\"\xca\x02\n" +
+	"\vTokenPolicy\x12\x19\n" +
+	"\btoken_id\x18\x01 \x01(\tR\atokenId\x12\x1d\n" +
+	"\n" +
+	"token_hash\x18\x02 \x01(\tR\ttokenHash\x12#\n" +
+	"\rallowed_cidrs\x18\x03 \x03(\tR\fallowedCidrs\x12!\n" +
+	"\fdenied_ports\x18\x04 \x03(\rR\vdeniedPorts\x124\n" +
+	"\x16max_concurrent_streams\x18\x05 \x01(\rR\x14maxConcurrentStreams\x12\x17\n" +
+	"\amax_bps\x18\x06 \x01(\x04R\x06maxBps\x12\x1d\n" +
+	"\n" +
+	"allow_ping\x18\a \x01(\bR\tallowPing\x12!\n" +
+	"\fallow_tunnel\x18\b \x01(\bR\vallowTunnel\x12(\n" +
+	"\x10is_reserved_pool\x18\t \x01(\bR\x0eisReservedPool\"Q\n" +
+	"\x18SyncTokenPoliciesRequest\x125\n" +
+	"\bpolicies\x18\x01 \x03(\v2\x19.wirerelay.v1.TokenPolicyR\bpolicies\"s\n" +
+	"\x19SyncTokenPoliciesResponse\x12'\n" +
+	"\x0factive_policies\x18\x01 \x01(\rR\x0eactivePolicies\x12-\n" +
+	"\x12streams_terminated\x18\x02 \x01(\rR\x11streamsTerminated\"M\n" +
+	"\x18UpsertTokenPolicyRequest\x121\n" +
+	"\x06policy\x18\x01 \x01(\v2\x19.wirerelay.v1.TokenPolicyR\x06policy\"J\n" +
+	"\x19UpsertTokenPolicyResponse\x12-\n" +
+	"\x12streams_terminated\x18\x01 \x01(\rR\x11streamsTerminated\"5\n" +
+	"\x18DeleteTokenPolicyRequest\x12\x19\n" +
+	"\btoken_id\x18\x01 \x01(\tR\atokenId\"J\n" +
+	"\x19DeleteTokenPolicyResponse\x12-\n" +
+	"\x12streams_terminated\x18\x01 \x01(\rR\x11streamsTerminated\"\xba\x01\n" +
+	"\x12TokenTransferStats\x12\x19\n" +
+	"\btoken_id\x18\x01 \x01(\tR\atokenId\x12\x19\n" +
+	"\brx_bytes\x18\x02 \x01(\x04R\arxBytes\x12\x19\n" +
+	"\btx_bytes\x18\x03 \x01(\x04R\atxBytes\x12%\n" +
+	"\x0eactive_streams\x18\x04 \x01(\rR\ractiveStreams\x12,\n" +
+	"\x12denied_dials_total\x18\x05 \x01(\x04R\x10deniedDialsTotal\",\n" +
 	"\fStatsRequest\x12\x1c\n" +
 	"\tinterface\x18\x01 \x01(\tR\tinterface\"h\n" +
 	"\x11PeerTransferStats\x12\x1d\n" +
 	"\n" +
 	"public_key\x18\x01 \x01(\tR\tpublicKey\x12\x19\n" +
 	"\brx_bytes\x18\x02 \x01(\x04R\arxBytes\x12\x19\n" +
-	"\btx_bytes\x18\x03 \x01(\x04R\atxBytes\"\xae\x03\n" +
+	"\btx_bytes\x18\x03 \x01(\x04R\atxBytes\"\xf1\x03\n" +
 	"\rStatsResponse\x12\x1c\n" +
 	"\tinterface\x18\x01 \x01(\tR\tinterface\x12\x19\n" +
 	"\brx_bytes\x18\x02 \x01(\x04R\arxBytes\x12\x19\n" +
@@ -1169,7 +1664,9 @@ const file_proto_wirerelay_v1_wirerelay_proto_rawDesc = "" +
 	"\x05peers\x18\t \x03(\v2\x1f.wirerelay.v1.PeerTransferStatsR\x05peers\x12\x1c\n" +
 	"\ttimestamp\x18\n" +
 	" \x01(\x03R\ttimestamp\x12#\n" +
-	"\rerror_message\x18\v \x01(\tR\ferrorMessage\"k\n" +
+	"\rerror_message\x18\v \x01(\tR\ferrorMessage\x12A\n" +
+	"\vtoken_stats\x18\f \x03(\v2 .wirerelay.v1.TokenTransferStatsR\n" +
+	"tokenStats\"k\n" +
 	"\x10ConfigureRequest\x12\x1c\n" +
 	"\tinterface\x18\x01 \x01(\tR\tinterface\x12\x16\n" +
 	"\x06config\x18\x02 \x01(\tR\x06config\x12!\n" +
@@ -1244,14 +1741,17 @@ const file_proto_wirerelay_v1_wirerelay_proto_rawDesc = "" +
 	"\x11TransportProtocol\x12\"\n" +
 	"\x1eTRANSPORT_PROTOCOL_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16TRANSPORT_PROTOCOL_TCP\x10\x01\x12\x1a\n" +
-	"\x16TRANSPORT_PROTOCOL_UDP\x10\x022\xfc\x02\n" +
+	"\x16TRANSPORT_PROTOCOL_UDP\x10\x022\xae\x05\n" +
 	"\x10WireRelayService\x12F\n" +
 	"\tGetHealth\x12\x1b.wirerelay.v1.HealthRequest\x1a\x1c.wirerelay.v1.HealthResponse\x12C\n" +
 	"\n" +
 	"PingTarget\x12\x19.wirerelay.v1.PingRequest\x1a\x1a.wirerelay.v1.PingResponse\x12H\n" +
 	"\fTunnelStream\x12\x19.wirerelay.v1.TunnelFrame\x1a\x19.wirerelay.v1.TunnelFrame(\x010\x01\x12L\n" +
 	"\tConfigure\x12\x1e.wirerelay.v1.ConfigureRequest\x1a\x1f.wirerelay.v1.ConfigureResponse\x12C\n" +
-	"\bGetStats\x12\x1a.wirerelay.v1.StatsRequest\x1a\x1b.wirerelay.v1.StatsResponseB\x1aZ\x18wirerelay/v1;wirerelayv1b\x06proto3"
+	"\bGetStats\x12\x1a.wirerelay.v1.StatsRequest\x1a\x1b.wirerelay.v1.StatsResponse\x12d\n" +
+	"\x11SyncTokenPolicies\x12&.wirerelay.v1.SyncTokenPoliciesRequest\x1a'.wirerelay.v1.SyncTokenPoliciesResponse\x12d\n" +
+	"\x11UpsertTokenPolicy\x12&.wirerelay.v1.UpsertTokenPolicyRequest\x1a'.wirerelay.v1.UpsertTokenPolicyResponse\x12d\n" +
+	"\x11DeleteTokenPolicy\x12&.wirerelay.v1.DeleteTokenPolicyRequest\x1a'.wirerelay.v1.DeleteTokenPolicyResponseB\x1aZ\x18wirerelay/v1;wirerelayv1b\x06proto3"
 
 var (
 	file_proto_wirerelay_v1_wirerelay_proto_rawDescOnce sync.Once
@@ -1266,51 +1766,68 @@ func file_proto_wirerelay_v1_wirerelay_proto_rawDescGZIP() []byte {
 }
 
 var file_proto_wirerelay_v1_wirerelay_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_proto_wirerelay_v1_wirerelay_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_proto_wirerelay_v1_wirerelay_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_proto_wirerelay_v1_wirerelay_proto_goTypes = []any{
-	(TunnelStatus)(0),         // 0: wirerelay.v1.TunnelStatus
-	(HandshakeState)(0),       // 1: wirerelay.v1.HandshakeState
-	(TransportProtocol)(0),    // 2: wirerelay.v1.TransportProtocol
-	(*StatsRequest)(nil),      // 3: wirerelay.v1.StatsRequest
-	(*PeerTransferStats)(nil), // 4: wirerelay.v1.PeerTransferStats
-	(*StatsResponse)(nil),     // 5: wirerelay.v1.StatsResponse
-	(*ConfigureRequest)(nil),  // 6: wirerelay.v1.ConfigureRequest
-	(*ConfigureResponse)(nil), // 7: wirerelay.v1.ConfigureResponse
-	(*HealthRequest)(nil),     // 8: wirerelay.v1.HealthRequest
-	(*PeerHealth)(nil),        // 9: wirerelay.v1.PeerHealth
-	(*HealthResponse)(nil),    // 10: wirerelay.v1.HealthResponse
-	(*PingRequest)(nil),       // 11: wirerelay.v1.PingRequest
-	(*PingResponse)(nil),      // 12: wirerelay.v1.PingResponse
-	(*TunnelHeader)(nil),      // 13: wirerelay.v1.TunnelHeader
-	(*TunnelAck)(nil),         // 14: wirerelay.v1.TunnelAck
-	(*TunnelClose)(nil),       // 15: wirerelay.v1.TunnelClose
-	(*TunnelFrame)(nil),       // 16: wirerelay.v1.TunnelFrame
+	(TunnelStatus)(0),                 // 0: wirerelay.v1.TunnelStatus
+	(HandshakeState)(0),               // 1: wirerelay.v1.HandshakeState
+	(TransportProtocol)(0),            // 2: wirerelay.v1.TransportProtocol
+	(*TokenPolicy)(nil),               // 3: wirerelay.v1.TokenPolicy
+	(*SyncTokenPoliciesRequest)(nil),  // 4: wirerelay.v1.SyncTokenPoliciesRequest
+	(*SyncTokenPoliciesResponse)(nil), // 5: wirerelay.v1.SyncTokenPoliciesResponse
+	(*UpsertTokenPolicyRequest)(nil),  // 6: wirerelay.v1.UpsertTokenPolicyRequest
+	(*UpsertTokenPolicyResponse)(nil), // 7: wirerelay.v1.UpsertTokenPolicyResponse
+	(*DeleteTokenPolicyRequest)(nil),  // 8: wirerelay.v1.DeleteTokenPolicyRequest
+	(*DeleteTokenPolicyResponse)(nil), // 9: wirerelay.v1.DeleteTokenPolicyResponse
+	(*TokenTransferStats)(nil),        // 10: wirerelay.v1.TokenTransferStats
+	(*StatsRequest)(nil),              // 11: wirerelay.v1.StatsRequest
+	(*PeerTransferStats)(nil),         // 12: wirerelay.v1.PeerTransferStats
+	(*StatsResponse)(nil),             // 13: wirerelay.v1.StatsResponse
+	(*ConfigureRequest)(nil),          // 14: wirerelay.v1.ConfigureRequest
+	(*ConfigureResponse)(nil),         // 15: wirerelay.v1.ConfigureResponse
+	(*HealthRequest)(nil),             // 16: wirerelay.v1.HealthRequest
+	(*PeerHealth)(nil),                // 17: wirerelay.v1.PeerHealth
+	(*HealthResponse)(nil),            // 18: wirerelay.v1.HealthResponse
+	(*PingRequest)(nil),               // 19: wirerelay.v1.PingRequest
+	(*PingResponse)(nil),              // 20: wirerelay.v1.PingResponse
+	(*TunnelHeader)(nil),              // 21: wirerelay.v1.TunnelHeader
+	(*TunnelAck)(nil),                 // 22: wirerelay.v1.TunnelAck
+	(*TunnelClose)(nil),               // 23: wirerelay.v1.TunnelClose
+	(*TunnelFrame)(nil),               // 24: wirerelay.v1.TunnelFrame
 }
 var file_proto_wirerelay_v1_wirerelay_proto_depIdxs = []int32{
-	4,  // 0: wirerelay.v1.StatsResponse.peers:type_name -> wirerelay.v1.PeerTransferStats
-	1,  // 1: wirerelay.v1.PeerHealth.state:type_name -> wirerelay.v1.HandshakeState
-	0,  // 2: wirerelay.v1.HealthResponse.status:type_name -> wirerelay.v1.TunnelStatus
-	1,  // 3: wirerelay.v1.HealthResponse.handshake_state:type_name -> wirerelay.v1.HandshakeState
-	9,  // 4: wirerelay.v1.HealthResponse.peers:type_name -> wirerelay.v1.PeerHealth
-	2,  // 5: wirerelay.v1.TunnelHeader.protocol:type_name -> wirerelay.v1.TransportProtocol
-	13, // 6: wirerelay.v1.TunnelFrame.header:type_name -> wirerelay.v1.TunnelHeader
-	14, // 7: wirerelay.v1.TunnelFrame.ack:type_name -> wirerelay.v1.TunnelAck
-	15, // 8: wirerelay.v1.TunnelFrame.close:type_name -> wirerelay.v1.TunnelClose
-	8,  // 9: wirerelay.v1.WireRelayService.GetHealth:input_type -> wirerelay.v1.HealthRequest
-	11, // 10: wirerelay.v1.WireRelayService.PingTarget:input_type -> wirerelay.v1.PingRequest
-	16, // 11: wirerelay.v1.WireRelayService.TunnelStream:input_type -> wirerelay.v1.TunnelFrame
-	6,  // 12: wirerelay.v1.WireRelayService.Configure:input_type -> wirerelay.v1.ConfigureRequest
-	3,  // 13: wirerelay.v1.WireRelayService.GetStats:input_type -> wirerelay.v1.StatsRequest
-	10, // 14: wirerelay.v1.WireRelayService.GetHealth:output_type -> wirerelay.v1.HealthResponse
-	12, // 15: wirerelay.v1.WireRelayService.PingTarget:output_type -> wirerelay.v1.PingResponse
-	16, // 16: wirerelay.v1.WireRelayService.TunnelStream:output_type -> wirerelay.v1.TunnelFrame
-	7,  // 17: wirerelay.v1.WireRelayService.Configure:output_type -> wirerelay.v1.ConfigureResponse
-	5,  // 18: wirerelay.v1.WireRelayService.GetStats:output_type -> wirerelay.v1.StatsResponse
-	14, // [14:19] is the sub-list for method output_type
-	9,  // [9:14] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	3,  // 0: wirerelay.v1.SyncTokenPoliciesRequest.policies:type_name -> wirerelay.v1.TokenPolicy
+	3,  // 1: wirerelay.v1.UpsertTokenPolicyRequest.policy:type_name -> wirerelay.v1.TokenPolicy
+	12, // 2: wirerelay.v1.StatsResponse.peers:type_name -> wirerelay.v1.PeerTransferStats
+	10, // 3: wirerelay.v1.StatsResponse.token_stats:type_name -> wirerelay.v1.TokenTransferStats
+	1,  // 4: wirerelay.v1.PeerHealth.state:type_name -> wirerelay.v1.HandshakeState
+	0,  // 5: wirerelay.v1.HealthResponse.status:type_name -> wirerelay.v1.TunnelStatus
+	1,  // 6: wirerelay.v1.HealthResponse.handshake_state:type_name -> wirerelay.v1.HandshakeState
+	17, // 7: wirerelay.v1.HealthResponse.peers:type_name -> wirerelay.v1.PeerHealth
+	2,  // 8: wirerelay.v1.TunnelHeader.protocol:type_name -> wirerelay.v1.TransportProtocol
+	21, // 9: wirerelay.v1.TunnelFrame.header:type_name -> wirerelay.v1.TunnelHeader
+	22, // 10: wirerelay.v1.TunnelFrame.ack:type_name -> wirerelay.v1.TunnelAck
+	23, // 11: wirerelay.v1.TunnelFrame.close:type_name -> wirerelay.v1.TunnelClose
+	16, // 12: wirerelay.v1.WireRelayService.GetHealth:input_type -> wirerelay.v1.HealthRequest
+	19, // 13: wirerelay.v1.WireRelayService.PingTarget:input_type -> wirerelay.v1.PingRequest
+	24, // 14: wirerelay.v1.WireRelayService.TunnelStream:input_type -> wirerelay.v1.TunnelFrame
+	14, // 15: wirerelay.v1.WireRelayService.Configure:input_type -> wirerelay.v1.ConfigureRequest
+	11, // 16: wirerelay.v1.WireRelayService.GetStats:input_type -> wirerelay.v1.StatsRequest
+	4,  // 17: wirerelay.v1.WireRelayService.SyncTokenPolicies:input_type -> wirerelay.v1.SyncTokenPoliciesRequest
+	6,  // 18: wirerelay.v1.WireRelayService.UpsertTokenPolicy:input_type -> wirerelay.v1.UpsertTokenPolicyRequest
+	8,  // 19: wirerelay.v1.WireRelayService.DeleteTokenPolicy:input_type -> wirerelay.v1.DeleteTokenPolicyRequest
+	18, // 20: wirerelay.v1.WireRelayService.GetHealth:output_type -> wirerelay.v1.HealthResponse
+	20, // 21: wirerelay.v1.WireRelayService.PingTarget:output_type -> wirerelay.v1.PingResponse
+	24, // 22: wirerelay.v1.WireRelayService.TunnelStream:output_type -> wirerelay.v1.TunnelFrame
+	15, // 23: wirerelay.v1.WireRelayService.Configure:output_type -> wirerelay.v1.ConfigureResponse
+	13, // 24: wirerelay.v1.WireRelayService.GetStats:output_type -> wirerelay.v1.StatsResponse
+	5,  // 25: wirerelay.v1.WireRelayService.SyncTokenPolicies:output_type -> wirerelay.v1.SyncTokenPoliciesResponse
+	7,  // 26: wirerelay.v1.WireRelayService.UpsertTokenPolicy:output_type -> wirerelay.v1.UpsertTokenPolicyResponse
+	9,  // 27: wirerelay.v1.WireRelayService.DeleteTokenPolicy:output_type -> wirerelay.v1.DeleteTokenPolicyResponse
+	20, // [20:28] is the sub-list for method output_type
+	12, // [12:20] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_proto_wirerelay_v1_wirerelay_proto_init() }
@@ -1318,7 +1835,7 @@ func file_proto_wirerelay_v1_wirerelay_proto_init() {
 	if File_proto_wirerelay_v1_wirerelay_proto != nil {
 		return
 	}
-	file_proto_wirerelay_v1_wirerelay_proto_msgTypes[13].OneofWrappers = []any{
+	file_proto_wirerelay_v1_wirerelay_proto_msgTypes[21].OneofWrappers = []any{
 		(*TunnelFrame_Header)(nil),
 		(*TunnelFrame_Ack)(nil),
 		(*TunnelFrame_Payload)(nil),
@@ -1330,7 +1847,7 @@ func file_proto_wirerelay_v1_wirerelay_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_wirerelay_v1_wirerelay_proto_rawDesc), len(file_proto_wirerelay_v1_wirerelay_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   14,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

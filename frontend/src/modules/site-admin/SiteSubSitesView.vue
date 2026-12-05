@@ -1,0 +1,214 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import {
+  AlertTriangle,
+  ArrowRight,
+  ExternalLink,
+  Monitor,
+  Network,
+  Share2,
+  Sliders,
+  Users,
+} from 'lucide-vue-next'
+import { apiRequest } from '../../services/api'
+import { useAuthStore } from '../../stores/auth'
+import { useSiteStore } from '../../stores/sites'
+import { useToastStore } from '../../stores/toast'
+import type { PortalSummary } from '../../types/iam'
+import StatusBadge from '../../components/StatusBadge.vue'
+
+const route = useRoute()
+const auth = useAuthStore()
+const siteStore = useSiteStore()
+const toast = useToastStore()
+
+const siteId = computed(() => String(route.params.siteId || ''))
+const site = computed(() => siteStore.byId(siteId.value))
+
+const portals = ref<PortalSummary[]>([])
+const loading = ref(false)
+const loadError = ref<string | null>(null)
+
+async function loadPortals() {
+  if (!siteId.value) return
+  loading.value = true
+  loadError.value = null
+  try {
+    const res = await apiRequest<{ portals: PortalSummary[] }>(
+      `/api/v1/iam/sites/${siteId.value}/operator/portals`,
+    )
+    portals.value = res.portals || []
+  } catch (err) {
+    loadError.value = err instanceof Error ? err.message : 'Failed to load sub-sites'
+    toast.error(err, 'Failed to load sub-sites')
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(() => {
+  if (siteStore.sites.length === 0) {
+    void siteStore.fetchSites()
+  }
+  void loadPortals()
+})
+watch(siteId, loadPortals)
+</script>
+
+<template>
+  <div class="w-full space-y-5 sm:space-y-6">
+    <!-- Header -->
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">Sub-Sites</h1>
+        <p class="mt-0.5 text-xs text-slate-400">
+          Open a sub-site's operator workspace to manage its members, VNC edge points, and WebView dashboards.
+        </p>
+      </div>
+      <RouterLink
+        v-if="auth.isPlatformAdmin"
+        :to="`/admin/sites/${siteId}?tab=sub-sites`"
+        class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3.5 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25 sm:self-auto"
+      >
+        Manage in Admin Console
+        <ArrowRight class="h-3.5 w-3.5" />
+      </RouterLink>
+    </div>
+
+    <!-- Loading Skeleton -->
+    <div v-if="loading && portals.length === 0" class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div
+        v-for="idx in 2"
+        :key="idx"
+        class="h-36 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60"
+      />
+    </div>
+
+    <!-- Load Error -->
+    <div
+      v-else-if="loadError && portals.length === 0"
+      role="alert"
+      class="flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
+    >
+      <div class="flex items-start gap-2.5">
+        <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+        <div>
+          <p class="font-semibold text-rose-100">Unable to load sub-sites</p>
+          <p class="mt-0.5 text-rose-300">{{ loadError }}</p>
+        </div>
+      </div>
+      <button
+        type="button"
+        class="inline-flex h-8 shrink-0 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3 text-xs font-medium text-rose-100 hover:bg-rose-500/30"
+        @click="loadPortals"
+      >
+        Retry
+      </button>
+    </div>
+
+    <!-- Empty State -->
+    <div
+      v-else-if="portals.length === 0"
+      class="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-14 text-center"
+    >
+      <Share2 class="h-9 w-9 text-slate-700" />
+      <p class="mt-3 text-sm font-medium text-slate-200">No sub-sites attached to {{ site?.name || 'this site' }}</p>
+      <p class="mt-1 max-w-md text-xs text-slate-500">
+        Platform Administrators create sub-sites and attach their allowed VPN endpoints. Once created, they appear here and in your main site list.
+      </p>
+    </div>
+
+    <!-- Sub-Site Links -->
+    <div v-else class="grid grid-cols-1 gap-4 xl:grid-cols-2">
+      <div
+        v-for="p in portals"
+        :key="p.id"
+        class="flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-900/60 p-4 transition hover:border-slate-700 sm:p-5"
+      >
+        <div class="space-y-3">
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <RouterLink
+                  :to="`/sites/${p.id}/manage/members`"
+                  class="truncate text-sm font-semibold text-white transition hover:text-amber-300"
+                >
+                  {{ p.name }}
+                </RouterLink>
+                <StatusBadge :status="p.status" size="sm" />
+                <span
+                  v-if="!p.isActive"
+                  class="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-400"
+                >
+                  Inactive
+                </span>
+              </div>
+              <p v-if="p.description" class="mt-1 line-clamp-2 text-xs text-slate-400">
+                {{ p.description }}
+              </p>
+            </div>
+
+            <div class="flex shrink-0 items-center gap-1.5">
+              <RouterLink
+                :to="`/sites/${p.id}/overview`"
+                title="Open Live View"
+                class="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-[11px] font-medium text-slate-200 transition hover:bg-slate-800"
+              >
+                <ExternalLink class="h-3.5 w-3.5" />
+                <span class="hidden sm:inline">Live View</span>
+              </RouterLink>
+              <RouterLink
+                :to="`/sites/${p.id}/manage/members`"
+                class="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/25"
+              >
+                Manage
+                <ArrowRight class="h-3.5 w-3.5" />
+              </RouterLink>
+            </div>
+          </div>
+
+          <!-- Quick Operator Section Links -->
+          <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <RouterLink
+              :to="`/sites/${p.id}/manage/members`"
+              class="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-950/60 px-2 py-1 text-slate-300 transition hover:border-amber-500/40 hover:text-white"
+            >
+              <Users class="h-3 w-3" />
+              Members ({{ p.memberCount }})
+            </RouterLink>
+            <RouterLink
+              v-if="p.vncEnabled"
+              :to="`/sites/${p.id}/manage/vnc-targets`"
+              class="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-emerald-300 transition hover:bg-emerald-500/20"
+            >
+              <Monitor class="h-3 w-3" />
+              VNC Edge Points
+            </RouterLink>
+            <RouterLink
+              v-if="p.webviewEnabled"
+              :to="`/sites/${p.id}/manage/webview`"
+              class="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-1 text-sky-300 transition hover:bg-sky-500/20"
+            >
+              <Sliders class="h-3 w-3" />
+              WebView & History
+            </RouterLink>
+          </div>
+        </div>
+
+        <div class="mt-4 flex flex-wrap items-center gap-4 border-t border-slate-800/80 pt-3 text-[11px] text-slate-400">
+          <span class="inline-flex items-center gap-1.5">
+            <Network class="h-3.5 w-3.5 text-slate-500" />
+            <strong class="text-slate-200">{{ p.endpointCount }}</strong>
+            attached endpoint{{ p.endpointCount === 1 ? '' : 's' }}
+          </span>
+          <span class="inline-flex items-center gap-1.5">
+            <Users class="h-3.5 w-3.5 text-slate-500" />
+            <strong class="text-slate-200">{{ p.memberCount }}</strong>
+            member{{ p.memberCount === 1 ? '' : 's' }}
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>

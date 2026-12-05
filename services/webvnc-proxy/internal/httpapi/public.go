@@ -25,26 +25,68 @@ import (
 type authzCtxKey struct{}
 
 type VncTargetDTO struct {
-	ID          uuid.UUID `json:"id"`
-	SiteID      uuid.UUID `json:"siteId"`
-	Name        string    `json:"name"`
-	Host        string    `json:"host"`
-	Port        int       `json:"port"`
-	HasPassword bool      `json:"hasPassword"`
-	IsActive    bool      `json:"isActive"`
-	CreatedAt   time.Time `json:"createdAt"`
+	ID              uuid.UUID  `json:"id"`
+	SiteID          uuid.UUID  `json:"siteId"`
+	PortalID        *uuid.UUID `json:"portalId,omitempty"`
+	Name            string     `json:"name"`
+	Host            string     `json:"host,omitempty"`
+	Port            int        `json:"port,omitempty"`
+	AccessMode      string     `json:"accessMode,omitempty"`
+	ViewOnly        bool       `json:"viewOnly,omitempty"`
+	AllowCtrlAltDel bool       `json:"allowCtrlAltDel"`
+	HasPassword     bool       `json:"hasPassword,omitempty"`
+	IsActive        bool       `json:"isActive"`
+	CreatedAt       time.Time  `json:"createdAt"`
 }
 
 func toTargetDTO(t models.VncTarget) VncTargetDTO {
+	mode := t.AccessMode
+	if mode == "" {
+		mode = "INTERACTIVE"
+	}
 	return VncTargetDTO{
-		ID:          t.ID,
-		SiteID:      t.SiteID,
-		Name:        t.Name,
-		Host:        t.Host,
-		Port:        t.Port,
-		HasPassword: len(t.PasswordEncrypted) > 0,
-		IsActive:    t.IsActive,
-		CreatedAt:   t.CreatedAt,
+		ID:              t.ID,
+		SiteID:          t.SiteID,
+		PortalID:        t.PortalID,
+		Name:            t.Name,
+		Host:            t.Host,
+		Port:            t.Port,
+		AccessMode:      mode,
+		ViewOnly:        mode == "VIEW_ONLY",
+		AllowCtrlAltDel: mode != "VIEW_ONLY",
+		HasPassword:     len(t.PasswordEncrypted) > 0,
+		IsActive:        t.IsActive,
+		CreatedAt:       t.CreatedAt,
+	}
+}
+
+// toSanitizedPortalTargetDTO omits internal LAN host/port and auth metadata for external portal users.
+func toSanitizedPortalTargetDTO(t models.VncTarget, az *internalclient.SiteAuthzResponse) VncTargetDTO {
+	viewOnly := t.AccessMode == "VIEW_ONLY"
+	allowCAD := true
+	if az != nil && az.Capabilities != nil {
+		if az.Capabilities.Vnc.DefaultMode == "VIEW_ONLY" {
+			viewOnly = true
+		}
+		allowCAD = az.Capabilities.Vnc.AllowCtrlAltDel
+	}
+	if viewOnly {
+		allowCAD = false
+	}
+	scopeID := t.SiteID
+	if t.PortalID != nil {
+		scopeID = *t.PortalID
+	}
+	return VncTargetDTO{
+		ID:              t.ID,
+		SiteID:          scopeID,
+		PortalID:        t.PortalID,
+		Name:            t.Name,
+		AccessMode:      t.AccessMode,
+		ViewOnly:        viewOnly,
+		AllowCtrlAltDel: allowCAD,
+		IsActive:        t.IsActive,
+		CreatedAt:       t.CreatedAt,
 	}
 }
 
@@ -119,18 +161,32 @@ func NewPublicRouter(svc *proxy.Service, verifier *auth.Verifier, cache *sitecac
 		OperationID: "vncListActiveTargets",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/vnc/sites/{siteId}/targets",
-		Summary:     "List active VNC edge points for a site (Site Member)",
+		Summary:     "List active VNC edge points for a site or sub-site portal (Site Member)",
 		Tags:        []string{"VNC"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *SiteIDInput) (*ListTargetsOutput, error) {
-		list, err := svc.ListTargets(ctx, in.SiteID, true)
+		az := authzFromCtx(ctx)
+		physSiteID := in.SiteID
+		var portalID *uuid.UUID
+		if az != nil && az.SiteID != uuid.Nil {
+			physSiteID = az.SiteID
+		}
+		if az != nil && az.ScopeType == "PORTAL" && az.PortalID != nil {
+			pid := *az.PortalID
+			portalID = &pid
+		}
+		list, err := svc.ListTargets(ctx, physSiteID, portalID, true)
 		if err != nil {
 			return nil, mapError(err)
 		}
 		out := &ListTargetsOutput{}
 		out.Body.Targets = make([]VncTargetDTO, len(list))
 		for i, t := range list {
-			out.Body.Targets[i] = toTargetDTO(t)
+			if portalID != nil && (az == nil || (az.Role != "SITE_OPERATOR" && !az.IsPlatformAdmin)) {
+				out.Body.Targets[i] = toSanitizedPortalTargetDTO(t, az)
+			} else {
+				out.Body.Targets[i] = toTargetDTO(t)
+			}
 		}
 		return out, nil
 	})
@@ -156,7 +212,8 @@ func NewPublicRouter(svc *proxy.Service, verifier *auth.Verifier, cache *sitecac
 		Security:    []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *IssueTicketInput) (*IssueTicketOutput, error) {
 		uid, _ := auth.UserIDFromContext(ctx)
-		tok, exp, err := svc.IssueTicket(ctx, in.SiteID, in.Body.TargetID, uid)
+		az := authzFromCtx(ctx)
+		tok, exp, err := svc.IssueTicket(ctx, in.SiteID, az, in.Body.TargetID, uid)
 		if err != nil {
 			return nil, mapError(err)
 		}
@@ -167,8 +224,20 @@ func NewPublicRouter(svc *proxy.Service, verifier *auth.Verifier, cache *sitecac
 	})
 
 	// Site Operator endpoints (/api/v1/vnc/sites/{siteId}/operator/*)
+	// Transparently supports both physical sites and sub-site portals (when siteId is a portal ID).
 	opGroup := huma.NewGroup(humaAPI)
 	opGroup.UseMiddleware(humaAuthMiddleware(humaAPI, verifier), humaSiteAuthzMiddleware(humaAPI, cache, true))
+
+	resolveOpScope := func(inSiteID uuid.UUID, az *internalclient.SiteAuthzResponse) (uuid.UUID, *uuid.UUID, []string) {
+		if az != nil && az.ScopeType == "PORTAL" && az.PortalID != nil {
+			pid := *az.PortalID
+			return az.SiteID, &pid, az.AllowedEndpoints
+		}
+		if az != nil {
+			return inSiteID, nil, az.LanSubnets
+		}
+		return inSiteID, nil, nil
+	}
 
 	huma.Register(opGroup, huma.Operation{
 		OperationID: "vncOperatorListTargets",
@@ -178,7 +247,8 @@ func NewPublicRouter(svc *proxy.Service, verifier *auth.Verifier, cache *sitecac
 		Tags:        []string{"Site Operator"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *SiteIDInput) (*ListTargetsOutput, error) {
-		list, err := svc.ListTargets(ctx, in.SiteID, false)
+		siteID, portalID, _ := resolveOpScope(in.SiteID, authzFromCtx(ctx))
+		list, err := svc.ListTargets(ctx, siteID, portalID, false)
 		if err != nil {
 			return nil, mapError(err)
 		}
@@ -206,19 +276,20 @@ func NewPublicRouter(svc *proxy.Service, verifier *auth.Verifier, cache *sitecac
 		OperationID:   "vncOperatorCreateTarget",
 		Method:        http.MethodPost,
 		Path:          "/api/v1/vnc/sites/{siteId}/operator/targets",
-		Summary:       "Create a new VNC edge point on this site (Site Operator)",
+		Summary:       "Create a new VNC edge point on this site or sub-site (Site Operator)",
 		Tags:          []string{"Site Operator"},
 		Security:      []map[string][]string{{"BearerAuth": {}}},
 		DefaultStatus: http.StatusCreated,
 	}, func(ctx context.Context, in *CreateTargetReq) (*TargetOutput, error) {
-		az := authzFromCtx(ctx)
+		siteID, portalID, subnets := resolveOpScope(in.SiteID, authzFromCtx(ctx))
 		t, err := svc.CreateTarget(ctx, proxy.CreateTargetInput{
-			SiteID:     in.SiteID,
+			SiteID:     siteID,
+			PortalID:   portalID,
 			Name:       in.Body.Name,
 			Host:       in.Body.Host,
 			Port:       in.Body.Port,
 			Password:   in.Body.Password,
-			LanSubnets: az.LanSubnets,
+			LanSubnets: subnets,
 		})
 		if err != nil {
 			return nil, mapError(err)
@@ -246,9 +317,10 @@ func NewPublicRouter(svc *proxy.Service, verifier *auth.Verifier, cache *sitecac
 		Tags:        []string{"Site Operator"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *UpdateTargetReq) (*TargetOutput, error) {
-		az := authzFromCtx(ctx)
+		siteID, portalID, subnets := resolveOpScope(in.SiteID, authzFromCtx(ctx))
 		t, err := svc.UpdateTarget(ctx, proxy.UpdateTargetInput{
-			SiteID:        in.SiteID,
+			SiteID:        siteID,
+			PortalID:      portalID,
 			TargetID:      in.TargetID,
 			Name:          in.Body.Name,
 			Host:          in.Body.Host,
@@ -256,7 +328,7 @@ func NewPublicRouter(svc *proxy.Service, verifier *auth.Verifier, cache *sitecac
 			Password:      in.Body.Password,
 			ClearPassword: in.Body.ClearPassword,
 			IsActive:      in.Body.IsActive,
-			LanSubnets:    az.LanSubnets,
+			LanSubnets:    subnets,
 		})
 		if err != nil {
 			return nil, mapError(err)
@@ -279,7 +351,8 @@ func NewPublicRouter(svc *proxy.Service, verifier *auth.Verifier, cache *sitecac
 		Security:      []map[string][]string{{"BearerAuth": {}}},
 		DefaultStatus: http.StatusNoContent,
 	}, func(ctx context.Context, in *ReorderTargetsInput) (*struct{}, error) {
-		if err := svc.ReorderTargets(ctx, in.SiteID, in.Body.TargetIDs); err != nil {
+		siteID, portalID, _ := resolveOpScope(in.SiteID, authzFromCtx(ctx))
+		if err := svc.ReorderTargets(ctx, siteID, portalID, in.Body.TargetIDs); err != nil {
 			return nil, mapError(err)
 		}
 		return nil, nil
@@ -298,7 +371,184 @@ func NewPublicRouter(svc *proxy.Service, verifier *auth.Verifier, cache *sitecac
 		Security:      []map[string][]string{{"BearerAuth": {}}},
 		DefaultStatus: http.StatusNoContent,
 	}, func(ctx context.Context, in *TargetIDInput) (*struct{}, error) {
-		if err := svc.DeleteTarget(ctx, in.SiteID, in.TargetID); err != nil {
+		siteID, portalID, _ := resolveOpScope(in.SiteID, authzFromCtx(ctx))
+		if err := svc.DeleteTarget(ctx, siteID, portalID, in.TargetID); err != nil {
+			return nil, mapError(err)
+		}
+		return nil, nil
+	})
+
+	// Sub-Site (Portal) VNC edge point CRUD (Site Operator, strictly constrained to portal's attached VPN endpoints)
+	resolvePortalScope := func(ctx context.Context, siteID, portalID uuid.UUID) (*internalclient.SiteAuthzResponse, error) {
+		uid, _ := auth.UserIDFromContext(ctx)
+		paz, err := cache.CheckAuthz(ctx, portalID, uid)
+		if err != nil || !paz.Allowed || paz.ScopeType != "PORTAL" || paz.SiteID != siteID {
+			return nil, huma.Error404NotFound("sub-site portal not found on this site")
+		}
+		return paz, nil
+	}
+
+	type SitePortalInput struct {
+		SiteID   uuid.UUID `path:"siteId" format:"uuid"`
+		PortalID uuid.UUID `path:"portalId" format:"uuid"`
+	}
+	type CreatePortalTargetReq struct {
+		SiteID   uuid.UUID `path:"siteId" format:"uuid"`
+		PortalID uuid.UUID `path:"portalId" format:"uuid"`
+		Body     struct {
+			Name       string `json:"name" minLength:"1" maxLength:"100" required:"true"`
+			Host       string `json:"host" format:"ipv4" required:"true"`
+			Port       int    `json:"port,omitempty" minimum:"1" maximum:"65535"`
+			AccessMode string `json:"accessMode,omitempty" enum:"VIEW_ONLY,INTERACTIVE"`
+			Password   string `json:"password,omitempty" maxLength:"128"`
+		}
+	}
+	type UpdatePortalTargetReq struct {
+		SiteID   uuid.UUID `path:"siteId" format:"uuid"`
+		PortalID uuid.UUID `path:"portalId" format:"uuid"`
+		TargetID uuid.UUID `path:"targetId" format:"uuid"`
+		Body     struct {
+			Name          *string `json:"name,omitempty" minLength:"1" maxLength:"100"`
+			Host          *string `json:"host,omitempty" format:"ipv4"`
+			Port          *int    `json:"port,omitempty" minimum:"1" maximum:"65535"`
+			AccessMode    *string `json:"accessMode,omitempty" enum:"VIEW_ONLY,INTERACTIVE"`
+			Password      *string `json:"password,omitempty" maxLength:"128"`
+			ClearPassword bool    `json:"clearPassword,omitempty"`
+			IsActive      *bool   `json:"isActive,omitempty"`
+		}
+	}
+	type PortalTargetIDInput struct {
+		SiteID   uuid.UUID `path:"siteId" format:"uuid"`
+		PortalID uuid.UUID `path:"portalId" format:"uuid"`
+		TargetID uuid.UUID `path:"targetId" format:"uuid"`
+	}
+	type ReorderPortalTargetsInput struct {
+		SiteID   uuid.UUID `path:"siteId" format:"uuid"`
+		PortalID uuid.UUID `path:"portalId" format:"uuid"`
+		Body     struct {
+			TargetIDs []uuid.UUID `json:"targetIds" minItems:"1" maxItems:"500"`
+		}
+	}
+
+	huma.Register(opGroup, huma.Operation{
+		OperationID: "vncOperatorListPortalTargets",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/vnc/sites/{siteId}/operator/portals/{portalId}/targets",
+		Summary:     "List dedicated VNC edge points attached to a sub-site portal (Site Operator)",
+		Tags:        []string{"Site Operator"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *SitePortalInput) (*ListTargetsOutput, error) {
+		if _, err := resolvePortalScope(ctx, in.SiteID, in.PortalID); err != nil {
+			return nil, err
+		}
+		pid := in.PortalID
+		list, err := svc.ListTargets(ctx, in.SiteID, &pid, false)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		out := &ListTargetsOutput{}
+		out.Body.Targets = make([]VncTargetDTO, len(list))
+		for i, t := range list {
+			out.Body.Targets[i] = toTargetDTO(t)
+		}
+		return out, nil
+	})
+
+	huma.Register(opGroup, huma.Operation{
+		OperationID:   "vncOperatorCreatePortalTarget",
+		Method:        http.MethodPost,
+		Path:          "/api/v1/vnc/sites/{siteId}/operator/portals/{portalId}/targets",
+		Summary:       "Create a VNC edge point strictly inside a sub-site portal's attached VPN endpoints (Site Operator)",
+		Tags:          []string{"Site Operator"},
+		Security:      []map[string][]string{{"BearerAuth": {}}},
+		DefaultStatus: http.StatusCreated,
+	}, func(ctx context.Context, in *CreatePortalTargetReq) (*TargetOutput, error) {
+		paz, err := resolvePortalScope(ctx, in.SiteID, in.PortalID)
+		if err != nil {
+			return nil, err
+		}
+		pid := in.PortalID
+		t, err := svc.CreateTarget(ctx, proxy.CreateTargetInput{
+			SiteID:     in.SiteID,
+			PortalID:   &pid,
+			Name:       in.Body.Name,
+			Host:       in.Body.Host,
+			Port:       in.Body.Port,
+			AccessMode: in.Body.AccessMode,
+			Password:   in.Body.Password,
+			LanSubnets: paz.AllowedEndpoints,
+		})
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &TargetOutput{Body: toTargetDTO(*t)}, nil
+	})
+
+	huma.Register(opGroup, huma.Operation{
+		OperationID: "vncOperatorUpdatePortalTarget",
+		Method:      http.MethodPatch,
+		Path:        "/api/v1/vnc/sites/{siteId}/operator/portals/{portalId}/targets/{targetId}",
+		Summary:     "Update a sub-site portal VNC edge point (Site Operator)",
+		Tags:        []string{"Site Operator"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *UpdatePortalTargetReq) (*TargetOutput, error) {
+		paz, err := resolvePortalScope(ctx, in.SiteID, in.PortalID)
+		if err != nil {
+			return nil, err
+		}
+		pid := in.PortalID
+		t, err := svc.UpdateTarget(ctx, proxy.UpdateTargetInput{
+			SiteID:        in.SiteID,
+			PortalID:      &pid,
+			TargetID:      in.TargetID,
+			Name:          in.Body.Name,
+			Host:          in.Body.Host,
+			Port:          in.Body.Port,
+			AccessMode:    in.Body.AccessMode,
+			Password:      in.Body.Password,
+			ClearPassword: in.Body.ClearPassword,
+			IsActive:      in.Body.IsActive,
+			LanSubnets:    paz.AllowedEndpoints,
+		})
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &TargetOutput{Body: toTargetDTO(*t)}, nil
+	})
+
+	huma.Register(opGroup, huma.Operation{
+		OperationID:   "vncOperatorReorderPortalTargets",
+		Method:        http.MethodPost,
+		Path:          "/api/v1/vnc/sites/{siteId}/operator/portals/{portalId}/targets/reorder",
+		Summary:       "Persist display order for sub-site portal VNC edge points (Site Operator)",
+		Tags:          []string{"Site Operator"},
+		Security:      []map[string][]string{{"BearerAuth": {}}},
+		DefaultStatus: http.StatusNoContent,
+	}, func(ctx context.Context, in *ReorderPortalTargetsInput) (*struct{}, error) {
+		if _, err := resolvePortalScope(ctx, in.SiteID, in.PortalID); err != nil {
+			return nil, err
+		}
+		pid := in.PortalID
+		if err := svc.ReorderTargets(ctx, in.SiteID, &pid, in.Body.TargetIDs); err != nil {
+			return nil, mapError(err)
+		}
+		return nil, nil
+	})
+
+	huma.Register(opGroup, huma.Operation{
+		OperationID:   "vncOperatorDeletePortalTarget",
+		Method:        http.MethodDelete,
+		Path:          "/api/v1/vnc/sites/{siteId}/operator/portals/{portalId}/targets/{targetId}",
+		Summary:       "Delete a sub-site portal VNC edge point (Site Operator)",
+		Tags:          []string{"Site Operator"},
+		Security:      []map[string][]string{{"BearerAuth": {}}},
+		DefaultStatus: http.StatusNoContent,
+	}, func(ctx context.Context, in *PortalTargetIDInput) (*struct{}, error) {
+		if _, err := resolvePortalScope(ctx, in.SiteID, in.PortalID); err != nil {
+			return nil, err
+		}
+		pid := in.PortalID
+		if err := svc.DeleteTarget(ctx, in.SiteID, &pid, in.TargetID); err != nil {
 			return nil, mapError(err)
 		}
 		return nil, nil
@@ -317,7 +567,8 @@ func NewPublicRouter(svc *proxy.Service, verifier *auth.Verifier, cache *sitecac
 		Tags:        []string{"Site Operator"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *SiteIDInput) (*ListSessionsOutput, error) {
-		rows, err := svc.ListSessions(ctx, in.SiteID, 50)
+		siteID, portalID, _ := resolveOpScope(in.SiteID, authzFromCtx(ctx))
+		rows, err := svc.ListSessions(ctx, siteID, portalID, 50)
 		if err != nil {
 			return nil, mapError(err)
 		}
@@ -402,6 +653,8 @@ func humaSiteAuthzMiddleware(humaAPI huma.API, cache *sitecache.Cache, requireOp
 
 func mapError(err error) error {
 	switch {
+	case errors.Is(err, proxy.ErrForbidden):
+		return huma.Error403Forbidden(err.Error())
 	case errors.Is(err, proxy.ErrNotFound):
 		return huma.Error404NotFound(err.Error())
 	case errors.Is(err, proxy.ErrConflict):

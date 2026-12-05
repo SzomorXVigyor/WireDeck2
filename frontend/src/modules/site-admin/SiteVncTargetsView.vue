@@ -155,8 +155,8 @@ function openCreate() {
 function openEdit(t: VncTarget) {
   editingId.value = t.id
   formName.value = t.name
-  formHost.value = t.host
-  formPort.value = String(t.port)
+  formHost.value = t.host || ''
+  formPort.value = String(t.port ?? 5900)
   formPassword.value = ''
   formClearPassword.value = false
   formActive.value = t.isActive

@@ -43,6 +43,8 @@ const status = ref<'idle' | 'connecting' | 'connected' | 'disconnected' | 'error
 const statusMsg = ref<string>('Loading endpoint...')
 const scaleViewport = ref(true)
 const viewOnly = ref(false)
+const viewOnlyLocked = computed(() => Boolean(target.value?.viewOnly))
+const allowCtrlAltDel = computed(() => !viewOnlyLocked.value && target.value?.allowCtrlAltDel !== false)
 const qualityPreset = ref<QualityPresetKey>('balanced')
 const isFullscreen = ref(false)
 const barHidden = ref(false)
@@ -85,8 +87,21 @@ watch(scaleViewport, (val) => {
 })
 
 watch(viewOnly, (val) => {
+  if (viewOnlyLocked.value && !val) {
+    viewOnly.value = true
+    return
+  }
   if (rfb) {
     rfb.viewOnly = val
+  }
+})
+
+watch(viewOnlyLocked, (locked) => {
+  if (locked) {
+    viewOnly.value = true
+    if (rfb) {
+      rfb.viewOnly = true
+    }
   }
 })
 
@@ -199,6 +214,9 @@ async function initAndConnect() {
       return
     }
     target.value = found
+    if (found.viewOnly) {
+      viewOnly.value = true
+    }
     document.title = `${found.name} - WebVNC`
     await connect()
   } catch (err) {
@@ -374,7 +392,7 @@ onUnmounted(() => {
             <span class="truncate text-sm font-semibold leading-none text-white">
               {{ target?.name || 'WebVNC Session' }}
             </span>
-            <span v-if="target" class="hidden font-mono text-xs text-slate-400 sm:inline">
+            <span v-if="target?.host" class="hidden font-mono text-xs text-slate-400 sm:inline">
               {{ target.host }}:{{ target.port }}
             </span>
           </div>
@@ -420,7 +438,17 @@ onUnmounted(() => {
               {{ scaleViewport ? 'Fit' : '1:1' }}
             </button>
 
+            <span
+              v-if="viewOnlyLocked"
+              class="inline-flex h-8 items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-2.5 text-xs leading-none text-amber-200"
+              title="This session is locked to view-only mode by policy"
+            >
+              <Eye class="h-3.5 w-3.5" />
+              Read-only
+            </span>
+
             <button
+              v-else
               type="button"
               class="inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs leading-none transition"
               :class="
@@ -437,6 +465,7 @@ onUnmounted(() => {
             </button>
 
             <button
+              v-if="allowCtrlAltDel"
               type="button"
               :disabled="status !== 'connected' || viewOnly"
               class="inline-flex h-8 items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2.5 leading-none text-slate-200 hover:bg-slate-700 disabled:opacity-40"
@@ -498,7 +527,19 @@ onUnmounted(() => {
                   <span class="font-medium text-emerald-300">{{ scaleViewport ? 'Fit' : '1:1' }}</span>
                 </button>
 
+                <div
+                  v-if="viewOnlyLocked"
+                  class="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-xs text-amber-300"
+                >
+                  <span class="inline-flex items-center gap-2">
+                    <Eye class="h-3.5 w-3.5 text-amber-400" />
+                    Input mode
+                  </span>
+                  <span class="font-medium">Read-only</span>
+                </div>
+
                 <button
+                  v-else
                   type="button"
                   class="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs text-slate-200 hover:bg-slate-800"
                   @click="viewOnly = !viewOnly"
@@ -514,6 +555,7 @@ onUnmounted(() => {
                 </button>
 
                 <button
+                  v-if="allowCtrlAltDel"
                   type="button"
                   :disabled="status !== 'connected' || viewOnly"
                   class="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-40"

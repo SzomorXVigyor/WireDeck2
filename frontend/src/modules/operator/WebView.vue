@@ -22,6 +22,7 @@ const workspace = ref<WebviewWorkspace | null>(null)
 const loading = ref(false)
 
 const canOperate = computed(() => siteStore.canOperateSite(siteId.value))
+const isPortal = computed(() => siteStore.byId(siteId.value)?.scopeType === 'PORTAL')
 
 const mappingsById = computed<Record<string, RegisterMapping>>(() => {
   const out: Record<string, RegisterMapping> = {}
@@ -195,8 +196,11 @@ onUnmounted(() => {
     >
       <LayoutGrid class="h-9 w-9 text-slate-700" />
       <p class="mt-3 text-sm font-medium text-slate-300">No WebView dashboards configured</p>
-      <p class="mt-1 max-w-md text-xs text-slate-500">
+      <p v-if="!isPortal" class="mt-1 max-w-md text-xs text-slate-500">
         Ask a Site Operator to add devices, registers, and dashboards under Manage Site -> WebView.
+      </p>
+      <p v-else class="mt-1 max-w-md text-xs text-slate-500">
+        No dashboards are currently published to this workspace.
       </p>
       <RouterLink
         v-if="canOperate"

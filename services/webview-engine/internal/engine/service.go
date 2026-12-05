@@ -107,6 +107,8 @@ func NewService(
 	}
 	if hub != nil && db != nil {
 		hub.SetSiteMappingFilter(s.FilterSiteMappingIDs)
+		hub.SetPortalMappingFilter(s.FilterPortalMappingIDs)
+		hub.SetPortalAlarmProjector(s.ProjectAlarmForPortalWS)
 	}
 	if hub != nil && cache != nil {
 		hub.SetAuthzRechecker(func(ctx context.Context, siteID, userID uuid.UUID) (bool, error) {
@@ -626,7 +628,7 @@ func (s *Service) ListDashboards(ctx context.Context, siteID uuid.UUID) ([]model
 		Relation("Widgets", func(q *bun.SelectQuery) *bun.SelectQuery {
 			return q.Order("sort_order ASC", "created_at ASC")
 		}).
-		Where("db.site_id = ?", siteID).
+		Where("db.site_id = ? AND db.portal_id IS NULL", siteID).
 		Order("db.sort_order ASC", "db.created_at ASC").
 		Scan(ctx)
 	return list, err
@@ -1120,8 +1122,28 @@ func (s *Service) WaitPulseResets(ctx context.Context) {
 
 // WebSocket ticket prep (pre-upgrade auth)
 
-func (s *Service) IssueWSTicket(siteID, userID uuid.UUID) (string, time.Time, error) {
-	return s.hub.IssueTicket(siteID, userID)
+func (s *Service) IssueWSTicket(scopeID, userID uuid.UUID, az *internalclient.SiteAuthzResponse) (string, time.Time, error) {
+	physSiteID := scopeID
+	t := WSTicket{
+		UserID:  userID,
+		SiteID:  physSiteID,
+		ScopeID: scopeID,
+	}
+	if az != nil {
+		if az.SiteID != uuid.Nil {
+			t.SiteID = az.SiteID
+		}
+		if az.ScopeType == "PORTAL" && az.PortalID != nil {
+			pid := *az.PortalID
+			t.PortalID = &pid
+			t.AllowedEndpoints = append([]string(nil), az.AllowedEndpoints...)
+			t.DisplayName = az.DisplayName
+			if az.Capabilities != nil {
+				t.HideOperatorIdentity = az.Capabilities.Alarms.HideOperatorIdentity
+			}
+		}
+	}
+	return s.hub.IssueScopedTicket(t)
 }
 
 func (s *Service) PrepareWS(ctx context.Context, rawTicket string) (WSTicket, error) {
@@ -1129,9 +1151,24 @@ func (s *Service) PrepareWS(ctx context.Context, rawTicket string) (WSTicket, er
 	if err != nil {
 		return WSTicket{}, ErrInvalidTicket
 	}
-	authz, err := s.cache.CheckAuthz(ctx, ticket.SiteID, ticket.UserID)
+	scopeID := ticket.ScopeID
+	if scopeID == uuid.Nil {
+		scopeID = ticket.SiteID
+	}
+	authz, err := s.cache.CheckAuthz(ctx, scopeID, ticket.UserID)
 	if err != nil || !authz.Allowed || !authz.WebviewEnabled || (!s.devDirectDial && !authz.IsActive) {
 		return WSTicket{}, ErrForbidden
+	}
+	if authz.ScopeType == "PORTAL" && authz.PortalID != nil {
+		pid := *authz.PortalID
+		ticket.SiteID = authz.SiteID
+		ticket.ScopeID = pid
+		ticket.PortalID = &pid
+		ticket.AllowedEndpoints = append([]string(nil), authz.AllowedEndpoints...)
+		ticket.DisplayName = authz.DisplayName
+		if authz.Capabilities != nil {
+			ticket.HideOperatorIdentity = authz.Capabilities.Alarms.HideOperatorIdentity
+		}
 	}
 	return ticket, nil
 }

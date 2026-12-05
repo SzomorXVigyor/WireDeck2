@@ -3,10 +3,13 @@ package internalclient
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -15,16 +18,85 @@ import (
 	"wiredeck/pkg/valkey"
 )
 
-// SiteAuthzResponse is returned by core-iam GET /internal/sites/{siteId}/authz?user_id=.
+// PortalCapabilities defines extensible per-module limits for a 3rd-party sub-site portal.
+type PortalCapabilities struct {
+	Vnc     VncCapability     `json:"vnc"`
+	Webview WebviewCapability `json:"webview"`
+	History HistoryCapability `json:"history"`
+	Alarms  AlarmsCapability  `json:"alarms"`
+}
+
+type VncCapability struct {
+	Enabled               bool   `json:"enabled"`
+	DefaultMode           string `json:"defaultMode"` // VIEW_ONLY | INTERACTIVE
+	AllowCtrlAltDel       bool   `json:"allowCtrlAltDel"`
+	MaxConcurrentSessions int    `json:"maxConcurrentSessions,omitempty"`
+	MaxSessionMinutes     int    `json:"maxSessionMinutes,omitempty"`
+}
+
+type WebviewCapability struct {
+	Enabled   bool   `json:"enabled"`
+	WriteMode string `json:"writeMode"` // NONE | ALLOWLIST
+}
+
+type HistoryCapability struct {
+	Enabled         bool `json:"enabled"`
+	MaxLookbackDays int  `json:"maxLookbackDays"`
+	AllowCsvExport  bool `json:"allowCsvExport"`
+}
+
+type AlarmsCapability struct {
+	Enabled              bool `json:"enabled"`
+	AllowAcknowledge     bool `json:"allowAcknowledge"`
+	HideOperatorIdentity bool `json:"hideOperatorIdentity"`
+}
+
+// DefaultPortalCapabilities returns safe fail-closed defaults for a newly created sub-site portal.
+func DefaultPortalCapabilities() PortalCapabilities {
+	return PortalCapabilities{
+		Vnc: VncCapability{
+			Enabled:               false,
+			DefaultMode:           "VIEW_ONLY",
+			AllowCtrlAltDel:       false,
+			MaxConcurrentSessions: 2,
+			MaxSessionMinutes:     0,
+		},
+		Webview: WebviewCapability{
+			Enabled:   false,
+			WriteMode: "NONE",
+		},
+		History: HistoryCapability{
+			Enabled:         false,
+			MaxLookbackDays: 7,
+			AllowCsvExport:  false,
+		},
+		Alarms: AlarmsCapability{
+			Enabled:              false,
+			AllowAcknowledge:     false,
+			HideOperatorIdentity: true,
+		},
+	}
+}
+
+// SiteAuthzResponse is returned by core-iam GET /internal/sites/{scopeId}/authz?user_id=.
+// Resolves both physical sites (ScopeType="SITE") and sub-site portals (ScopeType="PORTAL").
 type SiteAuthzResponse struct {
-	Allowed         bool     `json:"allowed"`
-	Role            string   `json:"role"` // SITE_OPERATOR | SITE_MEMBER (empty if platform admin w/o explicit row -> SITE_OPERATOR)
-	IsPlatformAdmin bool     `json:"isPlatformAdmin"`
-	IsActive        bool     `json:"isActive"`
-	Status          string   `json:"status"`
-	VncEnabled      bool     `json:"vncEnabled"`
-	WebviewEnabled  bool     `json:"webviewEnabled"`
-	LanSubnets      []string `json:"lanSubnets"`
+	Allowed          bool                `json:"allowed"`
+	ScopeType        string              `json:"scopeType,omitempty"`        // SITE | PORTAL (empty treated as SITE)
+	SiteID           uuid.UUID           `json:"siteId,omitempty"`           // Always the physical site ID
+	PortalID         *uuid.UUID          `json:"portalId,omitempty"`         // Non-nil when ScopeType == PORTAL
+	TransportID      uuid.UUID           `json:"transportId,omitempty"`      // Scope ID passed to runner-auth (portalID or siteID)
+	DisplayName      string              `json:"displayName,omitempty"`      // Portal display name when ScopeType == PORTAL
+	Role             string              `json:"role"`                       // SITE_OPERATOR | SITE_MEMBER
+	IsPlatformAdmin  bool                `json:"isPlatformAdmin"`
+	IsActive         bool                `json:"isActive"`
+	Status           string              `json:"status"`
+	VncEnabled       bool                `json:"vncEnabled"`
+	WebviewEnabled   bool                `json:"webviewEnabled"`
+	LanSubnets       []string            `json:"lanSubnets"`
+	AllowedEndpoints []string            `json:"allowedEndpoints,omitempty"` // Attached VPN Endpoint CIDRs for PORTAL scope
+	Capabilities     *PortalCapabilities `json:"capabilities,omitempty"`
+	ExpiresAt        *time.Time          `json:"expiresAt,omitempty"`
 }
 
 // SiteRuntimeState is returned by core-iam GET /internal/sites/runtime-state.
@@ -38,35 +110,101 @@ type SiteRuntimeState struct {
 	LanSubnets     []string  `json:"lanSubnets"`
 }
 
+// UserPortalScope describes one active sub-site portal accessible to a user for cross-service listing (e.g. Global Alarms).
+type UserPortalScope struct {
+	PortalID             uuid.UUID  `json:"portalId"`
+	SiteID               uuid.UUID  `json:"siteId"`
+	DisplayName          string     `json:"displayName"`
+	WebviewEnabled       bool       `json:"webviewEnabled"`
+	AlarmsEnabled        bool       `json:"alarmsEnabled"`
+	AllowAcknowledge     bool       `json:"allowAcknowledge"`
+	HideOperatorIdentity bool       `json:"hideOperatorIdentity"`
+	AllowedEndpoints     []string   `json:"allowedEndpoints,omitempty"`
+	ExpiresAt            *time.Time `json:"expiresAt,omitempty"`
+}
+
 // UserSitesResponse is returned by core-iam GET /internal/users/{userId}/sites.
 type UserSitesResponse struct {
-	Active          bool        `json:"active"`
-	IsPlatformAdmin bool        `json:"isPlatformAdmin"`
-	SiteIDs         []uuid.UUID `json:"siteIds"`
+	Active          bool              `json:"active"`
+	IsPlatformAdmin bool              `json:"isPlatformAdmin"`
+	SiteIDs         []uuid.UUID       `json:"siteIds"`
+	PortalScopes    []UserPortalScope `json:"portalScopes,omitempty"`
+}
+
+// RunnerTokenPolicySpec describes one scoped data-plane token policy synced to a site's WireRelay container.
+type RunnerTokenPolicySpec struct {
+	TokenID              string   `json:"tokenId"`              // "site-data" or portal UUID
+	ScopeType            string   `json:"scopeType"`            // SITE_DATA | PORTAL
+	AllowedCIDRs         []string `json:"allowedCidrs"`         // Literal IP/CIDR allowlist
+	DeniedPorts          []uint32 `json:"deniedPorts"`          // Blocked ports (e.g. [80, 8291])
+	MaxConcurrentStreams uint32   `json:"maxConcurrentStreams"` // Per-token stream cap
+	MaxBps               uint64   `json:"maxBps,omitempty"`     // Optional bandwidth cap (bytes/sec)
+	AllowPing            bool     `json:"allowPing"`
+	AllowTunnel          bool     `json:"allowTunnel"`
+	IsReservedPool       bool     `json:"isReservedPool,omitempty"`
+}
+
+// UpsertRunnerTokenRequest pushes one token policy update to runner-orchestrator PUT /runners/{siteId}/tokens/{tokenId}.
+type UpsertRunnerTokenRequest struct {
+	Policy            RunnerTokenPolicySpec `json:"policy"`
+	TokensFingerprint string                `json:"tokensFingerprint,omitempty"`
+}
+
+// DeleteRunnerTokenRequest removes one token policy on runner-orchestrator DELETE /runners/{siteId}/tokens/{tokenId}.
+type DeleteRunnerTokenRequest struct {
+	TokensFingerprint string `json:"tokensFingerprint,omitempty"`
+}
+
+// ComputeTokensFingerprint returns a deterministic SHA-256 fingerprint over a set of token policies
+// so runner-orchestrator detects policy drift without restarting WireRelay containers.
+func ComputeTokensFingerprint(specs []RunnerTokenPolicySpec) string {
+	norm := make([]RunnerTokenPolicySpec, len(specs))
+	for i, s := range specs {
+		c := s
+		c.AllowedCIDRs = append([]string(nil), s.AllowedCIDRs...)
+		sort.Strings(c.AllowedCIDRs)
+		c.DeniedPorts = append([]uint32(nil), s.DeniedPorts...)
+		sort.Slice(c.DeniedPorts, func(a, b int) bool { return c.DeniedPorts[a] < c.DeniedPorts[b] })
+		norm[i] = c
+	}
+	sort.Slice(norm, func(i, j int) bool { return norm[i].TokenID < norm[j].TokenID })
+	b, _ := json.Marshal(norm)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }
 
 // DesiredRunnerSpec is returned by Main Server GET /internal/nodes/{nodeName}/runners/desired.
 type DesiredRunnerSpec struct {
-	SiteID          uuid.UUID `json:"siteId"`
-	DesiredState    string    `json:"desiredState"` // RUNNING | STOPPED
-	ConfFingerprint string    `json:"confFingerprint"`
-	GRPCPort        int       `json:"grpcPort,omitempty"`
+	SiteID            uuid.UUID `json:"siteId"`
+	DesiredState      string    `json:"desiredState"` // RUNNING | STOPPED
+	ConfFingerprint   string    `json:"confFingerprint"`
+	TokensFingerprint string    `json:"tokensFingerprint,omitempty"`
+	GRPCPort          int       `json:"grpcPort,omitempty"`
 }
 
 // RunnerConfResponse is returned by Main Server GET /internal/sites/{siteId}/runner-conf.
 type RunnerConfResponse struct {
-	SiteID          uuid.UUID `json:"siteId"`
-	Conf            string    `json:"conf"`
-	ConfFingerprint string    `json:"confFingerprint"`
-	GRPCPort        int       `json:"grpcPort,omitempty"`
+	SiteID            uuid.UUID               `json:"siteId"`
+	Conf              string                  `json:"conf"`
+	ConfFingerprint   string                  `json:"confFingerprint"`
+	TokensFingerprint string                  `json:"tokensFingerprint,omitempty"`
+	Tokens            []RunnerTokenPolicySpec `json:"tokens,omitempty"`
+	GRPCPort          int                     `json:"grpcPort,omitempty"`
 }
 
 // EnsureRunnerRequest is sent to an orchestrator PUT /runners/{siteId}.
 type EnsureRunnerRequest struct {
-	Conf            string `json:"conf"`
-	ConfFingerprint string `json:"confFingerprint"`
-	DesiredState    string `json:"desiredState"` // RUNNING | STOPPED
-	GRPCPort        int    `json:"grpcPort,omitempty"`
+	Conf              string                  `json:"conf"`
+	ConfFingerprint   string                  `json:"confFingerprint"`
+	TokensFingerprint string                  `json:"tokensFingerprint,omitempty"`
+	Tokens            []RunnerTokenPolicySpec `json:"tokens,omitempty"`
+	DesiredState      string                  `json:"desiredState"` // RUNNING | STOPPED
+	GRPCPort          int                     `json:"grpcPort,omitempty"`
+}
+
+// PortalEndpointsChangedRequest notifies downstream services when a portal's attached VPN endpoints change.
+type PortalEndpointsChangedRequest struct {
+	AllowedEndpoints []string `json:"allowedEndpoints"`
 }
 
 // RunnerRecord represents a runner's desired config + live observed status/stats from Valkey.

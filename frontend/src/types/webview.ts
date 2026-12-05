@@ -30,11 +30,12 @@ export interface ModbusTCPAttributes {
 
 export interface RegisterMapping {
   id: string
-  deviceId: string
+  deviceId?: string
   siteId: string
   name: string
   protocolAttributes: ModbusTCPAttributes & Record<string, unknown>
   isActive: boolean
+  canWrite?: boolean
 }
 
 export interface HistoryEntry {

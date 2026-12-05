@@ -70,7 +70,7 @@ const statusBanner = computed(() => {
     <!-- Enabled Capability Cards (VNC before WebView) -->
     <div class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4 sm:gap-4">
       <RouterLink
-        v-if="site.vncEnabled"
+        v-if="siteStore.canViewVnc(site)"
         :to="`/sites/${site.id}/vnc`"
         class="wd-card-interactive group flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-900/60 p-4 hover:border-emerald-500/40 hover:bg-slate-900 sm:p-5"
       >
@@ -87,7 +87,7 @@ const statusBanner = computed(() => {
       </RouterLink>
 
       <RouterLink
-        v-if="site.webviewEnabled"
+        v-if="siteStore.canViewWebview(site)"
         :to="`/sites/${site.id}/webview`"
         class="wd-card-interactive group flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-900/60 p-4 hover:border-sky-500/40 hover:bg-slate-900 sm:p-5"
       >
@@ -104,7 +104,7 @@ const statusBanner = computed(() => {
       </RouterLink>
 
       <RouterLink
-        v-if="site.webviewEnabled"
+        v-if="siteStore.canViewHistory(site)"
         :to="`/sites/${site.id}/history`"
         class="wd-card-interactive group flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-900/60 p-4 hover:border-violet-500/40 hover:bg-slate-900 sm:p-5"
       >
@@ -121,7 +121,7 @@ const statusBanner = computed(() => {
       </RouterLink>
 
       <RouterLink
-        v-if="site.webviewEnabled"
+        v-if="siteStore.canViewAlarms(site)"
         :to="`/sites/${site.id}/alarms`"
         class="wd-card-interactive group flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-900/60 p-4 hover:border-amber-500/40 hover:bg-slate-900 sm:p-5"
       >
