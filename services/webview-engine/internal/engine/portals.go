@@ -40,6 +40,40 @@ type PortalAvailableResources struct {
 	AlarmRules     []models.AlarmRule
 }
 
+type ImportableMappingItem struct {
+	models.RegisterMapping
+	DeviceName string
+	DeviceHost string
+}
+
+type ImportableHistoryItem struct {
+	models.HistoryEntry
+	RegisterName string
+	DeviceName   string
+	DeviceHost   string
+}
+
+type PortalImportableResources struct {
+	Devices        []models.Device
+	Mappings       []ImportableMappingItem
+	HistoryEntries []ImportableHistoryItem
+	AlarmRules     []AlarmRuleView
+}
+
+type PortalImportInput struct {
+	DeviceIDs          []uuid.UUID
+	RegisterMappingIDs []uuid.UUID
+	HistoryEntryIDs    []uuid.UUID
+	AlarmRuleIDs       []uuid.UUID
+}
+
+type PortalImportResult struct {
+	ImportedDevices        int `json:"importedDevices"`
+	ImportedMappings       int `json:"importedMappings"`
+	ImportedHistoryEntries int `json:"importedHistoryEntries"`
+	ImportedAlarmRules     int `json:"importedAlarmRules"`
+}
+
 type PortalWebviewConfig struct {
 	Dashboards         []models.Dashboard
 	WritableMappingIDs []uuid.UUID
@@ -47,7 +81,55 @@ type PortalWebviewConfig struct {
 	AlarmGrants        []models.PortalAlarmGrant
 }
 
-// endpointDeviceIDs returns active/configured device IDs on siteID whose host falls inside allowedEndpoints.
+type portalLinkSets struct {
+	devices  map[uuid.UUID]struct{}
+	mappings map[uuid.UUID]struct{}
+	history  map[uuid.UUID]struct{}
+	alarms   map[uuid.UUID]struct{}
+}
+
+func (s *Service) loadPortalLinkSets(ctx context.Context, siteID, portalID uuid.UUID) (*portalLinkSets, error) {
+	out := &portalLinkSets{
+		devices:  make(map[uuid.UUID]struct{}),
+		mappings: make(map[uuid.UUID]struct{}),
+		history:  make(map[uuid.UUID]struct{}),
+		alarms:   make(map[uuid.UUID]struct{}),
+	}
+	var devLinks []models.PortalDeviceLink
+	if err := s.db.NewSelect().Model(&devLinks).Where("portal_id = ? AND site_id = ?", portalID, siteID).Scan(ctx); err != nil {
+		return nil, err
+	}
+	for _, l := range devLinks {
+		out.devices[l.DeviceID] = struct{}{}
+	}
+
+	var mapLinks []models.PortalMappingLink
+	if err := s.db.NewSelect().Model(&mapLinks).Where("portal_id = ? AND site_id = ?", portalID, siteID).Scan(ctx); err != nil {
+		return nil, err
+	}
+	for _, l := range mapLinks {
+		out.mappings[l.RegisterMappingID] = struct{}{}
+	}
+
+	var histLinks []models.PortalHistoryLink
+	if err := s.db.NewSelect().Model(&histLinks).Where("portal_id = ? AND site_id = ?", portalID, siteID).Scan(ctx); err != nil {
+		return nil, err
+	}
+	for _, l := range histLinks {
+		out.history[l.HistoryEntryID] = struct{}{}
+	}
+
+	var alarmLinks []models.PortalAlarmLink
+	if err := s.db.NewSelect().Model(&alarmLinks).Where("portal_id = ? AND site_id = ?", portalID, siteID).Scan(ctx); err != nil {
+		return nil, err
+	}
+	for _, l := range alarmLinks {
+		out.alarms[l.AlarmRuleID] = struct{}{}
+	}
+	return out, nil
+}
+
+// endpointDevices returns parent-site devices whose host falls inside allowedEndpoints.
 func (s *Service) endpointDevices(ctx context.Context, siteID uuid.UUID, allowedEndpoints []string) ([]models.Device, map[uuid.UUID]models.Device, error) {
 	if len(allowedEndpoints) == 0 {
 		return []models.Device{}, map[uuid.UUID]models.Device{}, nil
@@ -67,8 +149,8 @@ func (s *Service) endpointDevices(ctx context.Context, siteID uuid.UUID, allowed
 	return filtered, byID, nil
 }
 
-// ListPortalAvailableResources returns ONLY parent-site devices, register mappings, history entries,
-// and alarm rules whose device host belongs to the portal's attached VPN endpoints.
+// ListPortalAvailableResources returns all parent-site devices, register mappings, history entries,
+// and alarm rules whose device host belongs to the portal's attached VPN endpoints (importable pool).
 func (s *Service) ListPortalAvailableResources(ctx context.Context, siteID uuid.UUID, allowedEndpoints []string) (*PortalAvailableResources, error) {
 	devs, devMap, err := s.endpointDevices(ctx, siteID, allowedEndpoints)
 	if err != nil {
@@ -132,6 +214,375 @@ func (s *Service) ListPortalAvailableResources(ctx context.Context, siteID uuid.
 		HistoryEntries: hist,
 		AlarmRules:     rules,
 	}, nil
+}
+
+// ListPortalLinkedResources returns ONLY resources explicitly linked to portalID AND still inside allowedEndpoints.
+func (s *Service) ListPortalLinkedResources(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string) (*PortalAvailableResources, error) {
+	avail, err := s.ListPortalAvailableResources(ctx, siteID, allowedEndpoints)
+	if err != nil {
+		return nil, err
+	}
+	links, err := s.loadPortalLinkSets(ctx, siteID, portalID)
+	if err != nil {
+		return nil, err
+	}
+
+	out := &PortalAvailableResources{
+		Devices:        make([]models.Device, 0, len(links.devices)),
+		Mappings:       make([]models.RegisterMapping, 0, len(links.mappings)),
+		HistoryEntries: make([]models.HistoryEntry, 0, len(links.history)),
+		AlarmRules:     make([]models.AlarmRule, 0, len(links.alarms)),
+	}
+	for _, d := range avail.Devices {
+		if _, ok := links.devices[d.ID]; ok {
+			out.Devices = append(out.Devices, d)
+		}
+	}
+	for _, m := range avail.Mappings {
+		if _, ok := links.mappings[m.ID]; ok {
+			out.Mappings = append(out.Mappings, m)
+		}
+	}
+	for _, h := range avail.HistoryEntries {
+		if _, ok := links.history[h.ID]; ok {
+			out.HistoryEntries = append(out.HistoryEntries, h)
+		}
+	}
+	for _, r := range avail.AlarmRules {
+		if _, ok := links.alarms[r.ID]; ok {
+			out.AlarmRules = append(out.AlarmRules, r)
+		}
+	}
+	return out, nil
+}
+
+// ListPortalImportableResources returns parent-site resources eligible by VPN endpoints that are NOT yet linked to portalID.
+func (s *Service) ListPortalImportableResources(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string) (*PortalImportableResources, error) {
+	avail, err := s.ListPortalAvailableResources(ctx, siteID, allowedEndpoints)
+	if err != nil {
+		return nil, err
+	}
+	links, err := s.loadPortalLinkSets(ctx, siteID, portalID)
+	if err != nil {
+		return nil, err
+	}
+
+	devByID := make(map[uuid.UUID]models.Device, len(avail.Devices))
+	for _, d := range avail.Devices {
+		devByID[d.ID] = d
+	}
+	mapByID := make(map[uuid.UUID]models.RegisterMapping, len(avail.Mappings))
+	for _, m := range avail.Mappings {
+		mapByID[m.ID] = m
+	}
+
+	out := &PortalImportableResources{
+		Devices:        []models.Device{},
+		Mappings:       []ImportableMappingItem{},
+		HistoryEntries: []ImportableHistoryItem{},
+		AlarmRules:     []AlarmRuleView{},
+	}
+
+	for _, d := range avail.Devices {
+		if _, already := links.devices[d.ID]; !already {
+			out.Devices = append(out.Devices, d)
+		}
+	}
+	for _, m := range avail.Mappings {
+		if _, already := links.mappings[m.ID]; !already {
+			d := devByID[m.DeviceID]
+			out.Mappings = append(out.Mappings, ImportableMappingItem{
+				RegisterMapping: m,
+				DeviceName:      d.Name,
+				DeviceHost:      d.Host,
+			})
+		}
+	}
+	for _, h := range avail.HistoryEntries {
+		if _, already := links.history[h.ID]; !already {
+			m := mapByID[h.RegisterMappingID]
+			d := devByID[m.DeviceID]
+			out.HistoryEntries = append(out.HistoryEntries, ImportableHistoryItem{
+				HistoryEntry: h,
+				RegisterName: m.Name,
+				DeviceName:   d.Name,
+				DeviceHost:   d.Host,
+			})
+		}
+	}
+
+	var unlinkedRules []models.AlarmRule
+	for _, r := range avail.AlarmRules {
+		if _, already := links.alarms[r.ID]; !already {
+			unlinkedRules = append(unlinkedRules, r)
+		}
+	}
+	if len(unlinkedRules) > 0 {
+		views, err := s.enrichAlarmRules(ctx, siteID, unlinkedRules)
+		if err != nil {
+			return nil, err
+		}
+		out.AlarmRules = views
+	}
+	return out, nil
+}
+
+// ImportPortalResources links selected parent-site resources (and their upstream device/register dependencies)
+// into portalID after validating every ID is inside allowedEndpoints.
+func (s *Service) ImportPortalResources(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, in PortalImportInput) (*PortalImportResult, error) {
+	if len(in.DeviceIDs) == 0 && len(in.RegisterMappingIDs) == 0 && len(in.HistoryEntryIDs) == 0 && len(in.AlarmRuleIDs) == 0 {
+		return &PortalImportResult{}, nil
+	}
+	if len(allowedEndpoints) == 0 {
+		return nil, api.NewValidationError("attach at least one VPN endpoint to this sub-site before importing resources")
+	}
+
+	avail, err := s.ListPortalAvailableResources(ctx, siteID, allowedEndpoints)
+	if err != nil {
+		return nil, err
+	}
+	devByID := make(map[uuid.UUID]models.Device, len(avail.Devices))
+	for _, d := range avail.Devices {
+		devByID[d.ID] = d
+	}
+	mapByID := make(map[uuid.UUID]models.RegisterMapping, len(avail.Mappings))
+	for _, m := range avail.Mappings {
+		mapByID[m.ID] = m
+	}
+	histByID := make(map[uuid.UUID]models.HistoryEntry, len(avail.HistoryEntries))
+	for _, h := range avail.HistoryEntries {
+		histByID[h.ID] = h
+	}
+	ruleByID := make(map[uuid.UUID]models.AlarmRule, len(avail.AlarmRules))
+	for _, r := range avail.AlarmRules {
+		ruleByID[r.ID] = r
+	}
+
+	devSet := make(map[uuid.UUID]struct{})
+	mapSet := make(map[uuid.UUID]struct{})
+	histSet := make(map[uuid.UUID]struct{})
+	ruleSet := make(map[uuid.UUID]struct{})
+
+	for _, id := range in.DeviceIDs {
+		if _, ok := devByID[id]; !ok {
+			return nil, api.ValidationErrorf("device %s is not eligible for import on this sub-site", id)
+		}
+		devSet[id] = struct{}{}
+	}
+	for _, id := range in.RegisterMappingIDs {
+		m, ok := mapByID[id]
+		if !ok {
+			return nil, api.ValidationErrorf("register mapping %s is not eligible for import on this sub-site", id)
+		}
+		mapSet[id] = struct{}{}
+		devSet[m.DeviceID] = struct{}{}
+	}
+	for _, id := range in.HistoryEntryIDs {
+		h, ok := histByID[id]
+		if !ok {
+			return nil, api.ValidationErrorf("history entry %s is not eligible for import on this sub-site", id)
+		}
+		histSet[id] = struct{}{}
+		mapSet[h.RegisterMappingID] = struct{}{}
+		if m, ok := mapByID[h.RegisterMappingID]; ok {
+			devSet[m.DeviceID] = struct{}{}
+		}
+	}
+	for _, id := range in.AlarmRuleIDs {
+		r, ok := ruleByID[id]
+		if !ok {
+			return nil, api.ValidationErrorf("alarm rule %s is not eligible for import on this sub-site", id)
+		}
+		ruleSet[id] = struct{}{}
+		mapSet[r.RegisterMappingID] = struct{}{}
+		if m, ok := mapByID[r.RegisterMappingID]; ok {
+			devSet[m.DeviceID] = struct{}{}
+		}
+	}
+
+	now := time.Now().UTC()
+	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if len(devSet) > 0 {
+			rows := make([]models.PortalDeviceLink, 0, len(devSet))
+			for id := range devSet {
+				rows = append(rows, models.PortalDeviceLink{PortalID: portalID, SiteID: siteID, DeviceID: id, CreatedAt: now})
+			}
+			if _, err := tx.NewInsert().Model(&rows).On("CONFLICT DO NOTHING").Exec(ctx); err != nil {
+				return err
+			}
+		}
+		if len(mapSet) > 0 {
+			rows := make([]models.PortalMappingLink, 0, len(mapSet))
+			for id := range mapSet {
+				rows = append(rows, models.PortalMappingLink{PortalID: portalID, SiteID: siteID, RegisterMappingID: id, CreatedAt: now})
+			}
+			if _, err := tx.NewInsert().Model(&rows).On("CONFLICT DO NOTHING").Exec(ctx); err != nil {
+				return err
+			}
+		}
+		if len(histSet) > 0 {
+			rows := make([]models.PortalHistoryLink, 0, len(histSet))
+			for id := range histSet {
+				rows = append(rows, models.PortalHistoryLink{PortalID: portalID, SiteID: siteID, HistoryEntryID: id, CreatedAt: now})
+			}
+			if _, err := tx.NewInsert().Model(&rows).On("CONFLICT DO NOTHING").Exec(ctx); err != nil {
+				return err
+			}
+		}
+		if len(ruleSet) > 0 {
+			rows := make([]models.PortalAlarmLink, 0, len(ruleSet))
+			for id := range ruleSet {
+				rows = append(rows, models.PortalAlarmLink{PortalID: portalID, SiteID: siteID, AlarmRuleID: id, CreatedAt: now})
+			}
+			if _, err := tx.NewInsert().Model(&rows).On("CONFLICT DO NOTHING").Exec(ctx); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &PortalImportResult{
+		ImportedDevices:        len(devSet),
+		ImportedMappings:       len(mapSet),
+		ImportedHistoryEntries: len(histSet),
+		ImportedAlarmRules:     len(ruleSet),
+	}, nil
+}
+
+func (s *Service) LinkPortalDevice(ctx context.Context, siteID, portalID, deviceID uuid.UUID) error {
+	row := &models.PortalDeviceLink{PortalID: portalID, SiteID: siteID, DeviceID: deviceID, CreatedAt: time.Now().UTC()}
+	_, err := s.db.NewInsert().Model(row).On("CONFLICT DO NOTHING").Exec(ctx)
+	return err
+}
+
+func (s *Service) LinkPortalMapping(ctx context.Context, siteID, portalID, deviceID, mappingID uuid.UUID) error {
+	now := time.Now().UTC()
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		dRow := &models.PortalDeviceLink{PortalID: portalID, SiteID: siteID, DeviceID: deviceID, CreatedAt: now}
+		if _, err := tx.NewInsert().Model(dRow).On("CONFLICT DO NOTHING").Exec(ctx); err != nil {
+			return err
+		}
+		mRow := &models.PortalMappingLink{PortalID: portalID, SiteID: siteID, RegisterMappingID: mappingID, CreatedAt: now}
+		_, err := tx.NewInsert().Model(mRow).On("CONFLICT DO NOTHING").Exec(ctx)
+		return err
+	})
+}
+
+func (s *Service) LinkPortalHistoryEntry(ctx context.Context, siteID, portalID, entryID uuid.UUID) error {
+	row := &models.PortalHistoryLink{PortalID: portalID, SiteID: siteID, HistoryEntryID: entryID, CreatedAt: time.Now().UTC()}
+	_, err := s.db.NewInsert().Model(row).On("CONFLICT DO NOTHING").Exec(ctx)
+	return err
+}
+
+func (s *Service) LinkPortalAlarmRule(ctx context.Context, siteID, portalID, ruleID uuid.UUID) error {
+	row := &models.PortalAlarmLink{PortalID: portalID, SiteID: siteID, AlarmRuleID: ruleID, CreatedAt: time.Now().UTC()}
+	_, err := s.db.NewInsert().Model(row).On("CONFLICT DO NOTHING").Exec(ctx)
+	return err
+}
+
+// UnlinkPortalDevice removes deviceID (and its dependent register/history/alarm links and single-register widgets)
+// from portalID WITHOUT deleting the underlying parent site device.
+func (s *Service) UnlinkPortalDevice(ctx context.Context, siteID, portalID, deviceID uuid.UUID) error {
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		res, err := tx.NewDelete().Model((*models.PortalDeviceLink)(nil)).
+			Where("portal_id = ? AND site_id = ? AND device_id = ?", portalID, siteID, deviceID).
+			Exec(ctx)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+
+		var mapIDs []uuid.UUID
+		if err := tx.NewSelect().Table("register_mappings").Column("id").
+			Where("site_id = ? AND device_id = ?", siteID, deviceID).
+			Scan(ctx, &mapIDs); err != nil {
+			return err
+		}
+		if len(mapIDs) > 0 {
+			if err := unlinkPortalMappingsTx(ctx, tx, siteID, portalID, mapIDs); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// UnlinkPortalMapping removes mappingID (and its dependent history/alarm links and single-register widgets)
+// from portalID WITHOUT deleting the underlying parent site register mapping.
+func (s *Service) UnlinkPortalMapping(ctx context.Context, siteID, portalID, mappingID uuid.UUID) error {
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		exists, err := tx.NewSelect().Model((*models.PortalMappingLink)(nil)).
+			Where("portal_id = ? AND site_id = ? AND register_mapping_id = ?", portalID, siteID, mappingID).
+			Exists(ctx)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return ErrNotFound
+		}
+		return unlinkPortalMappingsTx(ctx, tx, siteID, portalID, []uuid.UUID{mappingID})
+	})
+}
+
+func unlinkPortalMappingsTx(ctx context.Context, tx bun.Tx, siteID, portalID uuid.UUID, mappingIDs []uuid.UUID) error {
+	if len(mappingIDs) == 0 {
+		return nil
+	}
+	if _, err := tx.NewDelete().Model((*models.PortalMappingLink)(nil)).
+		Where("portal_id = ? AND site_id = ? AND register_mapping_id IN (?)", portalID, siteID, bun.In(mappingIDs)).
+		Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.NewDelete().Model((*models.PortalHistoryLink)(nil)).
+		Where("portal_id = ? AND site_id = ? AND history_entry_id IN (SELECT id FROM history_entries WHERE site_id = ? AND register_mapping_id IN (?))",
+			portalID, siteID, siteID, bun.In(mappingIDs)).
+		Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.NewDelete().Model((*models.PortalAlarmLink)(nil)).
+		Where("portal_id = ? AND site_id = ? AND alarm_rule_id IN (SELECT id FROM alarm_rules WHERE site_id = ? AND register_mapping_id IN (?))",
+			portalID, siteID, siteID, bun.In(mappingIDs)).
+		Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.NewDelete().Model((*models.Widget)(nil)).
+		Where("dashboard_id IN (SELECT id FROM dashboards WHERE site_id = ? AND portal_id = ?) AND register_mapping_id IN (?)",
+			siteID, portalID, bun.In(mappingIDs)).
+		Exec(ctx); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (s *Service) UnlinkPortalHistoryEntry(ctx context.Context, siteID, portalID, entryID uuid.UUID) error {
+	res, err := s.db.NewDelete().Model((*models.PortalHistoryLink)(nil)).
+		Where("portal_id = ? AND site_id = ? AND history_entry_id = ?", portalID, siteID, entryID).
+		Exec(ctx)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Service) UnlinkPortalAlarmRule(ctx context.Context, siteID, portalID, ruleID uuid.UUID) error {
+	res, err := s.db.NewDelete().Model((*models.PortalAlarmLink)(nil)).
+		Where("portal_id = ? AND site_id = ? AND alarm_rule_id = ?", portalID, siteID, ruleID).
+		Exec(ctx)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *Service) ListPortalDashboards(ctx context.Context, siteID, portalID uuid.UUID) ([]models.Dashboard, error) {
@@ -331,6 +782,28 @@ func (s *Service) verifyPortalMappingsAllowed(ctx context.Context, siteID uuid.U
 	return nil
 }
 
+// verifyPortalMappingsLinked ensures every referenced register mapping is explicitly linked to portalID
+// AND its parent device host is inside allowedEndpoints.
+func (s *Service) verifyPortalMappingsLinked(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, mappingIDs []uuid.UUID) error {
+	if len(mappingIDs) == 0 {
+		return nil
+	}
+	if err := s.verifyPortalMappingsAllowed(ctx, siteID, allowedEndpoints, mappingIDs); err != nil {
+		return err
+	}
+	unique := uniqueUUIDs(mappingIDs)
+	var linked []models.PortalMappingLink
+	if err := s.db.NewSelect().Model(&linked).
+		Where("portal_id = ? AND site_id = ? AND register_mapping_id IN (?)", portalID, siteID, bun.In(unique)).
+		Scan(ctx); err != nil {
+		return err
+	}
+	if len(linked) != len(unique) {
+		return api.NewValidationError("one or more registers are not added or imported into this sub-site")
+	}
+	return nil
+}
+
 func extractWidgetMappingIDs(registerMappingID *uuid.UUID, extra map[string]any) []uuid.UUID {
 	var ids []uuid.UUID
 	if registerMappingID != nil && *registerMappingID != uuid.Nil {
@@ -363,7 +836,7 @@ func (s *Service) CreatePortalWidget(ctx context.Context, siteID, portalID, dash
 		return nil, ErrNotFound
 	}
 	refIDs := extractWidgetMappingIDs(w.RegisterMappingID, w.Extra)
-	if err := s.verifyPortalMappingsAllowed(ctx, siteID, allowedEndpoints, refIDs); err != nil {
+	if err := s.verifyPortalMappingsLinked(ctx, siteID, portalID, allowedEndpoints, refIDs); err != nil {
 		return nil, err
 	}
 	return s.CreateWidget(ctx, siteID, dashboardID, w)
@@ -383,7 +856,7 @@ func (s *Service) UpdatePortalWidget(ctx context.Context, siteID, portalID, widg
 	preview := *w
 	patch(&preview)
 	refIDs := extractWidgetMappingIDs(preview.RegisterMappingID, preview.Extra)
-	if err := s.verifyPortalMappingsAllowed(ctx, siteID, allowedEndpoints, refIDs); err != nil {
+	if err := s.verifyPortalMappingsLinked(ctx, siteID, portalID, allowedEndpoints, refIDs); err != nil {
 		return nil, err
 	}
 	return s.UpdateWidget(ctx, siteID, widgetID, patch)
@@ -405,7 +878,7 @@ func (s *Service) DeletePortalWidget(ctx context.Context, siteID, portalID, widg
 }
 
 func (s *Service) SetPortalRegisterWrites(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, mappingIDs []uuid.UUID) ([]uuid.UUID, error) {
-	if err := s.verifyPortalMappingsAllowed(ctx, siteID, allowedEndpoints, mappingIDs); err != nil {
+	if err := s.verifyPortalMappingsLinked(ctx, siteID, portalID, allowedEndpoints, mappingIDs); err != nil {
 		return nil, err
 	}
 	seen := make(map[uuid.UUID]struct{}, len(mappingIDs))
@@ -445,7 +918,7 @@ func (s *Service) SetPortalHistoryGrants(ctx context.Context, siteID, portalID u
 	for i, g := range grants {
 		ids[i] = g.RegisterMappingID
 	}
-	if err := s.verifyPortalMappingsAllowed(ctx, siteID, allowedEndpoints, ids); err != nil {
+	if err := s.verifyPortalMappingsLinked(ctx, siteID, portalID, allowedEndpoints, ids); err != nil {
 		return nil, err
 	}
 	seen := make(map[uuid.UUID]struct{}, len(grants))
@@ -552,7 +1025,7 @@ func uniqueUUIDs(in []uuid.UUID) []uuid.UUID {
 }
 
 // PortalAllowedDashboardMappingIDs returns the set of register_mapping_ids referenced by portalID's
-// dashboards whose parent device host is currently inside allowedEndpoints.
+// dashboards that are explicitly linked to portalID AND whose parent device host is inside allowedEndpoints.
 func (s *Service) PortalAllowedDashboardMappingIDs(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string) (map[uuid.UUID]struct{}, error) {
 	if len(allowedEndpoints) == 0 {
 		return map[uuid.UUID]struct{}{}, nil
@@ -571,25 +1044,27 @@ func (s *Service) PortalAllowedDashboardMappingIDs(ctx context.Context, siteID, 
 	if len(candidateIDs) == 0 {
 		return map[uuid.UUID]struct{}{}, nil
 	}
-	_, devMap, err := s.endpointDevices(ctx, siteID, allowedEndpoints)
+
+	linked, err := s.ListPortalLinkedResources(ctx, siteID, portalID, allowedEndpoints)
 	if err != nil {
 		return nil, err
 	}
-	var rows []models.RegisterMapping
-	if err := s.db.NewSelect().Model(&rows).Where("site_id = ? AND id IN (?)", siteID, bun.In(candidateIDs)).Scan(ctx); err != nil {
-		return nil, err
+	linkedMapSet := make(map[uuid.UUID]struct{}, len(linked.Mappings))
+	for _, m := range linked.Mappings {
+		linkedMapSet[m.ID] = struct{}{}
 	}
-	allowed := make(map[uuid.UUID]struct{}, len(rows))
-	for _, m := range rows {
-		if _, ok := devMap[m.DeviceID]; ok {
-			allowed[m.ID] = struct{}{}
+
+	allowed := make(map[uuid.UUID]struct{}, len(candidateIDs))
+	for _, id := range candidateIDs {
+		if _, ok := linkedMapSet[id]; ok {
+			allowed[id] = struct{}{}
 		}
 	}
 	return allowed, nil
 }
 
 // FilterPortalMappingIDs restricts a portal WebSocket's subscribe request strictly to registers
-// bound to that portal's dashboards and currently within its attached VPN endpoints.
+// bound to that portal's dashboards, linked to the portal, and within its attached VPN endpoints.
 func (s *Service) FilterPortalMappingIDs(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, requested []uuid.UUID) ([]uuid.UUID, error) {
 	if len(requested) == 0 {
 		return nil, nil
@@ -607,8 +1082,8 @@ func (s *Service) FilterPortalMappingIDs(ctx context.Context, siteID, portalID u
 	return out, nil
 }
 
-// PortalWorkspaceData returns dashboards, referenced mappings, and normal-site member write capability
-// for a sub-site portal scoped strictly to its attached VPN endpoints.
+// PortalWorkspaceData returns dashboards, referenced linked mappings, and normal-site member write capability
+// for a sub-site portal scoped strictly to linked registers and attached VPN endpoints.
 func (s *Service) PortalWorkspaceData(ctx context.Context, userID uuid.UUID, az *internalclient.SiteAuthzResponse) ([]models.Dashboard, []models.RegisterMapping, bool, error) {
 	if az == nil || az.PortalID == nil || !az.WebviewEnabled {
 		return []models.Dashboard{}, []models.RegisterMapping{}, false, nil
@@ -645,7 +1120,7 @@ func (s *Service) PortalWorkspaceData(ctx context.Context, userID uuid.UUID, az 
 	return dashes, mappings, canWrite, nil
 }
 
-// WritePortalRegister enforces normal-site member write policy (keyed by portalID) and VPN endpoint containment.
+// WritePortalRegister enforces normal-site member write policy (keyed by portalID), link membership, and VPN endpoint containment.
 func (s *Service) WritePortalRegister(ctx context.Context, userID uuid.UUID, az *internalclient.SiteAuthzResponse, mappingID uuid.UUID, value float64, pulseMs int) error {
 	if az == nil || az.PortalID == nil || !az.WebviewEnabled {
 		return ErrWriteForbidden
@@ -658,7 +1133,7 @@ func (s *Service) WritePortalRegister(ctx context.Context, userID uuid.UUID, az 
 		slog.Warn("portal_register_write_denied", "user_id", userID, "portal_id", *az.PortalID, "mapping_id", mappingID)
 		return ErrWriteForbidden
 	}
-	if err := s.verifyPortalMappingsAllowed(ctx, az.SiteID, az.AllowedEndpoints, []uuid.UUID{mappingID}); err != nil {
+	if err := s.verifyPortalMappingsLinked(ctx, az.SiteID, *az.PortalID, az.AllowedEndpoints, []uuid.UUID{mappingID}); err != nil {
 		return ErrWriteForbidden
 	}
 	execAuthz := &internalclient.SiteAuthzResponse{
@@ -674,7 +1149,7 @@ func (s *Service) portalAllowedHistoryMappingIDs(ctx context.Context, az *intern
 	if az == nil || az.PortalID == nil || !az.WebviewEnabled || len(az.AllowedEndpoints) == 0 {
 		return map[uuid.UUID]struct{}{}, nil
 	}
-	res, err := s.ListPortalAvailableResources(ctx, az.SiteID, az.AllowedEndpoints)
+	res, err := s.ListPortalLinkedResources(ctx, az.SiteID, *az.PortalID, az.AllowedEndpoints)
 	if err != nil {
 		return nil, err
 	}
@@ -750,11 +1225,11 @@ func (s *Service) QueryPortalHistory(ctx context.Context, az *internalclient.Sit
 	return res, nil
 }
 
-func (s *Service) portalEndpointAlarmRuleIDs(ctx context.Context, siteID uuid.UUID, allowedEndpoints []string) (map[uuid.UUID]struct{}, error) {
+func (s *Service) portalLinkedAlarmRuleIDs(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string) (map[uuid.UUID]struct{}, error) {
 	if len(allowedEndpoints) == 0 {
 		return map[uuid.UUID]struct{}{}, nil
 	}
-	res, err := s.ListPortalAvailableResources(ctx, siteID, allowedEndpoints)
+	res, err := s.ListPortalLinkedResources(ctx, siteID, portalID, allowedEndpoints)
 	if err != nil {
 		return nil, err
 	}
@@ -777,7 +1252,7 @@ func (s *Service) ProjectAlarmForPortalWS(ctx context.Context, siteID, portalID 
 	if !ok || ev.RuleID == nil {
 		return nil, false
 	}
-	allowed, err := s.portalEndpointAlarmRuleIDs(ctx, siteID, allowedEndpoints)
+	allowed, err := s.portalLinkedAlarmRuleIDs(ctx, siteID, portalID, allowedEndpoints)
 	if err != nil {
 		return nil, false
 	}
@@ -791,7 +1266,7 @@ func (s *Service) ListPortalAlarmEvents(ctx context.Context, az *internalclient.
 	if az == nil || az.PortalID == nil || !az.WebviewEnabled {
 		return []AlarmEventView{}, AlarmSummary{}, nil
 	}
-	allowed, err := s.portalEndpointAlarmRuleIDs(ctx, az.SiteID, az.AllowedEndpoints)
+	allowed, err := s.portalLinkedAlarmRuleIDs(ctx, az.SiteID, *az.PortalID, az.AllowedEndpoints)
 	if err != nil {
 		return nil, AlarmSummary{}, err
 	}
@@ -881,7 +1356,7 @@ func (s *Service) AcknowledgePortalAlarmEvent(ctx context.Context, az *internalc
 	if az == nil || az.PortalID == nil || !az.WebviewEnabled {
 		return nil, ErrForbidden
 	}
-	allowed, err := s.portalEndpointAlarmRuleIDs(ctx, az.SiteID, az.AllowedEndpoints)
+	allowed, err := s.portalLinkedAlarmRuleIDs(ctx, az.SiteID, *az.PortalID, az.AllowedEndpoints)
 	if err != nil {
 		return nil, err
 	}
@@ -908,9 +1383,9 @@ func (s *Service) AcknowledgePortalAlarmEvent(ctx context.Context, az *internalc
 }
 
 // Portal operator scope guards so standard SiteWebViewManageView routes operate safely inside
-// a sub-site portal's attached VPN endpoints.
+// a sub-site portal's explicitly linked resources and attached VPN endpoints.
 
-func (s *Service) VerifyPortalDeviceAllowed(ctx context.Context, siteID uuid.UUID, allowedEndpoints []string, deviceID uuid.UUID) error {
+func (s *Service) VerifyPortalDeviceLinked(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, deviceID uuid.UUID) error {
 	_, devMap, err := s.endpointDevices(ctx, siteID, allowedEndpoints)
 	if err != nil {
 		return err
@@ -918,14 +1393,23 @@ func (s *Service) VerifyPortalDeviceAllowed(ctx context.Context, siteID uuid.UUI
 	if _, ok := devMap[deviceID]; !ok {
 		return ErrHostOutOfSubnets
 	}
+	exists, err := s.db.NewSelect().Model((*models.PortalDeviceLink)(nil)).
+		Where("portal_id = ? AND site_id = ? AND device_id = ?", portalID, siteID, deviceID).
+		Exists(ctx)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return ErrNotFound
+	}
 	return nil
 }
 
-func (s *Service) VerifyPortalMappingAllowed(ctx context.Context, siteID uuid.UUID, allowedEndpoints []string, mappingID uuid.UUID) error {
-	return s.verifyPortalMappingsAllowed(ctx, siteID, allowedEndpoints, []uuid.UUID{mappingID})
+func (s *Service) VerifyPortalMappingLinked(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, mappingID uuid.UUID) error {
+	return s.verifyPortalMappingsLinked(ctx, siteID, portalID, allowedEndpoints, []uuid.UUID{mappingID})
 }
 
-func (s *Service) VerifyPortalHistoryEntryAllowed(ctx context.Context, siteID uuid.UUID, allowedEndpoints []string, entryID uuid.UUID) error {
+func (s *Service) VerifyPortalHistoryEntryLinked(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, entryID uuid.UUID) error {
 	he := new(models.HistoryEntry)
 	if err := s.db.NewSelect().Model(he).Where("id = ? AND site_id = ?", entryID, siteID).Scan(ctx); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -933,10 +1417,22 @@ func (s *Service) VerifyPortalHistoryEntryAllowed(ctx context.Context, siteID uu
 		}
 		return err
 	}
-	return s.verifyPortalMappingsAllowed(ctx, siteID, allowedEndpoints, []uuid.UUID{he.RegisterMappingID})
+	if err := s.verifyPortalMappingsAllowed(ctx, siteID, allowedEndpoints, []uuid.UUID{he.RegisterMappingID}); err != nil {
+		return err
+	}
+	exists, err := s.db.NewSelect().Model((*models.PortalHistoryLink)(nil)).
+		Where("portal_id = ? AND site_id = ? AND history_entry_id = ?", portalID, siteID, entryID).
+		Exists(ctx)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return ErrNotFound
+	}
+	return nil
 }
 
-func (s *Service) VerifyPortalAlarmRuleAllowed(ctx context.Context, siteID uuid.UUID, allowedEndpoints []string, ruleID uuid.UUID) error {
+func (s *Service) VerifyPortalAlarmRuleLinked(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, ruleID uuid.UUID) error {
 	r := new(models.AlarmRule)
 	if err := s.db.NewSelect().Model(r).Where("id = ? AND site_id = ?", ruleID, siteID).Scan(ctx); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -944,11 +1440,23 @@ func (s *Service) VerifyPortalAlarmRuleAllowed(ctx context.Context, siteID uuid.
 		}
 		return err
 	}
-	return s.verifyPortalMappingsAllowed(ctx, siteID, allowedEndpoints, []uuid.UUID{r.RegisterMappingID})
+	if err := s.verifyPortalMappingsAllowed(ctx, siteID, allowedEndpoints, []uuid.UUID{r.RegisterMappingID}); err != nil {
+		return err
+	}
+	exists, err := s.db.NewSelect().Model((*models.PortalAlarmLink)(nil)).
+		Where("portal_id = ? AND site_id = ? AND alarm_rule_id = ?", portalID, siteID, ruleID).
+		Exists(ctx)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return ErrNotFound
+	}
+	return nil
 }
 
-func (s *Service) ListPortalAlarmRuleViews(ctx context.Context, siteID uuid.UUID, allowedEndpoints []string) ([]AlarmRuleView, error) {
-	allowed, err := s.portalEndpointAlarmRuleIDs(ctx, siteID, allowedEndpoints)
+func (s *Service) ListPortalAlarmRuleViews(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string) ([]AlarmRuleView, error) {
+	allowed, err := s.portalLinkedAlarmRuleIDs(ctx, siteID, portalID, allowedEndpoints)
 	if err != nil {
 		return nil, err
 	}
@@ -1005,7 +1513,7 @@ func (s *Service) ReorderPortalWidgets(ctx context.Context, siteID, portalID, da
 	})
 }
 
-// DeletePortalData disconnects portal WebSocket clients and purges all portal-owned dashboards and grants.
+// DeletePortalData disconnects portal WebSocket clients and purges all portal-owned dashboards, links, and member policies.
 func (s *Service) DeletePortalData(ctx context.Context, portalID uuid.UUID) error {
 	if s.hub != nil {
 		s.hub.DisconnectPortal(portalID)
@@ -1015,6 +1523,10 @@ func (s *Service) DeletePortalData(ctx context.Context, portalID uuid.UUID) erro
 	}
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		for _, m := range []any{
+			(*models.PortalAlarmLink)(nil),
+			(*models.PortalHistoryLink)(nil),
+			(*models.PortalMappingLink)(nil),
+			(*models.PortalDeviceLink)(nil),
 			(*models.PortalAlarmGrant)(nil),
 			(*models.PortalHistoryGrant)(nil),
 			(*models.PortalRegisterWrite)(nil),
@@ -1024,19 +1536,40 @@ func (s *Service) DeletePortalData(ctx context.Context, portalID uuid.UUID) erro
 				return err
 			}
 		}
-		return nil
+		_, err := tx.NewDelete().Model((*models.MemberPolicy)(nil)).Where("site_id = ?", portalID).Exec(ctx)
+		return err
 	})
 }
 
-// HandlePortalEndpointsChanged drops live WebSocket clients on portalID so they re-subscribe
-// strictly within the newly updated VPN endpoint allowlist.
-func (s *Service) HandlePortalEndpointsChanged(ctx context.Context, portalID uuid.UUID) {
+// HandlePortalEndpointsChanged drops live WebSocket clients on portalID and prunes any linked resources
+// whose parent device IP is no longer inside allowedEndpoints.
+func (s *Service) HandlePortalEndpointsChanged(ctx context.Context, portalID uuid.UUID, allowedEndpoints []string) {
 	if s.hub != nil {
 		s.hub.DisconnectPortal(portalID)
 	}
+	if s.db == nil {
+		return
+	}
+	var devLinks []models.PortalDeviceLink
+	if err := s.db.NewSelect().Model(&devLinks).Where("portal_id = ?", portalID).Scan(ctx); err != nil || len(devLinks) == 0 {
+		return
+	}
+	siteID := devLinks[0].SiteID
+	_, eligibleDevs, err := s.endpointDevices(ctx, siteID, allowedEndpoints)
+	if err != nil {
+		slog.Warn("prune_portal_links_endpoint_lookup_failed", "portal_id", portalID, "error", err)
+		return
+	}
+	for _, dl := range devLinks {
+		if _, ok := eligibleDevs[dl.DeviceID]; !ok {
+			if err := s.UnlinkPortalDevice(ctx, siteID, portalID, dl.DeviceID); err != nil && !errors.Is(err, ErrNotFound) {
+				slog.Warn("prune_portal_device_link_failed", "portal_id", portalID, "device_id", dl.DeviceID, "error", err)
+			}
+		}
+	}
 }
 
-// mergeAlarmEventsGlobal sorts combined physical-site and portal alarm views consistently.
+// sortAlarmViews sorts combined physical-site and portal alarm views consistently.
 func sortAlarmViews(events []AlarmEventView) {
 	sort.Slice(events, func(i, j int) bool {
 		iAct := events[i].State == models.AlarmStateActive
@@ -1048,7 +1581,7 @@ func sortAlarmViews(events []AlarmEventView) {
 	})
 }
 
-// formatPortalAuthzErr wraps sentinel errors cleanly for Huma mapping.
+// formatPortalErr wraps sentinel errors cleanly for Huma mapping.
 func formatPortalErr(msg string) error {
 	return fmt.Errorf("%w: %s", ErrForbidden, msg)
 }

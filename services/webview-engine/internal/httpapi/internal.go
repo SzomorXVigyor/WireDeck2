@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"wiredeck/pkg/auth"
+	"wiredeck/pkg/internalclient"
 	"wiredeck/pkg/telemetry"
 	"wiredeck/services/webview-engine/internal/engine"
 )
@@ -109,7 +110,9 @@ func NewInternalRouter(svc *engine.Service, internalToken string, dbPing func(co
 				http.Error(w, "invalid portalId", http.StatusBadRequest)
 				return
 			}
-			svc.HandlePortalEndpointsChanged(req.Context(), portalID)
+			var body internalclient.PortalEndpointsChangedRequest
+			_ = json.NewDecoder(req.Body).Decode(&body)
+			svc.HandlePortalEndpointsChanged(req.Context(), portalID, body.AllowedEndpoints)
 			w.WriteHeader(http.StatusNoContent)
 		})
 	})

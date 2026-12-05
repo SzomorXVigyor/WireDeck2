@@ -92,6 +92,46 @@ type Dashboard struct {
 	Widgets []Widget `bun:"rel:has-many,join:id=dashboard_id"`
 }
 
+// PortalDeviceLink opts one parent physical site device into a sub-site portal.
+type PortalDeviceLink struct {
+	bun.BaseModel `bun:"table:portal_devices,alias:pd"`
+
+	PortalID  uuid.UUID `bun:"portal_id,pk,type:uuid"`
+	SiteID    uuid.UUID `bun:"site_id,notnull,type:uuid"`
+	DeviceID  uuid.UUID `bun:"device_id,pk,type:uuid"`
+	CreatedAt time.Time `bun:"created_at,notnull,default:current_timestamp"`
+}
+
+// PortalMappingLink opts one parent physical site register mapping into a sub-site portal.
+type PortalMappingLink struct {
+	bun.BaseModel `bun:"table:portal_register_mappings,alias:prm"`
+
+	PortalID          uuid.UUID `bun:"portal_id,pk,type:uuid"`
+	SiteID            uuid.UUID `bun:"site_id,notnull,type:uuid"`
+	RegisterMappingID uuid.UUID `bun:"register_mapping_id,pk,type:uuid"`
+	CreatedAt         time.Time `bun:"created_at,notnull,default:current_timestamp"`
+}
+
+// PortalHistoryLink opts one parent physical site history entry into a sub-site portal.
+type PortalHistoryLink struct {
+	bun.BaseModel `bun:"table:portal_history_entries,alias:phe"`
+
+	PortalID       uuid.UUID `bun:"portal_id,pk,type:uuid"`
+	SiteID         uuid.UUID `bun:"site_id,notnull,type:uuid"`
+	HistoryEntryID uuid.UUID `bun:"history_entry_id,pk,type:uuid"`
+	CreatedAt      time.Time `bun:"created_at,notnull,default:current_timestamp"`
+}
+
+// PortalAlarmLink opts one parent physical site alarm rule into a sub-site portal.
+type PortalAlarmLink struct {
+	bun.BaseModel `bun:"table:portal_alarm_rules,alias:par"`
+
+	PortalID    uuid.UUID `bun:"portal_id,pk,type:uuid"`
+	SiteID      uuid.UUID `bun:"site_id,notnull,type:uuid"`
+	AlarmRuleID uuid.UUID `bun:"alarm_rule_id,pk,type:uuid"`
+	CreatedAt   time.Time `bun:"created_at,notnull,default:current_timestamp"`
+}
+
 // PortalRegisterWrite grants write access to one register mapping within a sub-site portal.
 type PortalRegisterWrite struct {
 	bun.BaseModel `bun:"table:portal_register_writes,alias:prw"`

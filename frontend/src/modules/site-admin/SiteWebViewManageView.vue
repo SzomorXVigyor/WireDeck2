@@ -5,6 +5,7 @@ import {
   Bell,
   Cpu,
   Database,
+  Download,
   Edit3,
   ExternalLink,
   GripVertical,
@@ -64,6 +65,7 @@ import TablePagination from '../../components/TablePagination.vue'
 import DashboardTileGrid from '../../components/webview/DashboardTileGrid.vue'
 import DashboardOptionsModal, { type DashboardOptionsPayload } from '../../components/webview/DashboardOptionsModal.vue'
 import WidgetEditModal, { type WidgetDraftPayload } from '../../components/webview/WidgetEditModal.vue'
+import SubSiteImportModal, { type ImportEntityType } from '../../components/webview/SubSiteImportModal.vue'
 import { usePagination } from '../../composables/usePagination'
 
 const route = useRoute()
@@ -71,9 +73,18 @@ const siteStore = useSiteStore()
 const toast = useToastStore()
 const siteId = computed(() => String(route.params.siteId || ''))
 const site = computed(() => siteStore.byId(siteId.value))
+const isSubSite = computed(() => site.value?.scopeType === 'PORTAL')
 const deviceHostPlaceholder = computed(() =>
   subnetPlaceholderIp(site.value?.wireguard?.lanSubnets ?? site.value?.lanSubnets),
 )
+
+const importModalOpen = ref(false)
+const importModalEntity = ref<ImportEntityType>('devices')
+
+function openImportModal(entity: ImportEntityType) {
+  importModalEntity.value = entity
+  importModalOpen.value = true
+}
 
 const PROTOCOL_OPTIONS: SelectOption<DeviceProtocol>[] = [
   { value: 'MODBUS_TCP', label: 'Modbus TCP' },
@@ -760,13 +771,17 @@ async function saveDevice() {
 }
 
 function confirmDeleteDevice(d: WebviewDevice) {
-  askDelete('Delete Device', d.name, 'All registers belonging to this device will also be deleted.', async () => {
+  const title = isSubSite.value ? 'Remove Device from Sub-Site' : 'Delete Device'
+  const desc = isSubSite.value
+    ? 'Removes this device (and its registers, history, alarms, and widgets) from this sub-site only. The parent site device is not affected.'
+    : 'All registers belonging to this device will also be deleted.'
+  askDelete(title, d.name, desc, async () => {
     try {
       await apiRequest(`/api/v1/webview/sites/${siteId.value}/operator/devices/${d.id}`, { method: 'DELETE' })
-      toast.success(`Deleted device "${d.name}".`)
+      toast.success(isSubSite.value ? `Removed device "${d.name}" from sub-site.` : `Deleted device "${d.name}".`)
       await loadAll()
     } catch (err) {
-      toast.error(err, 'Failed to delete device')
+      toast.error(err, isSubSite.value ? 'Failed to remove device' : 'Failed to delete device')
     }
   })
 }
@@ -824,13 +839,17 @@ async function saveRegister() {
 }
 
 function confirmDeleteRegister(m: RegisterMapping) {
-  askDelete('Delete Register', m.name, 'Widgets referencing this register will become unbound.', async () => {
+  const title = isSubSite.value ? 'Remove Register from Sub-Site' : 'Delete Register'
+  const desc = isSubSite.value
+    ? 'Removes this register (and its history, alarms, and widgets) from this sub-site only. The parent site register is not affected.'
+    : 'Widgets referencing this register will become unbound.'
+  askDelete(title, m.name, desc, async () => {
     try {
       await apiRequest(`/api/v1/webview/sites/${siteId.value}/operator/mappings/${m.id}`, { method: 'DELETE' })
-      toast.success(`Deleted register "${m.name}".`)
+      toast.success(isSubSite.value ? `Removed register "${m.name}" from sub-site.` : `Deleted register "${m.name}".`)
       await loadAll()
     } catch (err) {
-      toast.error(err, 'Failed to delete register')
+      toast.error(err, isSubSite.value ? 'Failed to remove register' : 'Failed to delete register')
     }
   })
 }
@@ -1034,10 +1053,14 @@ async function saveHistoryEntry() {
 
 function confirmDeleteHistoryEntry(he: HistoryEntry) {
   const m = mappingMap.value[he.registerMappingId]
-  askDelete('Remove History Entry', m ? registerKeyLabel(m) : he.registerMappingId, 'Scheduled background polling for this register will stop unless a dashboard is open.', async () => {
+  const title = isSubSite.value ? 'Remove History Entry from Sub-Site' : 'Remove History Entry'
+  const desc = isSubSite.value
+    ? 'Removes this history key from this sub-site only. Archival on the parent site continues uninterrupted.'
+    : 'Scheduled background polling for this register will stop unless a dashboard is open.'
+  askDelete(title, m ? registerKeyLabel(m) : he.registerMappingId, desc, async () => {
     try {
       await apiRequest(`/api/v1/webview/sites/${siteId.value}/operator/history-entries/${he.id}`, { method: 'DELETE' })
-      toast.success('Removed history archival key.')
+      toast.success(isSubSite.value ? 'Removed history key from sub-site.' : 'Removed history archival key.')
       await loadAll()
     } catch (err) {
       toast.error(err, 'Failed to remove history entry')
@@ -1111,17 +1134,21 @@ async function saveAlarmRule() {
 }
 
 function confirmDeleteAlarmRule(r: AlarmRule) {
+  const title = isSubSite.value ? 'Remove Alarm Rule from Sub-Site' : 'Delete Alarm Rule'
+  const desc = isSubSite.value
+    ? 'Removes this alarm rule from this sub-site only. The alarm rule remains active on the parent site.'
+    : 'Any active latched alarm for this rule will be cleared and background polling for this rule will stop.'
   askDelete(
-    'Delete Alarm Rule',
+    title,
     r.name,
-    'Any active latched alarm for this rule will be cleared and background polling for this rule will stop.',
+    desc,
     async () => {
       try {
         await apiRequest(`/api/v1/webview/sites/${siteId.value}/operator/alarm-rules/${r.id}`, { method: 'DELETE' })
-        toast.success(`Deleted alarm rule "${r.name}".`)
+        toast.success(isSubSite.value ? `Removed alarm rule "${r.name}" from sub-site.` : `Deleted alarm rule "${r.name}".`)
         await loadAll()
       } catch (err) {
-        toast.error(err, 'Failed to delete alarm rule')
+        toast.error(err, isSubSite.value ? 'Failed to remove alarm rule' : 'Failed to delete alarm rule')
       }
     },
   )
@@ -1191,7 +1218,15 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
 
     <!-- TAB 1: DEVICES -->
     <div v-if="activeTab === 'devices'" class="space-y-4">
-      <div class="flex justify-end">
+      <div class="flex flex-wrap items-center justify-end gap-2">
+        <button
+          v-if="isSubSite"
+          type="button"
+          class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25"
+          @click="openImportModal('devices')"
+        >
+          <Download class="h-3.5 w-3.5" /> Import from Parent
+        </button>
         <button
           type="button"
           class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400"
@@ -1290,7 +1325,15 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
 
     <!-- TAB 2: REGISTERS -->
     <div v-if="activeTab === 'mappings'" class="space-y-4">
-      <div class="flex justify-end">
+      <div class="flex flex-wrap items-center justify-end gap-2">
+        <button
+          v-if="isSubSite"
+          type="button"
+          class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25"
+          @click="openImportModal('mappings')"
+        >
+          <Download class="h-3.5 w-3.5" /> Import from Parent
+        </button>
         <button
           type="button"
           :disabled="devices.length === 0"
@@ -1620,14 +1663,24 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
             Select specific register keys to archive on a schedule. Registers without a history entry are only polled while a dashboard is open.
           </p>
         </div>
-        <button
-          type="button"
-          :disabled="availableHistoryMappings.length === 0"
-          class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:self-auto"
-          @click="openCreateHistoryEntry"
-        >
-          <Plus class="h-4 w-4" /> Add Key
-        </button>
+        <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            v-if="isSubSite"
+            type="button"
+            class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25"
+            @click="openImportModal('history')"
+          >
+            <Download class="h-3.5 w-3.5" /> Import from Parent
+          </button>
+          <button
+            type="button"
+            :disabled="availableHistoryMappings.length === 0"
+            class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40"
+            @click="openCreateHistoryEntry"
+          >
+            <Plus class="h-4 w-4" /> Add Key
+          </button>
+        </div>
       </div>
 
       <div class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
@@ -1737,14 +1790,24 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
             Latch and re-arm rules evaluated in scaled engineering units. Active rules poll their register in the background even when no dashboard is open.
           </p>
         </div>
-        <button
-          type="button"
-          :disabled="mappings.length === 0"
-          class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:self-auto"
-          @click="openCreateAlarmRule"
-        >
-          <Plus class="h-4 w-4" /> Add Alarm Rule
-        </button>
+        <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            v-if="isSubSite"
+            type="button"
+            class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25"
+            @click="openImportModal('alarms')"
+          >
+            <Download class="h-3.5 w-3.5" /> Import from Parent
+          </button>
+          <button
+            type="button"
+            :disabled="mappings.length === 0"
+            class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40"
+            @click="openCreateAlarmRule"
+          >
+            <Plus class="h-4 w-4" /> Add Alarm Rule
+          </button>
+        </div>
       </div>
 
       <div class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
@@ -2512,6 +2575,15 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
         </form>
       </div>
     </Teleport>
+
+    <!-- Sub-Site Import from Parent Modal -->
+    <SubSiteImportModal
+      :open="importModalOpen"
+      :site-id="siteId"
+      :entity-type="importModalEntity"
+      @close="importModalOpen = false"
+      @imported="loadAll"
+    />
 
     <!-- Custom Delete Confirmation Modal -->
     <DeleteConfirmModal

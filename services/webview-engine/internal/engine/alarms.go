@@ -659,6 +659,7 @@ func (s *Service) ListGlobalAlarmEvents(ctx context.Context, userID uuid.UUID, f
 			SiteID:           ps.SiteID,
 			PortalID:         &pid,
 			DisplayName:      ps.DisplayName,
+			WebviewEnabled:   ps.WebviewEnabled,
 			AllowedEndpoints: ps.AllowedEndpoints,
 			Capabilities: &internalclient.PortalCapabilities{
 				Alarms: internalclient.AlarmsCapability{
@@ -746,6 +747,7 @@ func (s *Service) GetGlobalAlarmSummary(ctx context.Context, userID uuid.UUID) (
 			SiteID:           ps.SiteID,
 			PortalID:         &pid,
 			DisplayName:      ps.DisplayName,
+			WebviewEnabled:   ps.WebviewEnabled,
 			AllowedEndpoints: ps.AllowedEndpoints,
 			Capabilities: &internalclient.PortalCapabilities{
 				Alarms: internalclient.AlarmsCapability{

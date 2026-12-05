@@ -731,7 +731,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		var list []models.Device
 		var err error
 		if portalID != nil {
-			res, rErr := svc.ListPortalAvailableResources(ctx, physSiteID, subnets)
+			res, rErr := svc.ListPortalLinkedResources(ctx, physSiteID, *portalID, subnets)
 			if rErr != nil {
 				return nil, mapError(rErr)
 			}
@@ -771,7 +771,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		DefaultStatus: http.StatusCreated,
 		Security:      []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *CreateDeviceInput) (*DeviceOutput, error) {
-		physSiteID, _, subnets := resolveOpScope(ctx, in.SiteID)
+		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
 		d, err := svc.CreateDevice(ctx, engine.CreateDeviceInput{
 			SiteID:     physSiteID,
 			Name:       in.Body.Name,
@@ -782,6 +782,11 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		})
 		if err != nil {
 			return nil, mapError(err)
+		}
+		if portalID != nil {
+			if err := svc.LinkPortalDevice(ctx, physSiteID, *portalID, d.ID); err != nil {
+				return nil, mapError(err)
+			}
 		}
 		return &DeviceOutput{Body: toDeviceDTO(*d)}, nil
 	})
@@ -807,7 +812,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 	}, func(ctx context.Context, in *UpdateDeviceInput) (*DeviceOutput, error) {
 		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
 		if portalID != nil {
-			if err := svc.VerifyPortalDeviceAllowed(ctx, physSiteID, subnets, in.DeviceID); err != nil {
+			if err := svc.VerifyPortalDeviceLinked(ctx, physSiteID, *portalID, subnets, in.DeviceID); err != nil {
 				return nil, mapError(err)
 			}
 		}
@@ -833,16 +838,17 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		OperationID:   "webviewOperatorDeleteDevice",
 		Method:        http.MethodDelete,
 		Path:          "/api/v1/webview/sites/{siteId}/operator/devices/{deviceId}",
-		Summary:       "Delete a device and its register mappings (Site Operator)",
+		Summary:       "Delete a device on a site or detach it from a sub-site (Site Operator)",
 		Tags:          []string{"Site Operator - WebView"},
 		DefaultStatus: http.StatusNoContent,
 		Security:      []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *DeviceIDInput) (*struct{}, error) {
-		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
+		physSiteID, portalID, _ := resolveOpScope(ctx, in.SiteID)
 		if portalID != nil {
-			if err := svc.VerifyPortalDeviceAllowed(ctx, physSiteID, subnets, in.DeviceID); err != nil {
+			if err := svc.UnlinkPortalDevice(ctx, physSiteID, *portalID, in.DeviceID); err != nil {
 				return nil, mapError(err)
 			}
+			return nil, nil
 		}
 		if err := svc.DeleteDevice(ctx, physSiteID, in.DeviceID); err != nil {
 			return nil, mapError(err)
@@ -868,7 +874,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		var list []models.RegisterMapping
 		var err error
 		if portalID != nil {
-			res, rErr := svc.ListPortalAvailableResources(ctx, physSiteID, subnets)
+			res, rErr := svc.ListPortalLinkedResources(ctx, physSiteID, *portalID, subnets)
 			if rErr != nil {
 				return nil, mapError(rErr)
 			}
@@ -909,13 +915,18 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 	}, func(ctx context.Context, in *CreateMappingInput) (*MappingOutput, error) {
 		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
 		if portalID != nil {
-			if err := svc.VerifyPortalDeviceAllowed(ctx, physSiteID, subnets, in.Body.DeviceID); err != nil {
+			if err := svc.VerifyPortalDeviceLinked(ctx, physSiteID, *portalID, subnets, in.Body.DeviceID); err != nil {
 				return nil, mapError(err)
 			}
 		}
 		m, err := svc.CreateMapping(ctx, physSiteID, in.Body.DeviceID, in.Body.Name, in.Body.ProtocolAttributes)
 		if err != nil {
 			return nil, mapError(err)
+		}
+		if portalID != nil {
+			if err := svc.LinkPortalMapping(ctx, physSiteID, *portalID, m.DeviceID, m.ID); err != nil {
+				return nil, mapError(err)
+			}
 		}
 		return &MappingOutput{Body: toMappingDTO(*m)}, nil
 	})
@@ -940,11 +951,11 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 	}, func(ctx context.Context, in *UpdateMappingInput) (*MappingOutput, error) {
 		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
 		if portalID != nil {
-			if err := svc.VerifyPortalMappingAllowed(ctx, physSiteID, subnets, in.MappingID); err != nil {
+			if err := svc.VerifyPortalMappingLinked(ctx, physSiteID, *portalID, subnets, in.MappingID); err != nil {
 				return nil, mapError(err)
 			}
 			if in.Body.DeviceID != nil {
-				if err := svc.VerifyPortalDeviceAllowed(ctx, physSiteID, subnets, *in.Body.DeviceID); err != nil {
+				if err := svc.VerifyPortalDeviceLinked(ctx, physSiteID, *portalID, subnets, *in.Body.DeviceID); err != nil {
 					return nil, mapError(err)
 				}
 			}
@@ -969,16 +980,17 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		OperationID:   "webviewOperatorDeleteMapping",
 		Method:        http.MethodDelete,
 		Path:          "/api/v1/webview/sites/{siteId}/operator/mappings/{mappingId}",
-		Summary:       "Delete a register mapping (Site Operator)",
+		Summary:       "Delete a register mapping on a site or detach it from a sub-site (Site Operator)",
 		Tags:          []string{"Site Operator - WebView"},
 		DefaultStatus: http.StatusNoContent,
 		Security:      []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *MappingIDInput) (*struct{}, error) {
-		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
+		physSiteID, portalID, _ := resolveOpScope(ctx, in.SiteID)
 		if portalID != nil {
-			if err := svc.VerifyPortalMappingAllowed(ctx, physSiteID, subnets, in.MappingID); err != nil {
+			if err := svc.UnlinkPortalMapping(ctx, physSiteID, *portalID, in.MappingID); err != nil {
 				return nil, mapError(err)
 			}
+			return nil, nil
 		}
 		if err := svc.DeleteMapping(ctx, physSiteID, in.MappingID); err != nil {
 			return nil, mapError(err)
@@ -999,7 +1011,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 	}, func(ctx context.Context, in *MappingIDInput) (*TestReadOutput, error) {
 		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
 		if portalID != nil {
-			if err := svc.VerifyPortalMappingAllowed(ctx, physSiteID, subnets, in.MappingID); err != nil {
+			if err := svc.VerifyPortalMappingLinked(ctx, physSiteID, *portalID, subnets, in.MappingID); err != nil {
 				return nil, mapError(err)
 			}
 		}
@@ -1028,7 +1040,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		var list []models.HistoryEntry
 		var err error
 		if portalID != nil {
-			res, rErr := svc.ListPortalAvailableResources(ctx, physSiteID, subnets)
+			res, rErr := svc.ListPortalLinkedResources(ctx, physSiteID, *portalID, subnets)
 			if rErr != nil {
 				return nil, mapError(rErr)
 			}
@@ -1069,13 +1081,21 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 	}, func(ctx context.Context, in *CreateHistoryEntryInput) (*HistoryEntryOutput, error) {
 		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
 		if portalID != nil {
-			if err := svc.VerifyPortalMappingAllowed(ctx, physSiteID, subnets, in.Body.RegisterMappingID); err != nil {
+			if err := svc.VerifyPortalMappingLinked(ctx, physSiteID, *portalID, subnets, in.Body.RegisterMappingID); err != nil {
 				return nil, mapError(err)
 			}
 		}
 		he, err := svc.CreateHistoryEntry(ctx, physSiteID, in.Body.RegisterMappingID, in.Body.PollIntervalSeconds, in.Body.RetentionDays)
 		if err != nil {
+			if portalID != nil && errors.Is(err, engine.ErrConflict) {
+				return nil, huma.Error409Conflict("a history entry already exists on the parent site for this register; use Import from Parent to attach it")
+			}
 			return nil, mapError(err)
+		}
+		if portalID != nil {
+			if err := svc.LinkPortalHistoryEntry(ctx, physSiteID, *portalID, he.ID); err != nil {
+				return nil, mapError(err)
+			}
 		}
 		return &HistoryEntryOutput{Body: toHistoryEntryDTO(*he)}, nil
 	})
@@ -1099,7 +1119,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 	}, func(ctx context.Context, in *UpdateHistoryEntryInput) (*HistoryEntryOutput, error) {
 		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
 		if portalID != nil {
-			if err := svc.VerifyPortalHistoryEntryAllowed(ctx, physSiteID, subnets, in.EntryID); err != nil {
+			if err := svc.VerifyPortalHistoryEntryLinked(ctx, physSiteID, *portalID, subnets, in.EntryID); err != nil {
 				return nil, mapError(err)
 			}
 		}
@@ -1118,16 +1138,17 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		OperationID:   "webviewOperatorDeleteHistoryEntry",
 		Method:        http.MethodDelete,
 		Path:          "/api/v1/webview/sites/{siteId}/operator/history-entries/{entryId}",
-		Summary:       "Remove a register from scheduled history archival (Site Operator)",
+		Summary:       "Remove a register from scheduled history archival or detach it from a sub-site (Site Operator)",
 		Tags:          []string{"Site Operator - WebView"},
 		DefaultStatus: http.StatusNoContent,
 		Security:      []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *HistoryEntryIDInput) (*struct{}, error) {
-		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
+		physSiteID, portalID, _ := resolveOpScope(ctx, in.SiteID)
 		if portalID != nil {
-			if err := svc.VerifyPortalHistoryEntryAllowed(ctx, physSiteID, subnets, in.EntryID); err != nil {
+			if err := svc.UnlinkPortalHistoryEntry(ctx, physSiteID, *portalID, in.EntryID); err != nil {
 				return nil, mapError(err)
 			}
+			return nil, nil
 		}
 		if err := svc.DeleteHistoryEntry(ctx, physSiteID, in.EntryID); err != nil {
 			return nil, mapError(err)
@@ -1541,7 +1562,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		var rules []engine.AlarmRuleView
 		var err error
 		if portalID != nil {
-			rules, err = svc.ListPortalAlarmRuleViews(ctx, physSiteID, subnets)
+			rules, err = svc.ListPortalAlarmRuleViews(ctx, physSiteID, *portalID, subnets)
 		} else {
 			rules, err = svc.ListAlarmRules(ctx, physSiteID)
 		}
@@ -1583,7 +1604,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 	}, func(ctx context.Context, in *CreateAlarmRuleReq) (*AlarmRuleOutput, error) {
 		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
 		if portalID != nil {
-			if err := svc.VerifyPortalMappingAllowed(ctx, physSiteID, subnets, in.Body.RegisterMappingID); err != nil {
+			if err := svc.VerifyPortalMappingLinked(ctx, physSiteID, *portalID, subnets, in.Body.RegisterMappingID); err != nil {
 				return nil, mapError(err)
 			}
 		}
@@ -1602,6 +1623,11 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		})
 		if err != nil {
 			return nil, mapError(err)
+		}
+		if portalID != nil {
+			if err := svc.LinkPortalAlarmRule(ctx, physSiteID, *portalID, view.ID); err != nil {
+				return nil, mapError(err)
+			}
 		}
 		return &AlarmRuleOutput{Body: *view}, nil
 	})
@@ -1633,11 +1659,11 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 	}, func(ctx context.Context, in *UpdateAlarmRuleReq) (*AlarmRuleOutput, error) {
 		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
 		if portalID != nil {
-			if err := svc.VerifyPortalAlarmRuleAllowed(ctx, physSiteID, subnets, in.RuleID); err != nil {
+			if err := svc.VerifyPortalAlarmRuleLinked(ctx, physSiteID, *portalID, subnets, in.RuleID); err != nil {
 				return nil, mapError(err)
 			}
 			if in.Body.RegisterMappingID != nil {
-				if err := svc.VerifyPortalMappingAllowed(ctx, physSiteID, subnets, *in.Body.RegisterMappingID); err != nil {
+				if err := svc.VerifyPortalMappingLinked(ctx, physSiteID, *portalID, subnets, *in.Body.RegisterMappingID); err != nil {
 					return nil, mapError(err)
 				}
 			}
@@ -1669,21 +1695,123 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		OperationID:   "webviewOperatorDeleteAlarmRule",
 		Method:        http.MethodDelete,
 		Path:          "/api/v1/webview/sites/{siteId}/operator/alarm-rules/{ruleId}",
-		Summary:       "Delete an alarm rule and auto-clear any open latched event (Site Operator)",
+		Summary:       "Delete an alarm rule on a site or detach it from a sub-site (Site Operator)",
 		Tags:          []string{"Site Operator - WebView"},
 		DefaultStatus: http.StatusNoContent,
 		Security:      []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *AlarmRuleIDInput) (*struct{}, error) {
-		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
+		physSiteID, portalID, _ := resolveOpScope(ctx, in.SiteID)
 		if portalID != nil {
-			if err := svc.VerifyPortalAlarmRuleAllowed(ctx, physSiteID, subnets, in.RuleID); err != nil {
+			if err := svc.UnlinkPortalAlarmRule(ctx, physSiteID, *portalID, in.RuleID); err != nil {
 				return nil, mapError(err)
 			}
+			return nil, nil
 		}
 		if err := svc.DeleteAlarmRule(ctx, physSiteID, in.RuleID); err != nil {
 			return nil, mapError(err)
 		}
 		return nil, nil
+	})
+
+	// Sub-site explicit import from parent (eligible strictly by sub-site attached VPN endpoints)
+	type ImportableMappingDTO struct {
+		MappingDTO
+		DeviceName string `json:"deviceName"`
+		DeviceHost string `json:"deviceHost"`
+	}
+	type ImportableHistoryDTO struct {
+		HistoryEntryDTO
+		RegisterName string `json:"registerName"`
+		DeviceName   string `json:"deviceName"`
+		DeviceHost   string `json:"deviceHost"`
+	}
+	type ListImportableOutput struct {
+		Body struct {
+			Devices        []DeviceDTO            `json:"devices"`
+			Mappings       []ImportableMappingDTO `json:"mappings"`
+			HistoryEntries []ImportableHistoryDTO `json:"historyEntries"`
+			AlarmRules     []engine.AlarmRuleView `json:"alarmRules"`
+		}
+	}
+	huma.Register(opGroup, huma.Operation{
+		OperationID: "webviewOperatorListImportable",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/webview/sites/{siteId}/operator/importable",
+		Summary:     "List parent-site devices, registers, history entries, and alarm rules eligible to import into this sub-site (Site Operator)",
+		Tags:        []string{"Site Operator - WebView"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *SiteIDInput) (*ListImportableOutput, error) {
+		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
+		if portalID == nil {
+			return nil, huma.Error400BadRequest("importable resources are only available on sub-sites")
+		}
+		res, err := svc.ListPortalImportableResources(ctx, physSiteID, *portalID, subnets)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		out := &ListImportableOutput{}
+		out.Body.Devices = make([]DeviceDTO, len(res.Devices))
+		for i, d := range res.Devices {
+			out.Body.Devices[i] = toDeviceDTO(d)
+		}
+		out.Body.Mappings = make([]ImportableMappingDTO, len(res.Mappings))
+		for i, m := range res.Mappings {
+			out.Body.Mappings[i] = ImportableMappingDTO{
+				MappingDTO: toMappingDTO(m.RegisterMapping),
+				DeviceName: m.DeviceName,
+				DeviceHost: m.DeviceHost,
+			}
+		}
+		out.Body.HistoryEntries = make([]ImportableHistoryDTO, len(res.HistoryEntries))
+		for i, h := range res.HistoryEntries {
+			out.Body.HistoryEntries[i] = ImportableHistoryDTO{
+				HistoryEntryDTO: toHistoryEntryDTO(h.HistoryEntry),
+				RegisterName:    h.RegisterName,
+				DeviceName:      h.DeviceName,
+				DeviceHost:      h.DeviceHost,
+			}
+		}
+		out.Body.AlarmRules = res.AlarmRules
+		if out.Body.AlarmRules == nil {
+			out.Body.AlarmRules = []engine.AlarmRuleView{}
+		}
+		return out, nil
+	})
+
+	type ImportPortalResourcesReq struct {
+		SiteID uuid.UUID `path:"siteId" format:"uuid"`
+		Body   struct {
+			DeviceIDs          []uuid.UUID `json:"deviceIds,omitempty" maxItems:"500"`
+			RegisterMappingIDs []uuid.UUID `json:"registerMappingIds,omitempty" maxItems:"1000"`
+			HistoryEntryIDs    []uuid.UUID `json:"historyEntryIds,omitempty" maxItems:"1000"`
+			AlarmRuleIDs       []uuid.UUID `json:"alarmRuleIds,omitempty" maxItems:"1000"`
+		}
+	}
+	type ImportPortalResourcesOutput struct {
+		Body engine.PortalImportResult
+	}
+	huma.Register(opGroup, huma.Operation{
+		OperationID: "webviewOperatorImportResources",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/webview/sites/{siteId}/operator/import",
+		Summary:     "Import selected eligible parent-site devices, registers, history entries, or alarm rules into this sub-site (Site Operator)",
+		Tags:        []string{"Site Operator - WebView"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *ImportPortalResourcesReq) (*ImportPortalResourcesOutput, error) {
+		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
+		if portalID == nil {
+			return nil, huma.Error400BadRequest("importing from parent is only available on sub-sites")
+		}
+		res, err := svc.ImportPortalResources(ctx, physSiteID, *portalID, subnets, engine.PortalImportInput{
+			DeviceIDs:          in.Body.DeviceIDs,
+			RegisterMappingIDs: in.Body.RegisterMappingIDs,
+			HistoryEntryIDs:    in.Body.HistoryEntryIDs,
+			AlarmRuleIDs:       in.Body.AlarmRuleIDs,
+		})
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &ImportPortalResourcesOutput{Body: *res}, nil
 	})
 
 	// Sub-Site (Portal) WebView configuration routes (Site Operator)

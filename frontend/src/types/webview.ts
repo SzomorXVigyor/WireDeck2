@@ -239,3 +239,28 @@ export interface GlobalAlarmSummaryResponse {
   summary: AlarmSummary
   bySite: Record<string, number>
 }
+
+export interface ImportableMapping extends RegisterMapping {
+  deviceName: string
+  deviceHost: string
+}
+
+export interface ImportableHistoryEntry extends HistoryEntry {
+  registerName: string
+  deviceName: string
+  deviceHost: string
+}
+
+export interface PortalImportableResponse {
+  devices: WebviewDevice[]
+  mappings: ImportableMapping[]
+  historyEntries: ImportableHistoryEntry[]
+  alarmRules: AlarmRule[]
+}
+
+export interface PortalImportResult {
+  importedDevices: number
+  importedMappings: number
+  importedHistoryEntries: number
+  importedAlarmRules: number
+}
