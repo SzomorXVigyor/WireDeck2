@@ -57,7 +57,7 @@
     "vncTargets": "VNC végpontok",
     "webviewAndHistory": "WebView és előzmények",
     "vpnEndpoints": "VPN végpontok",
-    "tunnelDetails": "Alagút részletei"
+    "tunnelDetails": "Kapcsolat részletei"
   },
   "platformAdminShell": {
     "title": "Platform Admin",
@@ -69,7 +69,7 @@
     "infrastructure": "Infrastruktúra",
     "orchestrators": "Orkesztrátorok",
     "wireguardServers": "WireGuard szerverek",
-    "tunnelRunners": "Alagút Runner példányok",
+    "tunnelRunners": "Kapcsolat példányok",
     "exitToOperatorView": "Vissza az operátor nézethez",
     "exitShort": "Kilépés"
   },

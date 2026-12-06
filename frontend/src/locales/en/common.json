@@ -108,6 +108,9 @@
     "valueWholeNumber": "Value must be a whole number",
     "valueMultipleOf": "Value must be a multiple of {step}",
     "valueAtLeast": "Value must be at least {min}",
-    "valueAtMost": "Value must be at most {max}"
+    "valueAtMost": "Value must be at most {max}",
+    "valueRequired": "Value is required",
+    "enterValidNumber": "Enter a valid number",
+    "mustBeNonNegative": "Must be 0 or greater"
   }
 }

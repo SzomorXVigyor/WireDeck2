@@ -1,0 +1,777 @@
+{
+  "tunnel": {
+    "title": "Tunnel Details",
+    "subtitle": "Site connectivity status, handshake telemetry, and tunnel metadata.",
+    "statusTitle": "Tunnel Status",
+    "parentSite": "Parent Site",
+    "siteSlug": "Site Slug",
+    "siteRole": "Site Role",
+    "handshakeState": "Handshake State",
+    "lastHandshake": "Last Handshake",
+    "never": "Never",
+    "attachedVpnEndpoints": "Attached VPN Endpoints",
+    "noAttachedVpnEndpoints": "No VPN endpoints are currently attached to this sub-site. Contact a Platform Administrator to attach endpoints.",
+    "wireguardMetadataTitle": "WireGuard Tunnel Metadata",
+    "remoteEndpoint": "Remote Endpoint",
+    "allowedLanSubnets": "Allowed LAN Subnets",
+    "peerPublicKey": "Peer Public Key",
+    "platformClientPublicKey": "Platform Client Public Key"
+  },
+  "subSites": {
+    "title": "Sub-Sites",
+    "subtitle": "Open a sub-site's operator workspace to manage its members, VNC edge points, and WebView dashboards.",
+    "manageInAdminConsole": "Manage in Admin Console",
+    "loadErrorTitle": "Unable to load sub-sites",
+    "loadErrorToast": "Failed to load sub-sites",
+    "emptyTitleNamed": "No sub-sites attached to {siteName}",
+    "emptyTitleDefault": "No sub-sites attached to this site",
+    "emptyDesc": "Platform Administrators create sub-sites and attach their allowed VPN endpoints. Once created, they appear here and in your main site list.",
+    "inactive": "Inactive",
+    "openLiveView": "Open Live View",
+    "liveView": "Live View",
+    "manage": "Manage",
+    "membersCount": "Members ({count})",
+    "vncEdgePoints": "VNC Edge Points",
+    "webviewAndHistory": "WebView & History",
+    "attachedEndpoints": "attached endpoint | attached endpoints",
+    "memberCountLabel": "member | members"
+  },
+  "members": {
+    "title": "Site Members & Invites",
+    "subtitle": "Grant {role} access or send account activation invites for this site.",
+    "addOrInviteTitle": "Add or Invite Site Member",
+    "addOrInviteDesc": "New email addresses automatically receive a 48-hour account activation link via email. Unregistered invitations are removed after 168 hours without a resend.",
+    "emailLabel": "Member email",
+    "validationErrorTitle": "Validation Error",
+    "adding": "Adding...",
+    "addInviteButton": "Add / Invite Member",
+    "listTitle": "Site Members",
+    "listDesc": "Site Operators manage {role} access here. Site Operator assignments are managed in the Platform Admin panel.",
+    "resendInvite": "Resend Invite",
+    "remove": "Remove",
+    "empty": "No members assigned yet.",
+    "table": {
+      "email": "Email",
+      "siteRole": "Site Role",
+      "accountStatus": "Account Status",
+      "actions": "Actions"
+    },
+    "toasts": {
+      "loadFailed": "Failed to load site members",
+      "invitedSuccess": "Invited {email} as SITE_MEMBER and dispatched activation email.",
+      "invitedMailFailed": "Created {email} as SITE_MEMBER, but MailGopher failed to queue email.",
+      "addedExisting": "Added existing user {email} to this site ({role}).",
+      "addFailed": "Failed to add member",
+      "resendSuccess": "Re-sent invite email to {email}.",
+      "resendMailFailed": "Failed to queue invite email to {email}.",
+      "resendFailed": "Failed to resend invite",
+      "removeSuccess": "Removed {email} from this site.",
+      "removeFailed": "Failed to remove member"
+    },
+    "removeModal": {
+      "revokeTitle": "Revoke Site Access",
+      "removeTitle": "Remove Site Member",
+      "revokeDesc": "This revokes this user's access to this site. Their pending platform invitation itself is not deleted; only a Platform Administrator can delete the invitation.",
+      "removeDesc": "This user will lose access to this site immediately."
+    }
+  },
+  "vpn": {
+    "title": "VPN Endpoints",
+    "subtitle": "Managed WireGuard endpoints, live connection status, and operator client configurations.",
+    "externalServerNotice": "This site uses an external WireGuard server. Managed VPN endpoints are not configured.",
+    "endpointsTitle": "Endpoints",
+    "onlineCount": "{connected} / {total} online",
+    "filters": {
+      "all": "All ({count})",
+      "user": "User",
+      "management": "Management",
+      "site": "Site"
+    },
+    "peerTypes": {
+      "USER": "User",
+      "MANAGEMENT": "Management",
+      "SITE": "Site"
+    },
+    "interfaceOnRouter": "Interface {iface} on {router}",
+    "extraInterfaceOnRouter": "Extra interface {iface} on {router}",
+    "routerFallback": "router",
+    "statusDisabled": "Disabled",
+    "statusOnline": "Online ({duration})",
+    "statusAgo": "{duration} ago",
+    "statusOffline": "Offline",
+    "downloadConf": "Download .conf",
+    "readOnly": "Read-only",
+    "empty": "No VPN endpoints configured yet. Contact a Platform Admin to add endpoints.",
+    "table": {
+      "endpoint": "Endpoint",
+      "type": "Type",
+      "vpnIp": "VPN IP",
+      "status": "Status",
+      "rxTx": "RX / TX",
+      "config": "Config"
+    },
+    "toasts": {
+      "loadFailed": "Failed to load VPN endpoints",
+      "downloadFailed": "Failed to download client config"
+    }
+  },
+  "vncTargets": {
+    "title": "VNC Edge Points",
+    "subtitle": "Host IPs are validated against the site LAN subnets. Passwords are AES-256-GCM encrypted and used strictly server-side.",
+    "addButton": "Add VNC Edge Point",
+    "readOnly": "Read-only",
+    "passwordSet": "Server-side password set",
+    "noStoredPassword": "No stored password",
+    "noPassword": "No password",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "edit": "Edit",
+    "deleteAria": "Delete VNC edge point",
+    "emptyTargets": "No VNC edge points configured yet.",
+    "dragToReorder": "Drag to reorder",
+    "table": {
+      "order": "Order",
+      "name": "Name",
+      "endpoint": "Endpoint",
+      "auth": "Auth",
+      "status": "Status",
+      "actions": "Actions"
+    },
+    "sessions": {
+      "title": "Recent VNC Sessions",
+      "startedPrefix": "Started: {time}",
+      "endedPrefix": "Ended: {time}",
+      "reasonPrefix": "Reason: {reason}",
+      "open": "OPEN",
+      "empty": "No sessions recorded yet.",
+      "target": "Target",
+      "started": "Started",
+      "ended": "Ended",
+      "traffic": "Traffic (In / Out)",
+      "closeReason": "Close Reason"
+    },
+    "modal": {
+      "editTitle": "Edit VNC Edge Point",
+      "addTitle": "Add VNC Edge Point",
+      "displayName": "Display Name",
+      "displayNamePlaceholder": "HMI Panel 1",
+      "hostIp": "Host IP",
+      "hostIpLabel": "Host IP (inside site LAN)",
+      "port": "Port",
+      "passwordEditLabel": "VNC Password (write-only, leave blank to keep current)",
+      "passwordAddLabel": "VNC Password (write-only, optional)",
+      "readOnly": "Read-only",
+      "active": "Active",
+      "removeStoredPassword": "Remove stored password",
+      "saveButton": "Save Edge Point"
+    },
+    "deleteModal": {
+      "title": "Delete VNC Edge Point",
+      "description": "This VNC endpoint will be removed from the site."
+    },
+    "toasts": {
+      "loadFailed": "Failed to load VNC edge points",
+      "reorderFailed": "Failed to reorder VNC edge points",
+      "updatedSuccess": "Updated VNC edge point \"{name}\".",
+      "addedSuccess": "Added VNC edge point \"{name}\".",
+      "saveFailed": "Failed to save VNC edge point",
+      "deletedSuccess": "Deleted VNC edge point \"{name}\".",
+      "deleteFailed": "Failed to delete VNC edge point"
+    }
+  },
+  "vpnConfigModal": {
+    "copyError": "Could not copy to clipboard. Use Download instead.",
+    "formatMikrotik": "MikroTik RouterOS (.rsc)",
+    "formatWireguard": "WireGuard Client (.conf)",
+    "closeAria": "Close config modal",
+    "copied": "Copied",
+    "copy": "Copy",
+    "downloadFile": "Download {filename}"
+  },
+  "registerPicker": {
+    "deviceLabel": "Device",
+    "filterByDeviceAria": "Filter by device",
+    "allDevices": "All devices",
+    "defaultRegisterLabel": "Register",
+    "selectPlaceholder": "Select register...",
+    "searchPlaceholder": "Search register...",
+    "clearTitle": "Clear register",
+    "noMatches": "No matching registers"
+  },
+  "dashboardOptions": {
+    "editTitle": "Dashboard Settings",
+    "createTitle": "New Dashboard",
+    "nameLabel": "Dashboard Name",
+    "namePlaceholder": "Main Boiler",
+    "pollIntervalField": "Poll interval",
+    "pollIntervalLabel": "Poll Interval (ms, 1000-60000)",
+    "pollIntervalHint": "Applies up to 100 active registers per device; above 100, the minimum rate increases automatically to protect the device.",
+    "tileScaleTitle": "Tile Scale",
+    "density": {
+      "compactLabel": "Compact",
+      "compactSub": "High density",
+      "comfortableLabel": "Balanced",
+      "comfortableSub": "Recommended",
+      "spaciousLabel": "Spacious",
+      "spaciousSub": "Large view"
+    },
+    "setAsDefault": "Set as default dashboard",
+    "defaultHint": "Only one dashboard can be default per site. Enabling this replaces any previous default."
+  },
+  "subSiteImport": {
+    "types": {
+      "devices": {
+        "title": "Import Devices from Parent",
+        "dependencyHint": "Only parent devices on this sub-site's attached VPN endpoints are shown.",
+        "searchPlaceholder": "Search devices...",
+        "searchAria": "Search devices",
+        "emptyEligible": "No eligible devices available to import.",
+        "emptyMatches": "No matching devices.",
+        "importedToast": "Imported {count} devices into this sub-site."
+      },
+      "mappings": {
+        "title": "Import Registers from Parent",
+        "dependencyHint": "Importing registers automatically includes their parent device on this sub-site.",
+        "searchPlaceholder": "Search registers...",
+        "searchAria": "Search registers",
+        "emptyEligible": "No eligible registers available to import.",
+        "emptyMatches": "No matching registers.",
+        "importedToast": "Imported {count} registers into this sub-site."
+      },
+      "history": {
+        "title": "Import History Keys from Parent",
+        "dependencyHint": "Importing history keys automatically includes their register and device on this sub-site.",
+        "searchPlaceholder": "Search history keys...",
+        "searchAria": "Search history keys",
+        "emptyEligible": "No eligible history keys available to import.",
+        "emptyMatches": "No matching history keys.",
+        "importedToast": "Imported {count} history keys into this sub-site."
+      },
+      "alarms": {
+        "title": "Import Alarm Rules from Parent",
+        "dependencyHint": "Importing alarm rules automatically includes their register and device on this sub-site.",
+        "searchPlaceholder": "Search alarm rules...",
+        "searchAria": "Search alarm rules",
+        "emptyEligible": "No eligible alarm rules available to import.",
+        "emptyMatches": "No matching alarm rules.",
+        "importedToast": "Imported {count} alarm rules into this sub-site."
+      }
+    },
+    "pollMeta": "poll {poll} | keep {days}d",
+    "pollSec": "{n}s",
+    "pollMin": "{n}m",
+    "pollHour": "{n}h",
+    "loadFailed": "Failed to load importable items",
+    "importFailed": "Import failed",
+    "deselectAll": "Deselect All",
+    "selectAllCount": "Select All ({count})",
+    "emptyEligibleHint": "Only parent site items on this sub-site's attached VPN endpoints that are not yet added appear here.",
+    "selectedCount": "{count} selected",
+    "importing": "Importing...",
+    "importSelected": "Import Selected ({count})"
+  },
+  "colorPicker": {
+    "lines": {
+      "bright": "Bright",
+      "vivid": "Vivid",
+      "deep": "Deep",
+      "neutral": "Neutral"
+    },
+    "defaultLabel": "Default",
+    "defaultTitle": "Default (Tile Accent)",
+    "neutralLabel": "Neutral",
+    "neutralTitle": "Neutral (Default)",
+    "openAria": "Open color selector",
+    "selectColor": "Select Color",
+    "title": "Color Selector",
+    "closeAria": "Close color selector",
+    "selectColorAria": "Select color {hex}",
+    "lastUsed": "Last Used",
+    "recentTitle": "Recent {hex}",
+    "selectRecentAria": "Select recent color {hex}",
+    "useTileAccent": "Use Tile Accent",
+    "reset": "Reset",
+    "done": "Done"
+  },
+  "widgetEditor": {
+    "editTitle": "Edit Tile",
+    "addTitle": "Add Tile",
+    "subtitle": "Configure parameters on the left and inspect the end-result tile live on the right.",
+    "tileTitleLabel": "Tile Title",
+    "tileTitleField": "Tile title",
+    "tileTypeLabel": "Tile Type",
+    "tileTypeAria": "Tile type",
+    "types": {
+      "display": "Display",
+      "lamp": "Lamp",
+      "switch": "Switch",
+      "button": "Button",
+      "number_input": "Number Input",
+      "graph": "Graph"
+    },
+    "placeholders": {
+      "display": "Water Temperature",
+      "lamp": "Pump Status",
+      "switch": "Main Valve",
+      "button": "Reset Alarm",
+      "number_input": "Target Setpoint",
+      "graph": "Process Trend"
+    },
+    "tileSizeLabel": "Tile Size",
+    "sizes": {
+      "smLabel": "Small",
+      "smDesc": "Compact square tile",
+      "wideLabel": "Wide",
+      "wideDesc": "Standard wide tile",
+      "tallLabel": "Tall",
+      "tallDesc": "Vertical stacked tile",
+      "lgLabel": "Large",
+      "lgDesc": "Hero featured tile",
+      "xlLabel": "Panoramic",
+      "xlDesc": "Extra-wide graph tile"
+    },
+    "tileAccentLabel": "Tile Accent",
+    "boundRegisterLabel": "Bound Register",
+    "boundRegisterPlaceholder": "Search by register name, address, or type...",
+    "displayOptionsTitle": "Display Options",
+    "numberInputOptionsTitle": "Number Input Options",
+    "valueTextScale": "Value Text Scale",
+    "valueTextScaleAria": "Value text scale",
+    "fontSizes": {
+      "sm": "Small",
+      "md": "Medium",
+      "lg": "Large",
+      "xl": "Extra Large"
+    },
+    "decimalPlacesLabel": "Decimal Places (10^-x)",
+    "decimalPlacesField": "Decimal places",
+    "defaultValuePlaceholder": "Default: {value}",
+    "prefixLabel": "Prefix",
+    "prefixPlaceholder": "e.g. ~",
+    "unitPostfixLabel": "Unit (Postfix)",
+    "unitField": "Unit",
+    "unitPlaceholder": "e.g. C, bar, %",
+    "inheritHint": "Leave Unit or Decimal Places empty to inherit from the bound register (unit: {unit}, precision: {precision}).",
+    "none": "none",
+    "minValueOptional": "Min Value (optional)",
+    "maxValueOptional": "Max Value (optional)",
+    "minValueField": "Min value",
+    "maxValueField": "Max value",
+    "minExceedsMax": "Min value cannot exceed max value.",
+    "registerTypeLimit": "Register type limit ({dataType}): {min} to {max}",
+    "lamp": {
+      "onStateTitle": "ON State (value != 0)",
+      "offStateTitle": "OFF State (value = 0)",
+      "modeLabel": "Mode",
+      "onModeAria": "Lamp ON mode",
+      "offModeAria": "Lamp OFF mode",
+      "modes": {
+        "on": "On",
+        "blink": "Blink",
+        "off": "Off"
+      },
+      "shownText": "Shown Text",
+      "onPlaceholder": "RUNNING",
+      "offPlaceholder": "STOPPED",
+      "onStateColor": "ON State Color (overrides tile accent)",
+      "offStateColor": "OFF State Color (overrides tile accent)"
+    },
+    "switch": {
+      "optionsTitle": "Switch Options",
+      "onLabel": "ON Label",
+      "offLabel": "OFF Label",
+      "onPlaceholder": "ON",
+      "offPlaceholder": "OFF"
+    },
+    "button": {
+      "optionsTitle": "Button Options",
+      "buttonLabel": "Button Label",
+      "buttonPlaceholder": "Start Pump",
+      "triggeredLabel": "Triggered Label",
+      "triggeredPlaceholder": "Triggered...",
+      "triggerTimeLabel": "Trigger Time (ms)",
+      "triggerTimeField": "Trigger time",
+      "buttonColor": "Button Color",
+      "pulseHint": "Sends 1 immediately, then automatically resets and sends 0 after the trigger time."
+    },
+    "graph": {
+      "scaleWindowTitle": "Graph Scale & Window",
+      "timeScaleLabel": "Time Scale",
+      "timeScaleAria": "Graph time window",
+      "timeRanges": {
+        "5m": "Last 5 minutes",
+        "15m": "Last 15 minutes",
+        "1h": "Last 1 hour",
+        "6h": "Last 6 hours",
+        "24h": "Last 24 hours",
+        "7d": "Last 7 days"
+      },
+      "yMinOptional": "Y-Axis Min (optional)",
+      "yMaxOptional": "Y-Axis Max (optional)",
+      "yMinField": "Y-axis min",
+      "yMaxField": "Y-axis max",
+      "yMinMustBeLess": "Y-axis min must be less than max.",
+      "autoPlaceholder": "Auto",
+      "smoothTrendLines": "Smooth trend lines",
+      "registersCount": "Registers ({count} / {max})",
+      "addRegister": "Add Register",
+      "variableNumber": "Variable #{num}",
+      "unboundRegister": "Unbound register",
+      "editRegister": "Edit register",
+      "editShort": "Edit",
+      "removeRegister": "Remove register",
+      "emptySeries": "No registers added yet. Click Add Register to bind up to {max} variables.",
+      "errors": {
+        "selectCount": "Select between 1 and {max} registers.",
+        "selectForVariable": "Select a register for variable #{num}.",
+        "duplicateRegister": "Each variable in the graph must use a different register.",
+        "labelTooLong": "Variable #{num} label must be 64 characters or fewer."
+      },
+      "seriesModal": {
+        "editTitle": "Edit Graph Register",
+        "addTitle": "Add Graph Register",
+        "selectRegisterError": "Please select a register.",
+        "alreadyAddedError": "This register is already added to the graph.",
+        "legendLabelField": "Legend label",
+        "legendLabelOptional": "Legend Label (optional)",
+        "legendPlaceholder": "Defaults to register name",
+        "lineColor": "Line Color",
+        "unitOverrideOptional": "Unit Override (optional)",
+        "saveRegister": "Save Register"
+      }
+    },
+    "preview": {
+      "title": "Live Preview",
+      "on": "ON",
+      "off": "OFF",
+      "idle": "Idle",
+      "triggered": "Triggered",
+      "registersLabel": "Registers",
+      "registerLabel": "Register",
+      "boundSummary": "{count} bound ({range})",
+      "unbound": "Unbound",
+      "neutral": "Neutral"
+    },
+    "footer": {
+      "remove": "Remove",
+      "saveTile": "Save Tile",
+      "addTile": "Add Tile"
+    }
+  },
+  "webviewManage": {
+    "title": "WebView Configuration",
+    "subtitle": "Manage devices, protocol-defined registers, dashboards, widgets, scheduled history keys, alarm rules, and site member write policies.",
+    "importFromParent": "Import from Parent",
+    "edit": "Edit",
+    "active": "Active",
+    "saveChanges": "Save Changes",
+    "tabs": {
+      "devices": "Devices ({count})",
+      "mappings": "Registers ({count})",
+      "dashboards": "Dashboards & Widgets ({count})",
+      "history": "History ({count})",
+      "alarms": "Alarms ({count})",
+      "policies": "Member Policies ({count})"
+    },
+    "options": {
+      "accessRead": "Read only (R)",
+      "accessReadWrite": "Read / Write (R/W)",
+      "poll10s": "10s",
+      "poll30s": "30s",
+      "poll1m": "1 min",
+      "poll5m": "5 min",
+      "poll15m": "15 min",
+      "poll1h": "1 hour",
+      "pollSecFallback": "{sec}s",
+      "retention1d": "1 day",
+      "retention7d": "7 days",
+      "retention30d": "30 days",
+      "retention90d": "90 days",
+      "retention365d": "1 year",
+      "retentionDaysFallback": "{days} days",
+      "condGT": "Greater than (>)",
+      "condGTE": "Greater or equal (>=)",
+      "condLT": "Less than (<)",
+      "condLTE": "Less or equal (<=)",
+      "condEQ": "Equal to (==)",
+      "condNEQ": "Not equal to (!=)"
+    },
+    "devices": {
+      "addButton": "Add Device",
+      "deleteAria": "Delete device",
+      "empty": "No devices configured yet.",
+      "fallbackLabel": "Device",
+      "table": {
+        "name": "Name",
+        "endpoint": "Endpoint",
+        "protocol": "Protocol",
+        "status": "Status",
+        "actions": "Actions"
+      },
+      "modal": {
+        "editTitle": "Edit Device",
+        "addTitle": "Add Device",
+        "nameLabel": "Device Name",
+        "nameField": "Device name",
+        "ipLabel": "IP Address",
+        "ipField": "IP address",
+        "portLabel": "Port",
+        "protocolLabel": "Protocol",
+        "protocolAria": "Device protocol",
+        "saveButton": "Save Device"
+      },
+      "deleteModal": {
+        "subSiteTitle": "Remove Device from Sub-Site",
+        "siteTitle": "Delete Device",
+        "subSiteDesc": "Removes this device (and its registers, history, alarms, and widgets) from this sub-site only. The parent site device is not affected.",
+        "siteDesc": "All registers belonging to this device will also be deleted."
+      },
+      "toasts": {
+        "updated": "Updated device \"{name}\".",
+        "added": "Added device \"{name}\".",
+        "saveFailed": "Failed to save device",
+        "removedSubSite": "Removed device \"{name}\" from sub-site.",
+        "deleted": "Deleted device \"{name}\".",
+        "removeFailed": "Failed to remove device",
+        "deleteFailed": "Failed to delete device"
+      }
+    },
+    "registers": {
+      "addButton": "Add Register",
+      "deleteAria": "Delete register",
+      "empty": "No registers configured yet.",
+      "testPrefix": "Test: {value}",
+      "badPrefix": "BAD: {error}",
+      "reading": "Reading...",
+      "test": "Test",
+      "table": {
+        "name": "Name",
+        "device": "Device",
+        "protocolAttributes": "Protocol Attributes",
+        "access": "Access",
+        "liveTest": "Live Test",
+        "actions": "Actions"
+      },
+      "modal": {
+        "editTitle": "Edit Register",
+        "addTitle": "Add Register",
+        "deviceLabel": "Device",
+        "deviceAria": "Register device",
+        "deviceRequired": "Device is required.",
+        "nameLabel": "Register Name",
+        "nameField": "Register name",
+        "namePlaceholder": "Inlet Temp",
+        "modbusSectionTitle": "Modbus TCP Attributes",
+        "slaveAddressLabel": "Slave Address (Unit ID)",
+        "slaveAddressField": "Slave address",
+        "functionCodeLabel": "Function Code",
+        "functionCodeAria": "Modbus function code",
+        "registerAddressLabel": "Register Address",
+        "registerAddressField": "Register address",
+        "dataTypeLabel": "Data Type",
+        "dataTypeAria": "Modbus data type",
+        "wordOrderLabel": "Word Order",
+        "wordOrderAria": "Modbus word order",
+        "accessLabel": "Access Permission",
+        "accessAria": "Modbus access permission",
+        "unitLabel": "Unit (optional)",
+        "unitField": "Unit",
+        "precisionLabel": "Precision (10^-x, optional)",
+        "precisionField": "Precision",
+        "saveButton": "Save Register"
+      },
+      "deleteModal": {
+        "subSiteTitle": "Remove Register from Sub-Site",
+        "siteTitle": "Delete Register",
+        "subSiteDesc": "Removes this register (and its history, alarms, and widgets) from this sub-site only. The parent site register is not affected.",
+        "siteDesc": "Widgets referencing this register will become unbound."
+      },
+      "toasts": {
+        "updated": "Updated register \"{name}\".",
+        "added": "Added register \"{name}\".",
+        "saveFailed": "Failed to save register",
+        "removedSubSite": "Removed register \"{name}\" from sub-site.",
+        "deleted": "Deleted register \"{name}\".",
+        "removeFailed": "Failed to remove register",
+        "deleteFailed": "Failed to delete register",
+        "testReadFailedTitle": "Test Read Failed",
+        "testReadFailed": "Test read failed"
+      }
+    },
+    "dashboards": {
+      "dragTitle": "Click to select - Drag to reorder pages",
+      "defaultTooltip": "Default dashboard",
+      "emptyStrip": "No dashboards created yet.",
+      "newButton": "New Dashboard",
+      "emptyTitle": "Create your first dashboard",
+      "emptyDesc": "Build live telemetry and control tile boards with drag-and-drop arrangement and modular tile sizes.",
+      "defaultBadge": "Default",
+      "settingsButton": "Settings",
+      "liveViewButton": "Live View",
+      "deleteAria": "Delete dashboard",
+      "scaleLabel": "Scale:",
+      "addTileButton": "Add Tile",
+      "deleteModal": {
+        "title": "Delete Dashboard",
+        "description": "All tiles on this dashboard will be permanently removed."
+      },
+      "deleteTileModal": {
+        "title": "Remove Tile",
+        "description": "This tile will be removed from the dashboard."
+      },
+      "toasts": {
+        "reorderFailed": "Failed to reorder dashboards",
+        "updated": "Updated dashboard \"{name}\".",
+        "created": "Created dashboard \"{name}\".",
+        "saveFailed": "Failed to save dashboard",
+        "layoutFailed": "Failed to update dashboard layout",
+        "deleted": "Deleted dashboard \"{name}\".",
+        "deleteFailed": "Failed to delete dashboard",
+        "tileUpdated": "Updated tile \"{name}\".",
+        "tileAdded": "Added tile \"{name}\".",
+        "tileSaveFailed": "Failed to save tile",
+        "tileResizeFailed": "Failed to resize tile",
+        "tileReorderFailed": "Failed to reorder tiles",
+        "tileRemoved": "Removed tile \"{name}\".",
+        "tileRemoveFailed": "Failed to remove tile"
+      }
+    },
+    "history": {
+      "title": "Scheduled History Archival",
+      "subtitle": "Select specific register keys to archive on a schedule. Registers without a history entry are only polled while a dashboard is open.",
+      "addKeyButton": "Add Key",
+      "pollPrefix": "Poll: {value}",
+      "keepPrefix": "Keep: {value}",
+      "removeAria": "Remove history entry",
+      "empty": "No registers scheduled for history storage yet.",
+      "table": {
+        "registerKey": "Register Key",
+        "pollInterval": "Poll Interval",
+        "retention": "Retention",
+        "status": "Status",
+        "actions": "Actions"
+      },
+      "modal": {
+        "editTitle": "Edit History Key",
+        "addTitle": "Add History Key",
+        "registerKeyLabel": "Register Key",
+        "searchPlaceholder": "Search register to archive...",
+        "pollIntervalLabel": "Poll Interval",
+        "pollIntervalAria": "History poll interval",
+        "retentionLabel": "Retention",
+        "retentionAria": "History retention",
+        "estimatedStorage": "Estimated Storage",
+        "resolutionReduced": "Full {poll} resolution is kept for 30 days; older data up to {retention} is reduced to 1 min resolution.",
+        "resolutionFull": "Full {poll} resolution is kept for the entire {retention}.",
+        "selectRegisterError": "Please select a register key."
+      },
+      "deleteModal": {
+        "subSiteTitle": "Remove History Entry from Sub-Site",
+        "siteTitle": "Remove History Entry",
+        "subSiteDesc": "Removes this history key from this sub-site only. Archival on the parent site continues uninterrupted.",
+        "siteDesc": "Scheduled background polling for this register will stop unless a dashboard is open."
+      },
+      "toasts": {
+        "updated": "Updated history archival key.",
+        "added": "Added register to history archival.",
+        "saveFailed": "Failed to save history entry",
+        "removedSubSite": "Removed history key from sub-site.",
+        "removed": "Removed history archival key.",
+        "removeFailed": "Failed to remove history entry"
+      }
+    },
+    "alarms": {
+      "title": "Alarm Rules",
+      "subtitle": "Latch and re-arm rules evaluated in scaled engineering units. Active rules poll their register in the background even when no dashboard is open.",
+      "addButton": "Add Alarm Rule",
+      "deadbandParen": "(deadband {value})",
+      "deadbandLabel": "deadband: {value}",
+      "holdPollMobile": "Hold {hold}s | Poll {poll}s",
+      "holdPollDesktop": "{hold}s / {poll}s",
+      "deleteAria": "Delete alarm rule",
+      "empty": "No alarm rules configured for this site yet.",
+      "runtime": {
+        "ACTIVE": "ACTIVE",
+        "PENDING": "PENDING",
+        "NORMAL": "NORMAL",
+        "PAUSED": "PAUSED"
+      },
+      "table": {
+        "rule": "Rule",
+        "register": "Register",
+        "condition": "Condition",
+        "holdPoll": "Hold / Poll",
+        "severity": "Severity",
+        "state": "State",
+        "notify": "Notify",
+        "actions": "Actions"
+      },
+      "modal": {
+        "editTitle": "Edit Alarm Rule",
+        "addTitle": "Add Alarm Rule",
+        "ruleNameLabel": "Rule Name",
+        "ruleNameField": "Rule name",
+        "ruleNamePlaceholder": "e.g. Boiler High Temperature",
+        "severityLabel": "Severity",
+        "severityAria": "Alarm severity",
+        "monitoredRegisterLabel": "Monitored Register",
+        "monitoredRegisterPlaceholder": "Search register to monitor...",
+        "selectRegisterError": "Please select a monitored register.",
+        "evaluatedInUnits": "Evaluated in scaled engineering units (unit: {unit}, precision: {precision}).",
+        "conditionLabel": "Condition",
+        "conditionAria": "Alarm condition",
+        "thresholdLabel": "Threshold",
+        "thresholdField": "Threshold",
+        "deadbandLabel": "Clear Deadband",
+        "deadbandField": "Clear deadband",
+        "holdTimeLabel": "Hold Time (seconds, 0 = immediate)",
+        "holdTimeField": "Hold time",
+        "pollIntervalLabel": "Background Poll Interval (seconds)",
+        "pollIntervalField": "Poll interval",
+        "emailRecipientsLabel": "Email Notification Recipients (optional)",
+        "emailInputPlaceholder": "Enter one or more emails (comma or space separated)",
+        "addEmailButton": "Add",
+        "invalidEmailList": "Invalid email address: {list}",
+        "removeEmailTitle": "Remove {email}",
+        "noEmailRecipients": "No email recipients configured. Alarms will still appear in the Alarm Center.",
+        "quickAddMember": "Quick add site member",
+        "notifyOnClear": "Send recovery email when alarm clears",
+        "ruleActive": "Rule Active"
+      },
+      "deleteModal": {
+        "subSiteTitle": "Remove Alarm Rule from Sub-Site",
+        "siteTitle": "Delete Alarm Rule",
+        "subSiteDesc": "Removes this alarm rule from this sub-site only. The alarm rule remains active on the parent site.",
+        "siteDesc": "Any active latched alarm for this rule will be cleared and background polling for this rule will stop."
+      },
+      "toasts": {
+        "updated": "Updated alarm rule \"{name}\".",
+        "created": "Created alarm rule \"{name}\".",
+        "saveFailed": "Failed to save alarm rule",
+        "removedSubSite": "Removed alarm rule \"{name}\" from sub-site.",
+        "deleted": "Deleted alarm rule \"{name}\".",
+        "removeFailed": "Failed to remove alarm rule",
+        "deleteFailed": "Failed to delete alarm rule"
+      }
+    },
+    "policies": {
+      "title": "Site Member Register Write Policies",
+      "subtitle": "Site Operators and Platform Admins can always write to writable registers. Grant individual Site Members write access below.",
+      "writeShort": "Write",
+      "allowWrites": "Allow register writes",
+      "empty": "No Site Members assigned to this site yet.",
+      "table": {
+        "memberEmail": "Member Email",
+        "role": "Role",
+        "writePermission": "Register Write Permission"
+      },
+      "toasts": {
+        "updated": "Updated write permission for {email}.",
+        "updateFailed": "Failed to update member write policy"
+      }
+    },
+    "toasts": {
+      "loadFailed": "Failed to load WebView configuration"
+    }
+  }
+}

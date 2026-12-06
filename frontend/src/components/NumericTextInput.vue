@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { normalizeNumericText } from '../utils/precision'
 
 // Uses type="text" with inputmode instead of <input type="number"> to prevent accidental wheel increments
@@ -33,6 +34,7 @@ const emit = defineEmits<{
   blur: []
 }>()
 
+const { t } = useI18n()
 const rawText = ref('')
 const touched = ref(false)
 
@@ -50,26 +52,26 @@ watch(
 const validationError = computed<string | null>(() => {
   const s = rawText.value.trim()
   if (s === '') {
-    return props.required ? 'Value is required' : null
+    return props.required ? t('common.validation.valueRequired') : null
   }
   if (s === '-' || s === '.' || s === '-.') {
-    return 'Enter a valid number'
+    return t('common.validation.enterValidNumber')
   }
   const n = Number(s)
   if (!Number.isFinite(n)) {
-    return 'Invalid number'
+    return t('common.validation.invalidNumber')
   }
   if (!props.allowNegative && n < 0) {
-    return 'Must be 0 or greater'
+    return t('common.validation.mustBeNonNegative')
   }
   if (!props.allowDecimal && !Number.isInteger(n)) {
-    return 'Must be a whole number'
+    return t('common.validation.valueWholeNumber')
   }
   if (props.min !== undefined && n < props.min) {
-    return `Must be at least ${props.min}`
+    return t('common.validation.valueAtLeast', { min: props.min })
   }
   if (props.max !== undefined && n > props.max) {
-    return `Must be at most ${props.max}`
+    return t('common.validation.valueAtMost', { max: props.max })
   }
   return null
 })

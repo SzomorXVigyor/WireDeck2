@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import {
   Bell,
   Cpu,
@@ -71,6 +72,7 @@ import { usePagination } from '../../composables/usePagination'
 const route = useRoute()
 const siteStore = useSiteStore()
 const toast = useToastStore()
+const { t } = useI18n()
 const siteId = computed(() => String(route.params.siteId || ''))
 const site = computed(() => siteStore.byId(siteId.value))
 const isSubSite = computed(() => site.value?.scopeType === 'PORTAL')
@@ -111,42 +113,51 @@ const WORD_ORDER_OPTIONS: SelectOption<ModbusWordOrder>[] = [
   { value: 'LITTLE', label: 'LITTLE' },
 ]
 
-const ACCESS_OPTIONS: SelectOption<ModbusAccessMode>[] = [
-  { value: 'READ', label: 'Read only (R)' },
-  { value: 'READ_WRITE', label: 'Read / Write (R/W)' },
-]
+const ACCESS_OPTIONS = computed<SelectOption<ModbusAccessMode>[]>(() => [
+  { value: 'READ', label: t('siteAdmin.webviewManage.options.accessRead') },
+  { value: 'READ_WRITE', label: t('siteAdmin.webviewManage.options.accessReadWrite') },
+])
 
-const HIST_POLL_OPTIONS: SelectOption<number>[] = [
-  { value: 10, label: '10s' },
-  { value: 30, label: '30s' },
-  { value: 60, label: '1 min' },
-  { value: 300, label: '5 min' },
-  { value: 900, label: '15 min' },
-  { value: 3600, label: '1 hour' },
-]
+const HIST_POLL_OPTIONS = computed<SelectOption<number>[]>(() => [
+  { value: 10, label: t('siteAdmin.webviewManage.options.poll10s') },
+  { value: 30, label: t('siteAdmin.webviewManage.options.poll30s') },
+  { value: 60, label: t('siteAdmin.webviewManage.options.poll1m') },
+  { value: 300, label: t('siteAdmin.webviewManage.options.poll5m') },
+  { value: 900, label: t('siteAdmin.webviewManage.options.poll15m') },
+  { value: 3600, label: t('siteAdmin.webviewManage.options.poll1h') },
+])
 
-const HIST_RETENTION_OPTIONS: SelectOption<number>[] = [
-  { value: 1, label: '1 day' },
-  { value: 7, label: '7 days' },
-  { value: 30, label: '30 days' },
-  { value: 90, label: '90 days' },
-  { value: 365, label: '1 year' },
-]
+const HIST_RETENTION_OPTIONS = computed<SelectOption<number>[]>(() => [
+  { value: 1, label: t('siteAdmin.webviewManage.options.retention1d') },
+  { value: 7, label: t('siteAdmin.webviewManage.options.retention7d') },
+  { value: 30, label: t('siteAdmin.webviewManage.options.retention30d') },
+  { value: 90, label: t('siteAdmin.webviewManage.options.retention90d') },
+  { value: 365, label: t('siteAdmin.webviewManage.options.retention365d') },
+])
 
-const ALARM_SEVERITY_OPTIONS: SelectOption<AlarmSeverity>[] = [
-  { value: 'CRITICAL', label: 'Critical' },
-  { value: 'WARNING', label: 'Warning' },
-  { value: 'INFO', label: 'Info' },
-]
+const ALARM_SEVERITY_OPTIONS = computed<SelectOption<AlarmSeverity>[]>(() => [
+  { value: 'CRITICAL', label: t('operator.alarms.filters.critical') },
+  { value: 'WARNING', label: t('operator.alarms.filters.warning') },
+  { value: 'INFO', label: t('operator.alarms.filters.info') },
+])
 
-const ALARM_CONDITION_OPTIONS: SelectOption<AlarmCondition>[] = [
-  { value: 'GT', label: 'Greater than (>)' },
-  { value: 'GTE', label: 'Greater or equal (>=)' },
-  { value: 'LT', label: 'Less than (<)' },
-  { value: 'LTE', label: 'Less or equal (<=)' },
-  { value: 'EQ', label: 'Equal to (==)' },
-  { value: 'NEQ', label: 'Not equal to (!=)' },
-]
+const ALARM_CONDITION_OPTIONS = computed<SelectOption<AlarmCondition>[]>(() => [
+  { value: 'GT', label: t('siteAdmin.webviewManage.options.condGT') },
+  { value: 'GTE', label: t('siteAdmin.webviewManage.options.condGTE') },
+  { value: 'LT', label: t('siteAdmin.webviewManage.options.condLT') },
+  { value: 'LTE', label: t('siteAdmin.webviewManage.options.condLTE') },
+  { value: 'EQ', label: t('siteAdmin.webviewManage.options.condEQ') },
+  { value: 'NEQ', label: t('siteAdmin.webviewManage.options.condNEQ') },
+])
+
+const DASH_DENSITY_OPTIONS = computed(
+  () =>
+    [
+      { value: 'compact' as const, label: t('siteAdmin.dashboardOptions.density.compactLabel') },
+      { value: 'comfortable' as const, label: t('siteAdmin.dashboardOptions.density.comfortableLabel') },
+      { value: 'spacious' as const, label: t('siteAdmin.dashboardOptions.density.spaciousLabel') },
+    ] as const,
+)
 
 type TabKey = 'devices' | 'mappings' | 'dashboards' | 'history' | 'alarms' | 'policies'
 const VALID_TABS: TabKey[] = ['devices', 'mappings', 'dashboards', 'history', 'alarms', 'policies']
@@ -209,9 +220,9 @@ const devSubmitted = ref(false)
 const devTouched = ref<Record<string, boolean>>({})
 
 const devErrors = computed(() => ({
-  name: validateRequiredText(devName.value, 'Device name', { min: 1, max: 100 }),
-  host: validateIpAddress(devHost.value, 'IP address'),
-  port: validatePort(devPort.value, 'Port'),
+  name: validateRequiredText(devName.value, t('siteAdmin.webviewManage.devices.modal.nameField'), { min: 1, max: 100 }),
+  host: validateIpAddress(devHost.value, t('siteAdmin.webviewManage.devices.modal.ipField')),
+  port: validatePort(devPort.value, t('siteAdmin.webviewManage.devices.modal.portLabel')),
 }))
 
 function showDevErr(field: 'name' | 'host' | 'port'): string | null {
@@ -263,12 +274,12 @@ const regTouched = ref<Record<string, boolean>>({})
 const selectedRegDevice = computed(() => devices.value.find((d) => d.id === regDeviceId.value) ?? null)
 
 const regErrors = computed(() => ({
-  deviceId: regDeviceId.value ? null : 'Device is required.',
-  name: validateRequiredText(regName.value, 'Register name', { min: 1, max: 100 }),
-  slave: validateIntegerRange(regSlave.value, 'Slave address', 0, 255, { required: true }),
-  addr: validateIntegerRange(regAddr.value, 'Register address', 0, 65535, { required: true }),
-  unit: validateOptionalText(regUnit.value, 'Unit', 32),
-  precision: validateIntegerRange(regPrecision.value, 'Precision', -5, 5, { required: false }),
+  deviceId: regDeviceId.value ? null : t('siteAdmin.webviewManage.registers.modal.deviceRequired'),
+  name: validateRequiredText(regName.value, t('siteAdmin.webviewManage.registers.modal.nameField'), { min: 1, max: 100 }),
+  slave: validateIntegerRange(regSlave.value, t('siteAdmin.webviewManage.registers.modal.slaveAddressField'), 0, 255, { required: true }),
+  addr: validateIntegerRange(regAddr.value, t('siteAdmin.webviewManage.registers.modal.registerAddressField'), 0, 65535, { required: true }),
+  unit: validateOptionalText(regUnit.value, t('siteAdmin.webviewManage.registers.modal.unitField'), 32),
+  precision: validateIntegerRange(regPrecision.value, t('siteAdmin.webviewManage.registers.modal.precisionField'), -5, 5, { required: false }),
 }))
 
 function showRegErr(field: 'deviceId' | 'name' | 'slave' | 'addr' | 'unit' | 'precision'): string | null {
@@ -349,29 +360,40 @@ const histPollSec = ref(60)
 const histRetentionDays = ref(30)
 const histActive = ref(true)
 
-const POLL_INTERVAL_LABELS: Record<number, string> = {
-  10: '10s',
-  30: '30s',
-  60: '1 min',
-  300: '5 min',
-  900: '15 min',
-  3600: '1 hour',
-}
-
-const RETENTION_LABELS: Record<number, string> = {
-  1: '1 day',
-  7: '7 days',
-  30: '30 days',
-  90: '90 days',
-  365: '1 year',
-}
-
 function formatPollInterval(sec: number): string {
-  return POLL_INTERVAL_LABELS[sec] || `${sec}s`
+  switch (sec) {
+    case 10:
+      return t('siteAdmin.webviewManage.options.poll10s')
+    case 30:
+      return t('siteAdmin.webviewManage.options.poll30s')
+    case 60:
+      return t('siteAdmin.webviewManage.options.poll1m')
+    case 300:
+      return t('siteAdmin.webviewManage.options.poll5m')
+    case 900:
+      return t('siteAdmin.webviewManage.options.poll15m')
+    case 3600:
+      return t('siteAdmin.webviewManage.options.poll1h')
+    default:
+      return t('siteAdmin.webviewManage.options.pollSecFallback', { sec })
+  }
 }
 
 function formatRetention(days: number): string {
-  return RETENTION_LABELS[days] || `${days} days`
+  switch (days) {
+    case 1:
+      return t('siteAdmin.webviewManage.options.retention1d')
+    case 7:
+      return t('siteAdmin.webviewManage.options.retention7d')
+    case 30:
+      return t('siteAdmin.webviewManage.options.retention30d')
+    case 90:
+      return t('siteAdmin.webviewManage.options.retention90d')
+    case 365:
+      return t('siteAdmin.webviewManage.options.retention365d')
+    default:
+      return t('siteAdmin.webviewManage.options.retentionDaysFallback', { days })
+  }
 }
 
 // Estimates steady-state TimescaleDB storage (raw + 1m/1h continuous aggregates, compressed after 7 days)
@@ -445,14 +467,14 @@ const alarmBoundMapping = computed(() => (alarmMappingId.value ? mappingMap.valu
 const alarmNeedsDeadband = computed(() => alarmCondition.value !== 'EQ' && alarmCondition.value !== 'NEQ')
 
 const alarmErrors = computed(() => ({
-  name: validateRequiredText(alarmName.value, 'Rule name', { min: 1, max: 120 }),
-  mappingId: alarmMappingId.value ? null : 'Please select a monitored register.',
-  threshold: validateNumberRange(alarmThreshold.value, 'Threshold', undefined, undefined, { required: true }),
+  name: validateRequiredText(alarmName.value, t('siteAdmin.webviewManage.alarms.modal.ruleNameField'), { min: 1, max: 120 }),
+  mappingId: alarmMappingId.value ? null : t('siteAdmin.webviewManage.alarms.modal.selectRegisterError'),
+  threshold: validateNumberRange(alarmThreshold.value, t('siteAdmin.webviewManage.alarms.modal.thresholdField'), undefined, undefined, { required: true }),
   deadband: alarmNeedsDeadband.value
-    ? validateNumberRange(alarmDeadband.value || '0', 'Clear deadband', 0, undefined, { required: false })
+    ? validateNumberRange(alarmDeadband.value || '0', t('siteAdmin.webviewManage.alarms.modal.deadbandField'), 0, undefined, { required: false })
     : null,
-  holdSec: validateIntegerRange(alarmHoldSec.value || '0', 'Hold time', 0, 86400, { required: false }),
-  pollSec: validateIntegerRange(alarmPollSec.value || '10', 'Poll interval', 1, 3600, { required: true }),
+  holdSec: validateIntegerRange(alarmHoldSec.value || '0', t('siteAdmin.webviewManage.alarms.modal.holdTimeField'), 0, 86400, { required: false }),
+  pollSec: validateIntegerRange(alarmPollSec.value || '10', t('siteAdmin.webviewManage.alarms.modal.pollIntervalField'), 1, 3600, { required: true }),
 }))
 
 function showAlarmErr(field: 'name' | 'mappingId' | 'threshold' | 'deadband' | 'holdSec' | 'pollSec'): string | null {
@@ -520,7 +542,7 @@ function addAlarmEmailsFromDraft() {
   }
   alarmEmails.value = next
   if (invalid.length > 0) {
-    alarmEmailErr.value = `Invalid email address: ${invalid.join(', ')}`
+    alarmEmailErr.value = t('siteAdmin.webviewManage.alarms.modal.invalidEmailList', { list: invalid.join(', ') })
     alarmEmailDraft.value = invalid.join(', ')
   } else {
     alarmEmailDraft.value = ''
@@ -565,6 +587,18 @@ function alarmSeverityBadgeClass(sev: AlarmSeverity): string {
     default:
       return 'border-sky-500/40 bg-sky-500/15 text-sky-300'
   }
+}
+
+function alarmRuntimeLabel(r: AlarmRule): string {
+  const key = r.isActive ? r.runtimeStatus : 'PAUSED'
+  if (key === 'ACTIVE' || key === 'PENDING' || key === 'NORMAL' || key === 'PAUSED') {
+    return t(`siteAdmin.webviewManage.alarms.runtime.${key}`)
+  }
+  return key
+}
+
+function alarmSeverityLabel(sev: AlarmSeverity): string {
+  return t(`operator.alarms.severity.${sev}`)
 }
 
 function alarmRuntimeBadgeClass(r: AlarmRule): string {
@@ -652,7 +686,7 @@ async function finishDashDrag() {
       body: JSON.stringify({ dashboardIds: finalOrder.map((d) => d.id) }),
     })
   } catch (err) {
-    toast.error(err, 'Failed to reorder dashboards')
+    toast.error(err, t('siteAdmin.webviewManage.dashboards.toasts.reorderFailed'))
     await loadAll()
   }
 }
@@ -660,7 +694,7 @@ async function finishDashDrag() {
 function registerKeyLabel(m: RegisterMapping): string {
   const dev = m.deviceId ? deviceMap.value[m.deviceId] : undefined
   const a = m.protocolAttributes
-  const devPart = dev ? `${dev.name} (${dev.protocol})` : 'Device'
+  const devPart = dev ? `${dev.name} (${dev.protocol})` : t('siteAdmin.webviewManage.devices.fallbackLabel')
   return `${devPart} / ${m.name} [unit=${a?.slaveAddress ?? 1} ${a?.functionCode ?? ''}@${a?.registerAddress ?? 0}]`
 }
 
@@ -693,7 +727,7 @@ async function loadAll() {
       histMappingId.value = availableHistoryMappings.value[0].id
     }
   } catch (err) {
-    toast.error(err, 'Failed to load WebView configuration')
+    toast.error(err, t('siteAdmin.webviewManage.toasts.loadFailed'))
   }
 }
 
@@ -735,7 +769,7 @@ async function saveDevice() {
   devSubmitted.value = true
   const vErr = firstError(devErrors.value)
   if (vErr) {
-    toast.error(vErr, 'Validation Error')
+    toast.error(vErr, t('siteAdmin.members.validationErrorTitle'))
     return
   }
   try {
@@ -750,7 +784,7 @@ async function saveDevice() {
           isActive: devActive.value,
         }),
       })
-      toast.success(`Updated device "${devName.value.trim()}".`)
+      toast.success(t('siteAdmin.webviewManage.devices.toasts.updated', { name: devName.value.trim() }))
     } else {
       await apiRequest(`/api/v1/webview/sites/${siteId.value}/operator/devices`, {
         method: 'POST',
@@ -761,27 +795,38 @@ async function saveDevice() {
           protocol: devProto.value,
         }),
       })
-      toast.success(`Added device "${devName.value.trim()}".`)
+      toast.success(t('siteAdmin.webviewManage.devices.toasts.added', { name: devName.value.trim() }))
     }
     deviceModalOpen.value = false
     await loadAll()
   } catch (err) {
-    toast.error(err, 'Failed to save device')
+    toast.error(err, t('siteAdmin.webviewManage.devices.toasts.saveFailed'))
   }
 }
 
 function confirmDeleteDevice(d: WebviewDevice) {
-  const title = isSubSite.value ? 'Remove Device from Sub-Site' : 'Delete Device'
+  const title = isSubSite.value
+    ? t('siteAdmin.webviewManage.devices.deleteModal.subSiteTitle')
+    : t('siteAdmin.webviewManage.devices.deleteModal.siteTitle')
   const desc = isSubSite.value
-    ? 'Removes this device (and its registers, history, alarms, and widgets) from this sub-site only. The parent site device is not affected.'
-    : 'All registers belonging to this device will also be deleted.'
+    ? t('siteAdmin.webviewManage.devices.deleteModal.subSiteDesc')
+    : t('siteAdmin.webviewManage.devices.deleteModal.siteDesc')
   askDelete(title, d.name, desc, async () => {
     try {
       await apiRequest(`/api/v1/webview/sites/${siteId.value}/operator/devices/${d.id}`, { method: 'DELETE' })
-      toast.success(isSubSite.value ? `Removed device "${d.name}" from sub-site.` : `Deleted device "${d.name}".`)
+      toast.success(
+        isSubSite.value
+          ? t('siteAdmin.webviewManage.devices.toasts.removedSubSite', { name: d.name })
+          : t('siteAdmin.webviewManage.devices.toasts.deleted', { name: d.name }),
+      )
       await loadAll()
     } catch (err) {
-      toast.error(err, isSubSite.value ? 'Failed to remove device' : 'Failed to delete device')
+      toast.error(
+        err,
+        isSubSite.value
+          ? t('siteAdmin.webviewManage.devices.toasts.removeFailed')
+          : t('siteAdmin.webviewManage.devices.toasts.deleteFailed'),
+      )
     }
   })
 }
@@ -791,7 +836,7 @@ async function saveRegister() {
   regSubmitted.value = true
   const vErr = firstError(regErrors.value)
   if (vErr) {
-    toast.error(vErr, 'Validation Error')
+    toast.error(vErr, t('siteAdmin.members.validationErrorTitle'))
     return
   }
   const attrs: Record<string, unknown> = {
@@ -819,7 +864,7 @@ async function saveRegister() {
           isActive: regActive.value,
         }),
       })
-      toast.success(`Updated register "${regName.value.trim()}".`)
+      toast.success(t('siteAdmin.webviewManage.registers.toasts.updated', { name: regName.value.trim() }))
     } else {
       await apiRequest(`/api/v1/webview/sites/${siteId.value}/operator/mappings`, {
         method: 'POST',
@@ -829,27 +874,38 @@ async function saveRegister() {
           protocolAttributes: attrs,
         }),
       })
-      toast.success(`Added register "${regName.value.trim()}".`)
+      toast.success(t('siteAdmin.webviewManage.registers.toasts.added', { name: regName.value.trim() }))
     }
     regModalOpen.value = false
     await loadAll()
   } catch (err) {
-    toast.error(err, 'Failed to save register')
+    toast.error(err, t('siteAdmin.webviewManage.registers.toasts.saveFailed'))
   }
 }
 
 function confirmDeleteRegister(m: RegisterMapping) {
-  const title = isSubSite.value ? 'Remove Register from Sub-Site' : 'Delete Register'
+  const title = isSubSite.value
+    ? t('siteAdmin.webviewManage.registers.deleteModal.subSiteTitle')
+    : t('siteAdmin.webviewManage.registers.deleteModal.siteTitle')
   const desc = isSubSite.value
-    ? 'Removes this register (and its history, alarms, and widgets) from this sub-site only. The parent site register is not affected.'
-    : 'Widgets referencing this register will become unbound.'
+    ? t('siteAdmin.webviewManage.registers.deleteModal.subSiteDesc')
+    : t('siteAdmin.webviewManage.registers.deleteModal.siteDesc')
   askDelete(title, m.name, desc, async () => {
     try {
       await apiRequest(`/api/v1/webview/sites/${siteId.value}/operator/mappings/${m.id}`, { method: 'DELETE' })
-      toast.success(isSubSite.value ? `Removed register "${m.name}" from sub-site.` : `Deleted register "${m.name}".`)
+      toast.success(
+        isSubSite.value
+          ? t('siteAdmin.webviewManage.registers.toasts.removedSubSite', { name: m.name })
+          : t('siteAdmin.webviewManage.registers.toasts.deleted', { name: m.name }),
+      )
       await loadAll()
     } catch (err) {
-      toast.error(err, isSubSite.value ? 'Failed to remove register' : 'Failed to delete register')
+      toast.error(
+        err,
+        isSubSite.value
+          ? t('siteAdmin.webviewManage.registers.toasts.removeFailed')
+          : t('siteAdmin.webviewManage.registers.toasts.deleteFailed'),
+      )
     }
   })
 }
@@ -863,10 +919,10 @@ async function testRead(m: RegisterMapping) {
     )
     testResults.value = { ...testResults.value, [m.id]: sample }
     if (sample.quality !== 'GOOD' && sample.error) {
-      toast.warning(`${m.name}: ${sample.error}`, 'Test Read Failed')
+      toast.warning(`${m.name}: ${sample.error}`, t('siteAdmin.webviewManage.registers.toasts.testReadFailedTitle'))
     }
   } catch (err) {
-    toast.error(err, 'Test read failed')
+    toast.error(err, t('siteAdmin.webviewManage.registers.toasts.testReadFailed'))
   } finally {
     testingId.value = null
   }
@@ -885,7 +941,7 @@ async function saveDashboard(payload: DashboardOptionsPayload) {
           layout: payload.layout,
         }),
       })
-      toast.success(`Updated dashboard "${payload.name}".`)
+      toast.success(t('siteAdmin.webviewManage.dashboards.toasts.updated', { name: payload.name }))
     } else {
       const created = await apiRequest<WebviewDashboard>(`/api/v1/webview/sites/${siteId.value}/operator/dashboards`, {
         method: 'POST',
@@ -897,13 +953,13 @@ async function saveDashboard(payload: DashboardOptionsPayload) {
         }),
       })
       selectedDashId.value = created.id
-      toast.success(`Created dashboard "${payload.name}".`)
+      toast.success(t('siteAdmin.webviewManage.dashboards.toasts.created', { name: payload.name }))
     }
     dashModalOpen.value = false
     editingDash.value = null
     await loadAll()
   } catch (err) {
-    toast.error(err, 'Failed to save dashboard')
+    toast.error(err, t('siteAdmin.webviewManage.dashboards.toasts.saveFailed'))
   }
 }
 
@@ -918,22 +974,27 @@ async function updateSelectedDashLayout(patch: { density?: TileDensity }) {
       body: JSON.stringify({ layout: nextLayout }),
     })
   } catch (err) {
-    toast.error(err, 'Failed to update dashboard layout')
+    toast.error(err, t('siteAdmin.webviewManage.dashboards.toasts.layoutFailed'))
     await loadAll()
   }
 }
 
 function confirmDeleteDashboard(d: WebviewDashboard) {
-  askDelete('Delete Dashboard', d.name, 'All tiles on this dashboard will be permanently removed.', async () => {
-    try {
-      await apiRequest(`/api/v1/webview/sites/${siteId.value}/operator/dashboards/${d.id}`, { method: 'DELETE' })
-      selectedDashId.value = ''
-      toast.success(`Deleted dashboard "${d.name}".`)
-      await loadAll()
-    } catch (err) {
-      toast.error(err, 'Failed to delete dashboard')
-    }
-  })
+  askDelete(
+    t('siteAdmin.webviewManage.dashboards.deleteModal.title'),
+    d.name,
+    t('siteAdmin.webviewManage.dashboards.deleteModal.description'),
+    async () => {
+      try {
+        await apiRequest(`/api/v1/webview/sites/${siteId.value}/operator/dashboards/${d.id}`, { method: 'DELETE' })
+        selectedDashId.value = ''
+        toast.success(t('siteAdmin.webviewManage.dashboards.toasts.deleted', { name: d.name }))
+        await loadAll()
+      } catch (err) {
+        toast.error(err, t('siteAdmin.webviewManage.dashboards.toasts.deleteFailed'))
+      }
+    },
+  )
 }
 
 // Widget actions, canvas resize, and reorder
@@ -951,7 +1012,7 @@ async function saveWidget(payload: WidgetDraftPayload) {
           extra: payload.extra,
         }),
       })
-      toast.success(`Updated tile "${payload.name}".`)
+      toast.success(t('siteAdmin.webviewManage.dashboards.toasts.tileUpdated', { name: payload.name }))
     } else {
       await apiRequest(`/api/v1/webview/sites/${siteId.value}/operator/dashboards/${selectedDash.value.id}/widgets`, {
         method: 'POST',
@@ -964,13 +1025,13 @@ async function saveWidget(payload: WidgetDraftPayload) {
           extra: payload.extra,
         }),
       })
-      toast.success(`Added tile "${payload.name}".`)
+      toast.success(t('siteAdmin.webviewManage.dashboards.toasts.tileAdded', { name: payload.name }))
     }
     widgetModalOpen.value = false
     editingWidget.value = null
     await loadAll()
   } catch (err) {
-    toast.error(err, 'Failed to save tile')
+    toast.error(err, t('siteAdmin.webviewManage.dashboards.toasts.tileSaveFailed'))
   }
 }
 
@@ -984,7 +1045,7 @@ async function resizeWidgetOnCanvas(w: WebviewWidget, nextSize: TileSize) {
       body: JSON.stringify({ style: nextStyle }),
     })
   } catch (err) {
-    toast.error(err, 'Failed to resize tile')
+    toast.error(err, t('siteAdmin.webviewManage.dashboards.toasts.tileResizeFailed'))
     await loadAll()
   }
 }
@@ -998,22 +1059,27 @@ async function reorderWidgetsOnCanvas(orderedWidgets: WebviewWidget[]) {
       body: JSON.stringify({ widgetIds: orderedWidgets.map((w) => w.id) }),
     })
   } catch (err) {
-    toast.error(err, 'Failed to reorder tiles')
+    toast.error(err, t('siteAdmin.webviewManage.dashboards.toasts.tileReorderFailed'))
     await loadAll()
   }
 }
 
 function confirmDeleteWidget(w: WebviewWidget) {
   widgetModalOpen.value = false
-  askDelete('Remove Tile', w.name, 'This tile will be removed from the dashboard.', async () => {
-    try {
-      await apiRequest(`/api/v1/webview/sites/${siteId.value}/operator/widgets/${w.id}`, { method: 'DELETE' })
-      toast.success(`Removed tile "${w.name}".`)
-      await loadAll()
-    } catch (err) {
-      toast.error(err, 'Failed to remove tile')
-    }
-  })
+  askDelete(
+    t('siteAdmin.webviewManage.dashboards.deleteTileModal.title'),
+    w.name,
+    t('siteAdmin.webviewManage.dashboards.deleteTileModal.description'),
+    async () => {
+      try {
+        await apiRequest(`/api/v1/webview/sites/${siteId.value}/operator/widgets/${w.id}`, { method: 'DELETE' })
+        toast.success(t('siteAdmin.webviewManage.dashboards.toasts.tileRemoved', { name: w.name }))
+        await loadAll()
+      } catch (err) {
+        toast.error(err, t('siteAdmin.webviewManage.dashboards.toasts.tileRemoveFailed'))
+      }
+    },
+  )
 }
 
 // History entry actions
@@ -1028,10 +1094,13 @@ async function saveHistoryEntry() {
           isActive: histActive.value,
         }),
       })
-      toast.success('Updated history archival key.')
+      toast.success(t('siteAdmin.webviewManage.history.toasts.updated'))
     } else {
       if (!histMappingId.value) {
-        toast.error('Please select a register key.', 'Validation Error')
+        toast.error(
+          t('siteAdmin.webviewManage.history.modal.selectRegisterError'),
+          t('siteAdmin.members.validationErrorTitle'),
+        )
         return
       }
       await apiRequest(`/api/v1/webview/sites/${siteId.value}/operator/history-entries`, {
@@ -1042,28 +1111,34 @@ async function saveHistoryEntry() {
           retentionDays: Number(histRetentionDays.value),
         }),
       })
-      toast.success('Added register to history archival.')
+      toast.success(t('siteAdmin.webviewManage.history.toasts.added'))
     }
     histModalOpen.value = false
     await loadAll()
   } catch (err) {
-    toast.error(err, 'Failed to save history entry')
+    toast.error(err, t('siteAdmin.webviewManage.history.toasts.saveFailed'))
   }
 }
 
 function confirmDeleteHistoryEntry(he: HistoryEntry) {
   const m = mappingMap.value[he.registerMappingId]
-  const title = isSubSite.value ? 'Remove History Entry from Sub-Site' : 'Remove History Entry'
+  const title = isSubSite.value
+    ? t('siteAdmin.webviewManage.history.deleteModal.subSiteTitle')
+    : t('siteAdmin.webviewManage.history.deleteModal.siteTitle')
   const desc = isSubSite.value
-    ? 'Removes this history key from this sub-site only. Archival on the parent site continues uninterrupted.'
-    : 'Scheduled background polling for this register will stop unless a dashboard is open.'
+    ? t('siteAdmin.webviewManage.history.deleteModal.subSiteDesc')
+    : t('siteAdmin.webviewManage.history.deleteModal.siteDesc')
   askDelete(title, m ? registerKeyLabel(m) : he.registerMappingId, desc, async () => {
     try {
       await apiRequest(`/api/v1/webview/sites/${siteId.value}/operator/history-entries/${he.id}`, { method: 'DELETE' })
-      toast.success(isSubSite.value ? 'Removed history key from sub-site.' : 'Removed history archival key.')
+      toast.success(
+        isSubSite.value
+          ? t('siteAdmin.webviewManage.history.toasts.removedSubSite')
+          : t('siteAdmin.webviewManage.history.toasts.removed'),
+      )
       await loadAll()
     } catch (err) {
-      toast.error(err, 'Failed to remove history entry')
+      toast.error(err, t('siteAdmin.webviewManage.history.toasts.removeFailed'))
     }
   })
 }
@@ -1074,10 +1149,10 @@ async function toggleMemberWrite(member: SiteMember, canWrite: boolean) {
       method: 'PUT',
       body: JSON.stringify({ userId: member.userId, canWrite }),
     })
-    toast.success(`Updated write permission for ${member.email}.`)
+    toast.success(t('siteAdmin.webviewManage.policies.toasts.updated', { email: member.email }))
     await loadAll()
   } catch (err) {
-    toast.error(err, 'Failed to update member write policy')
+    toast.error(err, t('siteAdmin.webviewManage.policies.toasts.updateFailed'))
   }
 }
 
@@ -1087,13 +1162,13 @@ async function saveAlarmRule() {
   if (alarmEmailDraft.value.trim()) {
     addAlarmEmailsFromDraft()
     if (alarmEmailErr.value) {
-      toast.error(alarmEmailErr.value, 'Validation Error')
+      toast.error(alarmEmailErr.value, t('siteAdmin.members.validationErrorTitle'))
       return
     }
   }
   const vErr = firstError(alarmErrors.value)
   if (vErr) {
-    toast.error(vErr, 'Validation Error')
+    toast.error(vErr, t('siteAdmin.members.validationErrorTitle'))
     return
   }
   const deadband = alarmNeedsDeadband.value ? Number(alarmDeadband.value || '0') : 0
@@ -1118,26 +1193,28 @@ async function saveAlarmRule() {
         method: 'PATCH',
         body: JSON.stringify(payload),
       })
-      toast.success(`Updated alarm rule "${payload.name}".`)
+      toast.success(t('siteAdmin.webviewManage.alarms.toasts.updated', { name: payload.name }))
     } else {
       await apiRequest(`/api/v1/webview/sites/${siteId.value}/operator/alarm-rules`, {
         method: 'POST',
         body: JSON.stringify(payload),
       })
-      toast.success(`Created alarm rule "${payload.name}".`)
+      toast.success(t('siteAdmin.webviewManage.alarms.toasts.created', { name: payload.name }))
     }
     alarmModalOpen.value = false
     await loadAll()
   } catch (err) {
-    toast.error(err, 'Failed to save alarm rule')
+    toast.error(err, t('siteAdmin.webviewManage.alarms.toasts.saveFailed'))
   }
 }
 
 function confirmDeleteAlarmRule(r: AlarmRule) {
-  const title = isSubSite.value ? 'Remove Alarm Rule from Sub-Site' : 'Delete Alarm Rule'
+  const title = isSubSite.value
+    ? t('siteAdmin.webviewManage.alarms.deleteModal.subSiteTitle')
+    : t('siteAdmin.webviewManage.alarms.deleteModal.siteTitle')
   const desc = isSubSite.value
-    ? 'Removes this alarm rule from this sub-site only. The alarm rule remains active on the parent site.'
-    : 'Any active latched alarm for this rule will be cleared and background polling for this rule will stop.'
+    ? t('siteAdmin.webviewManage.alarms.deleteModal.subSiteDesc')
+    : t('siteAdmin.webviewManage.alarms.deleteModal.siteDesc')
   askDelete(
     title,
     r.name,
@@ -1145,10 +1222,19 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
     async () => {
       try {
         await apiRequest(`/api/v1/webview/sites/${siteId.value}/operator/alarm-rules/${r.id}`, { method: 'DELETE' })
-        toast.success(isSubSite.value ? `Removed alarm rule "${r.name}" from sub-site.` : `Deleted alarm rule "${r.name}".`)
+        toast.success(
+          isSubSite.value
+            ? t('siteAdmin.webviewManage.alarms.toasts.removedSubSite', { name: r.name })
+            : t('siteAdmin.webviewManage.alarms.toasts.deleted', { name: r.name }),
+        )
         await loadAll()
       } catch (err) {
-        toast.error(err, isSubSite.value ? 'Failed to remove alarm rule' : 'Failed to delete alarm rule')
+        toast.error(
+          err,
+          isSubSite.value
+            ? t('siteAdmin.webviewManage.alarms.toasts.removeFailed')
+            : t('siteAdmin.webviewManage.alarms.toasts.deleteFailed'),
+        )
       }
     },
   )
@@ -1158,9 +1244,9 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
 <template>
   <div class="w-full space-y-5 sm:space-y-6">
     <div>
-      <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">WebView Configuration</h1>
+      <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('siteAdmin.webviewManage.title') }}</h1>
       <p class="mt-0.5 text-xs text-slate-400">
-        Manage devices, protocol-defined registers, dashboards, widgets, scheduled history keys, alarm rules, and site member write policies.
+        {{ t('siteAdmin.webviewManage.subtitle') }}
       </p>
     </div>
 
@@ -1172,7 +1258,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
         :class="activeTab === 'devices' ? 'bg-amber-500/20 text-amber-200' : 'text-slate-400 hover:bg-slate-800 hover:text-white'"
         @click="activeTab = 'devices'"
       >
-        <Cpu class="h-3.5 w-3.5" /> Devices ({{ devices.length }})
+        <Cpu class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.tabs.devices', { count: devices.length }) }}
       </button>
       <button
         type="button"
@@ -1180,7 +1266,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
         :class="activeTab === 'mappings' ? 'bg-amber-500/20 text-amber-200' : 'text-slate-400 hover:bg-slate-800 hover:text-white'"
         @click="activeTab = 'mappings'"
       >
-        <Sliders class="h-3.5 w-3.5" /> Registers ({{ mappings.length }})
+        <Sliders class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.tabs.mappings', { count: mappings.length }) }}
       </button>
       <button
         type="button"
@@ -1188,7 +1274,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
         :class="activeTab === 'dashboards' ? 'bg-amber-500/20 text-amber-200' : 'text-slate-400 hover:bg-slate-800 hover:text-white'"
         @click="activeTab = 'dashboards'"
       >
-        <LayoutGrid class="h-3.5 w-3.5" /> Dashboards & Widgets ({{ dashboards.length }})
+        <LayoutGrid class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.tabs.dashboards', { count: dashboards.length }) }}
       </button>
       <button
         type="button"
@@ -1196,7 +1282,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
         :class="activeTab === 'history' ? 'bg-amber-500/20 text-amber-200' : 'text-slate-400 hover:bg-slate-800 hover:text-white'"
         @click="activeTab = 'history'"
       >
-        <Database class="h-3.5 w-3.5" /> History ({{ historyEntries.length }})
+        <Database class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.tabs.history', { count: historyEntries.length }) }}
       </button>
       <button
         type="button"
@@ -1204,7 +1290,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
         :class="activeTab === 'alarms' ? 'bg-amber-500/20 text-amber-200' : 'text-slate-400 hover:bg-slate-800 hover:text-white'"
         @click="activeTab = 'alarms'"
       >
-        <Bell class="h-3.5 w-3.5" /> Alarms ({{ alarmRules.length }})
+        <Bell class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.tabs.alarms', { count: alarmRules.length }) }}
       </button>
       <button
         type="button"
@@ -1212,7 +1298,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
         :class="activeTab === 'policies' ? 'bg-amber-500/20 text-amber-200' : 'text-slate-400 hover:bg-slate-800 hover:text-white'"
         @click="activeTab = 'policies'"
       >
-        <ShieldCheck class="h-3.5 w-3.5" /> Member Policies ({{ siteMembersOnly.length }})
+        <ShieldCheck class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.tabs.policies', { count: siteMembersOnly.length }) }}
       </button>
     </div>
 
@@ -1225,14 +1311,14 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
           class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25"
           @click="openImportModal('devices')"
         >
-          <Download class="h-3.5 w-3.5" /> Import from Parent
+          <Download class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.importFromParent') }}
         </button>
         <button
           type="button"
           class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400"
           @click="openCreateDevice"
         >
-          <Plus class="h-4 w-4" /> Add Device
+          <Plus class="h-4 w-4" /> {{ t('siteAdmin.webviewManage.devices.addButton') }}
         </button>
       </div>
 
@@ -1254,11 +1340,11 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                 class="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 text-[11px] font-medium text-slate-200 hover:bg-slate-700"
                 @click="openEditDevice(d)"
               >
-                <Edit3 class="h-3 w-3" /> Edit
+                <Edit3 class="h-3 w-3" /> {{ t('siteAdmin.webviewManage.edit') }}
               </button>
               <button
                 type="button"
-                aria-label="Delete device"
+                :aria-label="t('siteAdmin.webviewManage.devices.deleteAria')"
                 class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
                 @click="confirmDeleteDevice(d)"
               >
@@ -1267,7 +1353,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
             </div>
           </div>
           <div v-if="devices.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
-            No devices configured yet.
+            {{ t('siteAdmin.webviewManage.devices.empty') }}
           </div>
         </div>
 
@@ -1276,11 +1362,11 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
           <table class="w-full text-left text-xs">
             <thead class="border-b border-slate-800 text-slate-400">
               <tr>
-                <th class="px-4 py-3">Name</th>
-                <th class="px-4 py-3">Endpoint</th>
-                <th class="px-4 py-3">Protocol</th>
-                <th class="px-4 py-3">Status</th>
-                <th class="px-4 py-3 text-right">Actions</th>
+                <th class="px-4 py-3">{{ t('siteAdmin.webviewManage.devices.table.name') }}</th>
+                <th class="px-4 py-3">{{ t('siteAdmin.webviewManage.devices.table.endpoint') }}</th>
+                <th class="px-4 py-3">{{ t('siteAdmin.webviewManage.devices.table.protocol') }}</th>
+                <th class="px-4 py-3">{{ t('siteAdmin.webviewManage.devices.table.status') }}</th>
+                <th class="px-4 py-3 text-right">{{ t('siteAdmin.webviewManage.devices.table.actions') }}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-800/70">
@@ -1296,11 +1382,11 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                       class="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 transition hover:bg-slate-700"
                       @click="openEditDevice(d)"
                     >
-                      <Edit3 class="h-3 w-3" /> Edit
+                      <Edit3 class="h-3 w-3" /> {{ t('siteAdmin.webviewManage.edit') }}
                     </button>
                     <button
                       type="button"
-                      aria-label="Delete device"
+                      :aria-label="t('siteAdmin.webviewManage.devices.deleteAria')"
                       class="inline-flex items-center rounded border border-rose-500/30 bg-rose-500/10 p-1 text-rose-300 transition hover:bg-rose-500/20"
                       @click="confirmDeleteDevice(d)"
                     >
@@ -1310,7 +1396,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                 </td>
               </tr>
               <tr v-if="devices.length === 0">
-                <td colspan="5" class="px-4 py-8 text-center text-slate-500">No devices configured yet.</td>
+                <td colspan="5" class="px-4 py-8 text-center text-slate-500">{{ t('siteAdmin.webviewManage.devices.empty') }}</td>
               </tr>
             </tbody>
           </table>
@@ -1332,7 +1418,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
           class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25"
           @click="openImportModal('mappings')"
         >
-          <Download class="h-3.5 w-3.5" /> Import from Parent
+          <Download class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.importFromParent') }}
         </button>
         <button
           type="button"
@@ -1340,7 +1426,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
           class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40"
           @click="openCreateRegister"
         >
-          <Plus class="h-4 w-4" /> Add Register
+          <Plus class="h-4 w-4" /> {{ t('siteAdmin.webviewManage.registers.addButton') }}
         </button>
       </div>
 
@@ -1368,8 +1454,12 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                 {{ m.protocolAttributes?.unit || '' }}{{ m.protocolAttributes?.unit && m.protocolAttributes?.precision !== undefined ? ' ' : '' }}{{ m.protocolAttributes?.precision !== undefined ? `10^${-m.protocolAttributes.precision}` : '' }}
               </p>
               <p v-if="testResults[m.id]" class="pt-0.5">
-                <span v-if="testResults[m.id]?.quality === 'GOOD'" class="text-emerald-300">Test: {{ testResults[m.id].value }}</span>
-                <span v-else class="break-words text-rose-300">BAD: {{ testResults[m.id].error }}</span>
+                <span v-if="testResults[m.id]?.quality === 'GOOD'" class="text-emerald-300">
+                  {{ t('siteAdmin.webviewManage.registers.testPrefix', { value: testResults[m.id].value }) }}
+                </span>
+                <span v-else class="break-words text-rose-300">
+                  {{ t('siteAdmin.webviewManage.registers.badPrefix', { error: testResults[m.id].error || '' }) }}
+                </span>
               </p>
             </div>
 
@@ -1380,18 +1470,19 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                 class="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 text-[11px] font-medium text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
                 @click="testRead(m)"
               >
-                <Play class="h-3 w-3" /> {{ testingId === m.id ? 'Reading...' : 'Test' }}
+                <Play class="h-3 w-3" />
+                {{ testingId === m.id ? t('siteAdmin.webviewManage.registers.reading') : t('siteAdmin.webviewManage.registers.test') }}
               </button>
               <button
                 type="button"
                 class="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 text-[11px] font-medium text-slate-200 hover:bg-slate-700"
                 @click="openEditRegister(m)"
               >
-                <Edit3 class="h-3 w-3" /> Edit
+                <Edit3 class="h-3 w-3" /> {{ t('siteAdmin.webviewManage.edit') }}
               </button>
               <button
                 type="button"
-                aria-label="Delete register"
+                :aria-label="t('siteAdmin.webviewManage.registers.deleteAria')"
                 class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
                 @click="confirmDeleteRegister(m)"
               >
@@ -1400,7 +1491,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
             </div>
           </div>
           <div v-if="mappings.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
-            No registers configured yet.
+            {{ t('siteAdmin.webviewManage.registers.empty') }}
           </div>
         </div>
 
@@ -1409,12 +1500,12 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
           <table class="w-full text-left text-xs">
             <thead class="border-b border-slate-800 text-slate-400">
               <tr>
-                <th class="px-4 py-3">Name</th>
-                <th class="px-4 py-3">Device</th>
-                <th class="px-4 py-3">Protocol Attributes</th>
-                <th class="px-4 py-3">Access</th>
-                <th class="px-4 py-3">Live Test</th>
-                <th class="px-4 py-3 text-right">Actions</th>
+                <th class="px-4 py-3">{{ t('siteAdmin.webviewManage.registers.table.name') }}</th>
+                <th class="px-4 py-3">{{ t('siteAdmin.webviewManage.registers.table.device') }}</th>
+                <th class="px-4 py-3">{{ t('siteAdmin.webviewManage.registers.table.protocolAttributes') }}</th>
+                <th class="px-4 py-3">{{ t('siteAdmin.webviewManage.registers.table.access') }}</th>
+                <th class="px-4 py-3">{{ t('siteAdmin.webviewManage.registers.table.liveTest') }}</th>
+                <th class="px-4 py-3 text-right">{{ t('siteAdmin.webviewManage.registers.table.actions') }}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-800/70">
@@ -1440,7 +1531,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                     {{ testResults[m.id].value }}
                   </span>
                   <span v-else-if="testResults[m.id]" class="text-rose-300" :title="testResults[m.id].error">
-                    BAD: {{ testResults[m.id].error }}
+                    {{ t('siteAdmin.webviewManage.registers.badPrefix', { error: testResults[m.id].error || '' }) }}
                   </span>
                   <span v-else class="text-slate-600">-</span>
                 </td>
@@ -1452,18 +1543,19 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                       class="inline-flex items-center gap-1 rounded border border-sky-500/40 bg-sky-500/15 px-2 py-1 text-[11px] text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-40"
                       @click="testRead(m)"
                     >
-                      <Play class="h-3 w-3" /> {{ testingId === m.id ? 'Reading...' : 'Test' }}
+                      <Play class="h-3 w-3" />
+                      {{ testingId === m.id ? t('siteAdmin.webviewManage.registers.reading') : t('siteAdmin.webviewManage.registers.test') }}
                     </button>
                     <button
                       type="button"
                       class="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 transition hover:bg-slate-700"
                       @click="openEditRegister(m)"
                     >
-                      <Edit3 class="h-3 w-3" /> Edit
+                      <Edit3 class="h-3 w-3" /> {{ t('siteAdmin.webviewManage.edit') }}
                     </button>
                     <button
                       type="button"
-                      aria-label="Delete register"
+                      :aria-label="t('siteAdmin.webviewManage.registers.deleteAria')"
                       class="inline-flex items-center rounded border border-rose-500/30 bg-rose-500/10 p-1 text-rose-300 transition hover:bg-rose-500/20"
                       @click="confirmDeleteRegister(m)"
                     >
@@ -1473,7 +1565,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                 </td>
               </tr>
               <tr v-if="mappings.length === 0">
-                <td colspan="6" class="px-4 py-8 text-center text-slate-500">No registers configured yet.</td>
+                <td colspan="6" class="px-4 py-8 text-center text-slate-500">{{ t('siteAdmin.webviewManage.registers.empty') }}</td>
               </tr>
             </tbody>
           </table>
@@ -1499,7 +1591,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
             :key="d.id"
             type="button"
             draggable="true"
-            title="Click to select - Drag to reorder pages"
+            :title="t('siteAdmin.webviewManage.dashboards.dragTitle')"
             class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition"
             :class="[
               selectedDash?.id === d.id
@@ -1514,7 +1606,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
             @click="selectedDashId = d.id"
           >
             <GripVertical class="h-3.5 w-3.5 shrink-0 opacity-45" />
-            <Star v-if="d.isDefault" class="h-3 w-3 shrink-0 text-amber-400" title="Default dashboard" />
+            <Star v-if="d.isDefault" class="h-3 w-3 shrink-0 text-amber-400" :title="t('siteAdmin.webviewManage.dashboards.defaultTooltip')" />
             <LayoutGrid v-else class="h-3.5 w-3.5 shrink-0 opacity-70" />
             <span>{{ d.name }}</span>
             <span class="rounded bg-slate-900/80 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
@@ -1523,7 +1615,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
           </button>
 
           <p v-if="dashboards.length === 0" class="px-2 text-xs text-slate-500">
-            No dashboards created yet.
+            {{ t('siteAdmin.webviewManage.dashboards.emptyStrip') }}
           </p>
         </div>
 
@@ -1532,7 +1624,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
           class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-xs font-semibold text-slate-950 transition hover:bg-amber-400"
           @click="openCreateDashboard"
         >
-          <Plus class="h-3.5 w-3.5" /> New Dashboard
+          <Plus class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.dashboards.newButton') }}
         </button>
       </div>
 
@@ -1542,16 +1634,16 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
         class="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-14 text-center"
       >
         <LayoutGrid class="h-9 w-9 text-slate-700" />
-        <p class="mt-3 text-sm font-medium text-slate-300">Create your first dashboard</p>
+        <p class="mt-3 text-sm font-medium text-slate-300">{{ t('siteAdmin.webviewManage.dashboards.emptyTitle') }}</p>
         <p class="mt-1 max-w-md text-xs text-slate-500">
-          Build live telemetry and control tile boards with drag-and-drop arrangement and modular tile sizes.
+          {{ t('siteAdmin.webviewManage.dashboards.emptyDesc') }}
         </p>
         <button
           type="button"
           class="mt-4 inline-flex h-9 items-center gap-1.5 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400"
           @click="openCreateDashboard"
         >
-          <Plus class="h-4 w-4" /> New Dashboard
+          <Plus class="h-4 w-4" /> {{ t('siteAdmin.webviewManage.dashboards.newButton') }}
         </button>
       </div>
 
@@ -1571,7 +1663,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                 v-if="selectedDash.isDefault"
                 class="rounded-full border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-amber-200"
               >
-                Default
+                {{ t('siteAdmin.webviewManage.dashboards.defaultBadge') }}
               </span>
             </div>
 
@@ -1581,18 +1673,18 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                 class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
                 @click="openEditDashboard(selectedDash)"
               >
-                <SlidersHorizontal class="h-3.5 w-3.5" /> Settings
+                <SlidersHorizontal class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.dashboards.settingsButton') }}
               </button>
               <RouterLink
                 :to="`/sites/${siteId}/webview/${selectedDash.id}`"
                 class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 text-xs font-medium text-sky-200 transition hover:bg-sky-500/25"
               >
-                <ExternalLink class="h-3.5 w-3.5" /> Live View
+                <ExternalLink class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.dashboards.liveViewButton') }}
               </RouterLink>
               <button
                 type="button"
-                title="Delete dashboard"
-                aria-label="Delete dashboard"
+                :title="t('siteAdmin.webviewManage.dashboards.deleteAria')"
+                :aria-label="t('siteAdmin.webviewManage.dashboards.deleteAria')"
                 class="flex h-8 w-8 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20"
                 @click="confirmDeleteDashboard(selectedDash)"
               >
@@ -1604,14 +1696,10 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
           <!-- Scale Quick Bar + Add Tile CTA -->
           <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800/80 pt-3 text-xs">
             <div class="flex items-center gap-1.5">
-              <span class="text-[11px] font-medium text-slate-400">Scale:</span>
+              <span class="text-[11px] font-medium text-slate-400">{{ t('siteAdmin.webviewManage.dashboards.scaleLabel') }}</span>
               <div class="inline-flex rounded-lg border border-slate-700/80 bg-slate-950/80 p-0.5 text-[11px]">
                 <button
-                  v-for="opt in [
-                    { value: 'compact', label: 'Compact' },
-                    { value: 'comfortable', label: 'Balanced' },
-                    { value: 'spacious', label: 'Spacious' },
-                  ] as const"
+                  v-for="opt in DASH_DENSITY_OPTIONS"
                   :key="opt.value"
                   type="button"
                   class="rounded-md px-2 py-1 font-medium transition"
@@ -1632,7 +1720,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
               class="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-amber-500 px-3 text-xs font-semibold text-slate-950 transition hover:bg-amber-400"
               @click="openCreateWidget"
             >
-              <Plus class="h-3.5 w-3.5" /> Add Tile
+              <Plus class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.dashboards.addTileButton') }}
             </button>
           </div>
         </div>
@@ -1658,9 +1746,9 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
     <div v-if="activeTab === 'history'" class="space-y-4">
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h3 class="text-sm font-semibold text-white">Scheduled History Archival</h3>
+          <h3 class="text-sm font-semibold text-white">{{ t('siteAdmin.webviewManage.history.title') }}</h3>
           <p class="mt-0.5 text-xs text-slate-400">
-            Select specific register keys to archive on a schedule. Registers without a history entry are only polled while a dashboard is open.
+            {{ t('siteAdmin.webviewManage.history.subtitle') }}
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
@@ -1670,7 +1758,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
             class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25"
             @click="openImportModal('history')"
           >
-            <Download class="h-3.5 w-3.5" /> Import from Parent
+            <Download class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.importFromParent') }}
           </button>
           <button
             type="button"
@@ -1678,7 +1766,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
             class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40"
             @click="openCreateHistoryEntry"
           >
-            <Plus class="h-4 w-4" /> Add Key
+            <Plus class="h-4 w-4" /> {{ t('siteAdmin.webviewManage.history.addKeyButton') }}
           </button>
         </div>
       </div>
@@ -1694,9 +1782,9 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
               <StatusBadge :status="he.isActive ? 'ACTIVE' : 'DISABLED'" size="sm" />
             </div>
             <div class="flex items-center gap-3 font-mono text-[11px] text-slate-400">
-              <span>Poll: {{ formatPollInterval(he.pollIntervalSeconds) }}</span>
+              <span>{{ t('siteAdmin.webviewManage.history.pollPrefix', { value: formatPollInterval(he.pollIntervalSeconds) }) }}</span>
               <span>|</span>
-              <span>Keep: {{ formatRetention(he.retentionDays) }}</span>
+              <span>{{ t('siteAdmin.webviewManage.history.keepPrefix', { value: formatRetention(he.retentionDays) }) }}</span>
             </div>
             <div class="flex items-center gap-2">
               <button
@@ -1704,11 +1792,11 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                 class="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 text-[11px] font-medium text-slate-200 hover:bg-slate-700"
                 @click="openEditHistoryEntry(he)"
               >
-                <Edit3 class="h-3 w-3" /> Edit
+                <Edit3 class="h-3 w-3" /> {{ t('siteAdmin.webviewManage.edit') }}
               </button>
               <button
                 type="button"
-                aria-label="Remove history entry"
+                :aria-label="t('siteAdmin.webviewManage.history.removeAria')"
                 class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
                 @click="confirmDeleteHistoryEntry(he)"
               >
@@ -1717,7 +1805,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
             </div>
           </div>
           <div v-if="historyEntries.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
-            No registers scheduled for history storage yet.
+            {{ t('siteAdmin.webviewManage.history.empty') }}
           </div>
         </div>
 
@@ -1726,11 +1814,11 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
           <table class="w-full text-left text-xs">
             <thead class="border-b border-slate-800 text-slate-400">
               <tr>
-                <th class="px-4 py-3">Register Key</th>
-                <th class="px-4 py-3">Poll Interval</th>
-                <th class="px-4 py-3">Retention</th>
-                <th class="px-4 py-3">Status</th>
-                <th class="px-4 py-3 text-right">Actions</th>
+                <th class="px-4 py-3">{{ t('siteAdmin.webviewManage.history.table.registerKey') }}</th>
+                <th class="px-4 py-3">{{ t('siteAdmin.webviewManage.history.table.pollInterval') }}</th>
+                <th class="px-4 py-3">{{ t('siteAdmin.webviewManage.history.table.retention') }}</th>
+                <th class="px-4 py-3">{{ t('siteAdmin.webviewManage.history.table.status') }}</th>
+                <th class="px-4 py-3 text-right">{{ t('siteAdmin.webviewManage.history.table.actions') }}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-800/70">
@@ -1754,11 +1842,11 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                       class="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 transition hover:bg-slate-700"
                       @click="openEditHistoryEntry(he)"
                     >
-                      <Edit3 class="h-3 w-3" /> Edit
+                      <Edit3 class="h-3 w-3" /> {{ t('siteAdmin.webviewManage.edit') }}
                     </button>
                     <button
                       type="button"
-                      aria-label="Remove history entry"
+                      :aria-label="t('siteAdmin.webviewManage.history.removeAria')"
                       class="inline-flex items-center rounded border border-rose-500/30 bg-rose-500/10 p-1 text-rose-300 transition hover:bg-rose-500/20"
                       @click="confirmDeleteHistoryEntry(he)"
                     >
@@ -1768,7 +1856,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                 </td>
               </tr>
               <tr v-if="historyEntries.length === 0">
-                <td colspan="5" class="px-4 py-8 text-center text-slate-500">No registers scheduled for history storage yet.</td>
+                <td colspan="5" class="px-4 py-8 text-center text-slate-500">{{ t('siteAdmin.webviewManage.history.empty') }}</td>
               </tr>
             </tbody>
           </table>
@@ -1785,9 +1873,9 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
     <div v-if="activeTab === 'alarms'" class="space-y-4">
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h3 class="text-sm font-semibold text-white">Alarm Rules</h3>
+          <h3 class="text-sm font-semibold text-white">{{ t('siteAdmin.webviewManage.alarms.title') }}</h3>
           <p class="mt-0.5 text-xs text-slate-400">
-            Latch and re-arm rules evaluated in scaled engineering units. Active rules poll their register in the background even when no dashboard is open.
+            {{ t('siteAdmin.webviewManage.alarms.subtitle') }}
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
@@ -1797,7 +1885,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
             class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25"
             @click="openImportModal('alarms')"
           >
-            <Download class="h-3.5 w-3.5" /> Import from Parent
+            <Download class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.importFromParent') }}
           </button>
           <button
             type="button"
@@ -1805,7 +1893,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
             class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40"
             @click="openCreateAlarmRule"
           >
-            <Plus class="h-4 w-4" /> Add Alarm Rule
+            <Plus class="h-4 w-4" /> {{ t('siteAdmin.webviewManage.alarms.addButton') }}
           </button>
         </div>
       </div>
@@ -1826,7 +1914,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                 class="shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase"
                 :class="alarmSeverityBadgeClass(r.severity)"
               >
-                {{ r.severity }}
+                {{ alarmSeverityLabel(r.severity) }}
               </span>
             </div>
 
@@ -1835,18 +1923,20 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                 class="inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase"
                 :class="alarmRuntimeBadgeClass(r)"
               >
-                {{ r.isActive ? r.runtimeStatus : 'PAUSED' }}
+                {{ alarmRuntimeLabel(r) }}
               </span>
               <span class="font-mono text-[11px] text-slate-200">
                 {{ alarmConditionSymbol(r.condition) }} {{ r.threshold }}{{ r.unit ? ` ${r.unit}` : '' }}
               </span>
               <span v-if="r.clearDeadband > 0" class="font-mono text-[10px] text-slate-400">
-                (deadband {{ r.clearDeadband }})
+                {{ t('siteAdmin.webviewManage.alarms.deadbandParen', { value: r.clearDeadband }) }}
               </span>
             </div>
 
             <div class="flex items-center justify-between text-[11px] text-slate-400">
-              <span class="font-mono">Hold {{ r.holdSeconds }}s | Poll {{ r.pollIntervalSeconds }}s</span>
+              <span class="font-mono">
+                {{ t('siteAdmin.webviewManage.alarms.holdPollMobile', { hold: r.holdSeconds, poll: r.pollIntervalSeconds }) }}
+              </span>
               <span v-if="r.notifyEmails.length > 0" class="inline-flex items-center gap-1 text-sky-300">
                 <Mail class="h-3.5 w-3.5" /> {{ r.notifyEmails.length }}
               </span>
@@ -1858,11 +1948,11 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                 class="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 text-[11px] font-medium text-slate-200 hover:bg-slate-700"
                 @click="openEditAlarmRule(r)"
               >
-                <Edit3 class="h-3 w-3" /> Edit
+                <Edit3 class="h-3 w-3" /> {{ t('siteAdmin.webviewManage.edit') }}
               </button>
               <button
                 type="button"
-                aria-label="Delete alarm rule"
+                :aria-label="t('siteAdmin.webviewManage.alarms.deleteAria')"
                 class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
                 @click="confirmDeleteAlarmRule(r)"
               >
@@ -1871,7 +1961,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
             </div>
           </div>
           <div v-if="alarmRules.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
-            No alarm rules configured for this site yet.
+            {{ t('siteAdmin.webviewManage.alarms.empty') }}
           </div>
         </div>
 
@@ -1880,14 +1970,14 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
           <table class="w-full text-left text-xs">
             <thead class="border-b border-slate-800 text-slate-400">
               <tr>
-                <th class="px-4 py-3">Rule</th>
-                <th class="px-4 py-3">Register</th>
-                <th class="px-4 py-3">Condition</th>
-                <th class="px-4 py-3">Hold / Poll</th>
-                <th class="px-4 py-3">Severity</th>
-                <th class="px-4 py-3">State</th>
-                <th class="px-4 py-3">Notify</th>
-                <th class="px-4 py-3 text-right">Actions</th>
+                <th class="px-4 py-3">{{ t('siteAdmin.webviewManage.alarms.table.rule') }}</th>
+                <th class="px-4 py-3">{{ t('siteAdmin.webviewManage.alarms.table.register') }}</th>
+                <th class="px-4 py-3">{{ t('siteAdmin.webviewManage.alarms.table.condition') }}</th>
+                <th class="px-4 py-3">{{ t('siteAdmin.webviewManage.alarms.table.holdPoll') }}</th>
+                <th class="px-4 py-3">{{ t('siteAdmin.webviewManage.alarms.table.severity') }}</th>
+                <th class="px-4 py-3">{{ t('siteAdmin.webviewManage.alarms.table.state') }}</th>
+                <th class="px-4 py-3">{{ t('siteAdmin.webviewManage.alarms.table.notify') }}</th>
+                <th class="px-4 py-3 text-right">{{ t('siteAdmin.webviewManage.alarms.table.actions') }}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-800/70">
@@ -1900,18 +1990,22 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                 <td class="whitespace-nowrap px-4 py-3 font-mono text-slate-200">
                   <span>{{ alarmConditionSymbol(r.condition) }} {{ r.threshold }}{{ r.unit ? ` ${r.unit}` : '' }}</span>
                   <span v-if="r.clearDeadband > 0" class="block text-[10px] text-slate-400">
-                    deadband: {{ r.clearDeadband }}{{ r.unit ? ` ${r.unit}` : '' }}
+                    {{
+                      t('siteAdmin.webviewManage.alarms.deadbandLabel', {
+                        value: `${r.clearDeadband}${r.unit ? ` ${r.unit}` : ''}`,
+                      })
+                    }}
                   </span>
                 </td>
                 <td class="whitespace-nowrap px-4 py-3 font-mono text-slate-300">
-                  {{ r.holdSeconds }}s / {{ r.pollIntervalSeconds }}s
+                  {{ t('siteAdmin.webviewManage.alarms.holdPollDesktop', { hold: r.holdSeconds, poll: r.pollIntervalSeconds }) }}
                 </td>
                 <td class="whitespace-nowrap px-4 py-3">
                   <span
                     class="inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase"
                     :class="alarmSeverityBadgeClass(r.severity)"
                   >
-                    {{ r.severity }}
+                    {{ alarmSeverityLabel(r.severity) }}
                   </span>
                 </td>
                 <td class="whitespace-nowrap px-4 py-3">
@@ -1919,7 +2013,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                     class="inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase"
                     :class="alarmRuntimeBadgeClass(r)"
                   >
-                    {{ r.isActive ? r.runtimeStatus : 'PAUSED' }}
+                    {{ alarmRuntimeLabel(r) }}
                   </span>
                 </td>
                 <td class="whitespace-nowrap px-4 py-3 text-slate-300">
@@ -1940,11 +2034,11 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                       class="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 transition hover:bg-slate-700"
                       @click="openEditAlarmRule(r)"
                     >
-                      <Edit3 class="h-3 w-3" /> Edit
+                      <Edit3 class="h-3 w-3" /> {{ t('siteAdmin.webviewManage.edit') }}
                     </button>
                     <button
                       type="button"
-                      aria-label="Delete alarm rule"
+                      :aria-label="t('siteAdmin.webviewManage.alarms.deleteAria')"
                       class="inline-flex items-center rounded border border-rose-500/30 bg-rose-500/10 p-1 text-rose-300 transition hover:bg-rose-500/20"
                       @click="confirmDeleteAlarmRule(r)"
                     >
@@ -1955,7 +2049,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
               </tr>
               <tr v-if="alarmRules.length === 0">
                 <td colspan="8" class="px-4 py-8 text-center text-slate-500">
-                  No alarm rules configured for this site yet.
+                  {{ t('siteAdmin.webviewManage.alarms.empty') }}
                 </td>
               </tr>
             </tbody>
@@ -1973,9 +2067,9 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
     <div v-if="activeTab === 'policies'" class="space-y-4">
       <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
         <div class="px-4 pt-4 pb-3 sm:px-5 sm:pt-5">
-          <h3 class="text-sm font-semibold text-white">Site Member Register Write Policies</h3>
+          <h3 class="text-sm font-semibold text-white">{{ t('siteAdmin.webviewManage.policies.title') }}</h3>
           <p class="mt-0.5 text-xs text-slate-400">
-            Site Operators and Platform Admins can always write to writable registers. Grant individual Site Members write access below.
+            {{ t('siteAdmin.webviewManage.policies.subtitle') }}
           </p>
         </div>
 
@@ -1992,11 +2086,11 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                 :checked="Boolean(policyMap[m.userId])"
                 @change="toggleMemberWrite(m, ($event.target as HTMLInputElement).checked)"
               />
-              Write
+              {{ t('siteAdmin.webviewManage.policies.writeShort') }}
             </label>
           </div>
           <div v-if="siteMembersOnly.length === 0" class="px-4 py-6 text-center text-xs text-slate-500">
-            No Site Members assigned to this site yet.
+            {{ t('siteAdmin.webviewManage.policies.empty') }}
           </div>
         </div>
 
@@ -2005,9 +2099,9 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
           <table class="w-full text-left text-xs">
             <thead class="border-b border-slate-800 text-slate-400">
               <tr>
-                <th class="px-5 py-2.5">Member Email</th>
-                <th class="px-4 py-2.5">Role</th>
-                <th class="px-5 py-2.5 text-right">Register Write Permission</th>
+                <th class="px-5 py-2.5">{{ t('siteAdmin.webviewManage.policies.table.memberEmail') }}</th>
+                <th class="px-4 py-2.5">{{ t('siteAdmin.webviewManage.policies.table.role') }}</th>
+                <th class="px-5 py-2.5 text-right">{{ t('siteAdmin.webviewManage.policies.table.writePermission') }}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-800/70">
@@ -2021,13 +2115,13 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                       :checked="Boolean(policyMap[m.userId])"
                       @change="toggleMemberWrite(m, ($event.target as HTMLInputElement).checked)"
                     />
-                    Allow register writes
+                    {{ t('siteAdmin.webviewManage.policies.allowWrites') }}
                   </label>
                 </td>
               </tr>
               <tr v-if="siteMembersOnly.length === 0">
                 <td colspan="3" class="px-5 py-6 text-center text-xs text-slate-500">
-                  No Site Members assigned to this site yet.
+                  {{ t('siteAdmin.webviewManage.policies.empty') }}
                 </td>
               </tr>
             </tbody>
@@ -2046,11 +2140,13 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
       <div v-if="deviceModalOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs" @click.self="deviceModalOpen = false">
         <form novalidate class="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl space-y-4 sm:p-6" @submit.prevent="saveDevice">
           <div class="flex items-center justify-between">
-            <h3 class="text-sm font-semibold text-white">{{ editingDeviceId ? 'Edit Device' : 'Add Device' }}</h3>
-            <button type="button" aria-label="Close modal" class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white" @click="deviceModalOpen = false"><X class="h-4 w-4" /></button>
+            <h3 class="text-sm font-semibold text-white">
+              {{ editingDeviceId ? t('siteAdmin.webviewManage.devices.modal.editTitle') : t('siteAdmin.webviewManage.devices.modal.addTitle') }}
+            </h3>
+            <button type="button" :aria-label="t('common.actions.closeModal')" class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white" @click="deviceModalOpen = false"><X class="h-4 w-4" /></button>
           </div>
           <div>
-            <label class="mb-1 block text-xs text-slate-400">Device Name</label>
+            <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.webviewManage.devices.modal.nameLabel') }}</label>
             <input
               v-model="devName"
               placeholder="PLC-1"
@@ -2062,7 +2158,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
           </div>
           <div class="grid gap-3 sm:grid-cols-3">
             <div class="sm:col-span-2">
-              <label class="mb-1 block text-xs text-slate-400">IP Address</label>
+              <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.webviewManage.devices.modal.ipLabel') }}</label>
               <HostIpInput
                 v-model="devHost"
                 :site-id="siteId"
@@ -2073,7 +2169,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
               <p v-if="showDevErr('host')" class="mt-1 text-[11px] text-rose-400">{{ showDevErr('host') }}</p>
             </div>
             <div>
-              <label class="mb-1 block text-xs text-slate-400">Port</label>
+              <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.webviewManage.devices.modal.portLabel') }}</label>
               <NumericTextInput
                 v-model="devPort"
                 :min="1"
@@ -2086,19 +2182,23 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
             </div>
           </div>
           <div>
-            <label class="mb-1 block text-xs text-slate-400">Protocol</label>
+            <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.webviewManage.devices.modal.protocolLabel') }}</label>
             <CustomSelect
               v-model="devProto"
               :options="PROTOCOL_OPTIONS"
-              aria-label="Device protocol"
+              :aria-label="t('siteAdmin.webviewManage.devices.modal.protocolAria')"
             />
           </div>
           <label v-if="editingDeviceId" class="inline-flex items-center gap-2 text-xs text-slate-300">
-            <input v-model="devActive" type="checkbox" /> Active
+            <input v-model="devActive" type="checkbox" /> {{ t('siteAdmin.webviewManage.active') }}
           </label>
           <div class="flex justify-end gap-2 pt-2">
-            <button type="button" class="rounded-lg border border-slate-700 px-3.5 py-2 text-xs text-slate-300" @click="deviceModalOpen = false">Cancel</button>
-            <button type="submit" class="rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400">Save Device</button>
+            <button type="button" class="rounded-lg border border-slate-700 px-3.5 py-2 text-xs text-slate-300" @click="deviceModalOpen = false">
+              {{ t('common.actions.cancel') }}
+            </button>
+            <button type="submit" class="rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400">
+              {{ t('siteAdmin.webviewManage.devices.modal.saveButton') }}
+            </button>
           </div>
         </form>
       </div>
@@ -2109,26 +2209,28 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
       <div v-if="regModalOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs" @click.self="regModalOpen = false">
         <form novalidate class="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl space-y-4 sm:p-6" @submit.prevent="saveRegister">
           <div class="flex items-center justify-between">
-            <h3 class="text-sm font-semibold text-white">{{ editingRegId ? 'Edit Register' : 'Add Register' }}</h3>
-            <button type="button" aria-label="Close modal" class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white" @click="regModalOpen = false"><X class="h-4 w-4" /></button>
+            <h3 class="text-sm font-semibold text-white">
+              {{ editingRegId ? t('siteAdmin.webviewManage.registers.modal.editTitle') : t('siteAdmin.webviewManage.registers.modal.addTitle') }}
+            </h3>
+            <button type="button" :aria-label="t('common.actions.closeModal')" class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white" @click="regModalOpen = false"><X class="h-4 w-4" /></button>
           </div>
 
           <div class="grid gap-3 sm:grid-cols-2">
             <div>
-              <label class="mb-1 block text-xs text-slate-400">Device</label>
+              <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.webviewManage.registers.modal.deviceLabel') }}</label>
               <CustomSelect
                 v-model="regDeviceId"
                 :options="deviceSelectOptions"
                 :invalid="Boolean(showRegErr('deviceId'))"
-                aria-label="Register device"
+                :aria-label="t('siteAdmin.webviewManage.registers.modal.deviceAria')"
               />
               <p v-if="showRegErr('deviceId')" class="mt-1 text-[11px] text-rose-400">{{ showRegErr('deviceId') }}</p>
             </div>
             <div>
-              <label class="mb-1 block text-xs text-slate-400">Register Name</label>
+              <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.webviewManage.registers.modal.nameLabel') }}</label>
               <input
                 v-model="regName"
-                placeholder="Inlet Temp"
+                :placeholder="t('siteAdmin.webviewManage.registers.modal.namePlaceholder')"
                 class="w-full rounded-lg border bg-slate-950 px-3 py-2 text-xs text-white focus:outline-none"
                 :class="showRegErr('name') ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-amber-500'"
                 @blur="regTouched.name = true"
@@ -2139,10 +2241,12 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
 
           <!-- Dynamic Protocol Section: MODBUS_TCP -->
           <div v-if="!selectedRegDevice || selectedRegDevice.protocol === 'MODBUS_TCP'" class="space-y-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-            <p class="text-[11px] font-semibold uppercase tracking-wider text-amber-300">Modbus TCP Attributes</p>
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+              {{ t('siteAdmin.webviewManage.registers.modal.modbusSectionTitle') }}
+            </p>
             <div class="grid gap-3 sm:grid-cols-3">
               <div>
-                <label class="mb-1 block text-xs text-slate-400">Slave Address (Unit ID)</label>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.webviewManage.registers.modal.slaveAddressLabel') }}</label>
                 <NumericTextInput
                   v-model="regSlave"
                   :min="0"
@@ -2155,16 +2259,16 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                 />
               </div>
               <div>
-                <label class="mb-1 block text-xs text-slate-400">Function Code</label>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.webviewManage.registers.modal.functionCodeLabel') }}</label>
                 <CustomSelect
                   v-model="regFC"
                   :options="FC_OPTIONS"
-                  aria-label="Modbus function code"
+                  :aria-label="t('siteAdmin.webviewManage.registers.modal.functionCodeAria')"
                   trigger-class="bg-slate-900"
                 />
               </div>
               <div>
-                <label class="mb-1 block text-xs text-slate-400">Register Address</label>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.webviewManage.registers.modal.registerAddressLabel') }}</label>
                 <NumericTextInput
                   v-model="regAddr"
                   :min="0"
@@ -2180,31 +2284,31 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
 
             <div class="grid gap-3 sm:grid-cols-3">
               <div>
-                <label class="mb-1 block text-xs text-slate-400">Data Type</label>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.webviewManage.registers.modal.dataTypeLabel') }}</label>
                 <CustomSelect
                   v-model="regDataType"
                   :options="DATA_TYPE_OPTIONS"
                   :disabled="regFC === 'READ_COIL' || regFC === 'READ_DISCRETE'"
-                  aria-label="Modbus data type"
+                  :aria-label="t('siteAdmin.webviewManage.registers.modal.dataTypeAria')"
                   trigger-class="bg-slate-900"
                 />
               </div>
               <div>
-                <label class="mb-1 block text-xs text-slate-400">Word Order</label>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.webviewManage.registers.modal.wordOrderLabel') }}</label>
                 <CustomSelect
                   v-model="regWordOrder"
                   :options="WORD_ORDER_OPTIONS"
-                  aria-label="Modbus word order"
+                  :aria-label="t('siteAdmin.webviewManage.registers.modal.wordOrderAria')"
                   trigger-class="bg-slate-900"
                 />
               </div>
               <div>
-                <label class="mb-1 block text-xs text-slate-400">Access Permission</label>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.webviewManage.registers.modal.accessLabel') }}</label>
                 <CustomSelect
                   v-model="regAccess"
                   :options="ACCESS_OPTIONS"
                   :disabled="regFC === 'READ_DISCRETE' || regFC === 'READ_INPUT'"
-                  aria-label="Modbus access permission"
+                  :aria-label="t('siteAdmin.webviewManage.registers.modal.accessAria')"
                   trigger-class="bg-slate-900"
                 />
               </div>
@@ -2212,11 +2316,11 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
 
             <div class="grid gap-3 border-t border-slate-800 pt-3 sm:grid-cols-2">
               <div>
-                <label class="mb-1 block text-xs text-slate-400">Unit (optional)</label>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.webviewManage.registers.modal.unitLabel') }}</label>
                 <input
                   v-model="regUnit"
                   maxlength="32"
-                  placeholder="e.g. C, bar, %"
+                  :placeholder="t('siteAdmin.widgetEditor.unitPlaceholder')"
                   class="w-full rounded-lg border bg-slate-900 px-3 py-2 text-xs text-white focus:outline-none"
                   :class="showRegErr('unit') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500'"
                   @blur="regTouched.unit = true"
@@ -2224,7 +2328,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                 <p v-if="showRegErr('unit')" class="mt-1 text-[11px] text-rose-400">{{ showRegErr('unit') }}</p>
               </div>
               <div>
-                <label class="mb-1 block text-xs text-slate-400">Precision (10^-x, optional)</label>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.webviewManage.registers.modal.precisionLabel') }}</label>
                 <NumericTextInput
                   v-model="regPrecision"
                   :min="-5"
@@ -2240,12 +2344,16 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
           </div>
 
           <label v-if="editingRegId" class="inline-flex items-center gap-2 text-xs text-slate-300">
-            <input v-model="regActive" type="checkbox" /> Active
+            <input v-model="regActive" type="checkbox" /> {{ t('siteAdmin.webviewManage.active') }}
           </label>
 
           <div class="flex justify-end gap-2 pt-2">
-            <button type="button" class="rounded-lg border border-slate-700 px-3.5 py-2 text-xs text-slate-300" @click="regModalOpen = false">Cancel</button>
-            <button type="submit" class="rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400">Save Register</button>
+            <button type="button" class="rounded-lg border border-slate-700 px-3.5 py-2 text-xs text-slate-300" @click="regModalOpen = false">
+              {{ t('common.actions.cancel') }}
+            </button>
+            <button type="submit" class="rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400">
+              {{ t('siteAdmin.webviewManage.registers.modal.saveButton') }}
+            </button>
           </div>
         </form>
       </div>
@@ -2276,8 +2384,10 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
       <div v-if="histModalOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs" @click.self="histModalOpen = false">
         <form class="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl space-y-4 sm:p-6" @submit.prevent="saveHistoryEntry">
           <div class="flex items-center justify-between">
-            <h3 class="text-sm font-semibold text-white">{{ editingHistId ? 'Edit History Key' : 'Add History Key' }}</h3>
-            <button type="button" aria-label="Close modal" class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white" @click="histModalOpen = false"><X class="h-4 w-4" /></button>
+            <h3 class="text-sm font-semibold text-white">
+              {{ editingHistId ? t('siteAdmin.webviewManage.history.modal.editTitle') : t('siteAdmin.webviewManage.history.modal.addTitle') }}
+            </h3>
+            <button type="button" :aria-label="t('common.actions.closeModal')" class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white" @click="histModalOpen = false"><X class="h-4 w-4" /></button>
           </div>
 
           <RegisterPicker
@@ -2285,11 +2395,11 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
             v-model="histMappingId"
             :devices="devices"
             :mappings="availableHistoryMappings"
-            register-label="Register Key"
-            placeholder="Search register to archive..."
+            :register-label="t('siteAdmin.webviewManage.history.modal.registerKeyLabel')"
+            :placeholder="t('siteAdmin.webviewManage.history.modal.searchPlaceholder')"
           />
           <div v-else class="rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2.5">
-            <p class="text-[11px] text-slate-400">Register Key</p>
+            <p class="text-[11px] text-slate-400">{{ t('siteAdmin.webviewManage.history.modal.registerKeyLabel') }}</p>
             <p class="mt-0.5 font-mono text-xs text-slate-200">
               {{ mappingMap[histMappingId] ? registerKeyLabel(mappingMap[histMappingId]) : histMappingId }}
             </p>
@@ -2297,19 +2407,19 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
 
           <div class="grid gap-3 sm:grid-cols-2">
             <div>
-              <label class="mb-1 block text-xs text-slate-400">Poll Interval</label>
+              <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.webviewManage.history.modal.pollIntervalLabel') }}</label>
               <CustomSelect
                 v-model="histPollSec"
                 :options="HIST_POLL_OPTIONS"
-                aria-label="History poll interval"
+                :aria-label="t('siteAdmin.webviewManage.history.modal.pollIntervalAria')"
               />
             </div>
             <div>
-              <label class="mb-1 block text-xs text-slate-400">Retention</label>
+              <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.webviewManage.history.modal.retentionLabel') }}</label>
               <CustomSelect
                 v-model="histRetentionDays"
                 :options="HIST_RETENTION_OPTIONS"
-                aria-label="History retention"
+                :aria-label="t('siteAdmin.webviewManage.history.modal.retentionAria')"
               />
             </div>
           </div>
@@ -2318,7 +2428,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
             <div class="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/70 px-3.5 py-2.5 text-xs">
               <span class="inline-flex items-center gap-1.5 text-slate-400">
                 <Database class="h-3.5 w-3.5 text-sky-400" />
-                Estimated Storage
+                {{ t('siteAdmin.webviewManage.history.modal.estimatedStorage') }}
               </span>
               <span class="font-mono text-sm font-semibold tabular-nums text-white">
                 ~{{ formatBytes(histStorageEstimate.totalBytes) }}
@@ -2326,26 +2436,38 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
             </div>
             <p class="px-0.5 text-[11px] leading-relaxed text-slate-500">
               <template v-if="histRetentionDays > 30 && histPollSec < 60">
-                Full {{ formatPollInterval(histPollSec) }} resolution is kept for 30 days; older data up to {{ formatRetention(histRetentionDays) }} is reduced to 1 min resolution.
+                {{
+                  t('siteAdmin.webviewManage.history.modal.resolutionReduced', {
+                    poll: formatPollInterval(histPollSec),
+                    retention: formatRetention(histRetentionDays),
+                  })
+                }}
               </template>
               <template v-else>
-                Full {{ formatPollInterval(histPollSec) }} resolution is kept for the entire {{ formatRetention(histRetentionDays) }}.
+                {{
+                  t('siteAdmin.webviewManage.history.modal.resolutionFull', {
+                    poll: formatPollInterval(histPollSec),
+                    retention: formatRetention(histRetentionDays),
+                  })
+                }}
               </template>
             </p>
           </div>
 
           <label v-if="editingHistId" class="inline-flex items-center gap-2 text-xs text-slate-300">
-            <input v-model="histActive" type="checkbox" /> Active
+            <input v-model="histActive" type="checkbox" /> {{ t('siteAdmin.webviewManage.active') }}
           </label>
 
           <div class="flex justify-end gap-2 pt-2">
-            <button type="button" class="rounded-lg border border-slate-700 px-3.5 py-2 text-xs text-slate-300" @click="histModalOpen = false">Cancel</button>
+            <button type="button" class="rounded-lg border border-slate-700 px-3.5 py-2 text-xs text-slate-300" @click="histModalOpen = false">
+              {{ t('common.actions.cancel') }}
+            </button>
             <button
               type="submit"
               :disabled="!editingHistId && !histMappingId"
               class="rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-40"
             >
-              {{ editingHistId ? 'Save Changes' : 'Add Key' }}
+              {{ editingHistId ? t('siteAdmin.webviewManage.saveChanges') : t('siteAdmin.webviewManage.history.addKeyButton') }}
             </button>
           </div>
         </form>
@@ -2365,10 +2487,12 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
           @submit.prevent="saveAlarmRule"
         >
           <div class="flex items-center justify-between">
-            <h3 class="text-sm font-semibold text-white">{{ editingAlarmId ? 'Edit Alarm Rule' : 'Add Alarm Rule' }}</h3>
+            <h3 class="text-sm font-semibold text-white">
+              {{ editingAlarmId ? t('siteAdmin.webviewManage.alarms.modal.editTitle') : t('siteAdmin.webviewManage.alarms.modal.addTitle') }}
+            </h3>
             <button
               type="button"
-              aria-label="Close modal"
+              :aria-label="t('common.actions.closeModal')"
               class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
               @click="alarmModalOpen = false"
             >
@@ -2378,11 +2502,11 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
 
           <div class="grid gap-3 sm:grid-cols-2">
             <div>
-              <label class="mb-1 block text-xs text-slate-400">Rule Name</label>
+              <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.webviewManage.alarms.modal.ruleNameLabel') }}</label>
               <input
                 v-model="alarmName"
                 maxlength="120"
-                placeholder="e.g. Boiler High Temperature"
+                :placeholder="t('siteAdmin.webviewManage.alarms.modal.ruleNamePlaceholder')"
                 class="w-full rounded-lg border bg-slate-950 px-3 py-2 text-xs text-white focus:outline-none"
                 :class="showAlarmErr('name') ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-amber-500'"
                 @blur="alarmTouched.name = true"
@@ -2390,11 +2514,11 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
               <p v-if="showAlarmErr('name')" class="mt-1 text-[11px] text-rose-400">{{ showAlarmErr('name') }}</p>
             </div>
             <div>
-              <label class="mb-1 block text-xs text-slate-400">Severity</label>
+              <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.webviewManage.alarms.modal.severityLabel') }}</label>
               <CustomSelect
                 v-model="alarmSeverity"
                 :options="ALARM_SEVERITY_OPTIONS"
-                aria-label="Alarm severity"
+                :aria-label="t('siteAdmin.webviewManage.alarms.modal.severityAria')"
               />
             </div>
           </div>
@@ -2404,30 +2528,37 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
               v-model="alarmMappingId"
               :devices="devices"
               :mappings="mappings"
-              register-label="Monitored Register"
-              placeholder="Search register to monitor..."
+              :register-label="t('siteAdmin.webviewManage.alarms.modal.monitoredRegisterLabel')"
+              :placeholder="t('siteAdmin.webviewManage.alarms.modal.monitoredRegisterPlaceholder')"
             />
             <p v-if="showAlarmErr('mappingId')" class="mt-1 text-[11px] text-rose-400">{{ showAlarmErr('mappingId') }}</p>
-            <p v-if="alarmBoundMapping" class="mt-1.5 text-[11px] text-slate-400">
-              Evaluated in scaled engineering units (unit:
-              <span class="font-mono text-slate-200">{{ alarmBoundMapping.protocolAttributes?.unit || 'none' }}</span>,
-              precision:
-              <span class="font-mono text-slate-200">{{ alarmBoundMapping.protocolAttributes?.precision ?? 0 }}</span>).
-            </p>
+            <i18n-t
+              v-if="alarmBoundMapping"
+              keypath="siteAdmin.webviewManage.alarms.modal.evaluatedInUnits"
+              tag="p"
+              class="mt-1.5 text-[11px] text-slate-400"
+            >
+              <template #unit>
+                <span class="font-mono text-slate-200">{{ alarmBoundMapping.protocolAttributes?.unit || t('siteAdmin.widgetEditor.none') }}</span>
+              </template>
+              <template #precision>
+                <span class="font-mono text-slate-200">{{ alarmBoundMapping.protocolAttributes?.precision ?? 0 }}</span>
+              </template>
+            </i18n-t>
           </div>
 
           <div class="grid gap-3 sm:grid-cols-3">
             <div>
-              <label class="mb-1 block text-xs text-slate-400">Condition</label>
+              <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.webviewManage.alarms.modal.conditionLabel') }}</label>
               <CustomSelect
                 v-model="alarmCondition"
                 :options="ALARM_CONDITION_OPTIONS"
-                aria-label="Alarm condition"
+                :aria-label="t('siteAdmin.webviewManage.alarms.modal.conditionAria')"
               />
             </div>
             <div>
               <label class="mb-1 block text-xs text-slate-400">
-                Threshold{{ alarmBoundMapping?.protocolAttributes?.unit ? ` (${alarmBoundMapping.protocolAttributes.unit})` : '' }}
+                {{ t('siteAdmin.webviewManage.alarms.modal.thresholdLabel') }}{{ alarmBoundMapping?.protocolAttributes?.unit ? ` (${alarmBoundMapping.protocolAttributes.unit})` : '' }}
               </label>
               <NumericTextInput
                 v-model="alarmThreshold"
@@ -2442,7 +2573,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
             </div>
             <div v-if="alarmNeedsDeadband">
               <label class="mb-1 block text-xs text-slate-400">
-                Clear Deadband{{ alarmBoundMapping?.protocolAttributes?.unit ? ` (${alarmBoundMapping.protocolAttributes.unit})` : '' }}
+                {{ t('siteAdmin.webviewManage.alarms.modal.deadbandLabel') }}{{ alarmBoundMapping?.protocolAttributes?.unit ? ` (${alarmBoundMapping.protocolAttributes.unit})` : '' }}
               </label>
               <NumericTextInput
                 v-model="alarmDeadband"
@@ -2458,7 +2589,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
 
           <div class="grid gap-3 sm:grid-cols-2">
             <div>
-              <label class="mb-1 block text-xs text-slate-400">Hold Time (seconds, 0 = immediate)</label>
+              <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.webviewManage.alarms.modal.holdTimeLabel') }}</label>
               <NumericTextInput
                 v-model="alarmHoldSec"
                 :min="0"
@@ -2470,7 +2601,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
               />
             </div>
             <div>
-              <label class="mb-1 block text-xs text-slate-400">Background Poll Interval (seconds)</label>
+              <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.webviewManage.alarms.modal.pollIntervalLabel') }}</label>
               <NumericTextInput
                 v-model="alarmPollSec"
                 :min="1"
@@ -2487,7 +2618,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
           <!-- Free-list Email Recipients -->
           <div class="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
             <div class="flex items-center justify-between">
-              <label class="text-xs font-medium text-slate-200">Email Notification Recipients (optional)</label>
+              <label class="text-xs font-medium text-slate-200">{{ t('siteAdmin.webviewManage.alarms.modal.emailRecipientsLabel') }}</label>
               <span class="text-[11px] text-slate-500">{{ alarmEmails.length }} / 50</span>
             </div>
 
@@ -2495,7 +2626,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
               <input
                 v-model="alarmEmailDraft"
                 type="text"
-                placeholder="Enter one or more emails (comma or space separated)"
+                :placeholder="t('siteAdmin.webviewManage.alarms.modal.emailInputPlaceholder')"
                 class="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white placeholder-slate-500"
                 @keydown.enter.prevent="addAlarmEmailsFromDraft"
               />
@@ -2504,7 +2635,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                 class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
                 @click="addAlarmEmailsFromDraft"
               >
-                Add
+                {{ t('siteAdmin.webviewManage.alarms.modal.addEmailButton') }}
               </button>
             </div>
 
@@ -2520,7 +2651,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                 <button
                   type="button"
                   class="text-sky-300 hover:text-white"
-                  :title="`Remove ${email}`"
+                  :title="t('siteAdmin.webviewManage.alarms.modal.removeEmailTitle', { email })"
                   @click="removeAlarmEmail(email)"
                 >
                   <X class="h-3 w-3" />
@@ -2528,11 +2659,13 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
               </span>
             </div>
             <p v-else class="text-[11px] text-slate-500">
-              No email recipients configured. Alarms will still appear in the Alarm Center.
+              {{ t('siteAdmin.webviewManage.alarms.modal.noEmailRecipients') }}
             </p>
 
             <div v-if="members.length > 0" class="border-t border-slate-800 pt-2">
-              <p class="mb-1.5 text-[10px] uppercase tracking-wider text-slate-500">Quick add site member</p>
+              <p class="mb-1.5 text-[10px] uppercase tracking-wider text-slate-500">
+                {{ t('siteAdmin.webviewManage.alarms.modal.quickAddMember') }}
+              </p>
               <div class="flex flex-wrap gap-1.5">
                 <button
                   v-for="m in members"
@@ -2549,12 +2682,12 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
 
             <label class="inline-flex items-center gap-2 pt-1 text-xs text-slate-300">
               <input v-model="alarmNotifyOnClear" type="checkbox" />
-              Send recovery email when alarm clears
+              {{ t('siteAdmin.webviewManage.alarms.modal.notifyOnClear') }}
             </label>
           </div>
 
           <label v-if="editingAlarmId" class="inline-flex items-center gap-2 text-xs text-slate-300">
-            <input v-model="alarmActive" type="checkbox" /> Rule Active
+            <input v-model="alarmActive" type="checkbox" /> {{ t('siteAdmin.webviewManage.alarms.modal.ruleActive') }}
           </label>
 
           <div class="flex justify-end gap-2 pt-2">
@@ -2563,13 +2696,13 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
               class="rounded-lg border border-slate-700 px-3.5 py-2 text-xs text-slate-300 hover:bg-slate-800"
               @click="alarmModalOpen = false"
             >
-              Cancel
+              {{ t('common.actions.cancel') }}
             </button>
             <button
               type="submit"
               class="rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400"
             >
-              {{ editingAlarmId ? 'Save Changes' : 'Add Alarm Rule' }}
+              {{ editingAlarmId ? t('siteAdmin.webviewManage.saveChanges') : t('siteAdmin.webviewManage.alarms.addButton') }}
             </button>
           </div>
         </form>

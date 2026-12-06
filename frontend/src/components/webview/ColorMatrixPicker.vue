@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Check, Link2, Palette, X } from 'lucide-vue-next'
 import type { ColorOption, TileAccent } from '../../types/webview'
 import {
@@ -28,25 +29,31 @@ const emit = defineEmits<{
   'update:modelValue': [value: string]
 }>()
 
+const { t } = useI18n()
+
 // Multiple predefined color lines (4 curated rows x 9 columns = 36 colors)
-const MATRIX_LINES: { label: string; colors: string[] }[] = [
+const MATRIX_LINES = computed(() => [
   {
-    label: 'Bright',
+    key: 'bright',
+    label: t('siteAdmin.colorPicker.lines.bright'),
     colors: ['#38bdf8', '#22d3ee', '#34d399', '#a3e635', '#facc15', '#fb923c', '#fb7185', '#c084fc', '#818cf8'],
   },
   {
-    label: 'Vivid',
+    key: 'vivid',
+    label: t('siteAdmin.colorPicker.lines.vivid'),
     colors: ['#0284c7', '#0891b2', '#059669', '#65a30d', '#d97706', '#ea580c', '#e11d48', '#9333ea', '#4f46e5'],
   },
   {
-    label: 'Deep',
+    key: 'deep',
+    label: t('siteAdmin.colorPicker.lines.deep'),
     colors: ['#0369a1', '#155e75', '#047857', '#3f6212', '#b45309', '#c2410c', '#be123c', '#7e22ce', '#3730a3'],
   },
   {
-    label: 'Neutral',
+    key: 'neutral',
+    label: t('siteAdmin.colorPicker.lines.neutral'),
     colors: ['#f8fafc', '#cbd5e1', '#94a3b8', '#64748b', '#475569', '#78716c', '#a8a29e', '#71717a', '#334155'],
   },
-]
+])
 
 // Cached custom colors (localStorage)
 function readCachedColors(): string[] {
@@ -77,15 +84,15 @@ const defaultOptionMeta = computed(() =>
   props.mode === 'state'
     ? {
         value: 'tile_accent',
-        label: 'Default',
-        title: 'Default (Tile Accent)',
+        label: t('siteAdmin.colorPicker.defaultLabel'),
+        title: t('siteAdmin.colorPicker.defaultTitle'),
         hex: resolveTileAccentHex(props.tileAccent),
         isTileAccentRef: true,
       }
     : {
         value: 'default',
-        label: 'Neutral',
-        title: 'Neutral (Default)',
+        label: t('siteAdmin.colorPicker.neutralLabel'),
+        title: t('siteAdmin.colorPicker.neutralTitle'),
         hex: resolveTileAccentHex('default'),
         isTileAccentRef: false,
       },
@@ -487,8 +494,8 @@ onUnmounted(() => {
       <button
         ref="triggerRef"
         type="button"
-        title="Open color selector"
-        aria-label="Open color selector"
+        :title="t('siteAdmin.colorPicker.openAria')"
+        :aria-label="t('siteAdmin.colorPicker.openAria')"
         :aria-expanded="popoverOpen"
         class="relative inline-flex h-8 items-center gap-2 rounded-lg border px-2.5 text-xs font-medium transition"
         :class="
@@ -510,7 +517,7 @@ onUnmounted(() => {
           "
         />
         <span v-if="isCustomSelected" class="font-mono text-[11px]">{{ activeHex }}</span>
-        <span v-else>Select Color</span>
+        <span v-else>{{ t('siteAdmin.colorPicker.selectColor') }}</span>
         <Palette class="h-3.5 w-3.5 shrink-0 opacity-75" />
       </button>
     </div>
@@ -529,11 +536,11 @@ onUnmounted(() => {
               class="h-4 w-4 rounded-sm border border-white/25"
               :style="{ backgroundColor: activeHex }"
             />
-            <span class="text-xs font-semibold text-white">Color Selector</span>
+            <span class="text-xs font-semibold text-white">{{ t('siteAdmin.colorPicker.title') }}</span>
           </div>
           <button
             type="button"
-            aria-label="Close color selector"
+            :aria-label="t('siteAdmin.colorPicker.closeAria')"
             class="flex h-6 w-6 items-center justify-center rounded-md text-slate-400 hover:bg-slate-800 hover:text-white"
             @click="closePopover"
           >
@@ -545,7 +552,7 @@ onUnmounted(() => {
         <div class="space-y-1.5">
           <div
             v-for="line in MATRIX_LINES"
-            :key="line.label"
+            :key="line.key"
             class="grid grid-cols-9 gap-1"
             :title="line.label"
           >
@@ -554,7 +561,7 @@ onUnmounted(() => {
               :key="hex"
               type="button"
               :title="`${line.label} ${hex}`"
-              :aria-label="`Select color ${hex}`"
+              :aria-label="t('siteAdmin.colorPicker.selectColorAria', { hex })"
               class="relative flex h-6 w-full items-center justify-center rounded-md border transition hover:scale-110 hover:z-10"
               :class="
                 isCustomSelected && activeHex.toLowerCase() === hex.toLowerCase()
@@ -573,14 +580,16 @@ onUnmounted(() => {
 
           <!-- Extra Row: Last Used Colors -->
           <div class="pt-1.5">
-            <p class="mb-1 text-[10px] font-medium uppercase tracking-wider text-slate-500">Last Used</p>
+            <p class="mb-1 text-[10px] font-medium uppercase tracking-wider text-slate-500">
+              {{ t('siteAdmin.colorPicker.lastUsed') }}
+            </p>
             <div class="grid grid-cols-9 gap-1">
               <template v-for="slot in MAX_CACHED_COLORS" :key="slot">
                 <button
                   v-if="cachedColors[slot - 1]"
                   type="button"
-                  :title="`Recent ${cachedColors[slot - 1]}`"
-                  :aria-label="`Select recent color ${cachedColors[slot - 1]}`"
+                  :title="t('siteAdmin.colorPicker.recentTitle', { hex: cachedColors[slot - 1]! })"
+                  :aria-label="t('siteAdmin.colorPicker.selectRecentAria', { hex: cachedColors[slot - 1]! })"
                   class="relative flex h-6 w-full items-center justify-center rounded-md border transition hover:scale-110 hover:z-10"
                   :class="
                     isCustomSelected && activeHex.toLowerCase() === cachedColors[slot - 1]
@@ -711,14 +720,14 @@ onUnmounted(() => {
             class="h-7 rounded-md border border-slate-700 px-2.5 text-[11px] font-medium text-slate-300 hover:bg-slate-800"
             @click="selectPreset(resetTarget); closePopover()"
           >
-            {{ mode === 'state' ? 'Use Tile Accent' : 'Reset' }}
+            {{ mode === 'state' ? t('siteAdmin.colorPicker.useTileAccent') : t('siteAdmin.colorPicker.reset') }}
           </button>
           <button
             type="button"
             class="h-7 rounded-md bg-amber-500 px-3 text-[11px] font-semibold text-slate-950 hover:bg-amber-400"
             @click="closePopover"
           >
-            Done
+            {{ t('siteAdmin.colorPicker.done') }}
           </button>
         </div>
       </div>

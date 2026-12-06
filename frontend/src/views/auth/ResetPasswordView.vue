@@ -84,9 +84,9 @@ async function goToLogin() {
 </script>
 
 <template>
-  <div class="safe-top safe-bottom relative flex min-h-dvh items-center justify-center bg-slate-950 p-4">
-    <div class="absolute right-4 top-4 z-20 sm:right-6 sm:top-5">
-      <LanguageSwitcher variant="compact" />
+  <div class="safe-top safe-bottom relative flex min-h-dvh items-center justify-center bg-slate-950 p-4 pt-16 sm:pt-4">
+    <div class="absolute left-4 top-4 z-20 sm:left-6 sm:top-5">
+      <LanguageSwitcher variant="compact" align="left" />
     </div>
 
     <div class="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/90 p-6 shadow-2xl sm:p-7">

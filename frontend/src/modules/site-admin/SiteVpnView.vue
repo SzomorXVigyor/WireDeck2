@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { CornerDownRight, Download, RefreshCw, ShieldCheck } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
 import { useSiteStore } from '../../stores/sites'
@@ -13,6 +14,7 @@ import VpnConfigModal from '../../components/VpnConfigModal.vue'
 const route = useRoute()
 const siteStore = useSiteStore()
 const toast = useToastStore()
+const { t } = useI18n()
 
 const siteId = computed(() => String(route.params.siteId || ''))
 const site = computed(() => siteStore.byId(siteId.value))
@@ -30,6 +32,16 @@ const filteredPeers = computed(() => {
   return list.filter((p) => p.peerType === activeFilter.value)
 })
 
+const filterTabs = computed(
+  () =>
+    [
+      { id: 'ALL', label: t('siteAdmin.vpn.filters.all', { count: vpnDetails.value?.peers.length ?? 0 }) },
+      { id: 'USER', label: t('siteAdmin.vpn.filters.user') },
+      { id: 'MANAGEMENT', label: t('siteAdmin.vpn.filters.management') },
+      { id: 'SITE', label: t('siteAdmin.vpn.filters.site') },
+    ] as const,
+)
+
 async function loadOperatorVpn(silent = false) {
   if (!siteId.value || site.value?.vpnMode !== 'MANAGED') {
     vpnDetails.value = null
@@ -41,7 +53,7 @@ async function loadOperatorVpn(silent = false) {
       `/api/v1/iam/sites/${siteId.value}/operator/vpn/peers`,
     )
   } catch (err) {
-    if (!silent) toast.error(err, 'Failed to load VPN endpoints')
+    if (!silent) toast.error(err, t('siteAdmin.vpn.toasts.loadFailed'))
   } finally {
     loadingVpn.value = false
   }
@@ -53,20 +65,23 @@ async function downloadConfig(p: VpnPeer) {
       `/api/v1/iam/sites/${siteId.value}/operator/vpn/peers/${p.id}/config`,
     )
   } catch (err) {
-    toast.error(err, 'Failed to download client config')
+    toast.error(err, t('siteAdmin.vpn.toasts.downloadFailed'))
   }
 }
 
-function peerBadge(t: VpnPeerType) {
-  switch (t) {
+function peerBadge(peerType: VpnPeerType) {
+  switch (peerType) {
     case 'USER':
-      return { label: 'User', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30' }
+      return { label: t('siteAdmin.vpn.peerTypes.USER'), cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30' }
     case 'MANAGEMENT':
-      return { label: 'Management', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30' }
+      return {
+        label: t('siteAdmin.vpn.peerTypes.MANAGEMENT'),
+        cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+      }
     case 'SITE':
-      return { label: 'Site', cls: 'bg-violet-500/15 text-violet-300 border-violet-500/30' }
+      return { label: t('siteAdmin.vpn.peerTypes.SITE'), cls: 'bg-violet-500/15 text-violet-300 border-violet-500/30' }
     default:
-      return { label: t, cls: 'bg-slate-800 text-slate-300 border-slate-700' }
+      return { label: peerType, cls: 'bg-slate-800 text-slate-300 border-slate-700' }
   }
 }
 
@@ -98,9 +113,9 @@ watch(siteId, async () => {
   <div class="w-full space-y-5 sm:space-y-6">
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">VPN Endpoints</h1>
+        <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('siteAdmin.vpn.title') }}</h1>
         <p class="mt-0.5 text-xs text-slate-400">
-          Managed WireGuard endpoints, live connection status, and operator client configurations.
+          {{ t('siteAdmin.vpn.subtitle') }}
         </p>
       </div>
       <button
@@ -109,7 +124,7 @@ watch(siteId, async () => {
         @click="loadOperatorVpn(false)"
       >
         <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingVpn }" />
-        Refresh
+        {{ t('common.actions.refresh') }}
       </button>
     </div>
 
@@ -117,30 +132,30 @@ watch(siteId, async () => {
       v-if="site && site.vpnMode !== 'MANAGED'"
       class="rounded-xl border border-slate-800 bg-slate-900/60 p-6 text-center text-xs text-slate-400"
     >
-      This site uses an external WireGuard server. Managed VPN endpoints are not configured.
+      {{ t('siteAdmin.vpn.externalServerNotice') }}
     </div>
 
     <section v-else class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
       <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-4 py-3.5 sm:px-5">
         <div class="flex flex-wrap items-center gap-2">
           <ShieldCheck class="h-4 w-4 text-amber-400" />
-          <h2 class="text-sm font-semibold text-white">Endpoints</h2>
+          <h2 class="text-sm font-semibold text-white">{{ t('siteAdmin.vpn.endpointsTitle') }}</h2>
           <StatusBadge v-if="vpnDetails" :status="(vpnDetails.server.status as any) || 'UNKNOWN'" size="sm" />
         </div>
         <p v-if="vpnDetails" class="hidden font-mono text-[11px] text-slate-400 md:block">
           {{ vpnDetails.server.publicHost }}:{{ vpnDetails.server.listenPort }} | {{ vpnDetails.server.subnetCidr }} |
-          {{ vpnDetails.server.connectedPeers }} / {{ vpnDetails.server.totalPeers }} online
+          {{
+            t('siteAdmin.vpn.onlineCount', {
+              connected: vpnDetails.server.connectedPeers,
+              total: vpnDetails.server.totalPeers,
+            })
+          }}
         </p>
       </div>
 
       <div class="no-scrollbar flex items-center gap-1.5 overflow-x-auto border-b border-slate-800/70 bg-slate-950/40 px-4 py-2.5 sm:px-5">
         <button
-          v-for="tab in ([
-            { id: 'ALL', label: `All (${vpnDetails?.peers.length ?? 0})` },
-            { id: 'USER', label: 'User' },
-            { id: 'MANAGEMENT', label: 'Management' },
-            { id: 'SITE', label: 'Site' },
-          ] as const)"
+          v-for="tab in filterTabs"
           :key="tab.id"
           type="button"
           class="shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition"
@@ -174,7 +189,12 @@ watch(siteId, async () => {
                 <span class="truncate text-sm font-semibold text-white">{{ p.name }}</span>
               </div>
               <p v-if="p.parentPeerId" class="mt-0.5 text-[11px] text-slate-400">
-                Interface {{ p.wgInterfaceName || 'wg' }} on {{ p.parentPeerName || 'router' }}
+                {{
+                  t('siteAdmin.vpn.interfaceOnRouter', {
+                    iface: p.wgInterfaceName || 'wg',
+                    router: p.parentPeerName || t('siteAdmin.vpn.routerFallback'),
+                  })
+                }}
               </p>
               <p v-if="p.notes" class="mt-0.5 break-words text-[11px] text-slate-400">{{ p.notes }}</p>
             </div>
@@ -185,12 +205,16 @@ watch(siteId, async () => {
 
           <div class="flex items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-slate-950/60 px-3 py-2 font-mono text-[11px]">
             <span class="text-slate-200">{{ p.assignedIp }}</span>
-            <span v-if="!p.isEnabled" class="text-rose-400">Disabled</span>
+            <span v-if="!p.isEnabled" class="text-rose-400">{{ t('siteAdmin.vpn.statusDisabled') }}</span>
             <span v-else-if="p.connected" class="text-emerald-300">
-              Online ({{ formatDurationSeconds(p.handshakeAgeSeconds || 0) }})
+              {{ t('siteAdmin.vpn.statusOnline', { duration: formatDurationSeconds(p.handshakeAgeSeconds || 0) }) }}
             </span>
             <span v-else class="text-slate-400">
-              {{ p.handshakeAgeSeconds !== undefined ? `${formatDurationSeconds(p.handshakeAgeSeconds)} ago` : 'Offline' }}
+              {{
+                p.handshakeAgeSeconds !== undefined
+                  ? t('siteAdmin.vpn.statusAgo', { duration: formatDurationSeconds(p.handshakeAgeSeconds) })
+                  : t('siteAdmin.vpn.statusOffline')
+              }}
             </span>
           </div>
 
@@ -201,11 +225,11 @@ watch(siteId, async () => {
             @click="downloadConfig(p)"
           >
             <Download class="h-3.5 w-3.5" />
-            Download .conf
+            {{ t('siteAdmin.vpn.downloadConf') }}
           </button>
         </div>
         <div v-if="!loadingVpn && filteredPeers.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
-          No VPN endpoints configured yet. Contact a Platform Admin to add endpoints.
+          {{ t('siteAdmin.vpn.empty') }}
         </div>
       </div>
 
@@ -214,12 +238,12 @@ watch(siteId, async () => {
         <table class="w-full text-left text-xs">
           <thead class="border-b border-slate-800 text-slate-400">
             <tr>
-              <th class="px-4 py-2.5 sm:px-5">Endpoint</th>
-              <th class="px-4 py-2.5">Type</th>
-              <th class="px-4 py-2.5">VPN IP</th>
-              <th class="px-4 py-2.5">Status</th>
-              <th class="px-4 py-2.5 text-right">RX / TX</th>
-              <th class="px-4 py-2.5 text-right sm:px-5">Config</th>
+              <th class="px-4 py-2.5 sm:px-5">{{ t('siteAdmin.vpn.table.endpoint') }}</th>
+              <th class="px-4 py-2.5">{{ t('siteAdmin.vpn.table.type') }}</th>
+              <th class="px-4 py-2.5">{{ t('siteAdmin.vpn.table.vpnIp') }}</th>
+              <th class="px-4 py-2.5">{{ t('siteAdmin.vpn.table.status') }}</th>
+              <th class="px-4 py-2.5 text-right">{{ t('siteAdmin.vpn.table.rxTx') }}</th>
+              <th class="px-4 py-2.5 text-right sm:px-5">{{ t('siteAdmin.vpn.table.config') }}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-800/70">
@@ -239,7 +263,12 @@ watch(siteId, async () => {
                   <span class="font-medium text-white">{{ p.name }}</span>
                 </div>
                 <p v-if="p.parentPeerId" class="mt-0.5 text-[11px] text-slate-400">
-                  Extra interface {{ p.wgInterfaceName || 'wg' }} on {{ p.parentPeerName || 'router' }}
+                  {{
+                    t('siteAdmin.vpn.extraInterfaceOnRouter', {
+                      iface: p.wgInterfaceName || 'wg',
+                      router: p.parentPeerName || t('siteAdmin.vpn.routerFallback'),
+                    })
+                  }}
                 </p>
                 <p v-if="p.notes" class="mt-0.5 text-[11px] text-slate-500">{{ p.notes }}</p>
               </td>
@@ -250,12 +279,16 @@ watch(siteId, async () => {
               </td>
               <td class="whitespace-nowrap px-4 py-3 font-mono text-slate-200">{{ p.assignedIp }}</td>
               <td class="px-4 py-3 font-mono text-[11px]">
-                <span v-if="!p.isEnabled" class="text-rose-400">Disabled</span>
+                <span v-if="!p.isEnabled" class="text-rose-400">{{ t('siteAdmin.vpn.statusDisabled') }}</span>
                 <span v-else-if="p.connected" class="text-emerald-300">
-                  Online ({{ formatDurationSeconds(p.handshakeAgeSeconds || 0) }})
+                  {{ t('siteAdmin.vpn.statusOnline', { duration: formatDurationSeconds(p.handshakeAgeSeconds || 0) }) }}
                 </span>
                 <span v-else class="text-slate-400">
-                  {{ p.handshakeAgeSeconds !== undefined ? `${formatDurationSeconds(p.handshakeAgeSeconds)} ago` : 'Offline' }}
+                  {{
+                    p.handshakeAgeSeconds !== undefined
+                      ? t('siteAdmin.vpn.statusAgo', { duration: formatDurationSeconds(p.handshakeAgeSeconds) })
+                      : t('siteAdmin.vpn.statusOffline')
+                  }}
                 </span>
               </td>
               <td class="whitespace-nowrap px-4 py-3 text-right font-mono text-[11px] tabular-nums">
@@ -271,14 +304,14 @@ watch(siteId, async () => {
                   @click="downloadConfig(p)"
                 >
                   <Download class="h-3 w-3" />
-                  Download .conf
+                  {{ t('siteAdmin.vpn.downloadConf') }}
                 </button>
-                <span v-else class="text-[11px] text-slate-500">Read-only</span>
+                <span v-else class="text-[11px] text-slate-500">{{ t('siteAdmin.vpn.readOnly') }}</span>
               </td>
             </tr>
             <tr v-if="!loadingVpn && filteredPeers.length === 0">
               <td colspan="6" class="px-4 py-6 text-center text-slate-500">
-                No VPN endpoints configured yet. Contact a Platform Admin to add endpoints.
+                {{ t('siteAdmin.vpn.empty') }}
               </td>
             </tr>
           </tbody>

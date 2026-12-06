@@ -108,6 +108,9 @@
     "valueWholeNumber": "Az értéknek egész számnak kell lennie",
     "valueMultipleOf": "Az értéknek a(z) {step} többszörösének kell lennie",
     "valueAtLeast": "Az érték legalább {min} legyen",
-    "valueAtMost": "Az érték legfeljebb {max} legyen"
+    "valueAtMost": "Az érték legfeljebb {max} legyen",
+    "valueRequired": "Érték megadása kötelező",
+    "enterValidNumber": "Adjon meg érvényes számot",
+    "mustBeNonNegative": "Az érték legyen 0 vagy nagyobb"
   }
 }

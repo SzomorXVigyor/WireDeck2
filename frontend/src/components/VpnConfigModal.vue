@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Check, Copy, Download, FileCode2, X } from 'lucide-vue-next'
 import type { VpnPeerConfigDownload } from '../types/iam'
 import { useToastStore } from '../stores/toast'
@@ -14,12 +15,13 @@ const emit = defineEmits<{
 }>()
 
 const toast = useToastStore()
+const { t } = useI18n()
 const copied = ref(false)
 
 async function copyConfig() {
   if (!props.config) return
   if (!(await copyToClipboard(props.config.content))) {
-    toast.error('Could not copy to clipboard. Use Download instead.')
+    toast.error(t('siteAdmin.vpnConfigModal.copyError'))
     return
   }
   copied.value = true
@@ -56,13 +58,18 @@ function downloadConfig() {
             <div class="min-w-0">
               <h2 class="truncate text-sm font-semibold text-white">{{ config.peerName }}</h2>
               <p class="truncate font-mono text-[11px] text-slate-400">
-                {{ config.filename }} | {{ config.format === 'mikrotik_rsc' ? 'MikroTik RouterOS (.rsc)' : 'WireGuard Client (.conf)' }}
+                {{ config.filename }} |
+                {{
+                  config.format === 'mikrotik_rsc'
+                    ? t('siteAdmin.vpnConfigModal.formatMikrotik')
+                    : t('siteAdmin.vpnConfigModal.formatWireguard')
+                }}
               </p>
             </div>
           </div>
           <button
             type="button"
-            aria-label="Close config modal"
+            :aria-label="t('siteAdmin.vpnConfigModal.closeAria')"
             class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
             @click="emit('close')"
           >
@@ -82,7 +89,7 @@ function downloadConfig() {
           >
             <Check v-if="copied" class="h-3.5 w-3.5 text-emerald-400" />
             <Copy v-else class="h-3.5 w-3.5" />
-            {{ copied ? 'Copied' : 'Copy' }}
+            {{ copied ? t('siteAdmin.vpnConfigModal.copied') : t('siteAdmin.vpnConfigModal.copy') }}
           </button>
           <button
             type="button"
@@ -90,7 +97,7 @@ function downloadConfig() {
             @click="downloadConfig"
           >
             <Download class="h-3.5 w-3.5 shrink-0" />
-            <span class="truncate">Download {{ config.filename }}</span>
+            <span class="truncate">{{ t('siteAdmin.vpnConfigModal.downloadFile', { filename: config.filename }) }}</span>
           </button>
         </div>
       </div>

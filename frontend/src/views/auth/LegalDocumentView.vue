@@ -56,6 +56,7 @@ watch(docKey, () => {
     <header class="sticky top-0 z-10 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-sm">
       <div class="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <div class="flex items-center gap-3">
+          <LanguageSwitcher variant="compact" align="left" />
           <WireDeckLogo size="sm" />
           <div class="min-w-0">
             <h1 class="truncate text-sm font-semibold text-white sm:text-base">
@@ -98,8 +99,6 @@ watch(docKey, () => {
             <Download class="h-3.5 w-3.5" />
             {{ t('common.actions.download') }}
           </a>
-
-          <LanguageSwitcher variant="compact" />
         </div>
       </div>
     </header>

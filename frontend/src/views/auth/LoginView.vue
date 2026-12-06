@@ -113,10 +113,10 @@ async function onSubmit() {
     <!-- Left Column (Desktop) / Primary Top Section (Mobile): Sign-In -->
     <section
       :aria-label="t('auth.login.signInRegion')"
-      class="relative flex flex-col justify-center px-4 py-8 sm:px-8 sm:py-10 lg:col-span-5 lg:border-r lg:border-slate-800/90 lg:bg-slate-900/55 lg:px-10 xl:px-14"
+      class="relative flex flex-col justify-center px-4 pt-16 pb-8 sm:px-8 sm:pt-16 sm:pb-10 lg:col-span-5 lg:border-r lg:border-slate-800/90 lg:bg-slate-900/55 lg:px-10 lg:py-10 xl:px-14"
     >
-      <div class="absolute right-4 top-4 z-20 sm:right-6 sm:top-5">
-        <LanguageSwitcher variant="compact" />
+      <div class="absolute left-4 top-4 z-20 sm:left-6 sm:top-5">
+        <LanguageSwitcher variant="compact" align="left" />
       </div>
 
       <div class="mx-auto w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/90 p-6 shadow-2xl sm:p-7 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none">

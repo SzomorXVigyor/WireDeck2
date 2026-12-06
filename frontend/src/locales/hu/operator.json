@@ -15,14 +15,14 @@
     "activeAlarmTooltip": "{count} aktív riasztás | {count} aktív riasztás"
   },
   "siteOverview": {
-    "bannerInactive": "Ez a telephely jelenleg inaktív. Az alagútkapcsolat és a távoli szolgáltatások szünetelnek.",
-    "bannerDegraded": "A telephely alagútkapcsolata korlátozott. A távoli konzolok vagy az élő telemetria akadozhat.",
-    "bannerOffline": "A telephely alagútkapcsolata nem elérhető. A távoli VNC konzolok és az élő regiszter-lekérdezés nem használható.",
-    "bannerUnknown": "A telephely alagútállapota jelenleg ismeretlen. Előfordulhat, hogy a kapcsolat nem elérhető.",
+    "bannerInactive": "Ez a telephely jelenleg inaktív. A kapcsolat és a távoli szolgáltatások szünetelnek.",
+    "bannerDegraded": "A telephely kapcsolata korlátozott. A távoli konzolok vagy az élő telemetria akadozhat.",
+    "bannerOffline": "A telephely kapcsolata nem elérhető. A távoli VNC konzolok és az élő regiszter-lekérdezés nem használható.",
+    "bannerUnknown": "A telephely állapota jelenleg ismeretlen. Előfordulhat, hogy a kapcsolat nem elérhető.",
     "vncTitle": "Böngészős WebVNC",
     "vncSubtitle": "Biztonságos HMI elérés",
     "webviewTitle": "WebView élő",
-    "webviewSubtitle": "Műszerfalak és vezérlők",
+    "webviewSubtitle": "Adatpanelek és vezérlők",
     "historyTitle": "WebView előzmények",
     "historySubtitle": "Korábbi szenzoradat-trendek",
     "alarmsTitle": "Riasztási központ",
@@ -33,7 +33,7 @@
     "title": "WebVNC végpontok",
     "subtitle": "Válasszon egy végpontot a távoli asztal konzol új böngészőlapon történő megnyitásához.",
     "loadError": "A VNC végpontok betöltése sikertelen",
-    "bannerInactive": "Ez a telephely jelenleg inaktív. Az kapcsolat és a távoli konzolok szünetelnek.",
+    "bannerInactive": "Ez a telephely jelenleg inaktív. A kapcsolat és a távoli konzolok szünetelnek.",
     "bannerDegraded": "A telephely kapcsolata korlátozott. A távoli konzolok kapcsolata akadozhat.",
     "bannerOffline": "A telephely kapcsolata nem elérhető. A távoli VNC konzolok jelenleg nem használhatók.",
     "bannerUnknown": "A telephely állapota jelenleg ismeretlen. Előfordulhat, hogy a kapcsolat nem elérhető.",
@@ -110,17 +110,17 @@
     }
   },
   "webview": {
-    "dashboardsAria": "Telephely műszerfalai",
+    "dashboardsAria": "Telephely adatpaneljei",
     "loadError": "A WebView betöltése sikertelen",
     "writeNamedFailed": "A(z) {name} írása sikertelen",
     "writeFailed": "Az írási parancs sikertelen",
     "telemetryReadFailed": "Nem sikerült telemetriát olvasni az eszközről.",
     "connectionProblem": "Kapcsolati hiba",
     "edit": "Szerkesztés",
-    "emptyTitle": "Nincs beállított WebView műszerfal",
-    "emptyOperatorHint": "Kérje meg a telephely-operátort eszközök, regiszterek és műszerfalak felvételére a Telephely kezelése -> WebView menüben.",
-    "emptyPortalHint": "Jelenleg nincs közzétett műszerfal ehhez a munkaterülethez.",
-    "configureDashboards": "Műszerfalak beállítása"
+    "emptyTitle": "Nincs beállított WebView adatpanel",
+    "emptyOperatorHint": "Kérje meg a telephely-operátort eszközök, regiszterek és adatpanelek felvételére a Telephely kezelése -> WebView menüben.",
+    "emptyPortalHint": "Jelenleg nincs közzétett adatpanel ehhez a munkaterülethez.",
+    "configureDashboards": "Adatpanelek beállítása"
   },
   "history": {
     "title": "WebView előzmények",
@@ -148,7 +148,7 @@
       "90d": "90 n",
       "custom": "Egyéni"
     },
-    "rangeTo": "–",
+    "rangeTo": "-",
     "applyRange": "Időszak alkalmazása",
     "emptyTitle": "Nincsenek előzménykulcsok beállítva ehhez a telephelyhez",
     "emptyOperatorHint": "Kérje meg a telephely-operátort a naplózandó regiszterek kiválasztására a Telephely kezelése -> WebView és előzmények -> Előzmények menüben.",
@@ -245,12 +245,12 @@
     }
   },
   "widgets": {
-    "emptyDashboard": "Ez a műszerfal még nem tartalmaz csempéket.",
+    "emptyDashboard": "Ez az adatpanel még nem tartalmaz csempéket.",
     "dragToReorder": "Húzza az átrendezéshez",
     "cycleSizeTitle": "Csempeméret váltása (jelenleg: {size})",
     "editTile": "Csempe szerkesztése",
     "removeTile": "Csempe eltávolítása",
-    "editHint": "Kattintás: beállítás – Húzás: áthelyezés",
+    "editHint": "Kattintás: beállítás - Húzás: áthelyezés",
     "addTile": "Csempe hozzáadása",
     "readOnly": "Csak olvasható",
     "waitingTelemetry": "Várakozás friss telemetriára",
@@ -289,7 +289,7 @@
       "currentValue": "Jelenlegi érték",
       "newValue": "Új érték",
       "enterValuePlaceholder": "Érték megadása",
-      "allowedRange": "Engedélyezett tartomány: {min} – {max} ({dataType}, 10^{exp})"
+      "allowedRange": "Engedélyezett tartomány: {min} - {max} ({dataType}, 10^{exp})"
     },
     "graph": {
       "untitled": "Regiszter grafikon",

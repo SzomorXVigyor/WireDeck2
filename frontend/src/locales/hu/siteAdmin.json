@@ -1,0 +1,777 @@
+{
+  "tunnel": {
+    "title": "Kapcsolat részletei",
+    "subtitle": "A telephely kapcsolati állapota, handshake telemetriája és az kapcsolat metaadatai.",
+    "statusTitle": "Kapcsolat állapota",
+    "parentSite": "Szülő telephely",
+    "siteSlug": "Telephely azonosító",
+    "siteRole": "Telephely szerepkör",
+    "handshakeState": "Handshake állapot",
+    "lastHandshake": "Utolsó handshake",
+    "never": "Még nem volt",
+    "attachedVpnEndpoints": "Csatolt VPN végpontok",
+    "noAttachedVpnEndpoints": "Jelenleg nincs VPN végpont csatolva ehhez az altelephelyhez. Végpontok csatolásához forduljon a Platform Adminhoz.",
+    "wireguardMetadataTitle": "WireGuard alagút metaadatok (nem bizalmas)",
+    "remoteEndpoint": "Távoli végpont",
+    "allowedLanSubnets": "Engedélyezett LAN alhálózatok",
+    "peerPublicKey": "Peer nyilvános kulcsa",
+    "platformClientPublicKey": "Platform kliens nyilvános kulcsa"
+  },
+  "subSites": {
+    "title": "Altelephelyek",
+    "subtitle": "Nyissa meg az altelephely operátori felületét a tagok, a VNC végpontok és a WebView adatpanelek kezeléséhez.",
+    "manageInAdminConsole": "Kezelés az Admin konzolon",
+    "loadErrorTitle": "Nem sikerült betölteni az altelephelyeket",
+    "loadErrorToast": "Az altelephelyek betöltése sikertelen",
+    "emptyTitleNamed": "A(z) {siteName} telephelyhez még nincs csatolt altelephely",
+    "emptyTitleDefault": "Ehhez a telephelyhez még nincs csatolt altelephely",
+    "emptyDesc": "Az altelephelyeket a Platform Adminok hozzák létre, és ők csatolják hozzájuk az engedélyezett VPN végpontokat. Létrehozás után itt és a fő telephelylistában is megjelennek.",
+    "inactive": "Inaktív",
+    "openLiveView": "Élő nézet megnyitása",
+    "liveView": "Élő nézet",
+    "manage": "Kezelés",
+    "membersCount": "Tagok ({count})",
+    "vncEdgePoints": "VNC végpontok",
+    "webviewAndHistory": "WebView és előzmények",
+    "attachedEndpoints": "csatolt végpont | csatolt végpont",
+    "memberCountLabel": "tag | tag"
+  },
+  "members": {
+    "title": "Telephely tagjai és meghívók",
+    "subtitle": "Adjon {role} hozzáférést, vagy küldjön fiókaktiválási meghívót ehhez a telephelyhez.",
+    "addOrInviteTitle": "Telephelyi tag hozzáadása vagy meghívása",
+    "addOrInviteDesc": "Az új e-mail-címek automatikusan 48 óráig érvényes fiókaktiválási linket kapnak e-mailben. A nem aktivált meghívók újraküldés nélkül 168 óra elteltével törlődnek.",
+    "emailLabel": "Tag e-mail-címe",
+    "validationErrorTitle": "Érvényesítési hiba",
+    "adding": "Hozzáadás...",
+    "addInviteButton": "Tag hozzáadása / meghívása",
+    "listTitle": "Telephely tagjai",
+    "listDesc": "A telephely-operátorok itt kezelhetik a {role} jogosultságokat. A telephely-operátorok kijelölése a Platform Admin felületen történik.",
+    "resendInvite": "Meghívó újraküldése",
+    "remove": "Eltávolítás",
+    "empty": "Még nincsenek hozzárendelt tagok.",
+    "table": {
+      "email": "E-mail-cím",
+      "siteRole": "Telephely szerepkör",
+      "accountStatus": "Fiók állapota",
+      "actions": "Műveletek"
+    },
+    "toasts": {
+      "loadFailed": "A telephely tagjainak betöltése sikertelen",
+      "invitedSuccess": "{email} meghívva SITE_MEMBER szerepkörrel, az aktiválási e-mail elküldve.",
+      "invitedMailFailed": "{email} létrehozva SITE_MEMBER szerepkörrel, de a MailGopher nem tudta sorba állítani az e-mailt.",
+      "addedExisting": "A meglévő {email} felhasználó hozzáadva ehhez a telephelyhez ({role}).",
+      "addFailed": "A tag hozzáadása sikertelen",
+      "resendSuccess": "A meghívó e-mail újraküldve erre a címre: {email}.",
+      "resendMailFailed": "Nem sikerült sorba állítani a meghívó e-mailt erre a címre: {email}.",
+      "resendFailed": "A meghívó újraküldése sikertelen",
+      "removeSuccess": "{email} eltávolítva erről a telephelyről.",
+      "removeFailed": "A tag eltávolítása sikertelen"
+    },
+    "removeModal": {
+      "revokeTitle": "Telephely-hozzáférés visszavonása",
+      "removeTitle": "Telephelyi tag eltávolítása",
+      "revokeDesc": "Ez visszavonja a felhasználó hozzáférését ehhez a telephelyhez. A függőben lévő platformmeghívó nem törlődik; magát a meghívót csak Platform Admin törölheti.",
+      "removeDesc": "A felhasználó azonnal elveszíti a hozzáférését ehhez a telephelyhez."
+    }
+  },
+  "vpn": {
+    "title": "VPN végpontok",
+    "subtitle": "Felügyelt WireGuard végpontok, élő kapcsolati állapot és operátori klienskonfigurációk.",
+    "externalServerNotice": "Ez a telephely külső WireGuard szervert használ. Felügyelt VPN végpontok nincsenek beállítva.",
+    "endpointsTitle": "Végpontok",
+    "onlineCount": "{connected} / {total} elérhető",
+    "filters": {
+      "all": "Összes ({count})",
+      "user": "Felhasználó",
+      "management": "Menedzsment",
+      "site": "Telephely"
+    },
+    "peerTypes": {
+      "USER": "Felhasználó",
+      "MANAGEMENT": "Menedzsment",
+      "SITE": "Telephely"
+    },
+    "interfaceOnRouter": "{iface} interfész ezen: {router}",
+    "extraInterfaceOnRouter": "Kiegészítő {iface} interfész ezen: {router}",
+    "routerFallback": "router",
+    "statusDisabled": "Letiltva",
+    "statusOnline": "Elérhető ({duration})",
+    "statusAgo": "Nem elérhető ({duration})",
+    "statusOffline": "Nem elérhető",
+    "downloadConf": ".conf letöltése",
+    "readOnly": "Csak olvasható",
+    "empty": "Még nincsenek beállított VPN végpontok. Végpontok hozzáadásához forduljon a Platform Adminhoz.",
+    "table": {
+      "endpoint": "Végpont",
+      "type": "Típus",
+      "vpnIp": "VPN IP",
+      "status": "Állapot",
+      "rxTx": "RX / TX",
+      "config": "Konfiguráció"
+    },
+    "toasts": {
+      "loadFailed": "A VPN végpontok betöltése sikertelen",
+      "downloadFailed": "A klienskonfiguráció letöltése sikertelen"
+    }
+  },
+  "vncTargets": {
+    "title": "VNC végpontok",
+    "subtitle": "A cél IP-címeket a rendszer a telephely LAN alhálózatai alapján ellenőrzi. A jelszavakat AES-256-GCM titkosítással, kizárólag szerveroldalon tároljuk.",
+    "addButton": "VNC végpont hozzáadása",
+    "readOnly": "Csak olvasható",
+    "passwordSet": "Szerveroldali jelszó beállítva",
+    "noStoredPassword": "Nincs mentett jelszó",
+    "noPassword": "Nincs jelszó",
+    "moveUp": "Mozgatás fel",
+    "moveDown": "Mozgatás le",
+    "edit": "Szerkesztés",
+    "deleteAria": "VNC végpont törlése",
+    "emptyTargets": "Még nincsenek beállított VNC végpontok.",
+    "dragToReorder": "Húzza az átrendezéshez",
+    "table": {
+      "order": "Sorrend",
+      "name": "Név",
+      "endpoint": "Végpont",
+      "auth": "Hitelesítés",
+      "status": "Állapot",
+      "actions": "Műveletek"
+    },
+    "sessions": {
+      "title": "Legutóbbi VNC munkamenetek",
+      "startedPrefix": "Kezdés: {time}",
+      "endedPrefix": "Befejezés: {time}",
+      "reasonPrefix": "Ok: {reason}",
+      "open": "AKTÍV",
+      "empty": "Még nincsenek rögzített munkamenetek.",
+      "target": "Végpont",
+      "started": "Kezdés",
+      "ended": "Befejezés",
+      "traffic": "Forgalom (be / ki)",
+      "closeReason": "Lezárás oka"
+    },
+    "modal": {
+      "editTitle": "VNC végpont szerkesztése",
+      "addTitle": "VNC végpont hozzáadása",
+      "displayName": "Megjelenített név",
+      "displayNamePlaceholder": "HMI panel 1",
+      "hostIp": "Cél IP-cím",
+      "hostIpLabel": "Cél IP-cím (a telephely LAN hálózatában)",
+      "port": "Port",
+      "passwordEditLabel": "VNC jelszó (csak írható; hagyja üresen a jelenlegi megtartásához)",
+      "passwordAddLabel": "VNC jelszó (csak írható, opcionális)",
+      "readOnly": "Csak olvasható",
+      "active": "Aktív",
+      "removeStoredPassword": "Mentett jelszó törlése",
+      "saveButton": "Végpont mentése"
+    },
+    "deleteModal": {
+      "title": "VNC végpont törlése",
+      "description": "A VNC végpontot eltávolítjuk a telephelyről."
+    },
+    "toasts": {
+      "loadFailed": "A VNC végpontok betöltése sikertelen",
+      "reorderFailed": "A VNC végpontok átrendezése sikertelen",
+      "updatedSuccess": "A(z) \"{name}\" VNC végpont frissítve.",
+      "addedSuccess": "A(z) \"{name}\" VNC végpont hozzáadva.",
+      "saveFailed": "A VNC végpont mentése sikertelen",
+      "deletedSuccess": "A(z) \"{name}\" VNC végpont törölve.",
+      "deleteFailed": "A VNC végpont törlése sikertelen"
+    }
+  },
+  "vpnConfigModal": {
+    "copyError": "Nem sikerült a vágólapra másolni. Használja a Letöltés gombot.",
+    "formatMikrotik": "MikroTik RouterOS (.rsc)",
+    "formatWireguard": "WireGuard kliens (.conf)",
+    "closeAria": "Konfigurációs ablak bezárása",
+    "copied": "Másolva",
+    "copy": "Másolás",
+    "downloadFile": "{filename} letöltése"
+  },
+  "registerPicker": {
+    "deviceLabel": "Eszköz",
+    "filterByDeviceAria": "Szűrés eszköz szerint",
+    "allDevices": "Összes eszköz",
+    "defaultRegisterLabel": "Regiszter",
+    "selectPlaceholder": "Válasszon regisztert...",
+    "searchPlaceholder": "Regiszter keresése...",
+    "clearTitle": "Regiszter törlése",
+    "noMatches": "Nincs egyező regiszter"
+  },
+  "dashboardOptions": {
+    "editTitle": "Adatpanel beállításai",
+    "createTitle": "Új adatpanel",
+    "nameLabel": "Adatpanel neve",
+    "namePlaceholder": "Fő kazán",
+    "pollIntervalField": "Lekérdezési időköz",
+    "pollIntervalLabel": "Lekérdezési időköz (ms, 1000–60000)",
+    "pollIntervalHint": "Eszközönként legfeljebb 100 aktív regiszterig érvényes; 100 felett az eszköz védelme érdekében a minimális időköz automatikusan nő.",
+    "tileScaleTitle": "Csempeméret",
+    "density": {
+      "compactLabel": "Kompakt",
+      "compactSub": "Sűrű elrendezés",
+      "comfortableLabel": "Kiegyensúlyozott",
+      "comfortableSub": "Ajánlott",
+      "spaciousLabel": "Tágas",
+      "spaciousSub": "Nagy nézet"
+    },
+    "setAsDefault": "Beállítás alapértelmezett adatpanelként",
+    "defaultHint": "Telephelyenként csak egy alapértelmezett adatpanel lehet. Ennek bekapcsolása lecseréli a korábbit."
+  },
+  "subSiteImport": {
+    "types": {
+      "devices": {
+        "title": "Eszközök importálása a szülő telephelyről",
+        "dependencyHint": "Csak a szülő telephely azon eszközei jelennek meg, amelyek az altelephelyhez csatolt VPN végpontokon találhatók.",
+        "searchPlaceholder": "Eszközök keresése...",
+        "searchAria": "Eszközök keresése",
+        "emptyEligible": "Nincs importálható eszköz.",
+        "emptyMatches": "Nincs egyező eszköz.",
+        "importedToast": "{count} eszköz importálva erre az altelephelyre."
+      },
+      "mappings": {
+        "title": "Regiszterek importálása a szülő telephelyről",
+        "dependencyHint": "A regiszterek importálása automatikusan a hozzájuk tartozó eszközt is felveszi erre az altelephelyre.",
+        "searchPlaceholder": "Regiszterek keresése...",
+        "searchAria": "Regiszterek keresése",
+        "emptyEligible": "Nincs importálható regiszter.",
+        "emptyMatches": "Nincs egyező regiszter.",
+        "importedToast": "{count} regiszter importálva erre az altelephelyre."
+      },
+      "history": {
+        "title": "Előzménykulcsok importálása a szülő telephelyről",
+        "dependencyHint": "Az előzménykulcsok importálása automatikusan a hozzájuk tartozó regisztert és eszközt is felveszi erre az altelephelyre.",
+        "searchPlaceholder": "Előzménykulcsok keresése...",
+        "searchAria": "Előzménykulcsok keresése",
+        "emptyEligible": "Nincs importálható előzménykulcs.",
+        "emptyMatches": "Nincs egyező előzménykulcs.",
+        "importedToast": "{count} előzménykulcs importálva erre az altelephelyre."
+      },
+      "alarms": {
+        "title": "Riasztási szabályok importálása a szülő telephelyről",
+        "dependencyHint": "A riasztási szabályok importálása automatikusan a hozzájuk tartozó regisztert és eszközt is felveszi erre az altelephelyre.",
+        "searchPlaceholder": "Riasztási szabályok keresése...",
+        "searchAria": "Riasztási szabályok keresése",
+        "emptyEligible": "Nincs importálható riasztási szabály.",
+        "emptyMatches": "Nincs egyező riasztási szabály.",
+        "importedToast": "{count} riasztási szabály importálva erre az altelephelyre."
+      }
+    },
+    "pollMeta": "lekérdezés {poll} | megőrzés {days} n",
+    "pollSec": "{n} mp",
+    "pollMin": "{n} p",
+    "pollHour": "{n} ó",
+    "loadFailed": "Az importálható elemek betöltése sikertelen",
+    "importFailed": "Az importálás sikertelen",
+    "deselectAll": "Kijelölés törlése",
+    "selectAllCount": "Összes kijelölése ({count})",
+    "emptyEligibleHint": "Itt csak a szülő telephely azon elemei jelennek meg, amelyek az altelephelyhez csatolt VPN végpontokon találhatók, és még nem lettek hozzáadva.",
+    "selectedCount": "{count} kijelölve",
+    "importing": "Importálás...",
+    "importSelected": "Kijelöltek importálása ({count})"
+  },
+  "colorPicker": {
+    "lines": {
+      "bright": "Világos",
+      "vivid": "Élénk",
+      "deep": "Mély",
+      "neutral": "Semleges"
+    },
+    "defaultLabel": "Alapértelmezett",
+    "defaultTitle": "Alapértelmezett (csempe kiemelés)",
+    "neutralLabel": "Semleges",
+    "neutralTitle": "Semleges (alapértelmezett)",
+    "openAria": "Színválasztó megnyitása",
+    "selectColor": "Szín választása",
+    "title": "Színválasztó",
+    "closeAria": "Színválasztó bezárása",
+    "selectColorAria": "Szín kiválasztása: {hex}",
+    "lastUsed": "Legutóbb használt",
+    "recentTitle": "Legutóbbi {hex}",
+    "selectRecentAria": "Legutóbbi szín kiválasztása: {hex}",
+    "useTileAccent": "Csempe kiemelés használata",
+    "reset": "Visszaállítás",
+    "done": "Kész"
+  },
+  "widgetEditor": {
+    "editTitle": "Csempe szerkesztése",
+    "addTitle": "Csempe hozzáadása",
+    "subtitle": "Állítsa be a paramétereket bal oldalon, és kövesse élőben a végeredményt jobb oldalon.",
+    "tileTitleLabel": "Csempe címe",
+    "tileTitleField": "Csempe címe",
+    "tileTypeLabel": "Csempe típusa",
+    "tileTypeAria": "Csempe típusa",
+    "types": {
+      "display": "Kijelző",
+      "lamp": "Jelzőlámpa",
+      "switch": "Kapcsoló",
+      "button": "Gomb",
+      "number_input": "Értékbevitel",
+      "graph": "Grafikon"
+    },
+    "placeholders": {
+      "display": "Vízhőmérséklet",
+      "lamp": "Szivattyú állapot",
+      "switch": "Főszelep",
+      "button": "Riasztás nyugtázása",
+      "number_input": "Cél alapjel",
+      "graph": "Folyamat trend"
+    },
+    "tileSizeLabel": "Csempe mérete",
+    "sizes": {
+      "smLabel": "Kicsi",
+      "smDesc": "Kompakt négyzet csempe",
+      "wideLabel": "Széles",
+      "wideDesc": "Alapértelmezett széles csempe",
+      "tallLabel": "Magas",
+      "tallDesc": "Függőleges elrendezésű csempe",
+      "lgLabel": "Nagy",
+      "lgDesc": "Kiemelt nagy csempe",
+      "xlLabel": "Panoráma",
+      "xlDesc": "Extra széles grafikon csempe"
+    },
+    "tileAccentLabel": "Csempe kiemelés",
+    "boundRegisterLabel": "Hozzárendelt regiszter",
+    "boundRegisterPlaceholder": "Keresés regiszternév, cím vagy típus alapján...",
+    "displayOptionsTitle": "Kijelző beállításai",
+    "numberInputOptionsTitle": "Értékbevitel beállításai",
+    "valueTextScale": "Érték szövegmérete",
+    "valueTextScaleAria": "Érték szövegmérete",
+    "fontSizes": {
+      "sm": "Kicsi",
+      "md": "Közepes",
+      "lg": "Nagy",
+      "xl": "Extra nagy"
+    },
+    "decimalPlacesLabel": "Tizedesjegyek (10^-x)",
+    "decimalPlacesField": "Tizedesjegyek",
+    "defaultValuePlaceholder": "Alapértelmezett: {value}",
+    "prefixLabel": "Előtag",
+    "prefixPlaceholder": "pl. ~",
+    "unitPostfixLabel": "Mértékegység (utótag)",
+    "unitField": "Mértékegység",
+    "unitPlaceholder": "pl. °C, bar, %",
+    "inheritHint": "Hagyja üresen a mértékegységet vagy a tizedesjegyeket a hozzárendelt regiszter értékeinek örökléséhez (mértékegység: {unit}, pontosság: {precision}).",
+    "none": "nincs",
+    "minValueOptional": "Min. érték (opcionális)",
+    "maxValueOptional": "Max. érték (opcionális)",
+    "minValueField": "Min. érték",
+    "maxValueField": "Max. érték",
+    "minExceedsMax": "A min. érték nem lehet nagyobb a max. értéknél.",
+    "registerTypeLimit": "Regisztertípus tartománya ({dataType}): {min} – {max}",
+    "lamp": {
+      "onStateTitle": "BE állapot (érték != 0)",
+      "offStateTitle": "KI állapot (érték = 0)",
+      "modeLabel": "Mód",
+      "onModeAria": "Jelzőlámpa BE módja",
+      "offModeAria": "Jelzőlámpa KI módja",
+      "modes": {
+        "on": "Világít",
+        "blink": "Villog",
+        "off": "Kikapcsolva"
+      },
+      "shownText": "Megjelenített szöveg",
+      "onPlaceholder": "FUT",
+      "offPlaceholder": "LEÁLLÍTVA",
+      "onStateColor": "BE állapot színe (felülírja a csempe kiemelést)",
+      "offStateColor": "KI állapot színe (felülírja a csempe kiemelést)"
+    },
+    "switch": {
+      "optionsTitle": "Kapcsoló beállításai",
+      "onLabel": "BE felirat",
+      "offLabel": "KI felirat",
+      "onPlaceholder": "BE",
+      "offPlaceholder": "KI"
+    },
+    "button": {
+      "optionsTitle": "Gomb beállításai",
+      "buttonLabel": "Gomb felirata",
+      "buttonPlaceholder": "Szivattyú indítása",
+      "triggeredLabel": "Aktív felirat",
+      "triggeredPlaceholder": "Aktív...",
+      "triggerTimeLabel": "Impulzusidő (ms)",
+      "triggerTimeField": "Impulzusidő",
+      "buttonColor": "Gomb színe",
+      "pulseHint": "Azonnal 1-et küld, majd az impulzusidő elteltével automatikusan visszaáll és 0-t küld."
+    },
+    "graph": {
+      "scaleWindowTitle": "Grafikon skála és időablak",
+      "timeScaleLabel": "Időskála",
+      "timeScaleAria": "Grafikon időablaka",
+      "timeRanges": {
+        "5m": "Utolsó 5 perc",
+        "15m": "Utolsó 15 perc",
+        "1h": "Utolsó 1 óra",
+        "6h": "Utolsó 6 óra",
+        "24h": "Utolsó 24 óra",
+        "7d": "Utolsó 7 nap"
+      },
+      "yMinOptional": "Y-tengely min. (opcionális)",
+      "yMaxOptional": "Y-tengely max. (opcionális)",
+      "yMinField": "Y-tengely min.",
+      "yMaxField": "Y-tengely max.",
+      "yMinMustBeLess": "Az Y-tengely minimumának kisebbnek kell lennie a maximumnál.",
+      "autoPlaceholder": "Automatikus",
+      "smoothTrendLines": "Simított trendvonalak",
+      "registersCount": "Regiszterek ({count} / {max})",
+      "addRegister": "Regiszter hozzáadása",
+      "variableNumber": "Változó #{num}",
+      "unboundRegister": "Nincs hozzárendelt regiszter",
+      "editRegister": "Regiszter szerkesztése",
+      "editShort": "Szerkesztés",
+      "removeRegister": "Regiszter eltávolítása",
+      "emptySeries": "Még nincs hozzáadott regiszter. Kattintson a Regiszter hozzáadása gombra legfeljebb {max} változó felvételéhez.",
+      "errors": {
+        "selectCount": "Válasszon 1 és {max} közötti regisztert.",
+        "selectForVariable": "Válasszon regisztert a(z) #{num} változóhoz.",
+        "duplicateRegister": "A grafikon minden változójának eltérő regisztert kell használnia.",
+        "labelTooLong": "A(z) #{num} változó felirata legfeljebb 64 karakter lehet."
+      },
+      "seriesModal": {
+        "editTitle": "Grafikon regiszter szerkesztése",
+        "addTitle": "Grafikon regiszter hozzáadása",
+        "selectRegisterError": "Kérjük, válasszon regisztert.",
+        "alreadyAddedError": "Ez a regiszter már hozzá van adva a grafikonhoz.",
+        "legendLabelField": "Jelmagyarázat felirata",
+        "legendLabelOptional": "Jelmagyarázat felirata (opcionális)",
+        "legendPlaceholder": "Alapértelmezett: regiszternév",
+        "lineColor": "Vonal színe",
+        "unitOverrideOptional": "Mértékegység felülírása (opcionális)",
+        "saveRegister": "Regiszter mentése"
+      }
+    },
+    "preview": {
+      "title": "Élő előnézet",
+      "on": "BE",
+      "off": "KI",
+      "idle": "Alapállapot",
+      "triggered": "Aktív",
+      "registersLabel": "Regiszterek",
+      "registerLabel": "Regiszter",
+      "boundSummary": "{count} hozzárendelve ({range})",
+      "unbound": "Nincs hozzárendelve",
+      "neutral": "Semleges"
+    },
+    "footer": {
+      "remove": "Eltávolítás",
+      "saveTile": "Csempe mentése",
+      "addTile": "Csempe hozzáadása"
+    }
+  },
+  "webviewManage": {
+    "title": "WebView konfiguráció",
+    "subtitle": "Eszközök, protokoll-regiszterek, adatpanelek, csempék, időzített előzménykulcsok, riasztási szabályok és tagi írási jogosultságok kezelése.",
+    "importFromParent": "Importálás a szülő telephelyről",
+    "edit": "Szerkesztés",
+    "active": "Aktív",
+    "saveChanges": "Változtatások mentése",
+    "tabs": {
+      "devices": "Eszközök ({count})",
+      "mappings": "Regiszterek ({count})",
+      "dashboards": "Adatpanelek és csempék ({count})",
+      "history": "Előzmények ({count})",
+      "alarms": "Riasztások ({count})",
+      "policies": "Írási jogosultságok ({count})"
+    },
+    "options": {
+      "accessRead": "Csak olvasható (R)",
+      "accessReadWrite": "Olvasható / írható (R/W)",
+      "poll10s": "10 mp",
+      "poll30s": "30 mp",
+      "poll1m": "1 perc",
+      "poll5m": "5 perc",
+      "poll15m": "15 perc",
+      "poll1h": "1 óra",
+      "pollSecFallback": "{sec} mp",
+      "retention1d": "1 nap",
+      "retention7d": "7 nap",
+      "retention30d": "30 nap",
+      "retention90d": "90 nap",
+      "retention365d": "1 év",
+      "retentionDaysFallback": "{days} nap",
+      "condGT": "Nagyobb mint (>)",
+      "condGTE": "Nagyobb vagy egyenlő (>=)",
+      "condLT": "Kisebb mint (<)",
+      "condLTE": "Kisebb vagy egyenlő (<=)",
+      "condEQ": "Egyenlő (==)",
+      "condNEQ": "Nem egyenlő (!=)"
+    },
+    "devices": {
+      "addButton": "Eszköz hozzáadása",
+      "deleteAria": "Eszköz törlése",
+      "empty": "Még nincsenek beállított eszközök.",
+      "fallbackLabel": "Eszköz",
+      "table": {
+        "name": "Név",
+        "endpoint": "Végpont",
+        "protocol": "Protokoll",
+        "status": "Állapot",
+        "actions": "Műveletek"
+      },
+      "modal": {
+        "editTitle": "Eszköz szerkesztése",
+        "addTitle": "Eszköz hozzáadása",
+        "nameLabel": "Eszköz neve",
+        "nameField": "Eszköz neve",
+        "ipLabel": "IP-cím",
+        "ipField": "IP-cím",
+        "portLabel": "Port",
+        "protocolLabel": "Protokoll",
+        "protocolAria": "Eszköz protokollja",
+        "saveButton": "Eszköz mentése"
+      },
+      "deleteModal": {
+        "subSiteTitle": "Eszköz eltávolítása az altelephelyről",
+        "siteTitle": "Eszköz törlése",
+        "subSiteDesc": "Ez az eszköz (valamint regiszterei, előzményei, riasztásai és csempéi) csak erről az altelephelyről törlődik. A szülő telephely eszköze érintetlen marad.",
+        "siteDesc": "Az eszközhöz tartozó összes regiszter is törlődni fog."
+      },
+      "toasts": {
+        "updated": "A(z) \"{name}\" eszköz frissítve.",
+        "added": "A(z) \"{name}\" eszköz hozzáadva.",
+        "saveFailed": "Az eszköz mentése sikertelen",
+        "removedSubSite": "A(z) \"{name}\" eszköz eltávolítva az altelephelyről.",
+        "deleted": "A(z) \"{name}\" eszköz törölve.",
+        "removeFailed": "Az eszköz eltávolítása sikertelen",
+        "deleteFailed": "Az eszköz törlése sikertelen"
+      }
+    },
+    "registers": {
+      "addButton": "Regiszter hozzáadása",
+      "deleteAria": "Regiszter törlése",
+      "empty": "Még nincsenek beállított regiszterek.",
+      "testPrefix": "Teszt: {value}",
+      "badPrefix": "HIBÁS: {error}",
+      "reading": "Olvasás...",
+      "test": "Teszt",
+      "table": {
+        "name": "Név",
+        "device": "Eszköz",
+        "protocolAttributes": "Protokoll-attribútumok",
+        "access": "Hozzáférés",
+        "liveTest": "Élő teszt",
+        "actions": "Műveletek"
+      },
+      "modal": {
+        "editTitle": "Regiszter szerkesztése",
+        "addTitle": "Regiszter hozzáadása",
+        "deviceLabel": "Eszköz",
+        "deviceAria": "Regiszter eszköze",
+        "deviceRequired": "Eszköz kiválasztása kötelező.",
+        "nameLabel": "Regiszter neve",
+        "nameField": "Regiszter neve",
+        "namePlaceholder": "Belépő hőmérséklet",
+        "modbusSectionTitle": "Modbus TCP attribútumok",
+        "slaveAddressLabel": "Slave cím (Unit ID)",
+        "slaveAddressField": "Slave cím",
+        "functionCodeLabel": "Funkciókód",
+        "functionCodeAria": "Modbus funkciókód",
+        "registerAddressLabel": "Regisztercím",
+        "registerAddressField": "Regisztercím",
+        "dataTypeLabel": "Adattípus",
+        "dataTypeAria": "Modbus adattípus",
+        "wordOrderLabel": "Szósorrend",
+        "wordOrderAria": "Modbus szósorrend",
+        "accessLabel": "Hozzáférési jogosultság",
+        "accessAria": "Modbus hozzáférési jogosultság",
+        "unitLabel": "Mértékegység (opcionális)",
+        "unitField": "Mértékegység",
+        "precisionLabel": "Pontosság (10^-x, opcionális)",
+        "precisionField": "Pontosság",
+        "saveButton": "Regiszter mentése"
+      },
+      "deleteModal": {
+        "subSiteTitle": "Regiszter eltávolítása az altelephelyről",
+        "siteTitle": "Regiszter törlése",
+        "subSiteDesc": "Ez a regiszter (valamint előzményei, riasztásai és csempéi) csak erről az altelephelyről törlődik. A szülő telephely regisztere érintetlen marad.",
+        "siteDesc": "A regiszterre hivatkozó csempék hozzárendelése megszűnik."
+      },
+      "toasts": {
+        "updated": "A(z) \"{name}\" regiszter frissítve.",
+        "added": "A(z) \"{name}\" regiszter hozzáadva.",
+        "saveFailed": "A regiszter mentése sikertelen",
+        "removedSubSite": "A(z) \"{name}\" regiszter eltávolítva az altelephelyről.",
+        "deleted": "A(z) \"{name}\" regiszter törölve.",
+        "removeFailed": "A regiszter eltávolítása sikertelen",
+        "deleteFailed": "A regiszter törlése sikertelen",
+        "testReadFailedTitle": "Sikertelen tesztolvasás",
+        "testReadFailed": "A tesztolvasás sikertelen"
+      }
+    },
+    "dashboards": {
+      "dragTitle": "Kattintás: kiválasztás – Húzás: oldalak átrendezése",
+      "defaultTooltip": "Alapértelmezett adatpanel",
+      "emptyStrip": "Még nincs létrehozott adatpanel.",
+      "newButton": "Új adatpanel",
+      "emptyTitle": "Hozza létre az első adatpaneljét",
+      "emptyDesc": "Állítson össze élő telemetriai és vezérlő adatpaneleket húzással rendezhető, moduláris méretű csempékkel.",
+      "defaultBadge": "Alapértelmezett",
+      "settingsButton": "Beállítások",
+      "liveViewButton": "Élő nézet",
+      "deleteAria": "Adatpanel törlése",
+      "scaleLabel": "Méret:",
+      "addTileButton": "Csempe hozzáadása",
+      "deleteModal": {
+        "title": "Adatpanel törlése",
+        "description": "Az adatpanelen lévő összes csempe véglegesen törlődik."
+      },
+      "deleteTileModal": {
+        "title": "Csempe eltávolítása",
+        "description": "A csempét eltávolítjuk az adatpanelről."
+      },
+      "toasts": {
+        "reorderFailed": "Az adatpanelek átrendezése sikertelen",
+        "updated": "A(z) \"{name}\" adatpanel frissítve.",
+        "created": "A(z) \"{name}\" adatpanel létrehozva.",
+        "saveFailed": "Az adatpanel mentése sikertelen",
+        "layoutFailed": "Az adatpanel elrendezésének frissítése sikertelen",
+        "deleted": "A(z) \"{name}\" adatpanel törölve.",
+        "deleteFailed": "Az adatpanel törlése sikertelen",
+        "tileUpdated": "A(z) \"{name}\" csempe frissítve.",
+        "tileAdded": "A(z) \"{name}\" csempe hozzáadva.",
+        "tileSaveFailed": "A csempe mentése sikertelen",
+        "tileResizeFailed": "A csempe átméretezése sikertelen",
+        "tileReorderFailed": "A csempék átrendezése sikertelen",
+        "tileRemoved": "A(z) \"{name}\" csempe eltávolítva.",
+        "tileRemoveFailed": "A csempe eltávolítása sikertelen"
+      }
+    },
+    "history": {
+      "title": "Időzített előzmény-archiválás",
+      "subtitle": "Válassza ki az ütemezetten naplózandó regiszterkulcsokat. Az előzménybejegyzés nélküli regisztereket a rendszer csak nyitott adatpanel mellett kérdezi le.",
+      "addKeyButton": "Kulcs hozzáadása",
+      "pollPrefix": "Lekérdezés: {value}",
+      "keepPrefix": "Megőrzés: {value}",
+      "removeAria": "Előzménybejegyzés eltávolítása",
+      "empty": "Még nincs előzmény-tárolásra ütemezett regiszter.",
+      "table": {
+        "registerKey": "Regiszterkulcs",
+        "pollInterval": "Lekérdezési időköz",
+        "retention": "Megőrzés",
+        "status": "Állapot",
+        "actions": "Műveletek"
+      },
+      "modal": {
+        "editTitle": "Előzménykulcs szerkesztése",
+        "addTitle": "Előzménykulcs hozzáadása",
+        "registerKeyLabel": "Regiszterkulcs",
+        "searchPlaceholder": "Archiválandó regiszter keresése...",
+        "pollIntervalLabel": "Lekérdezési időköz",
+        "pollIntervalAria": "Előzmény lekérdezési időköze",
+        "retentionLabel": "Megőrzés",
+        "retentionAria": "Előzmény megőrzési ideje",
+        "estimatedStorage": "Becsült tárhelyigény",
+        "resolutionReduced": "A teljes ({poll}) felbontást 30 napig őrizzük meg; az ennél régebbi adatok {retention} időtartamig 1 perces felbontásra sűrítődnek.",
+        "resolutionFull": "A teljes ({poll}) felbontást a teljes {retention} megőrzési időszak alatt tároljuk.",
+        "selectRegisterError": "Kérjük, válasszon egy regiszterkulcsot."
+      },
+      "deleteModal": {
+        "subSiteTitle": "Előzménybejegyzés eltávolítása az altelephelyről",
+        "siteTitle": "Előzménybejegyzés eltávolítása",
+        "subSiteDesc": "Ez az előzménykulcs csak erről az altelephelyről törlődik. A szülő telephelyen az archiválás megszakítás nélkül folytatódik.",
+        "siteDesc": "A regiszter ütemezett háttér-lekérdezése leáll; ezután csak nyitott adatpanel mellett történik lekérdezés."
+      },
+      "toasts": {
+        "updated": "Előzmény-archiválási kulcs frissítve.",
+        "added": "Regiszter hozzáadva az előzmény-archiváláshoz.",
+        "saveFailed": "Az előzménybejegyzés mentése sikertelen",
+        "removedSubSite": "Előzménykulcs eltávolítva az altelephelyről.",
+        "removed": "Előzmény-archiválási kulcs eltávolítva.",
+        "removeFailed": "Az előzménybejegyzés eltávolítása sikertelen"
+      }
+    },
+    "alarms": {
+      "title": "Riasztási szabályok",
+      "subtitle": "Skálázott mérnöki mértékegységekben kiértékelt riasztási szabályok. Az aktív szabályok akkor is lekérdezik a regiszterüket a háttérben, ha nincs nyitva adatpanel.",
+      "addButton": "Riasztási szabály hozzáadása",
+      "deadbandParen": "(hiszterézis: {value})",
+      "deadbandLabel": "hiszterézis: {value}",
+      "holdPollMobile": "Késleltetés {hold} mp | Lekérdezés {poll} mp",
+      "holdPollDesktop": "{hold} mp / {poll} mp",
+      "deleteAria": "Riasztási szabály törlése",
+      "empty": "Ehhez a telephelyhez még nincsenek beállított riasztási szabályok.",
+      "runtime": {
+        "ACTIVE": "AKTÍV",
+        "PENDING": "FÜGGŐBEN",
+        "NORMAL": "NORMÁL",
+        "PAUSED": "SZÜNETELTETVE"
+      },
+      "table": {
+        "rule": "Szabály",
+        "register": "Regiszter",
+        "condition": "Feltétel",
+        "holdPoll": "Késleltetés / Lekérdezés",
+        "severity": "Súlyosság",
+        "state": "Állapot",
+        "notify": "Értesítés",
+        "actions": "Műveletek"
+      },
+      "modal": {
+        "editTitle": "Riasztási szabály szerkesztése",
+        "addTitle": "Riasztási szabály hozzáadása",
+        "ruleNameLabel": "Szabály neve",
+        "ruleNameField": "Szabály neve",
+        "ruleNamePlaceholder": "pl. Kazán magas hőmérséklet",
+        "severityLabel": "Súlyosság",
+        "severityAria": "Riasztás súlyossága",
+        "monitoredRegisterLabel": "Figyelt regiszter",
+        "monitoredRegisterPlaceholder": "Figyelendő regiszter keresése...",
+        "selectRegisterError": "Kérjük, válasszon figyelt regisztert.",
+        "evaluatedInUnits": "Kiértékelés skálázott mérnöki mértékegységben (mértékegység: {unit}, pontosság: {precision}).",
+        "conditionLabel": "Feltétel",
+        "conditionAria": "Riasztási feltétel",
+        "thresholdLabel": "Határérték",
+        "thresholdField": "Határérték",
+        "deadbandLabel": "Visszaállási hiszterézis",
+        "deadbandField": "Visszaállási hiszterézis",
+        "holdTimeLabel": "Késleltetési idő (mp, 0 = azonnali)",
+        "holdTimeField": "Késleltetési idő",
+        "pollIntervalLabel": "Háttér-lekérdezési időköz (mp)",
+        "pollIntervalField": "Lekérdezési időköz",
+        "emailRecipientsLabel": "E-mail értesítés címzettjei (opcionális)",
+        "emailInputPlaceholder": "Adjon meg egy vagy több e-mail-címet (vesszővel vagy szóközzel elválasztva)",
+        "addEmailButton": "Hozzáadás",
+        "invalidEmailList": "Érvénytelen e-mail-cím: {list}",
+        "removeEmailTitle": "{email} eltávolítása",
+        "noEmailRecipients": "Nincs beállított e-mail címzett. A riasztások a Riasztási központban így is megjelennek.",
+        "quickAddMember": "Telephelyi tag gyors hozzáadása",
+        "notifyOnClear": "Helyreállási e-mail küldése a riasztás megszűnésekor",
+        "ruleActive": "Aktív szabály"
+      },
+      "deleteModal": {
+        "subSiteTitle": "Riasztási szabály eltávolítása az altelephelyről",
+        "siteTitle": "Riasztási szabály törlése",
+        "subSiteDesc": "Ez a riasztási szabály csak erről az altelephelyről törlődik. A szülő telephelyen a szabály továbbra is aktív marad.",
+        "siteDesc": "A szabályhoz tartozó aktív riasztás megszűnik, és a háttér-lekérdezés leáll."
+      },
+      "toasts": {
+        "updated": "A(z) \"{name}\" riasztási szabály frissítve.",
+        "created": "A(z) \"{name}\" riasztási szabály létrehozva.",
+        "saveFailed": "A riasztási szabály mentése sikertelen",
+        "removedSubSite": "A(z) \"{name}\" riasztási szabály eltávolítva az altelephelyről.",
+        "deleted": "A(z) \"{name}\" riasztási szabály törölve.",
+        "removeFailed": "A riasztási szabály eltávolítása sikertelen",
+        "deleteFailed": "A riasztási szabály törlése sikertelen"
+      }
+    },
+    "policies": {
+      "title": "Telephelyi tagok regiszter-írási jogosultságai",
+      "subtitle": "A telephely-operátorok és a Platform Adminok mindig írhatják az írható regisztereket. Az egyes telephelyi tagok írási jogosultságát alább engedélyezheti.",
+      "writeShort": "Írás",
+      "allowWrites": "Regiszterírás engedélyezése",
+      "empty": "Ehhez a telephelyhez még nincs hozzárendelt telephelyi tag.",
+      "table": {
+        "memberEmail": "Tag e-mail-címe",
+        "role": "Szerepkör",
+        "writePermission": "Regiszter-írási jogosultság"
+      },
+      "toasts": {
+        "updated": "{email} írási jogosultsága frissítve.",
+        "updateFailed": "A tag írási jogosultságának frissítése sikertelen"
+      }
+    },
+    "toasts": {
+      "loadFailed": "A WebView konfiguráció betöltése sikertelen"
+    }
+  }
+}

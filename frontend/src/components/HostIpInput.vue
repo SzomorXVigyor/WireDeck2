@@ -3,6 +3,7 @@
 // works. On managed-VPN sites the field also lists the site's VPN endpoints, and
 // whatever has been typed narrows that list.
 import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Check, ChevronDown } from 'lucide-vue-next'
 import { apiRequest } from '../services/api'
 import { useSiteStore } from '../stores/sites'
@@ -24,6 +25,7 @@ const emit = defineEmits<{
 }>()
 
 const siteStore = useSiteStore()
+const { t } = useI18n()
 const listId = useId()
 const inputRef = ref<HTMLInputElement | null>(null)
 const menuRef = ref<HTMLElement | null>(null)
@@ -36,7 +38,12 @@ const activeIndex = ref(-1)
 const menuStyle = ref<Record<string, string>>({})
 
 const ipOf = (p: VpnPeer) => p.assignedIp.split('/')[0]
-const typeLabel = (p: VpnPeer) => p.peerType.charAt(0) + p.peerType.slice(1).toLowerCase()
+const typeLabel = (p: VpnPeer) => {
+  if (p.peerType === 'USER' || p.peerType === 'MANAGEMENT' || p.peerType === 'SITE') {
+    return t(`siteAdmin.vpn.peerTypes.${p.peerType}`)
+  }
+  return p.peerType.charAt(0) + p.peerType.slice(1).toLowerCase()
+}
 
 const current = computed(() => props.modelValue.trim().toLowerCase())
 const matches = computed(() => {
@@ -196,8 +203,10 @@ onUnmounted(() => {
         :style="menuStyle"
         class="fixed z-[75] max-h-[240px] overflow-y-auto rounded-xl border border-slate-700 bg-slate-900 py-1 shadow-2xl"
       >
-        <p class="px-3 pb-1 pt-1.5 text-[10px] font-medium uppercase tracking-wide text-slate-500">VPN endpoints</p>
-        <div :id="listId" role="listbox" aria-label="VPN endpoints">
+        <p class="px-3 pb-1 pt-1.5 text-[10px] font-medium uppercase tracking-wide text-slate-500">
+          {{ t('siteAdmin.vpn.title') }}
+        </p>
+        <div :id="listId" role="listbox" :aria-label="t('siteAdmin.vpn.title')">
           <!-- mousedown.prevent keeps focus in the input, so picking an option does not blur and close the list first -->
           <button
             v-for="(p, idx) in matches"

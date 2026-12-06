@@ -8,9 +8,11 @@ import { useLocaleStore, type LocaleMode } from '../stores/locale'
 const props = withDefaults(
   defineProps<{
     variant?: 'select' | 'compact'
+    align?: 'left' | 'right'
   }>(),
   {
     variant: 'compact',
+    align: 'right',
   },
 )
 
@@ -93,7 +95,8 @@ onUnmounted(() => {
       v-if="open"
       role="listbox"
       :aria-label="t('common.language.selectAria')"
-      class="absolute right-0 z-50 mt-1.5 min-w-[170px] overflow-hidden rounded-xl border border-slate-700 bg-slate-900/95 p-1 shadow-2xl backdrop-blur-md"
+      class="absolute z-50 mt-1.5 min-w-[170px] overflow-hidden rounded-xl border border-slate-700 bg-slate-900/95 p-1 shadow-2xl backdrop-blur-md"
+      :class="props.align === 'left' ? 'left-0' : 'right-0'"
     >
       <button
         v-for="opt in options"
