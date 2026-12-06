@@ -1,3 +1,4 @@
+import { globalT } from '../locales'
 import type { ModbusDataType } from '../types/webview'
 
 export const MIN_PRECISION = -5
@@ -121,33 +122,33 @@ export function validateDisplayNumber(
 ): { valid: boolean; value: number | null; error: string | null } {
   const trimmed = text.trim()
   if (!trimmed || trimmed === '-' || trimmed === '.' || trimmed === '-.') {
-    return { valid: false, value: null, error: 'Enter a numeric value' }
+    return { valid: false, value: null, error: globalT('common.validation.enterNumeric') }
   }
   const num = Number(trimmed)
   if (!Number.isFinite(num)) {
-    return { valid: false, value: null, error: 'Invalid number' }
+    return { valid: false, value: null, error: globalT('common.validation.invalidNumber') }
   }
   const p = clampPrecision(precision)
   const signed = isSignedDataType(dataType)
   if (!signed && num < 0) {
-    return { valid: false, value: null, error: 'Negative values are not allowed for unsigned register types' }
+    return { valid: false, value: null, error: globalT('common.validation.unsignedNegative') }
   }
   if (dataType !== 'FLOAT32' && p <= 0 && !Number.isInteger(num)) {
-    return { valid: false, value: null, error: 'Value must be a whole number' }
+    return { valid: false, value: null, error: globalT('common.validation.valueWholeNumber') }
   }
   if (p < 0) {
     const step = Math.pow(10, -p)
     const rem = Math.abs(num % step)
     if (rem > 1e-9 && Math.abs(rem - step) > 1e-9) {
-      return { valid: false, value: null, error: `Value must be a multiple of ${step}` }
+      return { valid: false, value: null, error: globalT('common.validation.valueMultipleOf', { step }) }
     }
   }
   const bounds = effectiveDisplayBounds(dataType, p, cardMin, cardMax)
   if (num < bounds.min - 1e-9) {
-    return { valid: false, value: null, error: `Value must be at least ${bounds.min}` }
+    return { valid: false, value: null, error: globalT('common.validation.valueAtLeast', { min: bounds.min }) }
   }
   if (num > bounds.max + 1e-9) {
-    return { valid: false, value: null, error: `Value must be at most ${bounds.max}` }
+    return { valid: false, value: null, error: globalT('common.validation.valueAtMost', { max: bounds.max }) }
   }
   return { valid: true, value: num, error: null }
 }

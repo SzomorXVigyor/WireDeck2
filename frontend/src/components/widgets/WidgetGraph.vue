@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import * as echarts from 'echarts'
 import { apiRequest } from '../../services/api'
 import { useThemeStore } from '../../stores/theme'
@@ -32,6 +33,7 @@ const props = defineProps<{
   preview?: boolean
 }>()
 
+const { t } = useI18n()
 const theme = useThemeStore()
 
 const tileSize = computed(() => resolveTileSize(props.widget))
@@ -68,7 +70,7 @@ interface ResolvedSeriesMeta {
 const resolvedSeries = computed<ResolvedSeriesMeta[]>(() =>
   seriesConfigs.value.map((cfg, idx) => {
     const mapping = props.mappingsById?.[cfg.registerMappingId]
-    const label = cfg.label || mapping?.name || `Register ${idx + 1}`
+    const label = cfg.label || mapping?.name || t('operator.widgets.graph.registerIndex', { index: idx + 1 })
     const colorHex = resolveStateVisual(cfg.color, tileAccent.value).hex
     const unit =
       cfg.unit !== undefined && cfg.unit.trim() !== ''
@@ -174,7 +176,7 @@ const badSampleInfo = computed<{ label: string; error: string } | null>(() => {
     if (sample && sample.quality === 'BAD') {
       return {
         label: s.label,
-        error: sample.error?.trim() || 'Register read failed',
+        error: sample.error?.trim() || t('operator.widgets.graph.readFailed'),
       }
     }
   }
@@ -184,16 +186,16 @@ const badSampleInfo = computed<{ label: string; error: string } | null>(() => {
 const chartErrorText = computed<string | null>(() => {
   if (props.preview) return null
   if (resolvedSeries.value.length === 0) {
-    return 'No registers bound to this graph.'
+    return t('operator.widgets.graph.noRegistersBound')
   }
   if (badSampleInfo.value) {
     return `${badSampleInfo.value.label}: ${badSampleInfo.value.error}`
   }
   if (!hasAnyData.value && historyError.value) {
-    return `No data: ${historyError.value}`
+    return t('operator.widgets.graph.noDataError', { error: historyError.value })
   }
   if (!hasAnyData.value && historyLoaded.value && noDataGraceExpired.value) {
-    return 'No telemetry data received.'
+    return t('operator.widgets.graph.noTelemetry')
   }
   return null
 })
@@ -563,22 +565,22 @@ onUnmounted(() => {
     <!-- Header -->
     <div class="flex shrink-0 items-center justify-between gap-2 pt-0.5">
       <p class="truncate text-xs font-semibold leading-snug tracking-tight text-slate-200 sm:text-[13px]">
-        {{ widget.name || 'Register Graph' }}
+        {{ widget.name || t('operator.widgets.graph.untitled') }}
       </p>
       <div class="flex shrink-0 items-center gap-1">
         <span
           v-if="!preview && isErrorState"
           class="rounded bg-rose-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide text-rose-300"
-          :title="chartErrorText || 'No data'"
+          :title="chartErrorText || t('operator.widgets.graph.noData')"
         >
-          {{ badSampleInfo ? 'BAD' : 'NO DATA' }}
+          {{ badSampleInfo ? t('operator.widgets.graph.badBadge') : t('operator.widgets.graph.noDataBadge') }}
         </span>
         <span
           v-else-if="!preview && historyBacked"
           class="rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide text-sky-300"
-          title="Historical archive + live updates"
+          :title="t('operator.widgets.graph.histTooltip')"
         >
-          HIST
+          {{ t('operator.widgets.graph.histBadge') }}
         </span>
         <span class="rounded bg-slate-800/85 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-slate-300">
           {{ timeRange }}
@@ -612,7 +614,7 @@ onUnmounted(() => {
         v-if="!hasAnyData && !preview && !isErrorState"
         class="pointer-events-none absolute inset-0 flex items-center justify-center text-center text-[11px] text-slate-500"
       >
-        Waiting for telemetry samples...
+        {{ t('operator.widgets.graph.waitingSamples') }}
       </div>
     </div>
   </div>

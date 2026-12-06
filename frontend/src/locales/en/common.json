@@ -1,0 +1,113 @@
+{
+  "appTitle": "WireDeck - Industrial Site Control Plane",
+  "brandTagline": "Industrial Site Control Plane",
+  "actions": {
+    "save": "Save",
+    "saving": "Saving...",
+    "cancel": "Cancel",
+    "confirm": "Confirm",
+    "delete": "Delete",
+    "deleting": "Deleting...",
+    "close": "Close",
+    "closeModal": "Close modal",
+    "retry": "Retry",
+    "working": "Working...",
+    "refresh": "Refresh",
+    "clearSearch": "Clear search",
+    "select": "Select...",
+    "noOptions": "No options available",
+    "dismissNotification": "Dismiss notification",
+    "open": "Open",
+    "download": "Download",
+    "signOut": "Sign out"
+  },
+  "language": {
+    "label": "Language",
+    "system": "System ({lang})",
+    "selectAria": "Interface language"
+  },
+  "status": {
+    "ONLINE": "ONLINE",
+    "DEGRADED": "DEGRADED",
+    "OFFLINE": "OFFLINE",
+    "UNKNOWN": "UNKNOWN",
+    "INACTIVE": "INACTIVE",
+    "ACTIVE": "ACTIVE",
+    "RUNNING": "RUNNING",
+    "STOPPED": "STOPPED",
+    "INVITED": "INVITED",
+    "DISABLED": "DISABLED",
+    "CLEARED": "CLEARED"
+  },
+  "toast": {
+    "done": "Done",
+    "error": "Error",
+    "warning": "Warning",
+    "notice": "Notice"
+  },
+  "deleteModal": {
+    "confirmQuestion": "Are you sure you want to delete this item?",
+    "cannotBeUndone": "This action cannot be undone.",
+    "typeToContinue": "Type the confirmation value below to continue"
+  },
+  "pagination": {
+    "showingRange": "Showing {start}-{end} of {total}",
+    "emptyItems": "0 items",
+    "rows": "Rows",
+    "rowsPerPage": "Rows per page",
+    "previousPage": "Previous page",
+    "nextPage": "Next page"
+  },
+  "duration": {
+    "seconds": "{n}s",
+    "minutesSeconds": "{m}m {s}s",
+    "hoursMinutes": "{h}h {m}m",
+    "daysHours": "{d}d {h}h",
+    "unspecified": "UNSPECIFIED"
+  },
+  "errors": {
+    "unexpected": "An unexpected error occurred.",
+    "requestFailed": "Request failed.",
+    "requestFailedStatus": "Request failed (HTTP {status}).",
+    "sessionExpired": "Your session expired. Please sign in again.",
+    "forbidden": "You do not have permission to perform this action.",
+    "notFound": "The requested resource was not found.",
+    "conflict": "A conflicting record already exists.",
+    "serverError": "Server error (HTTP {status}). Please try again.",
+    "networkUnreachable": "Unable to reach the server. Check your network connection and try again.",
+    "invalidIpFormat": "Invalid IP address format.",
+    "duplicateRecord": "An item with this name or identifier already exists.",
+    "missingRequiredField": "A required field is missing.",
+    "valueOutOfRange": "One or more values are outside the allowed range."
+  },
+  "validation": {
+    "ipAddress": "IP address",
+    "port": "Port",
+    "email": "Email",
+    "slug": "Slug",
+    "lanSubnets": "LAN subnets",
+    "required": "{label} is required.",
+    "minLength": "{label} must be at least {min} characters.",
+    "maxLength": "{label} must be {max} characters or fewer.",
+    "invalidIp": "{label} must be a valid IPv4 or IPv6 address (e.g. 192.168.1.10).",
+    "invalidEmail": "{label} must be a valid email address.",
+    "invalidSlug": "{label} must use lowercase letters, numbers, and hyphens only.",
+    "wholeNumber": "{label} must be a whole number.",
+    "integerBetween": "{label} must be between {min} and {max}.",
+    "validNumber": "{label} must be a valid number.",
+    "minValue": "{label} must be at least {min}.",
+    "maxValue": "{label} must be at most {max}.",
+    "cidrFormat": "{label}: \"{cidr}\" must use CIDR format (e.g. 192.168.10.0/24).",
+    "cidrInvalidPrefix": "{label}: invalid prefix length in \"{cidr}\".",
+    "cidrIpv4PrefixRange": "{label}: IPv4 prefix in \"{cidr}\" must be 0 to 32.",
+    "cidrIpv6PrefixRange": "{label}: IPv6 prefix in \"{cidr}\" must be 0 to 128.",
+    "cidrInvalidIp": "{label}: \"{ip}\" is not a valid IP address.",
+    "enterNumeric": "Enter a numeric value",
+    "invalidNumber": "Invalid number",
+    "unsignedNegative": "Negative values are not allowed for unsigned register types",
+    "valueWholeNumber": "Value must be a whole number",
+    "valueMultipleOf": "Value must be a multiple of {step}",
+    "valueAtLeast": "Value must be at least {min}",
+    "valueAtMost": "Value must be at most {max}"
+  }
+}

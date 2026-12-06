@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { AlertTriangle, CheckCircle2, KeyRound, Loader2 } from 'lucide-vue-next'
+import LanguageSwitcher from '../../components/LanguageSwitcher.vue'
 import { useAuthStore } from '../../stores/auth'
 
+const { t } = useI18n()
 const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
@@ -18,19 +21,15 @@ const error = ref<string | null>(null)
 const submitting = ref(false)
 
 const invalidTitle = computed(() => {
-  if (invalidReason.value === 'EXPIRED') return 'Reset Link Expired'
-  if (invalidReason.value === 'USED') return 'Reset Link Already Used'
-  return 'Invalid Reset Link'
+  if (invalidReason.value === 'EXPIRED') return t('auth.resetPassword.expiredTitle')
+  if (invalidReason.value === 'USED') return t('auth.resetPassword.usedTitle')
+  return t('auth.resetPassword.invalidTitle')
 })
 
 const invalidMessage = computed(() => {
-  if (invalidReason.value === 'EXPIRED') {
-    return 'This password reset link has expired. Request a new password reset link from the login page.'
-  }
-  if (invalidReason.value === 'USED') {
-    return 'This password reset link has already been used. You can sign in with your new password or request another reset link.'
-  }
-  return 'This password reset link is invalid or incomplete. Please check the link from your email or request a new one.'
+  if (invalidReason.value === 'EXPIRED') return t('auth.resetPassword.expiredMessage')
+  if (invalidReason.value === 'USED') return t('auth.resetPassword.usedMessage')
+  return t('auth.resetPassword.invalidMessage')
 })
 
 onMounted(async () => {
@@ -56,7 +55,7 @@ onMounted(async () => {
 async function onSubmit() {
   error.value = null
   if (newPassword.value !== confirm.value) {
-    error.value = 'Passwords do not match'
+    error.value = t('auth.resetPassword.passwordsMismatch')
     return
   }
   submitting.value = true
@@ -64,7 +63,7 @@ async function onSubmit() {
     await auth.resetPassword(token.value, newPassword.value)
     stage.value = 'success'
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Reset failed'
+    const msg = err instanceof Error ? err.message : t('auth.resetPassword.resetFailed')
     if (msg.toLowerCase().includes('invalid or expired token')) {
       invalidReason.value = 'EXPIRED'
       stage.value = 'invalid'
@@ -85,13 +84,17 @@ async function goToLogin() {
 </script>
 
 <template>
-  <div class="safe-top safe-bottom flex min-h-dvh items-center justify-center bg-slate-950 p-4">
+  <div class="safe-top safe-bottom relative flex min-h-dvh items-center justify-center bg-slate-950 p-4">
+    <div class="absolute right-4 top-4 z-20 sm:right-6 sm:top-5">
+      <LanguageSwitcher variant="compact" />
+    </div>
+
     <div class="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/90 p-6 shadow-2xl sm:p-7">
       <!-- Checking token -->
       <div v-if="stage === 'checking'" class="flex flex-col items-center py-6 text-center">
         <Loader2 class="mb-3 h-8 w-8 animate-spin text-sky-400" />
-        <h1 class="text-base font-semibold text-white">Verifying Reset Link</h1>
-        <p class="mt-1 text-xs text-slate-400">Please wait while we check your reset link...</p>
+        <h1 class="text-base font-semibold text-white">{{ t('auth.resetPassword.checkingTitle') }}</h1>
+        <p class="mt-1 text-xs text-slate-400">{{ t('auth.resetPassword.checkingSubtitle') }}</p>
       </div>
 
       <!-- Invalid / Expired / Used -->
@@ -102,7 +105,7 @@ async function goToLogin() {
           </div>
           <div>
             <h1 class="text-lg font-semibold text-white">{{ invalidTitle }}</h1>
-            <p class="text-xs text-slate-400">Unable to reset password</p>
+            <p class="text-xs text-slate-400">{{ t('auth.resetPassword.invalidSubtitle') }}</p>
           </div>
         </div>
         <p class="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs leading-relaxed text-rose-200">
@@ -113,11 +116,11 @@ async function goToLogin() {
           class="w-full rounded-lg bg-sky-500 py-2 text-sm font-medium text-slate-950 hover:bg-sky-400"
           @click="goToLogin"
         >
-          Go to Login
+          {{ t('auth.resetPassword.goToLogin') }}
         </button>
         <div class="text-center">
           <RouterLink to="/forgot-password" class="text-xs text-slate-400 hover:text-sky-300">
-            Request a new reset link
+            {{ t('auth.resetPassword.requestNewLink') }}
           </RouterLink>
         </div>
       </div>
@@ -129,36 +132,36 @@ async function goToLogin() {
             <CheckCircle2 class="h-5 w-5" />
           </div>
           <div>
-            <h1 class="text-lg font-semibold text-white">Password Changed</h1>
-            <p class="text-xs text-slate-400">Your password has been updated</p>
+            <h1 class="text-lg font-semibold text-white">{{ t('auth.resetPassword.successTitle') }}</h1>
+            <p class="text-xs text-slate-400">{{ t('auth.resetPassword.successSubtitle') }}</p>
           </div>
         </div>
         <p class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs leading-relaxed text-emerald-200">
-          Your password has been changed successfully and all previous sessions have been signed out. You can now sign in with your new password.
+          {{ t('auth.resetPassword.successMessage') }}
         </p>
         <button
           type="button"
           class="w-full rounded-lg bg-sky-500 py-2 text-sm font-medium text-slate-950 hover:bg-sky-400"
           @click="goToLogin"
         >
-          Go to Login
+          {{ t('auth.resetPassword.goToLogin') }}
         </button>
       </div>
 
       <!-- Valid link: Choose New Password Form -->
       <template v-else>
         <div class="mb-5 flex items-center gap-3">
-          <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/20 text-sky-400">
+          <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/20 text-sky-400">
             <KeyRound class="h-5 w-5" />
           </div>
           <div>
-            <h1 class="text-lg font-semibold text-white">Choose a New Password</h1>
-            <p class="text-xs text-slate-400">All previous sessions will be signed out.</p>
+            <h1 class="text-lg font-semibold text-white">{{ t('auth.resetPassword.formTitle') }}</h1>
+            <p class="text-xs text-slate-400">{{ t('auth.resetPassword.formSubtitle') }}</p>
           </div>
         </div>
         <form class="space-y-4" @submit.prevent="onSubmit">
           <div>
-            <label class="mb-1.5 block text-xs font-medium text-slate-300">New Password (min 8 chars)</label>
+            <label class="mb-1.5 block text-xs font-medium text-slate-300">{{ t('auth.resetPassword.newPassword') }}</label>
             <input
               v-model="newPassword"
               type="password"
@@ -169,7 +172,7 @@ async function goToLogin() {
             />
           </div>
           <div>
-            <label class="mb-1.5 block text-xs font-medium text-slate-300">Confirm New Password</label>
+            <label class="mb-1.5 block text-xs font-medium text-slate-300">{{ t('auth.resetPassword.confirmPassword') }}</label>
             <input
               v-model="confirm"
               type="password"
@@ -187,7 +190,7 @@ async function goToLogin() {
             :disabled="submitting"
             class="w-full rounded-lg bg-sky-500 py-2 text-sm font-medium text-slate-950 hover:bg-sky-400 disabled:opacity-50"
           >
-            {{ submitting ? 'Updating...' : 'Update Password' }}
+            {{ submitting ? t('auth.resetPassword.submitting') : t('auth.resetPassword.submit') }}
           </button>
         </form>
       </template>

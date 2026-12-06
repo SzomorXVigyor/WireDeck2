@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Trash2, X } from 'lucide-vue-next'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   open: boolean
@@ -73,7 +76,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           </div>
           <button
             type="button"
-            aria-label="Close modal"
+            :aria-label="t('common.actions.closeModal')"
             class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white"
             @click="emit('close')"
           >
@@ -83,17 +86,17 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 
         <form class="contents" @submit.prevent="handleConfirm">
           <div class="space-y-3 px-5 py-4 text-xs leading-relaxed text-slate-300">
-            <p>Are you sure you want to delete this item?</p>
+            <p>{{ t('common.deleteModal.confirmQuestion') }}</p>
             <p class="break-words rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 font-semibold text-white">
               {{ itemName }}
             </p>
             <p class="text-slate-400">
-              {{ description || 'This action cannot be undone.' }}
+              {{ description || t('common.deleteModal.cannotBeUndone') }}
             </p>
 
             <div v-if="requiresTyping" class="space-y-1.5 pt-1">
               <label class="block text-[11px] text-slate-300">
-                {{ confirmInputLabel || 'Type the confirmation value below to continue' }}:
+                {{ confirmInputLabel || t('common.deleteModal.typeToContinue') }}:
                 <code class="ml-1 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-rose-300">{{ requireConfirmText }}</code>
               </label>
               <input
@@ -114,14 +117,14 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
               class="inline-flex h-9 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 px-4 text-xs font-medium leading-none text-slate-200 transition hover:bg-slate-700"
               @click="emit('close')"
             >
-              Cancel
+              {{ t('common.actions.cancel') }}
             </button>
             <button
               type="submit"
               :disabled="!canConfirm"
               class="inline-flex h-9 items-center justify-center rounded-lg bg-rose-600 px-4 text-xs font-semibold leading-none text-white transition hover:bg-rose-500 disabled:opacity-40"
             >
-              {{ confirmLabel || 'Delete' }}
+              {{ confirmLabel || t('common.actions.delete') }}
             </button>
           </div>
         </form>

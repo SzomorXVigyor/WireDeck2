@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import {
   AlertOctagon,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
 import { useAlarmStore } from '../../stores/alarms'
+import { useLocaleStore } from '../../stores/locale'
 import { useSiteStore } from '../../stores/sites'
 import { useToastStore } from '../../stores/toast'
 import { useWebviewStore } from '../../stores/webview'
@@ -23,31 +25,43 @@ import CustomSelect, { type SelectOption } from '../../components/CustomSelect.v
 import TablePagination from '../../components/TablePagination.vue'
 import { usePagination } from '../../composables/usePagination'
 
+const { t, te } = useI18n()
 const route = useRoute()
+const localeStore = useLocaleStore()
 const siteStore = useSiteStore()
 const toast = useToastStore()
 const webviewStore = useWebviewStore()
 const alarmStore = useAlarmStore()
 
-const SEVERITY_OPTIONS: SelectOption<'ALL' | 'CRITICAL' | 'WARNING' | 'INFO'>[] = [
-  { value: 'ALL', label: 'All Severities' },
-  { value: 'CRITICAL', label: 'Critical' },
-  { value: 'WARNING', label: 'Warning' },
-  { value: 'INFO', label: 'Info' },
-]
+const severityOptions = computed<SelectOption<'ALL' | 'CRITICAL' | 'WARNING' | 'INFO'>[]>(() => [
+  { value: 'ALL', label: t('operator.alarms.filters.allSeverities') },
+  { value: 'CRITICAL', label: t('operator.alarms.filters.critical') },
+  { value: 'WARNING', label: t('operator.alarms.filters.warning') },
+  { value: 'INFO', label: t('operator.alarms.filters.info') },
+])
 
-const ACK_OPTIONS: SelectOption<'ALL' | 'false' | 'true'>[] = [
-  { value: 'ALL', label: 'All Ack States' },
-  { value: 'false', label: 'Unacknowledged' },
-  { value: 'true', label: 'Acknowledged' },
-]
+const ackOptions = computed<SelectOption<'ALL' | 'false' | 'true'>[]>(() => [
+  { value: 'ALL', label: t('operator.alarms.filters.allAckStates') },
+  { value: 'false', label: t('operator.alarms.filters.unacknowledged') },
+  { value: 'true', label: t('operator.alarms.filters.acknowledged') },
+])
 
 const siteFilterOptions = computed<SelectOption<string>[]>(() => [
-  { value: '', label: 'All Accessible Sites' },
+  { value: '', label: t('operator.alarms.filters.allSites') },
   ...siteStore.sites
     .filter((s) => siteStore.canViewAlarms(s))
     .map((s) => ({ value: s.id, label: siteStore.displayName(s) })),
 ])
+
+function severityLabel(sev: string): string {
+  const key = `operator.alarms.severity.${sev}`
+  return te(key) ? t(key) : sev
+}
+
+function stateLabel(st: string): string {
+  const key = `common.status.${st}`
+  return te(key) ? t(key) : st
+}
 
 const routeSiteId = computed(() => (typeof route.params.siteId === 'string' ? route.params.siteId : ''))
 const isGlobal = computed(() => !routeSiteId.value)
@@ -140,7 +154,7 @@ function formatTime(iso?: string): string {
   if (!iso) return '-'
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return iso
-  return d.toLocaleString()
+  return d.toLocaleString(localeStore.intlLocale)
 }
 
 function severityClasses(sev: string): string {
@@ -190,7 +204,7 @@ async function loadAlarms(silent = false) {
     }
   } catch (err) {
     if (!silent) {
-      toast.error(err, 'Failed to load alarms')
+      toast.error(err, t('operator.alarms.loadError'))
     }
   } finally {
     loading.value = false
@@ -222,11 +236,11 @@ async function submitAck() {
     }
     ackModalOpen.value = false
     ackTarget.value = null
-    toast.success('Alarm acknowledged.')
+    toast.success(t('operator.alarms.ackSuccess'))
     void loadAlarms(true)
     void alarmStore.fetchSummary()
   } catch (err) {
-    toast.error(err, 'Failed to acknowledge alarm')
+    toast.error(err, t('operator.alarms.ackError'))
   } finally {
     ackSubmitting.value = false
   }
@@ -304,13 +318,13 @@ onUnmounted(() => {
     <div>
       <h2 class="flex items-center gap-2 text-lg font-semibold tracking-tight text-white sm:text-xl">
         <Bell class="h-5 w-5 text-sky-400" />
-        {{ isGlobal ? 'Global Alarm Center' : 'Site Alarm Center' }}
+        {{ isGlobal ? t('operator.alarms.globalTitle') : t('operator.alarms.siteTitle') }}
       </h2>
       <p class="mt-0.5 text-xs text-slate-400">
         {{
           isGlobal
-            ? 'Cross-site latched alarm feed across all accessible sites.'
-            : 'Live latched alarms, stale outage freezes, and acknowledgement log for this site.'
+            ? t('operator.alarms.globalSubtitle')
+            : t('operator.alarms.siteSubtitle')
         }}
       </p>
     </div>
@@ -319,28 +333,28 @@ onUnmounted(() => {
     <div class="grid grid-cols-2 gap-3.5 sm:gap-4 lg:grid-cols-4">
       <div class="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 sm:p-5">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-medium text-rose-200">Active Critical</span>
+          <span class="text-xs font-medium text-rose-200">{{ t('operator.alarms.kpi.activeCritical') }}</span>
           <AlertOctagon class="h-4 w-4 shrink-0 text-rose-400" />
         </div>
         <p class="mt-2 text-2xl font-bold tabular-nums text-white">{{ summary.activeCritical }}</p>
       </div>
       <div class="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 sm:p-5">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-medium text-amber-200">Active Warning</span>
+          <span class="text-xs font-medium text-amber-200">{{ t('operator.alarms.kpi.activeWarning') }}</span>
           <AlertTriangle class="h-4 w-4 shrink-0 text-amber-400" />
         </div>
         <p class="mt-2 text-2xl font-bold tabular-nums text-white">{{ summary.activeWarning }}</p>
       </div>
       <div class="rounded-xl border border-sky-500/30 bg-sky-500/10 p-4 sm:p-5">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-medium text-sky-200">Active Info</span>
+          <span class="text-xs font-medium text-sky-200">{{ t('operator.alarms.kpi.activeInfo') }}</span>
           <Info class="h-4 w-4 shrink-0 text-sky-400" />
         </div>
         <p class="mt-2 text-2xl font-bold tabular-nums text-white">{{ summary.activeInfo }}</p>
       </div>
       <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-4 sm:p-5">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-medium text-slate-300">Unacked Active</span>
+          <span class="text-xs font-medium text-slate-300">{{ t('operator.alarms.kpi.unackedActive') }}</span>
           <CheckCircle2 class="h-4 w-4 shrink-0 text-slate-400" />
         </div>
         <p class="mt-2 text-2xl font-bold tabular-nums text-white">{{ summary.unacknowledgedCount }}</p>
@@ -359,24 +373,24 @@ onUnmounted(() => {
           :class="stateFilter === st ? 'bg-sky-500/20 text-sky-200' : 'text-slate-400 hover:text-white'"
           @click="stateFilter = st"
         >
-          {{ st === 'ACTIVE' ? 'Active' : st === 'CLEARED' ? 'Cleared' : 'All' }}
+          {{ st === 'ACTIVE' ? t('operator.alarms.filters.active') : st === 'CLEARED' ? t('operator.alarms.filters.cleared') : t('operator.alarms.filters.all') }}
         </button>
       </div>
 
       <div class="grid grid-cols-2 gap-2 sm:contents">
         <CustomSelect
           v-model="severityFilter"
-          :options="SEVERITY_OPTIONS"
+          :options="severityOptions"
           size="sm"
-          aria-label="Filter by severity"
+          :aria-label="t('operator.alarms.filters.severityAria')"
           class="sm:w-36"
         />
 
         <CustomSelect
           v-model="ackFilter"
-          :options="ACK_OPTIONS"
+          :options="ackOptions"
           size="sm"
-          aria-label="Filter by acknowledge state"
+          :aria-label="t('operator.alarms.filters.ackAria')"
           class="sm:w-40"
         />
       </div>
@@ -386,7 +400,7 @@ onUnmounted(() => {
         v-model="siteFilter"
         :options="siteFilterOptions"
         size="sm"
-        aria-label="Filter by site"
+        :aria-label="t('operator.alarms.filters.siteAria')"
         class="w-full sm:w-48"
       />
 
@@ -395,7 +409,7 @@ onUnmounted(() => {
         <input
           v-model="searchQuery"
           type="text"
-          placeholder="Search rule, register, note..."
+          :placeholder="t('operator.alarms.filters.searchPlaceholder')"
           class="w-full rounded-lg border border-slate-700 bg-slate-950 py-2 pl-8 pr-3 text-xs text-white placeholder-slate-500 sm:py-1.5"
         />
       </div>
@@ -417,7 +431,7 @@ onUnmounted(() => {
                 class="inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
                 :class="severityClasses(ev.severity)"
               >
-                {{ ev.severity }}
+                {{ severityLabel(ev.severity) }}
               </span>
               <span
                 class="inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
@@ -427,21 +441,21 @@ onUnmounted(() => {
                     : 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
                 "
               >
-                {{ ev.state }}
+                {{ stateLabel(ev.state) }}
               </span>
               <span
                 v-if="ev.isStale"
                 class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200"
               >
-                <WifiOff class="h-2.5 w-2.5" /> STALE
+                <WifiOff class="h-2.5 w-2.5" /> {{ t('operator.alarms.staleBadge') }}
               </span>
             </div>
 
             <span v-if="showNotifyColumn && ev.notifyFailed" class="inline-flex items-center gap-1 text-[11px] text-rose-300">
-              <MailWarning class="h-3.5 w-3.5" /> Failed
+              <MailWarning class="h-3.5 w-3.5" /> {{ t('operator.alarms.notifyFailed') }}
             </span>
             <span v-else-if="showNotifyColumn && ev.notifiedAt" class="inline-flex items-center gap-1 text-[11px] text-emerald-300">
-              <Mail class="h-3.5 w-3.5" /> Sent
+              <Mail class="h-3.5 w-3.5" /> {{ t('operator.alarms.notifySent') }}
             </span>
           </div>
 
@@ -460,20 +474,20 @@ onUnmounted(() => {
             <div class="flex items-start justify-between gap-3">
               <div class="space-y-0.5">
                 <p>
-                  <span class="font-sans text-[10px] text-slate-500">Triggered: </span>
+                  <span class="font-sans text-[10px] text-slate-500">{{ t('operator.alarms.triggered') }}: </span>
                   <span class="text-slate-200">{{ formatNumber(ev.triggeredValue, ev.unit) }}</span>
                 </p>
                 <p v-if="ev.state === 'ACTIVE'">
-                  <span class="font-sans text-[10px] text-slate-500">Current: </span>
+                  <span class="font-sans text-[10px] text-slate-500">{{ t('operator.alarms.current') }}: </span>
                   <span class="font-semibold text-white">{{ formatNumber(eventCurrentValue(ev), ev.unit) }}</span>
                 </p>
                 <p v-else-if="ev.clearedValue !== undefined">
-                  <span class="font-sans text-[10px] text-slate-500">Cleared: </span>
+                  <span class="font-sans text-[10px] text-slate-500">{{ t('operator.alarms.cleared') }}: </span>
                   <span class="text-emerald-300">{{ formatNumber(ev.clearedValue, ev.unit) }}</span>
                 </p>
               </div>
               <div class="shrink-0 text-right">
-                <span class="block font-sans text-[10px] text-slate-500">Max Delta</span>
+                <span class="block font-sans text-[10px] text-slate-500">{{ t('operator.alarms.maxDelta') }}</span>
                 <span
                   class="font-semibold"
                   :class="ev.state === 'ACTIVE' ? 'text-rose-300' : 'text-slate-300'"
@@ -483,8 +497,8 @@ onUnmounted(() => {
               </div>
             </div>
             <div class="border-t border-slate-800/70 pt-1 text-[10px] text-slate-400">
-              <p>Triggered: {{ formatTime(ev.triggeredAt) }}</p>
-              <p v-if="ev.clearedAt" class="text-slate-500">Cleared: {{ formatTime(ev.clearedAt) }}</p>
+              <p>{{ t('operator.alarms.triggered') }}: {{ formatTime(ev.triggeredAt) }}</p>
+              <p v-if="ev.clearedAt" class="text-slate-500">{{ t('operator.alarms.cleared') }}: {{ formatTime(ev.clearedAt) }}</p>
             </div>
           </div>
 
@@ -492,7 +506,7 @@ onUnmounted(() => {
             <div v-if="ev.acknowledgedAt" class="space-y-0.5 text-[11px]">
               <span class="inline-flex items-center gap-1 font-medium text-emerald-300">
                 <CheckCircle2 class="h-3.5 w-3.5" />
-                {{ ev.acknowledgedByEmail || 'Acknowledged' }}
+                {{ ev.acknowledgedByEmail || t('operator.alarms.acknowledged') }}
               </span>
               <p class="text-[10px] text-slate-500">{{ formatTime(ev.acknowledgedAt) }}</p>
               <p v-if="ev.ackNote" class="text-slate-300">"{{ ev.ackNote }}"</p>
@@ -504,14 +518,14 @@ onUnmounted(() => {
               @click="openAckModal(ev)"
             >
               <CheckCircle2 class="h-3.5 w-3.5" />
-              Acknowledge Alarm
+              {{ t('operator.alarms.acknowledgeAlarm') }}
             </button>
-            <span v-else class="text-[11px] text-slate-500">Unacknowledged</span>
+            <span v-else class="text-[11px] text-slate-500">{{ t('operator.alarms.unacknowledged') }}</span>
           </div>
         </div>
 
         <div v-if="!loading && filteredEvents.length === 0" class="px-4 py-10 text-center text-xs text-slate-500">
-          No alarms match the current filters.
+          {{ t('operator.alarms.emptyMatches') }}
         </div>
       </div>
 
@@ -520,15 +534,15 @@ onUnmounted(() => {
         <table class="w-full text-left text-xs">
           <thead class="border-b border-slate-800 text-slate-400">
             <tr>
-              <th class="px-4 py-3">Severity</th>
-              <th class="px-4 py-3">State</th>
-              <th v-if="isGlobal" class="px-4 py-3">Site</th>
-              <th class="px-4 py-3">Rule & Register</th>
-              <th class="px-4 py-3">Triggered / Current</th>
-              <th class="px-4 py-3">Max Delta</th>
-              <th class="px-4 py-3">Time</th>
-              <th v-if="showNotifyColumn" class="px-4 py-3">Notify</th>
-              <th class="px-4 py-3 text-right">Acknowledgement</th>
+              <th class="px-4 py-3">{{ t('operator.alarms.table.severity') }}</th>
+              <th class="px-4 py-3">{{ t('operator.alarms.table.state') }}</th>
+              <th v-if="isGlobal" class="px-4 py-3">{{ t('operator.alarms.table.site') }}</th>
+              <th class="px-4 py-3">{{ t('operator.alarms.table.ruleAndRegister') }}</th>
+              <th class="px-4 py-3">{{ t('operator.alarms.table.triggeredCurrent') }}</th>
+              <th class="px-4 py-3">{{ t('operator.alarms.table.maxDelta') }}</th>
+              <th class="px-4 py-3">{{ t('operator.alarms.table.time') }}</th>
+              <th v-if="showNotifyColumn" class="px-4 py-3">{{ t('operator.alarms.table.notify') }}</th>
+              <th class="px-4 py-3 text-right">{{ t('operator.alarms.table.acknowledgement') }}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-800/70">
@@ -543,7 +557,7 @@ onUnmounted(() => {
                   class="inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
                   :class="severityClasses(ev.severity)"
                 >
-                  {{ ev.severity }}
+                  {{ severityLabel(ev.severity) }}
                 </span>
               </td>
               <td class="whitespace-nowrap px-4 py-3">
@@ -556,14 +570,14 @@ onUnmounted(() => {
                         : 'border border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
                     "
                   >
-                    {{ ev.state }}
+                    {{ stateLabel(ev.state) }}
                   </span>
                   <span
                     v-if="ev.isStale"
                     class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200"
-                    title="Site or device is currently offline; alarm state is frozen until fresh readings arrive"
+                    :title="t('operator.alarms.staleTooltip')"
                   >
-                    <WifiOff class="h-2.5 w-2.5" /> STALE
+                    <WifiOff class="h-2.5 w-2.5" /> {{ t('operator.alarms.staleBadge') }}
                   </span>
                 </div>
               </td>
@@ -581,15 +595,15 @@ onUnmounted(() => {
               </td>
               <td class="whitespace-nowrap px-4 py-3 font-mono text-[11px] tabular-nums">
                 <p>
-                  <span class="font-sans text-[10px] text-slate-500">Triggered: </span>
+                  <span class="font-sans text-[10px] text-slate-500">{{ t('operator.alarms.triggered') }}: </span>
                   <span class="text-slate-200">{{ formatNumber(ev.triggeredValue, ev.unit) }}</span>
                 </p>
                 <p v-if="ev.state === 'ACTIVE'">
-                  <span class="font-sans text-[10px] text-slate-500">Current: </span>
+                  <span class="font-sans text-[10px] text-slate-500">{{ t('operator.alarms.current') }}: </span>
                   <span class="font-semibold text-white">{{ formatNumber(eventCurrentValue(ev), ev.unit) }}</span>
                 </p>
                 <p v-else-if="ev.clearedValue !== undefined">
-                  <span class="font-sans text-[10px] text-slate-500">Cleared: </span>
+                  <span class="font-sans text-[10px] text-slate-500">{{ t('operator.alarms.cleared') }}: </span>
                   <span class="text-emerald-300">{{ formatNumber(ev.clearedValue, ev.unit) }}</span>
                 </p>
               </td>
@@ -603,22 +617,22 @@ onUnmounted(() => {
               </td>
               <td class="whitespace-nowrap px-4 py-3 text-[11px] tabular-nums text-slate-300">
                 <p>{{ formatTime(ev.triggeredAt) }}</p>
-                <p v-if="ev.clearedAt" class="text-slate-500">Cleared: {{ formatTime(ev.clearedAt) }}</p>
+                <p v-if="ev.clearedAt" class="text-slate-500">{{ t('operator.alarms.cleared') }}: {{ formatTime(ev.clearedAt) }}</p>
               </td>
               <td v-if="showNotifyColumn" class="whitespace-nowrap px-4 py-3">
                 <span
                   v-if="ev.notifyFailed"
                   class="inline-flex items-center gap-1 text-rose-300"
-                  :title="ev.notifyError || 'Email notification failed'"
+                  :title="ev.notifyError || t('operator.alarms.notifyFailedTooltip')"
                 >
-                  <MailWarning class="h-3.5 w-3.5" /> Failed
+                  <MailWarning class="h-3.5 w-3.5" /> {{ t('operator.alarms.notifyFailed') }}
                 </span>
                 <span
                   v-else-if="ev.notifiedAt"
                   class="inline-flex items-center gap-1 text-emerald-300"
-                  :title="`Sent at ${formatTime(ev.notifiedAt)}`"
+                  :title="t('operator.alarms.notifySentAt', { time: formatTime(ev.notifiedAt) })"
                 >
-                  <Mail class="h-3.5 w-3.5" /> Sent
+                  <Mail class="h-3.5 w-3.5" /> {{ t('operator.alarms.notifySent') }}
                 </span>
                 <span v-else class="text-slate-500">-</span>
               </td>
@@ -626,7 +640,7 @@ onUnmounted(() => {
                 <div v-if="ev.acknowledgedAt" class="space-y-0.5 text-right">
                   <span class="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-300">
                     <CheckCircle2 class="h-3.5 w-3.5" />
-                    {{ ev.acknowledgedByEmail || 'Acknowledged' }}
+                    {{ ev.acknowledgedByEmail || t('operator.alarms.acknowledged') }}
                   </span>
                   <p class="text-[10px] text-slate-500">{{ formatTime(ev.acknowledgedAt) }}</p>
                   <p v-if="ev.ackNote" class="ml-auto max-w-xs truncate text-[11px] text-slate-300" :title="ev.ackNote">
@@ -640,14 +654,14 @@ onUnmounted(() => {
                   @click="openAckModal(ev)"
                 >
                   <CheckCircle2 class="h-3.5 w-3.5" />
-                  Acknowledge
+                  {{ t('operator.alarms.acknowledge') }}
                 </button>
                 <span v-else class="text-[11px] text-slate-500">-</span>
               </td>
             </tr>
             <tr v-if="!loading && filteredEvents.length === 0">
               <td :colspan="(isGlobal ? 8 : 7) + (showNotifyColumn ? 1 : 0)" class="px-4 py-10 text-center text-slate-500">
-                No alarms match the current filters.
+                {{ t('operator.alarms.emptyMatches') }}
               </td>
             </tr>
           </tbody>
@@ -672,10 +686,10 @@ onUnmounted(() => {
           @submit.prevent="submitAck"
         >
           <div class="flex items-center justify-between">
-            <h3 class="text-sm font-semibold text-white">Acknowledge Alarm</h3>
+            <h3 class="text-sm font-semibold text-white">{{ t('operator.alarms.ackModal.title') }}</h3>
             <button
               type="button"
-              aria-label="Close modal"
+              :aria-label="t('common.actions.closeModal')"
               class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
               @click="ackModalOpen = false"
             >
@@ -691,20 +705,20 @@ onUnmounted(() => {
             <div class="flex items-start justify-between gap-3 pt-0.5 font-mono text-[11px]">
               <div class="space-y-0.5">
                 <p class="text-slate-200">
-                  <span class="font-sans text-[10px] text-slate-500">Triggered: </span>
+                  <span class="font-sans text-[10px] text-slate-500">{{ t('operator.alarms.triggered') }}: </span>
                   {{ formatNumber(ackTarget.triggeredValue, ackTarget.unit) }}
                 </p>
                 <p v-if="ackTarget.state === 'ACTIVE'" class="font-semibold text-white">
-                  <span class="font-sans text-[10px] font-normal text-slate-500">Current: </span>
+                  <span class="font-sans text-[10px] font-normal text-slate-500">{{ t('operator.alarms.current') }}: </span>
                   {{ formatNumber(eventCurrentValue(ackTarget), ackTarget.unit) }}
                 </p>
                 <p v-else-if="ackTarget.clearedValue !== undefined" class="text-emerald-300">
-                  <span class="font-sans text-[10px] text-slate-500">Cleared: </span>
+                  <span class="font-sans text-[10px] text-slate-500">{{ t('operator.alarms.cleared') }}: </span>
                   {{ formatNumber(ackTarget.clearedValue, ackTarget.unit) }}
                 </p>
               </div>
               <div class="shrink-0 text-right">
-                <span class="block font-sans text-[10px] text-slate-500">Max Delta</span>
+                <span class="block font-sans text-[10px] text-slate-500">{{ t('operator.alarms.maxDelta') }}</span>
                 <span
                   class="font-semibold"
                   :class="ackTarget.state === 'ACTIVE' ? 'text-rose-300' : 'text-slate-300'"
@@ -716,18 +730,18 @@ onUnmounted(() => {
           </div>
 
           <div>
-            <label class="mb-1 block text-xs text-slate-400">Operator Note (optional)</label>
+            <label class="mb-1 block text-xs text-slate-400">{{ t('operator.alarms.ackModal.noteLabel') }}</label>
             <textarea
               v-model="ackNote"
               rows="3"
               maxlength="500"
-              placeholder="e.g. Dispatched technician to inspect cooling loop"
+              :placeholder="t('operator.alarms.ackModal.notePlaceholder')"
               class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none"
             />
           </div>
 
           <p class="text-[11px] text-slate-500">
-            Acknowledging marks this alarm as seen. If the condition is still violated, it stays ACTIVE until the register recovers past its clear deadband.
+            {{ t('operator.alarms.ackModal.hint') }}
           </p>
 
           <div class="flex items-center justify-end gap-2 pt-1">
@@ -736,14 +750,14 @@ onUnmounted(() => {
               class="inline-flex h-9 items-center justify-center rounded-lg border border-slate-700 px-3.5 text-xs font-medium leading-none text-slate-300 transition hover:bg-slate-800"
               @click="ackModalOpen = false"
             >
-              Cancel
+              {{ t('common.actions.cancel') }}
             </button>
             <button
               type="submit"
               :disabled="ackSubmitting"
               class="inline-flex h-9 items-center justify-center rounded-lg bg-sky-500 px-4 text-xs font-semibold leading-none text-slate-950 transition hover:bg-sky-400 disabled:opacity-40"
             >
-              {{ ackSubmitting ? 'Saving...' : 'Confirm Acknowledge' }}
+              {{ ackSubmitting ? t('common.actions.saving') : t('operator.alarms.ackModal.confirm') }}
             </button>
           </div>
         </form>

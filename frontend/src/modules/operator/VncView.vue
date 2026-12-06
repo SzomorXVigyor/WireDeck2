@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { AlertTriangle, ExternalLink, Eye, KeyRound, Lock, Monitor } from 'lucide-vue-next'
 import StatusBadge from '../../components/StatusBadge.vue'
@@ -7,6 +8,7 @@ import { apiRequest } from '../../services/api'
 import { useSiteStore } from '../../stores/sites'
 import type { VncTarget } from '../../types/vnc'
 
+const { t } = useI18n()
 const route = useRoute()
 const siteStore = useSiteStore()
 const siteId = computed(() => String(route.params.siteId || ''))
@@ -21,7 +23,7 @@ const statusBanner = computed(() => {
       status: 'INACTIVE',
       tone: 'border-slate-700 bg-slate-900/70 text-slate-200',
       iconTone: 'text-slate-400',
-      message: 'This site is currently inactive. Tunnel connectivity and remote consoles are paused.',
+      message: t('operator.vnc.bannerInactive'),
     }
   }
   if (s.status === 'ONLINE') return null
@@ -30,7 +32,7 @@ const statusBanner = computed(() => {
       status: s.status,
       tone: 'border-amber-500/40 bg-amber-500/10 text-amber-200',
       iconTone: 'text-amber-400',
-      message: 'Site tunnel is degraded. Remote consoles may be intermittent.',
+      message: t('operator.vnc.bannerDegraded'),
     }
   }
   if (s.status === 'OFFLINE') {
@@ -38,14 +40,14 @@ const statusBanner = computed(() => {
       status: s.status,
       tone: 'border-rose-500/40 bg-rose-500/10 text-rose-200',
       iconTone: 'text-rose-400',
-      message: 'Site tunnel is offline. Remote VNC consoles are currently unavailable.',
+      message: t('operator.vnc.bannerOffline'),
     }
   }
   return {
     status: s.status,
     tone: 'border-slate-700 bg-slate-900/70 text-slate-200',
     iconTone: 'text-slate-400',
-    message: 'Site tunnel status is currently unknown. Connectivity may be unavailable.',
+    message: t('operator.vnc.bannerUnknown'),
   }
 })
 
@@ -60,7 +62,7 @@ async function loadTargets() {
     const res = await apiRequest<{ targets: VncTarget[] }>(`/api/v1/vnc/sites/${siteId.value}/targets`)
     targets.value = res.targets || []
   } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Failed to load VNC endpoints'
+    error.value = err instanceof Error ? err.message : t('operator.vnc.loadError')
   } finally {
     loading.value = false
   }
@@ -90,9 +92,9 @@ function sessionHref(targetId: string) {
     </section>
 
     <div>
-      <h2 class="text-lg font-semibold tracking-tight text-white sm:text-xl">WebVNC Endpoints</h2>
+      <h2 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('operator.vnc.title') }}</h2>
       <p class="mt-0.5 text-xs text-slate-400">
-        Select an endpoint to open its remote desktop console in a new browser tab.
+        {{ t('operator.vnc.subtitle') }}
       </p>
     </div>
 
@@ -108,20 +110,20 @@ function sessionHref(targetId: string) {
       class="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-14 text-center"
     >
       <Monitor class="h-9 w-9 text-slate-700" />
-      <p class="mt-3 text-sm font-medium text-slate-300">No active VNC endpoints</p>
+      <p class="mt-3 text-sm font-medium text-slate-300">{{ t('operator.vnc.emptyTitle') }}</p>
       <p v-if="!isPortal" class="mt-1 max-w-md text-xs text-slate-500">
-        Ask a Site Operator to add VNC edge points under Manage Site -> VNC Edge Points.
+        {{ t('operator.vnc.emptyOperatorHint') }}
       </p>
       <p v-else class="mt-1 max-w-md text-xs text-slate-500">
-        No remote consoles are currently assigned to this workspace.
+        {{ t('operator.vnc.emptyPortalHint') }}
       </p>
     </div>
 
     <div v-else class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 sm:gap-4">
       <a
-        v-for="t in targets"
-        :key="t.id"
-        :href="sessionHref(t.id)"
+        v-for="target in targets"
+        :key="target.id"
+        :href="sessionHref(target.id)"
         target="_blank"
         rel="noopener noreferrer"
         class="wd-card-interactive group flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-900/70 p-4 hover:border-emerald-500/50 hover:bg-slate-900 sm:p-5"
@@ -135,10 +137,10 @@ function sessionHref(targetId: string) {
             </div>
             <div class="min-w-0">
               <h3 class="truncate text-sm font-semibold text-white group-hover:text-emerald-300">
-                {{ t.name }}
+                {{ target.name }}
               </h3>
-              <p v-if="t.host" class="mt-0.5 truncate font-mono text-xs text-slate-400">
-                {{ t.host }}:{{ t.port }}
+              <p v-if="target.host" class="mt-0.5 truncate font-mono text-xs text-slate-400">
+                {{ target.host }}:{{ target.port }}
               </p>
             </div>
           </div>
@@ -151,32 +153,32 @@ function sessionHref(targetId: string) {
         <div class="mt-4 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-3 text-[11px]">
           <div class="flex flex-wrap items-center gap-1.5">
             <span
-              v-if="t.viewOnly"
+              v-if="target.viewOnly"
               class="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-medium text-amber-300"
             >
               <Eye class="h-3 w-3" />
-              Read-only
+              {{ t('operator.vnc.readOnly') }}
             </span>
-            <template v-if="t.host">
+            <template v-if="target.host">
               <span
-                v-if="t.hasPassword"
+                v-if="target.hasPassword"
                 class="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-300"
               >
                 <Lock class="h-3 w-3" />
-                Server-side auth
+                {{ t('operator.vnc.serverSideAuth') }}
               </span>
               <span
                 v-else
                 class="inline-flex items-center gap-1 rounded-full bg-slate-800 px-2 py-0.5 font-medium text-slate-300"
               >
                 <KeyRound class="h-3 w-3" />
-                Prompt on connect
+                {{ t('operator.vnc.promptOnConnect') }}
               </span>
             </template>
           </div>
 
           <span class="shrink-0 font-medium text-emerald-400 opacity-85 group-hover:opacity-100">
-            Open console
+            {{ t('operator.vnc.openConsole') }}
           </span>
         </div>
       </a>

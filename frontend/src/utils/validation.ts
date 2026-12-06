@@ -1,3 +1,5 @@
+import { globalT } from '../locales'
+
 // Client-side validators mirroring backend Huma and WireGuard constraints; each returns an error string or null.
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/
@@ -39,50 +41,50 @@ export function validateRequiredText(
   opts: { min?: number; max?: number } = {},
 ): string | null {
   const trimmed = value.trim()
-  if (!trimmed) return `${label} is required.`
+  if (!trimmed) return globalT('common.validation.required', { label })
   if (opts.min !== undefined && trimmed.length < opts.min) {
-    return `${label} must be at least ${opts.min} characters.`
+    return globalT('common.validation.minLength', { label, min: opts.min })
   }
   if (opts.max !== undefined && trimmed.length > opts.max) {
-    return `${label} must be ${opts.max} characters or fewer.`
+    return globalT('common.validation.maxLength', { label, max: opts.max })
   }
   return null
 }
 
 export function validateOptionalText(value: string, label: string, max: number): string | null {
   if (value.trim().length > max) {
-    return `${label} must be ${max} characters or fewer.`
+    return globalT('common.validation.maxLength', { label, max })
   }
   return null
 }
 
-export function validateIpAddress(value: string, label = 'IP address'): string | null {
+export function validateIpAddress(value: string, label = globalT('common.validation.ipAddress')): string | null {
   const trimmed = value.trim()
-  if (!trimmed) return `${label} is required.`
+  if (!trimmed) return globalT('common.validation.required', { label })
   if (!isValidIpAddress(trimmed)) {
-    return `${label} must be a valid IPv4 or IPv6 address (e.g. 192.168.1.10).`
+    return globalT('common.validation.invalidIp', { label })
   }
   return null
 }
 
-export function validatePort(value: string | number, label = 'Port'): string | null {
+export function validatePort(value: string | number, label = globalT('common.validation.port')): string | null {
   return validateIntegerRange(value, label, 1, 65535, { required: true })
 }
 
-export function validateEmail(value: string, label = 'Email'): string | null {
+export function validateEmail(value: string, label = globalT('common.validation.email')): string | null {
   const trimmed = value.trim()
-  if (!trimmed) return `${label} is required.`
+  if (!trimmed) return globalT('common.validation.required', { label })
   if (trimmed.length > 254 || !EMAIL_RE.test(trimmed)) {
-    return `${label} must be a valid email address.`
+    return globalT('common.validation.invalidEmail', { label })
   }
   return null
 }
 
-export function validateSlug(value: string, label = 'Slug'): string | null {
+export function validateSlug(value: string, label = globalT('common.validation.slug')): string | null {
   const trimmed = value.trim()
-  if (!trimmed) return `${label} is required.`
+  if (!trimmed) return globalT('common.validation.required', { label })
   if (!SLUG_RE.test(trimmed)) {
-    return `${label} must use lowercase letters, numbers, and hyphens only.`
+    return globalT('common.validation.invalidSlug', { label })
   }
   return null
 }
@@ -96,14 +98,14 @@ export function validateIntegerRange(
 ): string | null {
   const raw = String(value ?? '').trim()
   if (!raw) {
-    return opts.required ? `${label} is required.` : null
+    return opts.required ? globalT('common.validation.required', { label }) : null
   }
   if (!/^-?\d+$/.test(raw)) {
-    return `${label} must be a whole number.`
+    return globalT('common.validation.wholeNumber', { label })
   }
   const num = Number(raw)
   if (!Number.isSafeInteger(num) || num < min || num > max) {
-    return `${label} must be between ${min} and ${max}.`
+    return globalT('common.validation.integerBetween', { label, min, max })
   }
   return null
 }
@@ -117,23 +119,23 @@ export function validateNumberRange(
 ): string | null {
   const raw = String(value ?? '').trim()
   if (!raw) {
-    return opts.required ? `${label} is required.` : null
+    return opts.required ? globalT('common.validation.required', { label }) : null
   }
   const num = Number(raw)
   if (!Number.isFinite(num)) {
-    return `${label} must be a valid number.`
+    return globalT('common.validation.validNumber', { label })
   }
   if (min !== undefined && num < min) {
-    return `${label} must be at least ${min}.`
+    return globalT('common.validation.minValue', { label, min })
   }
   if (max !== undefined && num > max) {
-    return `${label} must be at most ${max}.`
+    return globalT('common.validation.maxValue', { label, max })
   }
   return null
 }
 
 // Validates comma-separated IPv4/IPv6 CIDR blocks for WireGuard AllowedIPs; empty input is valid because LAN subnets are optional.
-export function validateCidrList(value: string, label = 'LAN Subnets'): string | null {
+export function validateCidrList(value: string, label = globalT('common.validation.lanSubnets')): string | null {
   const raw = value.trim()
   if (!raw) return null
   const items = raw
@@ -143,18 +145,18 @@ export function validateCidrList(value: string, label = 'LAN Subnets'): string |
   for (const cidr of items) {
     const [ip, prefixStr, extra] = cidr.split('/')
     if (!ip || !prefixStr || extra !== undefined) {
-      return `${label}: "${cidr}" must use CIDR format (e.g. 192.168.10.0/24).`
+      return globalT('common.validation.cidrFormat', { label, cidr })
     }
     if (!/^\d{1,3}$/.test(prefixStr)) {
-      return `${label}: invalid prefix length in "${cidr}".`
+      return globalT('common.validation.cidrInvalidPrefix', { label, cidr })
     }
     const prefix = Number(prefixStr)
     if (isValidIPv4(ip)) {
-      if (prefix < 0 || prefix > 32) return `${label}: IPv4 prefix in "${cidr}" must be 0 to 32.`
+      if (prefix < 0 || prefix > 32) return globalT('common.validation.cidrIpv4PrefixRange', { label, cidr })
     } else if (isValidIPv6(ip)) {
-      if (prefix < 0 || prefix > 128) return `${label}: IPv6 prefix in "${cidr}" must be 0 to 128.`
+      if (prefix < 0 || prefix > 128) return globalT('common.validation.cidrIpv6PrefixRange', { label, cidr })
     } else {
-      return `${label}: "${ip}" is not a valid IP address.`
+      return globalT('common.validation.cidrInvalidIp', { label, ip })
     }
   }
   return null

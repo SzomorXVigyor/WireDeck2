@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ChevronLeft, ChevronRight } from 'lucide-vue-next'
 import { PAGE_SIZE_OPTIONS } from '../composables/usePagination'
 import CustomSelect, { type SelectOption } from './CustomSelect.vue'
+
+const { t } = useI18n()
 
 const props = withDefaults(
   defineProps<{
@@ -69,22 +72,29 @@ function go(next: number) {
     :class="compact ? 'px-2.5 py-2' : ''"
   >
     <div class="text-[11px] tabular-nums text-slate-400">
-      <template v-if="totalItems > 0">
-        Showing <span class="font-medium text-slate-200">{{ rangeStart }}-{{ rangeEnd }}</span> of
-        <span class="font-medium text-slate-200">{{ totalItems }}</span>
-      </template>
-      <template v-else>0 items</template>
+      <i18n-t v-if="totalItems > 0" keypath="common.pagination.showingRange" tag="span">
+        <template #start>
+          <span class="font-medium text-slate-200">{{ rangeStart }}</span>
+        </template>
+        <template #end>
+          <span class="font-medium text-slate-200">{{ rangeEnd }}</span>
+        </template>
+        <template #total>
+          <span class="font-medium text-slate-200">{{ totalItems }}</span>
+        </template>
+      </i18n-t>
+      <template v-else>{{ t('common.pagination.emptyItems') }}</template>
     </div>
 
     <div class="flex flex-wrap items-center gap-2.5 sm:gap-3">
       <div class="inline-flex items-center gap-1.5 text-[11px] text-slate-400">
-        <span>Rows</span>
+        <span>{{ t('common.pagination.rows') }}</span>
         <CustomSelect
           :model-value="pageSize"
           :options="sizeSelectOptions"
           size="sm"
           :menu-min-width="76"
-          aria-label="Rows per page"
+          :aria-label="t('common.pagination.rowsPerPage')"
           trigger-class="w-16"
           @change="onSizeChange"
         />
@@ -94,8 +104,8 @@ function go(next: number) {
         <button
           type="button"
           :disabled="page <= 1"
-          title="Previous page"
-          aria-label="Previous page"
+          :title="t('common.pagination.previousPage')"
+          :aria-label="t('common.pagination.previousPage')"
           class="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-700 bg-slate-900 text-slate-300 transition hover:bg-slate-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 sm:h-7 sm:w-7"
           @click="go(page - 1)"
         >
@@ -133,8 +143,8 @@ function go(next: number) {
         <button
           type="button"
           :disabled="page >= totalPages"
-          title="Next page"
-          aria-label="Next page"
+          :title="t('common.pagination.nextPage')"
+          :aria-label="t('common.pagination.nextPage')"
           class="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-700 bg-slate-900 text-slate-300 transition hover:bg-slate-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 sm:h-7 sm:w-7"
           @click="go(page + 1)"
         >

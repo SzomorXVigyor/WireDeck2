@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { GripVertical, Maximize2, Pencil, Plus, Trash2 } from 'lucide-vue-next'
+
+const { t } = useI18n()
 import type { RegisterMapping, TelemetrySample, TileSize, WebviewWidget } from '../../types/webview'
 import {
   nextTileSize,
@@ -106,7 +109,7 @@ function cycleSize(w: WebviewWidget) {
         v-if="widgets.length === 0"
         class="col-span-full flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/35 px-6 py-14 text-center text-xs text-slate-500"
       >
-        This dashboard has no tiles yet.
+        {{ t('operator.widgets.emptyDashboard') }}
       </div>
     </div>
 
@@ -152,7 +155,7 @@ function cycleSize(w: WebviewWidget) {
         <!-- Drag Grip Hint (Top-Left) -->
         <div
           class="pointer-events-none absolute top-2 left-2 z-20 flex h-6 w-6 items-center justify-center rounded-md bg-slate-950/75 text-slate-300 opacity-75 backdrop-blur-xs transition group-hover:bg-amber-500 group-hover:text-slate-950 group-hover:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
-          title="Drag to reorder"
+          :title="t('operator.widgets.dragToReorder')"
         >
           <GripVertical class="h-3.5 w-3.5" />
         </div>
@@ -164,8 +167,8 @@ function cycleSize(w: WebviewWidget) {
         >
           <button
             type="button"
-            :title="`Cycle tile size (currently ${tileSizeShortLabel(resolveTileSize(w))})`"
-            :aria-label="`Cycle tile size, currently ${tileSizeShortLabel(resolveTileSize(w))}`"
+            :title="t('operator.widgets.cycleSizeTitle', { size: tileSizeShortLabel(resolveTileSize(w)) })"
+            :aria-label="t('operator.widgets.cycleSizeTitle', { size: tileSizeShortLabel(resolveTileSize(w)) })"
             class="inline-flex h-7 items-center gap-1 rounded-md px-1.5 font-mono text-[10px] font-semibold text-amber-300 transition hover:bg-amber-500/20"
             @click="cycleSize(w)"
           >
@@ -175,8 +178,8 @@ function cycleSize(w: WebviewWidget) {
 
           <button
             type="button"
-            title="Edit tile"
-            aria-label="Edit tile"
+            :title="t('operator.widgets.editTile')"
+            :aria-label="t('operator.widgets.editTile')"
             class="flex h-7 w-7 items-center justify-center rounded-md text-sky-300 transition hover:bg-sky-500/20"
             @click="emit('edit', w)"
           >
@@ -185,8 +188,8 @@ function cycleSize(w: WebviewWidget) {
 
           <button
             type="button"
-            title="Remove tile"
-            aria-label="Remove tile"
+            :title="t('operator.widgets.removeTile')"
+            :aria-label="t('operator.widgets.removeTile')"
             class="flex h-7 w-7 items-center justify-center rounded-md text-rose-300 transition hover:bg-rose-500/20"
             @click="emit('delete', w)"
           >
@@ -199,7 +202,7 @@ function cycleSize(w: WebviewWidget) {
           class="pointer-events-none absolute inset-x-0 bottom-2 z-20 hidden justify-center opacity-0 transition-opacity group-hover:opacity-100 sm:flex"
         >
           <span class="rounded-full border border-amber-500/40 bg-slate-950/85 px-2.5 py-0.5 text-[10px] font-medium text-amber-200 shadow">
-            Click to configure - Drag to move
+            {{ t('operator.widgets.editHint') }}
           </span>
         </div>
       </div>
@@ -213,7 +216,7 @@ function cycleSize(w: WebviewWidget) {
         <span class="flex h-10 w-10 items-center justify-center rounded-full border border-current/30 bg-slate-900/60">
           <Plus class="h-5 w-5" />
         </span>
-        <span class="text-xs font-semibold">Add Tile</span>
+        <span class="text-xs font-semibold">{{ t('operator.widgets.addTile') }}</span>
       </button>
     </div>
   </div>

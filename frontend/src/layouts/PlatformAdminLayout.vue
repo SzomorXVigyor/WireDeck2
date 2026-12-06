@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import {
   ArrowLeft,
@@ -19,6 +20,7 @@ import WireDeckLogo from '../components/WireDeckLogo.vue'
 import { useShellNav } from '../composables/useShellNav'
 import { useAuthStore } from '../stores/auth'
 
+const { t } = useI18n()
 const auth = useAuthStore()
 const router = useRouter()
 const appVersion = __APP_VERSION__
@@ -51,20 +53,22 @@ async function handleLogout() {
         <RouterLink
           v-if="!desktopCollapsed"
           to="/"
-          title="All Sites"
+          :title="t('nav.operatorShell.allSites')"
           class="flex min-w-0 items-center gap-2.5 rounded-lg py-1 pl-1 pr-2 transition hover:bg-indigo-500/15"
         >
           <WireDeckLogo size="md" variant="admin" class="shrink-0" />
           <div class="min-w-0">
             <p class="truncate text-sm font-semibold text-white">WireDeck</p>
-            <p class="truncate text-[10px] font-semibold uppercase tracking-wider text-indigo-300">Platform Admin</p>
+            <p class="truncate text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
+              {{ t('nav.platformAdminShell.title') }}
+            </p>
           </div>
         </RouterLink>
         <button
           type="button"
           class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white"
-          :title="desktopCollapsed ? 'Expand sidebar' : 'Collapse sidebar'"
-          :aria-label="desktopCollapsed ? 'Expand sidebar' : 'Collapse sidebar'"
+          :title="desktopCollapsed ? t('nav.operatorShell.expandSidebar') : t('nav.operatorShell.collapseSidebar')"
+          :aria-label="desktopCollapsed ? t('nav.operatorShell.expandSidebar') : t('nav.operatorShell.collapseSidebar')"
           @click="toggleDesktopCollapsed"
         >
           <PanelLeftOpen v-if="desktopCollapsed" class="h-4 w-4" />
@@ -75,81 +79,81 @@ async function handleLogout() {
       <nav class="flex-1 overflow-y-auto px-3 py-4 space-y-1">
         <RouterLink
           to="/admin/sites"
-          title="Sites & Onboarding"
+          :title="t('nav.platformAdminShell.sitesAndOnboarding')"
           class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
           :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
           active-class="bg-indigo-500/20 text-indigo-200 font-medium"
         >
           <Server class="h-4 w-4 shrink-0" />
-          <span v-if="!desktopCollapsed" class="truncate">Sites & Onboarding</span>
+          <span v-if="!desktopCollapsed" class="truncate">{{ t('nav.platformAdminShell.sitesAndOnboarding') }}</span>
         </RouterLink>
         <RouterLink
           to="/admin/users"
-          title="Users & Invites"
+          :title="t('nav.platformAdminShell.usersAndInvites')"
           class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
           :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
           active-class="bg-indigo-500/20 text-indigo-200 font-medium"
         >
           <Users class="h-4 w-4 shrink-0" />
-          <span v-if="!desktopCollapsed" class="truncate">Users & Invites</span>
+          <span v-if="!desktopCollapsed" class="truncate">{{ t('nav.platformAdminShell.usersAndInvites') }}</span>
         </RouterLink>
 
         <div class="mt-3 border-t border-slate-800/80 pt-3 space-y-1">
           <p v-if="!desktopCollapsed" class="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-            Infrastructure
+            {{ t('nav.platformAdminShell.infrastructure') }}
           </p>
           <RouterLink
             to="/admin/nodes"
-            title="Orchestrators"
+            :title="t('nav.platformAdminShell.orchestrators')"
             class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
             :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
             active-class="bg-indigo-500/20 text-indigo-200 font-medium"
           >
             <HardDrive class="h-4 w-4 shrink-0" />
-            <span v-if="!desktopCollapsed" class="truncate">Orchestrators</span>
+            <span v-if="!desktopCollapsed" class="truncate">{{ t('nav.platformAdminShell.orchestrators') }}</span>
           </RouterLink>
           <RouterLink
             to="/admin/vpn-servers"
-            title="WireGuard Servers"
+            :title="t('nav.platformAdminShell.wireguardServers')"
             class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
             :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
             active-class="bg-indigo-500/20 text-indigo-200 font-medium"
           >
             <ShieldCheck class="h-4 w-4 shrink-0" />
-            <span v-if="!desktopCollapsed" class="truncate">WireGuard Servers</span>
+            <span v-if="!desktopCollapsed" class="truncate">{{ t('nav.platformAdminShell.wireguardServers') }}</span>
           </RouterLink>
           <RouterLink
             to="/admin/runners"
-            title="Tunnel Runners"
+            :title="t('nav.platformAdminShell.tunnelRunners')"
             class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
             :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
             active-class="bg-indigo-500/20 text-indigo-200 font-medium"
           >
             <Cpu class="h-4 w-4 shrink-0" />
-            <span v-if="!desktopCollapsed" class="truncate">Tunnel Runners</span>
+            <span v-if="!desktopCollapsed" class="truncate">{{ t('nav.platformAdminShell.tunnelRunners') }}</span>
           </RouterLink>
         </div>
 
         <div class="mt-3 border-t border-slate-800/80 pt-3 space-y-1">
           <RouterLink
             to="/admin/profile"
-            title="Profile & Password"
+            :title="t('nav.operatorShell.profileAndPassword')"
             class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
             :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
             active-class="bg-indigo-500/20 text-indigo-200 font-medium"
           >
             <UserIcon class="h-4 w-4 shrink-0" />
-            <span v-if="!desktopCollapsed" class="truncate">Profile & Password</span>
+            <span v-if="!desktopCollapsed" class="truncate">{{ t('nav.operatorShell.profileAndPassword') }}</span>
           </RouterLink>
           <RouterLink
             to="/admin/preferences"
-            title="Preferences"
+            :title="t('nav.operatorShell.preferences')"
             class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
             :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
             active-class="bg-indigo-500/20 text-indigo-200 font-medium"
           >
             <SlidersHorizontal class="h-4 w-4 shrink-0" />
-            <span v-if="!desktopCollapsed" class="truncate">Preferences</span>
+            <span v-if="!desktopCollapsed" class="truncate">{{ t('nav.operatorShell.preferences') }}</span>
           </RouterLink>
         </div>
       </nav>
@@ -157,12 +161,12 @@ async function handleLogout() {
       <div class="border-t border-slate-800 p-3 space-y-2">
         <RouterLink
           to="/"
-          title="Exit to Operator View"
+          :title="t('nav.platformAdminShell.exitToOperatorView')"
           class="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-800/80 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
           :class="desktopCollapsed ? 'p-2' : 'px-3 py-2'"
         >
           <ArrowLeft class="h-4 w-4 shrink-0" />
-          <span v-if="!desktopCollapsed" class="truncate">Exit to Operator View</span>
+          <span v-if="!desktopCollapsed" class="truncate">{{ t('nav.platformAdminShell.exitToOperatorView') }}</span>
         </RouterLink>
 
         <div
@@ -175,8 +179,8 @@ async function handleLogout() {
           <button
             type="button"
             class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-rose-300"
-            title="Sign out"
-            aria-label="Sign out"
+            :title="t('common.actions.signOut')"
+            :aria-label="t('common.actions.signOut')"
             @click="handleLogout"
           >
             <LogOut class="h-4 w-4" />
@@ -200,26 +204,28 @@ async function handleLogout() {
         class="fixed inset-0 z-50 flex lg:hidden"
         role="dialog"
         aria-modal="true"
-        aria-label="Platform admin menu"
+        :aria-label="t('nav.platformAdminShell.menuAria')"
       >
         <div class="fixed inset-0 bg-black/65 backdrop-blur-xs" @click="closeMobileDrawer" />
         <aside class="safe-top safe-bottom relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r border-indigo-500/25 bg-slate-900 text-slate-100 shadow-2xl">
           <div class="flex h-14 shrink-0 items-center justify-between border-b border-indigo-500/25 bg-indigo-950/30 px-4">
             <RouterLink
               to="/"
-              title="All Sites"
+              :title="t('nav.operatorShell.allSites')"
               class="flex min-w-0 items-center gap-2.5 rounded-lg py-1 pr-2 transition hover:bg-indigo-500/15"
               @click="closeMobileDrawer"
             >
               <WireDeckLogo size="md" variant="admin" />
               <div>
                 <p class="text-sm font-semibold text-white">WireDeck</p>
-                <p class="text-[10px] font-semibold uppercase tracking-wider text-indigo-300">Platform Admin</p>
+                <p class="text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
+                  {{ t('nav.platformAdminShell.title') }}
+                </p>
               </div>
             </RouterLink>
             <button
               type="button"
-              aria-label="Close navigation menu"
+              :aria-label="t('nav.platformAdminShell.closeMenu')"
               class="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
               @click="closeMobileDrawer"
             >
@@ -234,7 +240,7 @@ async function handleLogout() {
               active-class="bg-indigo-500/20 text-indigo-200 font-medium"
             >
               <Server class="h-4 w-4" />
-              Sites & Onboarding
+              {{ t('nav.platformAdminShell.sitesAndOnboarding') }}
             </RouterLink>
             <RouterLink
               to="/admin/users"
@@ -242,18 +248,20 @@ async function handleLogout() {
               active-class="bg-indigo-500/20 text-indigo-200 font-medium"
             >
               <Users class="h-4 w-4" />
-              Users & Invites
+              {{ t('nav.platformAdminShell.usersAndInvites') }}
             </RouterLink>
 
             <div class="mt-3 border-t border-slate-800/80 pt-3 space-y-1">
-              <p class="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Infrastructure</p>
+              <p class="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                {{ t('nav.platformAdminShell.infrastructure') }}
+              </p>
               <RouterLink
                 to="/admin/nodes"
                 class="flex min-h-[42px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
                 active-class="bg-indigo-500/20 text-indigo-200 font-medium"
               >
                 <HardDrive class="h-4 w-4" />
-                Orchestrators
+                {{ t('nav.platformAdminShell.orchestrators') }}
               </RouterLink>
               <RouterLink
                 to="/admin/vpn-servers"
@@ -261,7 +269,7 @@ async function handleLogout() {
                 active-class="bg-indigo-500/20 text-indigo-200 font-medium"
               >
                 <ShieldCheck class="h-4 w-4" />
-                WireGuard Servers
+                {{ t('nav.platformAdminShell.wireguardServers') }}
               </RouterLink>
               <RouterLink
                 to="/admin/runners"
@@ -269,7 +277,7 @@ async function handleLogout() {
                 active-class="bg-indigo-500/20 text-indigo-200 font-medium"
               >
                 <Cpu class="h-4 w-4" />
-                Tunnel Runners
+                {{ t('nav.platformAdminShell.tunnelRunners') }}
               </RouterLink>
             </div>
 
@@ -280,7 +288,7 @@ async function handleLogout() {
                 active-class="bg-indigo-500/20 text-indigo-200 font-medium"
               >
                 <UserIcon class="h-4 w-4" />
-                Profile & Password
+                {{ t('nav.operatorShell.profileAndPassword') }}
               </RouterLink>
               <RouterLink
                 to="/admin/preferences"
@@ -288,7 +296,7 @@ async function handleLogout() {
                 active-class="bg-indigo-500/20 text-indigo-200 font-medium"
               >
                 <SlidersHorizontal class="h-4 w-4" />
-                Preferences
+                {{ t('nav.operatorShell.preferences') }}
               </RouterLink>
             </div>
           </nav>
@@ -299,15 +307,15 @@ async function handleLogout() {
               class="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
             >
               <ArrowLeft class="h-4 w-4" />
-              Exit to Operator View
+              {{ t('nav.platformAdminShell.exitToOperatorView') }}
             </RouterLink>
             <div class="flex items-center justify-between gap-2 px-1">
               <span class="truncate text-xs text-slate-400">{{ auth.user?.email }}</span>
               <button
                 type="button"
                 class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-rose-300"
-                title="Sign out"
-                aria-label="Sign out"
+                :title="t('common.actions.signOut')"
+                :aria-label="t('common.actions.signOut')"
                 @click="handleLogout"
               >
                 <LogOut class="h-4 w-4" />
@@ -330,14 +338,16 @@ async function handleLogout() {
           <div class="flex min-w-0 items-center gap-2">
             <button
               type="button"
-              aria-label="Open admin menu"
+              :aria-label="t('nav.platformAdminShell.openMenu')"
               class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-200 transition hover:bg-slate-800/80"
               @click="openMobileDrawer"
             >
               <Menu class="h-5 w-5" />
             </button>
             <WireDeckLogo size="sm" variant="admin" class="shrink-0" />
-            <p class="truncate text-xs font-semibold uppercase tracking-wider leading-none text-indigo-300">Platform Admin</p>
+            <p class="truncate text-xs font-semibold uppercase tracking-wider leading-none text-indigo-300">
+              {{ t('nav.platformAdminShell.title') }}
+            </p>
           </div>
 
           <RouterLink
@@ -345,7 +355,7 @@ async function handleLogout() {
             class="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900/90 px-2.5 text-xs font-medium leading-none text-slate-200 hover:bg-slate-800"
           >
             <ArrowLeft class="h-3.5 w-3.5" />
-            <span>Exit</span>
+            <span>{{ t('nav.platformAdminShell.exitShort') }}</span>
           </RouterLink>
         </div>
       </header>

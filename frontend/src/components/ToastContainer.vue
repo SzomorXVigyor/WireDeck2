@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from 'lucide-vue-next'
 import { useToastStore, type ToastKind } from '../stores/toast'
 
+const { t } = useI18n()
 const toast = useToastStore()
 
 function barClass(kind: ToastKind): string {
@@ -46,13 +48,13 @@ function iconClass(kind: ToastKind): string {
 function defaultTitle(kind: ToastKind): string {
   switch (kind) {
     case 'success':
-      return 'Done'
+      return t('common.toast.done')
     case 'error':
-      return 'Error'
+      return t('common.toast.error')
     case 'warning':
-      return 'Warning'
+      return t('common.toast.warning')
     default:
-      return 'Notice'
+      return t('common.toast.notice')
   }
 }
 </script>
@@ -94,7 +96,7 @@ function defaultTitle(kind: ToastKind): string {
 
           <button
             type="button"
-            aria-label="Dismiss notification"
+            :aria-label="t('common.actions.dismissNotification')"
             class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-800 hover:text-white"
             @click="toast.dismiss(item.id)"
           >

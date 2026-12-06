@@ -1,3 +1,5 @@
+import { getActiveLocale, globalT } from '../locales'
+
 export interface ProblemErrorDetail {
   message?: string
   location?: string
@@ -30,16 +32,16 @@ function cleanRawBackendError(raw: string): string {
   // Strip raw PostgreSQL SQLSTATE suffixes and "ERROR: " prefixes
   msg = msg.replace(/^ERROR:\s*/i, '').replace(/\s*\(SQLSTATE\s+[0-9A-Z]+\)\s*$/i, '')
   if (/invalid input syntax for type inet/i.test(msg)) {
-    return 'Invalid IP address format.'
+    return globalT('common.errors.invalidIpFormat')
   }
   if (/duplicate key value violates unique constraint/i.test(msg)) {
-    return 'An item with this name or identifier already exists.'
+    return globalT('common.errors.duplicateRecord')
   }
   if (/violates not-null constraint/i.test(msg)) {
-    return 'A required field is missing.'
+    return globalT('common.errors.missingRequiredField')
   }
   if (/violates check constraint/i.test(msg)) {
-    return 'One or more values are outside the allowed range.'
+    return globalT('common.errors.valueOutOfRange')
   }
   return msg
 }
@@ -60,22 +62,22 @@ export function formatProblemDetails(detail?: string, title?: string, errors?: P
   const primary = cleanRawBackendError(detail || title || '')
   if (primary) return primary
   if (status) {
-    if (status === 401) return 'Your session expired. Please sign in again.'
-    if (status === 403) return 'You do not have permission to perform this action.'
-    if (status === 404) return 'The requested resource was not found.'
-    if (status === 409) return 'A conflicting record already exists.'
-    if (status >= 500) return `Server error (HTTP ${status}). Please try again.`
-    return `Request failed (HTTP ${status}).`
+    if (status === 401) return globalT('common.errors.sessionExpired')
+    if (status === 403) return globalT('common.errors.forbidden')
+    if (status === 404) return globalT('common.errors.notFound')
+    if (status === 409) return globalT('common.errors.conflict')
+    if (status >= 500) return globalT('common.errors.serverError', { status })
+    return globalT('common.errors.requestFailedStatus', { status })
   }
-  return 'Request failed.'
+  return globalT('common.errors.requestFailed')
 }
 
-export function formatErrorMessage(err: unknown, fallback = 'An unexpected error occurred.'): string {
+export function formatErrorMessage(err: unknown, fallback = globalT('common.errors.unexpected')): string {
   if (err instanceof ApiError) {
     return err.message || fallback
   }
   if (err instanceof TypeError && /fetch|network/i.test(err.message)) {
-    return 'Unable to reach the server. Check your network connection and try again.'
+    return globalT('common.errors.networkUnreachable')
   }
   if (err instanceof Error) {
     const cleaned = cleanRawBackendError(err.message)
@@ -140,6 +142,9 @@ export async function apiRequest<T>(
   options: RequestInit & { skipAuth?: boolean; _retried?: boolean } = {},
 ): Promise<T> {
   const headers = new Headers(options.headers || {})
+  if (!headers.has('Accept-Language')) {
+    headers.set('Accept-Language', getActiveLocale())
+  }
   if (options.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }

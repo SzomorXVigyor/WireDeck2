@@ -1,0 +1,113 @@
+{
+  "appTitle": "WireDeck - Ipari telephely-vezérlő központ",
+  "brandTagline": "Ipari telephely-vezérlő központ",
+  "actions": {
+    "save": "Mentés",
+    "saving": "Mentés...",
+    "cancel": "Mégse",
+    "confirm": "Megerősítés",
+    "delete": "Törlés",
+    "deleting": "Törlés...",
+    "close": "Bezárás",
+    "closeModal": "Ablak bezárása",
+    "retry": "Újrapróbálás",
+    "working": "Folyamatban...",
+    "refresh": "Frissítés",
+    "clearSearch": "Keresés törlése",
+    "select": "Válasszon...",
+    "noOptions": "Nincs elérhető opció",
+    "dismissNotification": "Értesítés bezárása",
+    "open": "Megnyitás",
+    "download": "Letöltés",
+    "signOut": "Kijelentkezés"
+  },
+  "language": {
+    "label": "Nyelv",
+    "system": "Rendszer ({lang})",
+    "selectAria": "Felület nyelve"
+  },
+  "status": {
+    "ONLINE": "ELÉRHETŐ",
+    "DEGRADED": "KORLÁTOZOTT",
+    "OFFLINE": "NEM ELÉRHETŐ",
+    "UNKNOWN": "ISMERETLEN",
+    "INACTIVE": "INAKTÍV",
+    "ACTIVE": "AKTÍV",
+    "RUNNING": "FUT",
+    "STOPPED": "LEÁLLÍTVA",
+    "INVITED": "MEGHÍVVA",
+    "DISABLED": "LETILTVA",
+    "CLEARED": "MEGSZŰNT"
+  },
+  "toast": {
+    "done": "Kész",
+    "error": "Hiba",
+    "warning": "Figyelmeztetés",
+    "notice": "Értesítés"
+  },
+  "deleteModal": {
+    "confirmQuestion": "Biztosan törölni szeretné ezt az elemet?",
+    "cannotBeUndone": "Ez a művelet nem vonható vissza.",
+    "typeToContinue": "A folytatáshoz írja be az alábbi megerősítő értéket"
+  },
+  "pagination": {
+    "showingRange": "{start}-{end} / {total} megjelenítve",
+    "emptyItems": "0 elem",
+    "rows": "Sorok",
+    "rowsPerPage": "Sorok száma oldalanként",
+    "previousPage": "Előző oldal",
+    "nextPage": "Következő oldal"
+  },
+  "duration": {
+    "seconds": "{n} mp",
+    "minutesSeconds": "{m} p {s} mp",
+    "hoursMinutes": "{h} ó {m} p",
+    "daysHours": "{d} n {h} ó",
+    "unspecified": "NINCS MEGADVA"
+  },
+  "errors": {
+    "unexpected": "Váratlan hiba történt.",
+    "requestFailed": "A kérés sikertelen.",
+    "requestFailedStatus": "A kérés sikertelen (HTTP {status}).",
+    "sessionExpired": "A munkamenet lejárt. Kérjük, jelentkezzen be újra.",
+    "forbidden": "Nincs jogosultsága a művelet végrehajtásához.",
+    "notFound": "A kért erőforrás nem található.",
+    "conflict": "Már létezik ütköző bejegyzés.",
+    "serverError": "Szerverhiba (HTTP {status}). Kérjük, próbálja újra.",
+    "networkUnreachable": "A szerver nem érhető el. Ellenőrizze a hálózati kapcsolatot, majd próbálja újra.",
+    "invalidIpFormat": "Érvénytelen IP-cím formátum.",
+    "duplicateRecord": "Ilyen nevű vagy azonosítójú elem már létezik.",
+    "missingRequiredField": "Egy kötelező mező hiányzik.",
+    "valueOutOfRange": "Egy vagy több érték a megengedett tartományon kívül esik."
+  },
+  "validation": {
+    "ipAddress": "IP-cím",
+    "port": "Port",
+    "email": "E-mail",
+    "slug": "Azonosító",
+    "lanSubnets": "LAN alhálózatok",
+    "required": "A(z) {label} mező megadása kötelező.",
+    "minLength": "A(z) {label} legalább {min} karakter hosszú legyen.",
+    "maxLength": "A(z) {label} legfeljebb {max} karakter hosszú lehet.",
+    "invalidIp": "A(z) {label} érvényes IPv4 vagy IPv6 cím legyen (pl. 192.168.1.10).",
+    "invalidEmail": "A(z) {label} érvényes e-mail-cím legyen.",
+    "invalidSlug": "A(z) {label} csak kisbetűket, számokat és kötőjelet tartalmazhat.",
+    "wholeNumber": "A(z) {label} egész szám legyen.",
+    "integerBetween": "A(z) {label} értéke {min} és {max} közé essen.",
+    "validNumber": "A(z) {label} érvényes szám legyen.",
+    "minValue": "A(z) {label} értéke legalább {min} legyen.",
+    "maxValue": "A(z) {label} értéke legfeljebb {max} legyen.",
+    "cidrFormat": "{label}: a(z) \"{cidr}\" értéknek CIDR formátumúnak kell lennie (pl. 192.168.10.0/24).",
+    "cidrInvalidPrefix": "{label}: érvénytelen előtaghossz ebben: \"{cidr}\".",
+    "cidrIpv4PrefixRange": "{label}: az IPv4 előtag a(z) \"{cidr}\" címben 0 és 32 közé essen.",
+    "cidrIpv6PrefixRange": "{label}: az IPv6 előtag a(z) \"{cidr}\" címben 0 és 128 közé essen.",
+    "cidrInvalidIp": "{label}: a(z) \"{ip}\" nem érvényes IP-cím.",
+    "enterNumeric": "Adjon meg egy számértéket",
+    "invalidNumber": "Érvénytelen szám",
+    "unsignedNegative": "Előjel nélküli regiszterhez nem adható meg negatív érték",
+    "valueWholeNumber": "Az értéknek egész számnak kell lennie",
+    "valueMultipleOf": "Az értéknek a(z) {step} többszörösének kell lennie",
+    "valueAtLeast": "Az érték legalább {min} legyen",
+    "valueAtMost": "Az érték legfeljebb {max} legyen"
+  }
+}

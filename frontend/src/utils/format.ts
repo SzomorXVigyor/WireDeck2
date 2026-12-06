@@ -1,3 +1,5 @@
+import { getActiveIntlLocale, globalT } from '../locales'
+
 export function formatBytes(bytes?: number | null): string {
   if (bytes === undefined || bytes === null || !Number.isFinite(bytes) || bytes < 0) {
     return '-'
@@ -33,14 +35,14 @@ export function formatDurationSeconds(totalSeconds?: number | null): string {
     return '-'
   }
   const s = Math.floor(totalSeconds)
-  if (s < 60) return `${s}s`
+  if (s < 60) return globalT('common.duration.seconds', { n: s })
   const days = Math.floor(s / 86400)
   const hours = Math.floor((s % 86400) / 3600)
   const mins = Math.floor((s % 3600) / 60)
   const secs = s % 60
-  if (days > 0) return `${days}d ${hours}h`
-  if (hours > 0) return `${hours}h ${mins}m`
-  return `${mins}m ${secs}s`
+  if (days > 0) return globalT('common.duration.daysHours', { d: days, h: hours })
+  if (hours > 0) return globalT('common.duration.hoursMinutes', { h: hours, m: mins })
+  return globalT('common.duration.minutesSeconds', { m: mins, s: secs })
 }
 
 export function formatElapsedSince(iso?: string | null, nowMs: number = Date.now()): string {
@@ -55,11 +57,11 @@ export function formatDateTime(iso?: string | null): string {
   if (!iso) return '-'
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return '-'
-  return d.toLocaleString()
+  return d.toLocaleString(getActiveIntlLocale())
 }
 
 export function formatHandshakeState(state?: string | null): string {
-  if (!state) return 'UNSPECIFIED'
+  if (!state) return globalT('common.duration.unspecified')
   return state.replace(/^HANDSHAKE_STATE_/, '').replace(/_/g, ' ')
 }
 

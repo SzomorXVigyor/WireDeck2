@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { LayoutGrid, Pencil } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
@@ -10,6 +11,7 @@ import type { RegisterMapping, WebviewDashboard, WebviewWorkspace } from '../../
 import { extractWidgetMappingIds } from '../../utils/tiles'
 import DashboardTileGrid from '../../components/webview/DashboardTileGrid.vue'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const siteId = computed(() => String(route.params.siteId || ''))
@@ -82,7 +84,7 @@ async function loadWorkspace() {
     }
     syncSubscriptions()
   } catch (err) {
-    toast.error(err, 'Failed to load WebView')
+    toast.error(err, t('operator.webview.loadError'))
   } finally {
     loading.value = false
   }
@@ -94,7 +96,10 @@ async function handleWrite(mappingId: string, value: number, pulseMs?: number) {
     await webviewStore.writeValue(siteId.value, mappingId, value, pulseMs)
   } catch (err) {
     const name = mappingsById.value[mappingId]?.name
-    toast.error(err, name ? `Write to ${name} failed` : 'Write command failed')
+    toast.error(
+      err,
+      name ? t('operator.webview.writeNamedFailed', { name }) : t('operator.webview.writeFailed'),
+    )
   }
 }
 
@@ -116,13 +121,13 @@ watch(
       const sample = samplesMap[id]
       if (!sample) continue
       if (sample.quality === 'BAD') {
-        const msg = sample.error?.trim() || 'Unable to read telemetry from device.'
+        const msg = sample.error?.trim() || t('operator.webview.telemetryReadFailed')
         const mapping = mappingsById.value[id]
         const key = `${mapping?.deviceId || id}:${msg}`
         currentBadKeys.add(key)
         if (!reportedBadErrors.has(key)) {
           reportedBadErrors.add(key)
-          toast.error(msg, 'Connection Problem')
+          toast.error(msg, t('operator.webview.connectionProblem'))
         }
       }
     }
@@ -153,7 +158,7 @@ onUnmounted(() => {
     <!-- Horizontal Dashboard Selector Bar (above the title) -->
     <nav
       v-if="workspace && workspace.dashboards.length > 0"
-      aria-label="Site dashboards"
+      :aria-label="t('operator.webview.dashboardsAria')"
       class="no-scrollbar -mx-4 flex items-center gap-2 overflow-x-auto border-b border-slate-800/80 px-4 pb-3 sm:mx-0 sm:px-0"
     >
       <RouterLink
@@ -184,7 +189,7 @@ onUnmounted(() => {
           class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-amber-500/45 bg-amber-500/15 px-3 text-xs font-medium leading-none text-amber-200 transition hover:bg-amber-500/25"
         >
           <Pencil class="h-3.5 w-3.5" />
-          Edit
+          {{ t('operator.webview.edit') }}
         </RouterLink>
       </div>
     </div>
@@ -195,12 +200,12 @@ onUnmounted(() => {
       class="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-14 text-center"
     >
       <LayoutGrid class="h-9 w-9 text-slate-700" />
-      <p class="mt-3 text-sm font-medium text-slate-300">No WebView dashboards configured</p>
+      <p class="mt-3 text-sm font-medium text-slate-300">{{ t('operator.webview.emptyTitle') }}</p>
       <p v-if="!isPortal" class="mt-1 max-w-md text-xs text-slate-500">
-        Ask a Site Operator to add devices, registers, and dashboards under Manage Site -> WebView.
+        {{ t('operator.webview.emptyOperatorHint') }}
       </p>
       <p v-else class="mt-1 max-w-md text-xs text-slate-500">
-        No dashboards are currently published to this workspace.
+        {{ t('operator.webview.emptyPortalHint') }}
       </p>
       <RouterLink
         v-if="canOperate"
@@ -208,7 +213,7 @@ onUnmounted(() => {
         class="mt-4 inline-flex h-9 items-center gap-1.5 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400"
       >
         <Pencil class="h-3.5 w-3.5" />
-        Configure Dashboards
+        {{ t('operator.webview.configureDashboards') }}
       </RouterLink>
     </div>
 

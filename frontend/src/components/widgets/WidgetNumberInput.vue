@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Lock, Pencil } from 'lucide-vue-next'
+
+const { t, te } = useI18n()
 import type { FontSizeOption, RegisterMapping, TelemetrySample, WebviewWidget } from '../../types/webview'
 import { clampPrecision, formatPrecisionValue } from '../../utils/precision'
 import {
@@ -114,17 +117,17 @@ function handleSubmit(rawValue: number) {
         class="font-semibold leading-snug tracking-tight text-slate-200"
         :class="tileSize === 'sm' ? 'line-clamp-2 text-[11px] sm:text-xs' : 'truncate text-xs sm:text-[13px]'"
       >
-        {{ widget.name || 'Untitled Input' }}
+        {{ widget.name || t('operator.widgets.numberInput.untitled') }}
       </p>
       <div class="flex shrink-0 items-center gap-1">
-        <Lock v-if="!preview && !writable" class="h-3.5 w-3.5 text-slate-500" title="Read only" />
+        <Lock v-if="!preview && !writable" class="h-3.5 w-3.5 text-slate-500" :title="t('operator.widgets.readOnly')" />
         <span
           v-if="quality !== 'GOOD'"
           class="rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide"
           :class="quality === 'BAD' ? 'bg-rose-500/20 text-rose-300' : 'bg-amber-500/20 text-amber-300'"
-          :title="sample?.error || 'Waiting for fresh telemetry'"
+          :title="sample?.error || t('operator.widgets.waitingTelemetry')"
         >
-          {{ quality }}
+          {{ te(`operator.widgets.quality.${quality}`) ? t(`operator.widgets.quality.${quality}`) : quality }}
         </span>
       </div>
     </div>
@@ -152,8 +155,8 @@ function handleSubmit(rawValue: number) {
       <button
         v-if="writable || preview"
         type="button"
-        title="Set value"
-        aria-label="Set value"
+        :title="t('operator.widgets.numberInput.setValueTitle')"
+        :aria-label="t('operator.widgets.numberInput.setValueTitle')"
         class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-700/70 bg-slate-800/70 text-slate-300 transition hover:border-sky-500/50 hover:bg-sky-500/15 hover:text-sky-300 group-hover:border-sky-500/40 group-hover:text-sky-300"
         :class="preview ? 'pointer-events-none' : ''"
         @click.stop="openModal"
@@ -167,7 +170,7 @@ function handleSubmit(rawValue: number) {
       v-if="isHero"
       class="flex items-center justify-between gap-2 border-t border-slate-800/60 pt-2 text-[10px] text-slate-400"
     >
-      <span class="truncate font-mono">{{ mapping?.name || 'Setpoint' }}</span>
+      <span class="truncate font-mono">{{ mapping?.name || t('operator.widgets.numberInput.fallback') }}</span>
       <span v-if="widget.extra?.min !== undefined || widget.extra?.max !== undefined" class="shrink-0 font-mono text-slate-500">
         {{ widget.extra?.min ?? '*' }}..{{ widget.extra?.max ?? '*' }}
       </span>

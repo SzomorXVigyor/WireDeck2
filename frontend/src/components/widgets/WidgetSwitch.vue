@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Lock } from 'lucide-vue-next'
+
+const { t, te } = useI18n()
 import type { ColorOption, RegisterMapping, TelemetrySample, WebviewWidget } from '../../types/webview'
 import { resolveStateColorValue, resolveStateVisual, resolveTileAccent, resolveTileSize } from '../../utils/tiles'
 
@@ -35,8 +38,8 @@ const isOn = computed(() => {
 const writable = computed(
   () => !props.preview && props.canWrite && Boolean(props.mapping) && props.mapping?.protocolAttributes?.accessMode === 'READ_WRITE',
 )
-const onLabel = computed(() => String(props.widget.extra?.onLabel || 'ON'))
-const offLabel = computed(() => String(props.widget.extra?.offLabel || 'OFF'))
+const onLabel = computed(() => String(props.widget.extra?.onLabel || t('operator.widgets.switch.on')))
+const offLabel = computed(() => String(props.widget.extra?.offLabel || t('operator.widgets.switch.off')))
 
 const onColor = computed<ColorOption>(() => resolveStateColorValue(props.widget.style?.color, 'tile_accent'))
 const offColor = computed<ColorOption>(() => resolveStateColorValue(props.widget.style?.offColor, 'tile_accent'))
@@ -97,21 +100,21 @@ function toggle() {
         class="font-semibold leading-snug tracking-tight text-slate-200"
         :class="tileSize === 'sm' ? 'line-clamp-2 text-[11px] sm:text-xs' : 'truncate text-xs sm:text-[13px]'"
       >
-        {{ widget.name || 'Untitled Switch' }}
+        {{ widget.name || t('operator.widgets.switch.untitled') }}
       </p>
       <div class="flex shrink-0 items-center gap-1">
         <Lock
           v-if="!preview && !writable"
           class="h-3.5 w-3.5 text-slate-500"
-          title="Read only"
+          :title="t('operator.widgets.readOnly')"
         />
         <span
           v-if="quality !== 'GOOD'"
           class="rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide"
           :class="quality === 'BAD' ? 'bg-rose-500/20 text-rose-300' : 'bg-amber-500/20 text-amber-300'"
-          :title="sample?.error || 'Waiting for fresh telemetry'"
+          :title="sample?.error || t('operator.widgets.waitingTelemetry')"
         >
-          {{ quality }}
+          {{ te(`operator.widgets.quality.${quality}`) ? t(`operator.widgets.quality.${quality}`) : quality }}
         </span>
       </div>
     </div>
@@ -145,7 +148,7 @@ function toggle() {
         type="button"
         role="switch"
         :aria-checked="isOn"
-        :aria-label="`${widget.name || 'Switch'} (${isOn ? onLabel : offLabel})`"
+        :aria-label="`${widget.name || t('operator.widgets.switch.ariaFallback')} (${isOn ? onLabel : offLabel})`"
         :disabled="(!preview && !writable) || busy"
         class="relative inline-flex shrink-0 items-center rounded-full border transition-colors disabled:opacity-45"
         :class="[
@@ -176,7 +179,7 @@ function toggle() {
       v-if="isHero"
       class="flex items-center justify-between gap-2 border-t border-slate-800/60 pt-2 text-[10px] text-slate-400"
     >
-      <span class="truncate font-mono">{{ mapping?.name || 'Toggle Switch' }}</span>
+      <span class="truncate font-mono">{{ mapping?.name || t('operator.widgets.switch.fallback') }}</span>
       <span class="shrink-0 font-mono uppercase text-slate-500">
         {{ writable || preview ? 'R/W' : 'R' }}
       </span>
