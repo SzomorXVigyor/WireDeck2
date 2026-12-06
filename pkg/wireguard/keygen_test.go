@@ -181,7 +181,7 @@ func TestRenderMikrotikRouterAndExtraInterfaces(t *testing.T) {
 	for _, want := range []string{
 		`add type=interface-status interface=ether1 leds=led1`,
 		`add address=192.168.42.1/24 interface=bridge1 network=192.168.42.0`,
-		`connection-state=established,related connection-mark=no-mark`,
+		`add action=fasttrack-connection chain=forward comment="defconf: fasttrack" connection-state=established,related connection-mark=no-mark`,
 		"/ip neighbor discovery-settings\nset discover-interface-list=LAN",
 		"/system package update\nset channel=long-term",
 		"/system ntp client\nset enabled=yes servers=hu.pool.ntp.org,pool.ntp.org",
@@ -226,6 +226,9 @@ func TestRenderMikrotikRouterAndExtraInterfaces(t *testing.T) {
 		Interfaces:       []MikrotikWireguardInterface{{Index: 1, PrivateKey: priv1, ServerPublicKey: srvPub, EndpointHost: "h", EndpointPort: 1, PeerIP: "172.22.2.1"}},
 	}); err == nil {
 		t.Fatal("expected an error for an invalid service allowed IP")
+	}
+	if strings.Contains(fullRSC, "hw-offload") {
+		t.Fatalf("router .rsc must not set hw-offload on fasttrack rule:\n%s", fullRSC)
 	}
 	if strings.Contains(fullRSC, "action=dst-nat") || strings.Contains(fullRSC, "TARGET_LAN_IP") {
 		t.Fatalf("router .rsc must not contain automatic dst-nat TARGET_LAN_IP rule:\n%s", fullRSC)
