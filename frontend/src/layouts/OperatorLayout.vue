@@ -236,7 +236,7 @@ function siteInitials(name: string): string {
             <RouterLink
               v-for="site in desktopCollapsed ? siteStore.sites : filteredSites"
               :key="site.id"
-              :to="`/sites/${site.id}/overview`"
+              :to="siteStore.defaultSiteRoute(site)"
               :title="`${siteDisplayName(site)} (${site.status})`"
               class="flex items-center rounded-lg text-sm transition"
               :class="[
@@ -442,7 +442,7 @@ function siteInitials(name: string): string {
                 <RouterLink
                   v-for="site in filteredSites"
                   :key="site.id"
-                  :to="`/sites/${site.id}/overview`"
+                  :to="siteStore.defaultSiteRoute(site)"
                   class="flex h-10 items-center justify-between gap-2 rounded-lg px-3 text-sm transition"
                   :class="
                     activeSiteId === site.id
@@ -581,7 +581,7 @@ function siteInitials(name: string): string {
 
       <!-- Mobile Collapsible Site Section Menu (< lg) -->
       <div
-        v-if="activeSite"
+        v-if="activeSite && !siteStore.isVncOnly(activeSite)"
         class="shrink-0 border-b border-slate-800 bg-slate-900/50 lg:hidden"
       >
         <button
@@ -674,7 +674,11 @@ function siteInitials(name: string): string {
             </h1>
           </div>
 
-          <nav aria-label="Site sections" class="flex items-center gap-1">
+          <nav
+            v-if="!siteStore.isVncOnly(activeSite)"
+            aria-label="Site sections"
+            class="flex items-center gap-1"
+          >
             <RouterLink
               :to="`/sites/${activeSite.id}/overview`"
               class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium leading-none text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"

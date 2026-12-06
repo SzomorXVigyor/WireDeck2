@@ -115,6 +115,23 @@ export const useSiteStore = defineStore('sites', () => {
     return Boolean(s && s.webviewEnabled)
   }
 
+  function isVncOnly(s?: Site | null): boolean {
+    return Boolean(
+      s &&
+        canViewVnc(s) &&
+        !canViewWebview(s) &&
+        !canViewHistory(s) &&
+        !canViewAlarms(s),
+    )
+  }
+
+  function defaultSiteRoute(s?: Site | null, fallbackSiteId?: string): string {
+    if (s) {
+      return isVncOnly(s) ? `/sites/${s.id}/vnc` : `/sites/${s.id}/overview`
+    }
+    return fallbackSiteId ? `/sites/${fallbackSiteId}/overview` : '/'
+  }
+
   const hasAnyAlarms = computed(() => sites.value.some((s) => canViewAlarms(s)))
 
   return {
@@ -137,6 +154,8 @@ export const useSiteStore = defineStore('sites', () => {
     canViewAlarms,
     canExportHistory,
     canAckAlarms,
+    isVncOnly,
+    defaultSiteRoute,
     hasAnyAlarms,
   }
 })

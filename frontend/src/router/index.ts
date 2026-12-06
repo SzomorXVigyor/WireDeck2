@@ -228,7 +228,10 @@ router.beforeEach(async (to) => {
       return { name: 'home' }
     }
     if (to.meta.requiresSiteOperator && !sites.canOperateSite(siteId)) {
-      return { name: 'site-overview', params: { siteId } }
+      return { name: site && sites.isVncOnly(site) ? 'site-vnc' : 'site-overview', params: { siteId } }
+    }
+    if (to.name === 'site-overview' && site && sites.isVncOnly(site)) {
+      return { name: 'site-vnc', params: { siteId }, replace: true }
     }
     const cap = to.meta.requireCap as 'vnc' | 'webview' | 'history' | 'alarms' | undefined
     if (cap && site) {
@@ -238,7 +241,7 @@ router.beforeEach(async (to) => {
         (cap === 'history' && sites.canViewHistory(site)) ||
         (cap === 'alarms' && sites.canViewAlarms(site))
       if (!allowed) {
-        return { name: 'site-overview', params: { siteId } }
+        return { name: sites.isVncOnly(site) ? 'site-vnc' : 'site-overview', params: { siteId } }
       }
     }
   }

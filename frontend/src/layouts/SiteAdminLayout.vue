@@ -41,6 +41,7 @@ const workspaceTitle = computed(() => {
   const s = site.value
   return s ? siteStore.displayName(s) : siteId.value
 })
+const liveViewRoute = computed(() => siteStore.defaultSiteRoute(site.value, siteId.value))
 
 onMounted(() => {
   if (siteStore.sites.length === 0) {
@@ -164,7 +165,7 @@ async function handleLogout() {
 
       <div class="border-t border-slate-800 p-3 space-y-2">
         <RouterLink
-          :to="`/sites/${siteId}/overview`"
+          :to="liveViewRoute"
           title="Back to Live View"
           class="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-800/80 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
           :class="desktopCollapsed ? 'p-2' : 'px-3 py-2'"
@@ -296,7 +297,7 @@ async function handleLogout() {
 
           <div class="border-t border-slate-800 p-3 space-y-2.5">
             <RouterLink
-              :to="`/sites/${siteId}/overview`"
+              :to="liveViewRoute"
               class="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
             >
               <ArrowLeft class="h-4 w-4" />
@@ -345,7 +346,7 @@ async function handleLogout() {
           </div>
 
           <RouterLink
-            :to="`/sites/${siteId}/overview`"
+            :to="liveViewRoute"
             class="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium leading-none text-slate-200 transition hover:bg-slate-800"
           >
             <ArrowLeft class="h-3.5 w-3.5" />

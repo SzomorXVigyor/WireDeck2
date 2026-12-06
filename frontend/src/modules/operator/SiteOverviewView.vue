@@ -1,18 +1,25 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, watchEffect } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { AlertTriangle, ArrowRight, Bell, LineChart, Monitor, Sliders } from 'lucide-vue-next'
 import { useAlarmStore } from '../../stores/alarms'
 import { useSiteStore } from '../../stores/sites'
 import StatusBadge from '../../components/StatusBadge.vue'
 
 const route = useRoute()
+const router = useRouter()
 const siteStore = useSiteStore()
 const alarmStore = useAlarmStore()
 
 const siteId = computed(() => String(route.params.siteId || ''))
 const site = computed(() => siteStore.byId(siteId.value))
 const activeAlarms = computed(() => (site.value ? alarmStore.siteActiveCount(site.value.id) : 0))
+
+watchEffect(() => {
+  if (site.value && siteStore.isVncOnly(site.value)) {
+    void router.replace({ name: 'site-vnc', params: { siteId: site.value.id } })
+  }
+})
 
 const statusBanner = computed(() => {
   const s = site.value

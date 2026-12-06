@@ -164,7 +164,7 @@ function siteIconTint(status: SiteStatus): string {
       <RouterLink
         v-for="site in filteredSites"
         :key="site.id"
-        :to="`/sites/${site.id}/overview`"
+        :to="siteStore.defaultSiteRoute(site)"
         class="wd-card-interactive group flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-4 hover:border-sky-500/50 hover:bg-slate-900 sm:p-5"
       >
         <div class="flex min-w-0 items-center gap-3">

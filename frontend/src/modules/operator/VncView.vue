@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ExternalLink, Eye, KeyRound, Lock, Monitor } from 'lucide-vue-next'
+import { AlertTriangle, ExternalLink, Eye, KeyRound, Lock, Monitor } from 'lucide-vue-next'
+import StatusBadge from '../../components/StatusBadge.vue'
 import { apiRequest } from '../../services/api'
 import { useSiteStore } from '../../stores/sites'
 import type { VncTarget } from '../../types/vnc'
@@ -9,7 +10,44 @@ import type { VncTarget } from '../../types/vnc'
 const route = useRoute()
 const siteStore = useSiteStore()
 const siteId = computed(() => String(route.params.siteId || ''))
-const isPortal = computed(() => siteStore.byId(siteId.value)?.scopeType === 'PORTAL')
+const site = computed(() => siteStore.byId(siteId.value))
+const isPortal = computed(() => site.value?.scopeType === 'PORTAL')
+
+const statusBanner = computed(() => {
+  const s = site.value
+  if (!s) return null
+  if (!s.isActive) {
+    return {
+      status: 'INACTIVE',
+      tone: 'border-slate-700 bg-slate-900/70 text-slate-200',
+      iconTone: 'text-slate-400',
+      message: 'This site is currently inactive. Tunnel connectivity and remote consoles are paused.',
+    }
+  }
+  if (s.status === 'ONLINE') return null
+  if (s.status === 'DEGRADED') {
+    return {
+      status: s.status,
+      tone: 'border-amber-500/40 bg-amber-500/10 text-amber-200',
+      iconTone: 'text-amber-400',
+      message: 'Site tunnel is degraded. Remote consoles may be intermittent.',
+    }
+  }
+  if (s.status === 'OFFLINE') {
+    return {
+      status: s.status,
+      tone: 'border-rose-500/40 bg-rose-500/10 text-rose-200',
+      iconTone: 'text-rose-400',
+      message: 'Site tunnel is offline. Remote VNC consoles are currently unavailable.',
+    }
+  }
+  return {
+    status: s.status,
+    tone: 'border-slate-700 bg-slate-900/70 text-slate-200',
+    iconTone: 'text-slate-400',
+    message: 'Site tunnel status is currently unknown. Connectivity may be unavailable.',
+  }
+})
 
 const targets = ref<VncTarget[]>([])
 const loading = ref(false)
@@ -38,6 +76,19 @@ function sessionHref(targetId: string) {
 
 <template>
   <div class="w-full space-y-5 sm:space-y-6">
+    <section
+      v-if="statusBanner"
+      role="status"
+      class="flex flex-col justify-between gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:px-5"
+      :class="statusBanner.tone"
+    >
+      <div class="flex min-w-0 items-center gap-3">
+        <AlertTriangle class="h-4.5 w-4.5 shrink-0" :class="statusBanner.iconTone" aria-hidden="true" />
+        <p class="text-xs leading-relaxed sm:text-sm">{{ statusBanner.message }}</p>
+      </div>
+      <StatusBadge :status="statusBanner.status" size="sm" class="shrink-0 self-start sm:self-center" />
+    </section>
+
     <div>
       <h2 class="text-lg font-semibold tracking-tight text-white sm:text-xl">WebVNC Endpoints</h2>
       <p class="mt-0.5 text-xs text-slate-400">
