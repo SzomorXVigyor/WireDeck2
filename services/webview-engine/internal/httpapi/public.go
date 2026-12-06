@@ -82,11 +82,12 @@ func toMappingDTO(m models.RegisterMapping) MappingDTO {
 }
 
 // toSanitizedPortalMappingDTO strips internal Modbus addressing (slaveAddress, functionCode,
-// registerAddress, wordOrder) while keeping UI-rendering metadata (unit, precision, write bounds, dataType).
+// registerAddress, wordOrder, deviceId) while keeping logical name and UI-rendering metadata
+// (unit, precision, write bounds, accessMode, dataType).
 func toSanitizedPortalMappingDTO(m models.RegisterMapping, portalID uuid.UUID, canWrite bool) MappingDTO {
 	safeAttrs := map[string]any{}
 	if m.ProtocolAttributes != nil {
-		for _, k := range []string{"unit", "precision", "writeMin", "writeMax", "accessMode"} {
+		for _, k := range []string{"unit", "precision", "writeMin", "writeMax", "accessMode", "dataType"} {
 			if v, ok := m.ProtocolAttributes[k]; ok {
 				safeAttrs[k] = v
 			}
@@ -99,7 +100,7 @@ func toSanitizedPortalMappingDTO(m models.RegisterMapping, portalID uuid.UUID, c
 	return MappingDTO{
 		ID:                 m.ID,
 		SiteID:             portalID,
-		Name:               "",
+		Name:               m.Name,
 		ProtocolAttributes: safeAttrs,
 		IsActive:           m.IsActive,
 		CanWrite:           &cw,

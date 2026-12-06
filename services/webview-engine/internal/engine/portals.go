@@ -529,6 +529,50 @@ func (s *Service) UnlinkPortalMapping(ctx context.Context, siteID, portalID, map
 	})
 }
 
+// pruneWidgetSeriesMappings removes any series entries whose registerMappingId (or legacy mappingId)
+// is in removedSet. Returns empty=true when all series in a graph widget were removed.
+func pruneWidgetSeriesMappings(extra map[string]any, removedSet map[uuid.UUID]struct{}) (next map[string]any, changed bool, empty bool) {
+	if extra == nil || len(removedSet) == 0 {
+		return extra, false, false
+	}
+	rawSeries, ok := extra["series"].([]any)
+	if !ok {
+		return extra, false, false
+	}
+	kept := make([]any, 0, len(rawSeries))
+	for _, item := range rawSeries {
+		m, ok := item.(map[string]any)
+		if !ok {
+			kept = append(kept, item)
+			continue
+		}
+		rawID, _ := m["registerMappingId"].(string)
+		if strings.TrimSpace(rawID) == "" {
+			rawID, _ = m["mappingId"].(string)
+		}
+		parsed, err := uuid.Parse(strings.TrimSpace(rawID))
+		if err == nil {
+			if _, drop := removedSet[parsed]; drop {
+				changed = true
+				continue
+			}
+		}
+		kept = append(kept, item)
+	}
+	if !changed {
+		return extra, false, false
+	}
+	if len(kept) == 0 {
+		return nil, true, true
+	}
+	cloned := make(map[string]any, len(extra))
+	for k, v := range extra {
+		cloned[k] = v
+	}
+	cloned["series"] = kept
+	return cloned, true, false
+}
+
 func unlinkPortalMappingsTx(ctx context.Context, tx bun.Tx, siteID, portalID uuid.UUID, mappingIDs []uuid.UUID) error {
 	if len(mappingIDs) == 0 {
 		return nil
@@ -550,11 +594,61 @@ func unlinkPortalMappingsTx(ctx context.Context, tx bun.Tx, siteID, portalID uui
 		Exec(ctx); err != nil {
 		return err
 	}
+	if _, err := tx.NewDelete().Model((*models.PortalRegisterWrite)(nil)).
+		Where("portal_id = ? AND site_id = ? AND register_mapping_id IN (?)", portalID, siteID, bun.In(mappingIDs)).
+		Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.NewDelete().Model((*models.PortalHistoryGrant)(nil)).
+		Where("portal_id = ? AND site_id = ? AND register_mapping_id IN (?)", portalID, siteID, bun.In(mappingIDs)).
+		Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.NewDelete().Model((*models.PortalAlarmGrant)(nil)).
+		Where("portal_id = ? AND site_id = ? AND alarm_rule_id IN (SELECT id FROM alarm_rules WHERE site_id = ? AND register_mapping_id IN (?))",
+			portalID, siteID, siteID, bun.In(mappingIDs)).
+		Exec(ctx); err != nil {
+		return err
+	}
 	if _, err := tx.NewDelete().Model((*models.Widget)(nil)).
 		Where("dashboard_id IN (SELECT id FROM dashboards WHERE site_id = ? AND portal_id = ?) AND register_mapping_id IN (?)",
 			siteID, portalID, bun.In(mappingIDs)).
 		Exec(ctx); err != nil {
 		return err
+	}
+
+	// Also scrub unlinked register references from multi-series graph widgets on this sub-site.
+	var graphWidgets []models.Widget
+	if err := tx.NewSelect().Model(&graphWidgets).
+		Where("dashboard_id IN (SELECT id FROM dashboards WHERE site_id = ? AND portal_id = ?) AND widget_type = 'graph'",
+			siteID, portalID).
+		Scan(ctx); err != nil {
+		return err
+	}
+	if len(graphWidgets) > 0 {
+		removedSet := make(map[uuid.UUID]struct{}, len(mappingIDs))
+		for _, id := range mappingIDs {
+			removedSet[id] = struct{}{}
+		}
+		now := time.Now().UTC()
+		for i := range graphWidgets {
+			gw := &graphWidgets[i]
+			nextExtra, changed, empty := pruneWidgetSeriesMappings(gw.Extra, removedSet)
+			if !changed {
+				continue
+			}
+			if empty {
+				if _, err := tx.NewDelete().Model((*models.Widget)(nil)).Where("id = ?", gw.ID).Exec(ctx); err != nil {
+					return err
+				}
+				continue
+			}
+			gw.Extra = nextExtra
+			gw.UpdatedAt = now
+			if _, err := tx.NewUpdate().Model(gw).Column("extra", "updated_at").WherePK().Exec(ctx); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -649,7 +743,21 @@ func (s *Service) CreatePortalDashboard(ctx context.Context, siteID, portalID uu
 	if layout == nil {
 		layout = map[string]any{}
 	}
+	if err := validateJSONSize(layout, "layout", maxJSONFieldBytes); err != nil {
+		return nil, err
+	}
 
+	cnt, err := s.db.NewSelect().Model((*models.Dashboard)(nil)).
+		Where("site_id = ? AND portal_id = ?", siteID, portalID).
+		Count(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if cnt >= maxDashboardsPerSite {
+		return nil, fmt.Errorf("%w: at most %d dashboards per site", ErrQuotaExceeded, maxDashboardsPerSite)
+	}
+
+	now := time.Now().UTC()
 	pid := portalID
 	d := &models.Dashboard{
 		ID:             uuid.New(),
@@ -658,13 +766,16 @@ func (s *Service) CreatePortalDashboard(ctx context.Context, siteID, portalID uu
 		Name:           name,
 		Layout:         layout,
 		IsDefault:      isDefault,
+		SortOrder:      int(cnt),
 		PollIntervalMs: pollIntervalMs,
+		CreatedAt:      now,
+		UpdatedAt:      now,
 	}
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		if isDefault {
 			if _, err := tx.NewUpdate().Model((*models.Dashboard)(nil)).
-				Set("is_default = FALSE").
-				Where("site_id = ? AND portal_id = ?", siteID, portalID).
+				Set("is_default = FALSE, updated_at = ?", now).
+				Where("site_id = ? AND portal_id = ? AND is_default = TRUE", siteID, portalID).
 				Exec(ctx); err != nil {
 				return err
 			}
@@ -709,6 +820,9 @@ func (s *Service) UpdatePortalDashboard(ctx context.Context, siteID, portalID, d
 		d.PollIntervalMs = *pollIntervalMs
 	}
 	if layout != nil {
+		if err := validateJSONSize(layout, "layout", maxJSONFieldBytes); err != nil {
+			return nil, err
+		}
 		d.Layout = layout
 	}
 	d.UpdatedAt = time.Now().UTC()
@@ -813,10 +927,12 @@ func extractWidgetMappingIDs(registerMappingID *uuid.UUID, extra map[string]any)
 		if rawSeries, ok := extra["series"].([]any); ok {
 			for _, item := range rawSeries {
 				if m, ok := item.(map[string]any); ok {
-					if rawID, ok := m["mappingId"].(string); ok {
-						if parsed, err := uuid.Parse(rawID); err == nil {
-							ids = append(ids, parsed)
-						}
+					rawID, _ := m["registerMappingId"].(string)
+					if strings.TrimSpace(rawID) == "" {
+						rawID, _ = m["mappingId"].(string)
+					}
+					if parsed, err := uuid.Parse(strings.TrimSpace(rawID)); err == nil {
+						ids = append(ids, parsed)
 					}
 				}
 			}
@@ -1240,14 +1356,34 @@ func (s *Service) portalLinkedAlarmRuleIDs(ctx context.Context, siteID, portalID
 	return out, nil
 }
 
-func projectAlarmViewForPortal(view AlarmEventView, portalID uuid.UUID, displayName string) AlarmEventView {
+func shouldHidePortalOperatorIdentity(az *internalclient.SiteAuthzResponse) bool {
+	if az == nil {
+		return true
+	}
+	if az.IsPlatformAdmin || az.Role == "SITE_OPERATOR" {
+		return false
+	}
+	if az.Capabilities != nil {
+		return az.Capabilities.Alarms.HideOperatorIdentity
+	}
+	return true
+}
+
+func projectAlarmViewForPortal(view AlarmEventView, portalID uuid.UUID, displayName string, hideOperatorIdentity bool) AlarmEventView {
 	view.SiteID = portalID
 	view.SiteName = displayName
+	if hideOperatorIdentity {
+		view.AcknowledgedByUserID = nil
+		view.AcknowledgedByEmail = ""
+		view.NotifiedAt = nil
+		view.NotifyFailed = false
+		view.NotifyError = ""
+	}
 	return view
 }
 
 // ProjectAlarmForPortalWS filters a live AlarmEventView for one portal WebSocket client.
-func (s *Service) ProjectAlarmForPortalWS(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, displayName string, _ bool, payload any) (any, bool) {
+func (s *Service) ProjectAlarmForPortalWS(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, displayName string, hideOp bool, payload any) (any, bool) {
 	ev, ok := payload.(AlarmEventView)
 	if !ok || ev.RuleID == nil {
 		return nil, false
@@ -1259,7 +1395,7 @@ func (s *Service) ProjectAlarmForPortalWS(ctx context.Context, siteID, portalID 
 	if _, ok := allowed[*ev.RuleID]; !ok {
 		return nil, false
 	}
-	return projectAlarmViewForPortal(ev, portalID, displayName), true
+	return projectAlarmViewForPortal(ev, portalID, displayName, hideOp), true
 }
 
 func (s *Service) ListPortalAlarmEvents(ctx context.Context, az *internalclient.SiteAuthzResponse, filter AlarmEventFilter) ([]AlarmEventView, AlarmSummary, error) {
@@ -1339,6 +1475,7 @@ func (s *Service) ListPortalAlarmEvents(ctx context.Context, az *internalclient.
 		return nil, AlarmSummary{}, err
 	}
 
+	hideOp := shouldHidePortalOperatorIdentity(az)
 	out := make([]AlarmEventView, 0, len(rows))
 	for _, ev := range rows {
 		if ev.RuleID == nil {
@@ -1347,13 +1484,17 @@ func (s *Service) ListPortalAlarmEvents(ctx context.Context, az *internalclient.
 		if _, ok := allowed[*ev.RuleID]; !ok {
 			continue
 		}
-		out = append(out, projectAlarmViewForPortal(s.ToAlarmEventView(ev), *az.PortalID, az.DisplayName))
+		out = append(out, projectAlarmViewForPortal(s.ToAlarmEventView(ev), *az.PortalID, az.DisplayName, hideOp))
 	}
 	return out, sum, nil
 }
 
 func (s *Service) AcknowledgePortalAlarmEvent(ctx context.Context, az *internalclient.SiteAuthzResponse, eventID, userID uuid.UUID, userEmail, note string) (*AlarmEventView, error) {
 	if az == nil || az.PortalID == nil || !az.WebviewEnabled {
+		return nil, ErrForbidden
+	}
+	isOp := az.IsPlatformAdmin || az.Role == "SITE_OPERATOR"
+	if !isOp && az.Capabilities != nil && !az.Capabilities.Alarms.AllowAcknowledge {
 		return nil, ErrForbidden
 	}
 	allowed, err := s.portalLinkedAlarmRuleIDs(ctx, az.SiteID, *az.PortalID, az.AllowedEndpoints)
@@ -1378,7 +1519,7 @@ func (s *Service) AcknowledgePortalAlarmEvent(ctx context.Context, az *internalc
 	if err != nil {
 		return nil, err
 	}
-	proj := projectAlarmViewForPortal(*view, *az.PortalID, az.DisplayName)
+	proj := projectAlarmViewForPortal(*view, *az.PortalID, az.DisplayName, shouldHidePortalOperatorIdentity(az))
 	return &proj, nil
 }
 

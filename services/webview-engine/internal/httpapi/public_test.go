@@ -14,6 +14,7 @@ import (
 	"wiredeck/pkg/auth"
 	"wiredeck/pkg/internalclient"
 	"wiredeck/services/webview-engine/internal/engine"
+	"wiredeck/services/webview-engine/internal/models"
 	"wiredeck/services/webview-engine/internal/sitecache"
 )
 
@@ -92,5 +93,52 @@ func TestWebViewOpenAPI_RoleSeparationAndPreUpgradeWSAuth(t *testing.T) {
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/webview/stream?ticket=bogus", nil))
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401 for invalid WS ticket, got %d", rec.Code)
+	}
+}
+
+func TestToSanitizedPortalMappingDTO_PreservesDataTypeAndNameWhileStrippingModbusAddressing(t *testing.T) {
+	portalID := uuid.New()
+	m := models.RegisterMapping{
+		ID:       uuid.New(),
+		DeviceID: uuid.New(),
+		SiteID:   uuid.New(),
+		Name:     "Supply Setpoint",
+		IsActive: true,
+		ProtocolAttributes: map[string]any{
+			"slaveAddress":    1,
+			"functionCode":    "READ_HOLDING",
+			"registerAddress": 40010,
+			"wordOrder":       "BIG",
+			"dataType":        "INT16",
+			"unit":            "C",
+			"precision":       1,
+			"writeMin":        -20.0,
+			"writeMax":        80.0,
+			"accessMode":      "READ_WRITE",
+		},
+	}
+
+	dto := toSanitizedPortalMappingDTO(m, portalID, true)
+	if dto.SiteID != portalID {
+		t.Fatalf("expected siteId=%s, got %s", portalID, dto.SiteID)
+	}
+	if dto.DeviceID != uuid.Nil {
+		t.Fatalf("expected deviceId stripped, got %s", dto.DeviceID)
+	}
+	if dto.Name != "Supply Setpoint" {
+		t.Fatalf("expected logical register name preserved, got %q", dto.Name)
+	}
+	if dto.ProtocolAttributes["dataType"] != "INT16" {
+		t.Fatalf("expected dataType=INT16 preserved, got %v", dto.ProtocolAttributes["dataType"])
+	}
+	for _, forbidden := range []string{"slaveAddress", "functionCode", "registerAddress", "wordOrder"} {
+		if _, leaked := dto.ProtocolAttributes[forbidden]; leaked {
+			t.Fatalf("expected %s stripped from sanitized portal mapping DTO", forbidden)
+		}
+	}
+
+	readOnlyDTO := toSanitizedPortalMappingDTO(m, portalID, false)
+	if readOnlyDTO.ProtocolAttributes["accessMode"] != "READ" {
+		t.Fatalf("expected accessMode forced to READ when canWrite=false, got %v", readOnlyDTO.ProtocolAttributes["accessMode"])
 	}
 }

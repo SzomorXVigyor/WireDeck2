@@ -24,7 +24,7 @@ func TestProjectAlarmViewForPortalRewritesSiteIdentity(t *testing.T) {
 		TriggeredAt:  now,
 	}
 
-	proj := projectAlarmViewForPortal(raw, portalID, "North Wing HVAC")
+	proj := projectAlarmViewForPortal(raw, portalID, "North Wing HVAC", true)
 	if proj.SiteID != portalID || proj.SiteName != "North Wing HVAC" {
 		t.Fatalf("expected portal site identity, got id=%s name=%q", proj.SiteID, proj.SiteName)
 	}

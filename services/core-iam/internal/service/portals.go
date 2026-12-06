@@ -117,7 +117,7 @@ func capabilitiesFromFlags(vncEnabled, webviewEnabled bool, site *models.Site) i
 		Alarms: internalclient.AlarmsCapability{
 			Enabled:              webviewEnabled,
 			AllowAcknowledge:     true,
-			HideOperatorIdentity: false,
+			HideOperatorIdentity: true,
 		},
 	}
 }

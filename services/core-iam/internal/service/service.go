@@ -2544,8 +2544,8 @@ func (s *IAMService) InternalUserWebviewSites(ctx context.Context, userID uuid.U
 				DisplayName:          p.Name,
 				WebviewEnabled:       caps.Webview.Enabled,
 				AlarmsEnabled:        caps.Alarms.Enabled,
-				AllowAcknowledge:     true,
-				HideOperatorIdentity: false,
+				AllowAcknowledge:     caps.Alarms.AllowAcknowledge,
+				HideOperatorIdentity: caps.Alarms.HideOperatorIdentity,
 				AllowedEndpoints:     cidrs,
 			})
 		}

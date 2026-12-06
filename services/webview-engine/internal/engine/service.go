@@ -111,12 +111,24 @@ func NewService(
 		hub.SetPortalAlarmProjector(s.ProjectAlarmForPortalWS)
 	}
 	if hub != nil && cache != nil {
-		hub.SetAuthzRechecker(func(ctx context.Context, siteID, userID uuid.UUID) (bool, error) {
+		hub.SetAuthzRechecker(func(ctx context.Context, siteID, userID uuid.UUID) (AuthzRecheckResult, error) {
 			res, err := cache.CheckAuthz(ctx, siteID, userID)
 			if err != nil {
-				return false, err
+				return AuthzRecheckResult{}, err
 			}
-			return res.Allowed && res.IsActive && res.WebviewEnabled, nil
+			isOp := res.IsPlatformAdmin || res.Role == "SITE_OPERATOR"
+			hideOp := !isOp
+			if isOp && res.Capabilities != nil {
+				hideOp = false
+			} else if res.Capabilities != nil && res.Capabilities.Alarms.HideOperatorIdentity {
+				hideOp = true
+			}
+			return AuthzRecheckResult{
+				Allowed:              res.Allowed && res.IsActive && res.WebviewEnabled,
+				AllowedEndpoints:     append([]string(nil), res.AllowedEndpoints...),
+				DisplayName:          res.DisplayName,
+				HideOperatorIdentity: hideOp,
+			}, nil
 		})
 	}
 	return s
@@ -650,7 +662,7 @@ func (s *Service) CreateDashboard(ctx context.Context, siteID uuid.UUID, name st
 	if err := validateJSONSize(layout, "layout", maxJSONFieldBytes); err != nil {
 		return nil, err
 	}
-	cnt, err := s.db.NewSelect().Model((*models.Dashboard)(nil)).Where("site_id = ?", siteID).Count(ctx)
+	cnt, err := s.db.NewSelect().Model((*models.Dashboard)(nil)).Where("site_id = ? AND portal_id IS NULL", siteID).Count(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -673,7 +685,7 @@ func (s *Service) CreateDashboard(ctx context.Context, siteID uuid.UUID, name st
 		if isDefault {
 			if _, err := tx.NewUpdate().Model((*models.Dashboard)(nil)).
 				Set("is_default = FALSE, updated_at = ?", now).
-				Where("site_id = ? AND is_default = TRUE", siteID).
+				Where("site_id = ? AND portal_id IS NULL AND is_default = TRUE", siteID).
 				Exec(ctx); err != nil {
 				return err
 			}
@@ -692,7 +704,7 @@ func (s *Service) CreateDashboard(ctx context.Context, siteID uuid.UUID, name st
 
 func (s *Service) UpdateDashboard(ctx context.Context, siteID, dashboardID uuid.UUID, name *string, isDefault *bool, sortOrder *int, pollIntervalMs *int, layout map[string]any) (*models.Dashboard, error) {
 	d := new(models.Dashboard)
-	if err := s.db.NewSelect().Model(d).Where("id = ? AND site_id = ?", dashboardID, siteID).Scan(ctx); err != nil {
+	if err := s.db.NewSelect().Model(d).Where("id = ? AND site_id = ? AND portal_id IS NULL", dashboardID, siteID).Scan(ctx); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -732,7 +744,7 @@ func (s *Service) UpdateDashboard(ctx context.Context, siteID, dashboardID uuid.
 		if isDefault != nil && *isDefault {
 			if _, err := tx.NewUpdate().Model((*models.Dashboard)(nil)).
 				Set("is_default = FALSE, updated_at = ?", now).
-				Where("site_id = ? AND id <> ? AND is_default = TRUE", siteID, dashboardID).
+				Where("site_id = ? AND portal_id IS NULL AND id <> ? AND is_default = TRUE", siteID, dashboardID).
 				Exec(ctx); err != nil {
 				return err
 			}
@@ -757,7 +769,7 @@ func (s *Service) ReorderDashboards(ctx context.Context, siteID uuid.UUID, order
 		for idx, id := range orderedIDs {
 			if _, err := tx.NewUpdate().Model((*models.Dashboard)(nil)).
 				Set("sort_order = ?, updated_at = ?", idx, now).
-				Where("id = ? AND site_id = ?", id, siteID).
+				Where("id = ? AND site_id = ? AND portal_id IS NULL", id, siteID).
 				Exec(ctx); err != nil {
 				return err
 			}
@@ -768,7 +780,7 @@ func (s *Service) ReorderDashboards(ctx context.Context, siteID uuid.UUID, order
 
 func (s *Service) DeleteDashboard(ctx context.Context, siteID, dashboardID uuid.UUID) error {
 	res, err := s.db.NewDelete().Model((*models.Dashboard)(nil)).
-		Where("id = ? AND site_id = ?", dashboardID, siteID).Exec(ctx)
+		Where("id = ? AND site_id = ? AND portal_id IS NULL", dashboardID, siteID).Exec(ctx)
 	if err != nil {
 		return err
 	}
@@ -1166,8 +1178,10 @@ func (s *Service) PrepareWS(ctx context.Context, rawTicket string) (WSTicket, er
 		ticket.PortalID = &pid
 		ticket.AllowedEndpoints = append([]string(nil), authz.AllowedEndpoints...)
 		ticket.DisplayName = authz.DisplayName
-		if authz.Capabilities != nil {
-			ticket.HideOperatorIdentity = authz.Capabilities.Alarms.HideOperatorIdentity
+		isOp := authz.IsPlatformAdmin || authz.Role == "SITE_OPERATOR"
+		ticket.HideOperatorIdentity = !isOp
+		if !isOp && authz.Capabilities != nil && authz.Capabilities.Alarms.HideOperatorIdentity {
+			ticket.HideOperatorIdentity = true
 		}
 	}
 	return ticket, nil
