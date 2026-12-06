@@ -50,31 +50,31 @@ const router = createRouter({
           path: 'sites/:siteId/webview',
           name: 'site-webview',
           component: () => import('../modules/operator/WebView.vue'),
-          meta: { requireFlag: 'webviewEnabled' },
+          meta: { requireCap: 'webview' },
         },
         {
           path: 'sites/:siteId/webview/:dashboardId',
           name: 'site-webview-dashboard',
           component: () => import('../modules/operator/WebView.vue'),
-          meta: { requireFlag: 'webviewEnabled' },
+          meta: { requireCap: 'webview' },
         },
         {
           path: 'sites/:siteId/vnc',
           name: 'site-vnc',
           component: () => import('../modules/operator/VncView.vue'),
-          meta: { requireFlag: 'vncEnabled' },
+          meta: { requireCap: 'vnc' },
         },
         {
           path: 'sites/:siteId/history',
           name: 'site-history',
           component: () => import('../modules/operator/HistoryView.vue'),
-          meta: { requireFlag: 'webviewEnabled' },
+          meta: { requireCap: 'history' },
         },
         {
           path: 'sites/:siteId/alarms',
           name: 'site-alarms',
           component: () => import('../modules/operator/AlarmCenterView.vue'),
-          meta: { requireFlag: 'webviewEnabled' },
+          meta: { requireCap: 'alarms' },
         },
       ],
     },
@@ -84,10 +84,10 @@ const router = createRouter({
       path: '/sites/:siteId/vnc/:targetId',
       name: 'site-vnc-session',
       component: () => import('../modules/operator/VncSessionView.vue'),
-      meta: { requiresAuth: true, requireFlag: 'vncEnabled' },
+      meta: { requiresAuth: true, requireCap: 'vnc' },
     },
 
-    // Surface 2: Site Operator Workspace (lazy-loaded chunk - Members, VNC edge points, WebView pages)
+    // Surface 2: Site Operator Workspace (lazy-loaded chunk - Members, VNC edge points, WebView pages, Sub-Sites)
     // Never exposes WireGuard config or site-level feature flags.
     {
       path: '/sites/:siteId/manage',
@@ -109,6 +109,11 @@ const router = createRouter({
           path: 'members',
           name: 'site-operator-members',
           component: () => import('../modules/site-admin/SiteSettingsView.vue'),
+        },
+        {
+          path: 'sub-sites',
+          name: 'site-operator-sub-sites',
+          component: () => import('../modules/site-admin/SiteSubSitesView.vue'),
         },
         {
           path: 'vnc-targets',
@@ -139,6 +144,11 @@ const router = createRouter({
           path: 'sites/:siteId',
           name: 'admin-site-detail',
           component: () => import('../modules/platform-admin/AdminSiteDetailView.vue'),
+        },
+        {
+          path: 'sites/:siteId/sub-sites/:portalId',
+          name: 'admin-sub-site-detail',
+          component: () => import('../modules/platform-admin/AdminSubSiteDetailView.vue'),
         },
         {
           path: 'users',
@@ -210,16 +220,26 @@ router.beforeEach(async (to) => {
     if (sites.sites.length === 0) {
       await sites.fetchSites()
     }
-    const site = sites.byId(siteId)
+    let site = sites.byId(siteId)
+    if (!site) {
+      site = (await sites.fetchSingleSite(siteId)) ?? undefined
+    }
     if (!site && !auth.isPlatformAdmin) {
       return { name: 'home' }
     }
     if (to.meta.requiresSiteOperator && !sites.canOperateSite(siteId)) {
       return { name: 'site-overview', params: { siteId } }
     }
-    const flag = to.meta.requireFlag as 'vncEnabled' | 'webviewEnabled' | undefined
-    if (flag && site && !site[flag]) {
-      return { name: 'site-overview', params: { siteId } }
+    const cap = to.meta.requireCap as 'vnc' | 'webview' | 'history' | 'alarms' | undefined
+    if (cap && site) {
+      const allowed =
+        (cap === 'vnc' && sites.canViewVnc(site)) ||
+        (cap === 'webview' && sites.canViewWebview(site)) ||
+        (cap === 'history' && sites.canViewHistory(site)) ||
+        (cap === 'alarms' && sites.canViewAlarms(site))
+      if (!allowed) {
+        return { name: 'site-overview', params: { siteId } }
+      }
     }
   }
 

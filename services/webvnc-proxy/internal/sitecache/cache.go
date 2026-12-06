@@ -137,8 +137,17 @@ func (c *Cache) CheckAuthz(ctx context.Context, siteID, userID uuid.UUID) (*inte
 		return nil, err
 	}
 
+	ttl := c.authzTTL
+	if resp.ExpiresAt != nil {
+		rem := time.Until(*resp.ExpiresAt)
+		if rem <= 0 {
+			ttl = time.Second
+		} else if rem < ttl {
+			ttl = rem
+		}
+	}
 	if c.vk != nil {
-		_ = c.vk.SetJSON(ctx, valkey.KeyAuthz(siteID, userID), resp, c.authzTTL)
+		_ = c.vk.SetJSON(ctx, valkey.KeyAuthz(siteID, userID), resp, ttl)
 	} else {
 		key := siteID.String() + ":" + userID.String()
 		c.mu.Lock()

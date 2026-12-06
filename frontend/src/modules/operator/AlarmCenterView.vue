@@ -44,11 +44,24 @@ const ACK_OPTIONS: SelectOption<'ALL' | 'false' | 'true'>[] = [
 
 const siteFilterOptions = computed<SelectOption<string>[]>(() => [
   { value: '', label: 'All Accessible Sites' },
-  ...siteStore.sites.map((s) => ({ value: s.id, label: s.name })),
+  ...siteStore.sites
+    .filter((s) => siteStore.canViewAlarms(s))
+    .map((s) => ({ value: s.id, label: siteStore.displayName(s) })),
 ])
 
 const routeSiteId = computed(() => (typeof route.params.siteId === 'string' ? route.params.siteId : ''))
 const isGlobal = computed(() => !routeSiteId.value)
+const activeSite = computed(() => (routeSiteId.value ? siteStore.byId(routeSiteId.value) : undefined))
+const isPortal = computed(() => activeSite.value?.scopeType === 'PORTAL')
+const showNotifyColumn = computed(() => {
+  if (!isGlobal.value) return !isPortal.value
+  return siteStore.sites.some((s) => s.scopeType !== 'PORTAL')
+})
+
+function canAckEvent(ev: AlarmEvent): boolean {
+  const s = siteStore.byId(ev.siteId) ?? activeSite.value
+  return siteStore.canAckAlarms(s)
+}
 
 const loading = ref(false)
 const events = ref<AlarmEvent[]>([])
@@ -424,10 +437,10 @@ onUnmounted(() => {
               </span>
             </div>
 
-            <span v-if="ev.notifyFailed" class="inline-flex items-center gap-1 text-[11px] text-rose-300">
+            <span v-if="showNotifyColumn && ev.notifyFailed" class="inline-flex items-center gap-1 text-[11px] text-rose-300">
               <MailWarning class="h-3.5 w-3.5" /> Failed
             </span>
-            <span v-else-if="ev.notifiedAt" class="inline-flex items-center gap-1 text-[11px] text-emerald-300">
+            <span v-else-if="showNotifyColumn && ev.notifiedAt" class="inline-flex items-center gap-1 text-[11px] text-emerald-300">
               <Mail class="h-3.5 w-3.5" /> Sent
             </span>
           </div>
@@ -485,7 +498,7 @@ onUnmounted(() => {
               <p v-if="ev.ackNote" class="text-slate-300">"{{ ev.ackNote }}"</p>
             </div>
             <button
-              v-else
+              v-else-if="canAckEvent(ev)"
               type="button"
               class="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 text-xs font-medium text-sky-200 transition hover:bg-sky-500/25"
               @click="openAckModal(ev)"
@@ -493,6 +506,7 @@ onUnmounted(() => {
               <CheckCircle2 class="h-3.5 w-3.5" />
               Acknowledge Alarm
             </button>
+            <span v-else class="text-[11px] text-slate-500">Unacknowledged</span>
           </div>
         </div>
 
@@ -513,7 +527,7 @@ onUnmounted(() => {
               <th class="px-4 py-3">Triggered / Current</th>
               <th class="px-4 py-3">Max Delta</th>
               <th class="px-4 py-3">Time</th>
-              <th class="px-4 py-3">Notify</th>
+              <th v-if="showNotifyColumn" class="px-4 py-3">Notify</th>
               <th class="px-4 py-3 text-right">Acknowledgement</th>
             </tr>
           </thead>
@@ -591,7 +605,7 @@ onUnmounted(() => {
                 <p>{{ formatTime(ev.triggeredAt) }}</p>
                 <p v-if="ev.clearedAt" class="text-slate-500">Cleared: {{ formatTime(ev.clearedAt) }}</p>
               </td>
-              <td class="whitespace-nowrap px-4 py-3">
+              <td v-if="showNotifyColumn" class="whitespace-nowrap px-4 py-3">
                 <span
                   v-if="ev.notifyFailed"
                   class="inline-flex items-center gap-1 text-rose-300"
@@ -620,7 +634,7 @@ onUnmounted(() => {
                   </p>
                 </div>
                 <button
-                  v-else
+                  v-else-if="canAckEvent(ev)"
                   type="button"
                   class="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-medium text-sky-200 transition hover:bg-sky-500/25"
                   @click="openAckModal(ev)"
@@ -628,10 +642,11 @@ onUnmounted(() => {
                   <CheckCircle2 class="h-3.5 w-3.5" />
                   Acknowledge
                 </button>
+                <span v-else class="text-[11px] text-slate-500">-</span>
               </td>
             </tr>
             <tr v-if="!loading && filteredEvents.length === 0">
-              <td :colspan="isGlobal ? 9 : 8" class="px-4 py-10 text-center text-slate-500">
+              <td :colspan="(isGlobal ? 8 : 7) + (showNotifyColumn ? 1 : 0)" class="px-4 py-10 text-center text-slate-500">
                 No alarms match the current filters.
               </td>
             </tr>

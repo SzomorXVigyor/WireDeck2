@@ -44,8 +44,10 @@ onMounted(() => {
 
       <dl class="grid grid-cols-2 gap-3 text-xs sm:gap-4 lg:grid-cols-4">
         <div class="min-w-0">
-          <dt class="text-slate-500">Site Slug</dt>
-          <dd class="mt-1 truncate font-mono text-slate-200">{{ site.slug }}</dd>
+          <dt class="text-slate-500">{{ site.scopeType === 'PORTAL' ? 'Parent Site' : 'Site Slug' }}</dt>
+          <dd class="mt-1 truncate font-mono text-slate-200">
+            {{ site.scopeType === 'PORTAL' ? (site.parentSiteName || site.parentSiteId || '-') : (site.slug || '-') }}
+          </dd>
         </div>
         <div class="min-w-0">
           <dt class="text-slate-500">Site Role</dt>
@@ -62,6 +64,29 @@ onMounted(() => {
           </dd>
         </div>
       </dl>
+    </section>
+
+    <!-- Sub-site attached endpoint allowlist -->
+    <section
+      v-if="site.scopeType === 'PORTAL'"
+      class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5"
+    >
+      <div class="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
+        <ShieldCheck class="h-4 w-4 text-amber-400" />
+        Attached VPN Endpoints
+      </div>
+      <div v-if="site.lanSubnets?.length" class="flex flex-wrap gap-2">
+        <span
+          v-for="cidr in site.lanSubnets"
+          :key="cidr"
+          class="rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1 font-mono text-xs text-slate-200"
+        >
+          {{ cidr }}
+        </span>
+      </div>
+      <p v-else class="text-xs text-slate-500">
+        No VPN endpoints are currently attached to this sub-site. Contact a Platform Administrator to attach endpoints.
+      </p>
     </section>
 
     <!-- WireGuard Metadata (Non-Secret, populated by API for Platform Admins) -->

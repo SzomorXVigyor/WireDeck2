@@ -350,6 +350,12 @@ func (s *Service) EnsureRunner(ctx context.Context, siteID uuid.UUID, req intern
 		return nil, err
 	}
 
+	if desired == "RUNNING" && configured {
+		if tokErr := s.syncSiteTokens(ctx, siteID, req.Tokens, req.TokensFingerprint); tokErr != nil {
+			slog.Warn("ensure_runner_sync_tokens_failed", "site_id", siteID, "error", tokErr)
+		}
+	}
+
 	rt := valkey.RunnerRuntime{
 		SiteID:           siteID,
 		ContainerID:      observed.RuntimeID,
@@ -415,10 +421,12 @@ func (s *Service) RestartRunner(ctx context.Context, siteID uuid.UUID) error {
 		slog.Warn("stop_before_restart_failed", "site_id", siteID, "error", err)
 	}
 	_, err := s.EnsureRunner(ctx, siteID, internalclient.EnsureRunnerRequest{
-		Conf:            confResp.Conf,
-		ConfFingerprint: confResp.ConfFingerprint,
-		DesiredState:    "RUNNING",
-		GRPCPort:        confResp.GRPCPort,
+		Conf:              confResp.Conf,
+		ConfFingerprint:   confResp.ConfFingerprint,
+		TokensFingerprint: confResp.TokensFingerprint,
+		Tokens:            confResp.Tokens,
+		DesiredState:      "RUNNING",
+		GRPCPort:          confResp.GRPCPort,
 	})
 	return err
 }
@@ -463,30 +471,7 @@ func (s *Service) ListRunners(ctx context.Context) ([]internalclient.RunnerRecor
 }
 
 func (s *Service) GetRunnerAuth(ctx context.Context, siteID uuid.UUID) (*internalclient.RunnerAuthResponse, error) {
-	r := new(models.Runner)
-	if err := s.db.NewSelect().Model(r).Where("site_id = ?", siteID).Scan(ctx); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrNotFound
-		}
-		return nil, err
-	}
-	tok := ""
-	if len(r.AuthTokenEncrypted) > 0 {
-		dec, err := s.tokenCipher.Decrypt(r.AuthTokenEncrypted)
-		if err != nil {
-			return nil, err
-		}
-		tok = string(dec)
-	}
-	addr := wirerelay.RunnerAddress(siteID.String())
-	if s.cfg.TunnelPublishPorts && r.GRPCPort > 0 && s.cfg.NodeAccessHost != "" {
-		addr = fmt.Sprintf("%s:%d", s.cfg.NodeAccessHost, r.GRPCPort)
-	}
-	return &internalclient.RunnerAuthResponse{
-		SiteID:    siteID,
-		Address:   addr,
-		AuthToken: tok,
-	}, nil
+	return s.GetScopedRunnerAuth(ctx, siteID, SiteDataTokenID)
 }
 
 // ReconcileOnce diffs desired site runner state assigned to THIS node from Main Server against observed Docker state,
@@ -568,12 +553,28 @@ func (s *Service) ReconcileOnce(ctx context.Context) {
 				port = confResp.GRPCPort
 			}
 			if _, err := s.EnsureRunner(ctx, spec.SiteID, internalclient.EnsureRunnerRequest{
-				Conf:            confResp.Conf,
-				ConfFingerprint: confResp.ConfFingerprint,
-				DesiredState:    "RUNNING",
-				GRPCPort:        port,
+				Conf:              confResp.Conf,
+				ConfFingerprint:   confResp.ConfFingerprint,
+				TokensFingerprint: confResp.TokensFingerprint,
+				Tokens:            confResp.Tokens,
+				DesiredState:      "RUNNING",
+				GRPCPort:          port,
 			}); err != nil {
 				slog.Warn("reconcile_ensure_failed", "site_id", spec.SiteID, "error", err)
+			}
+		} else if spec.TokensFingerprint != "" {
+			var curFP string
+			err := s.db.NewSelect().Model((*models.Runner)(nil)).
+				Column("tokens_fingerprint").
+				Where("site_id = ?", spec.SiteID).
+				Scan(ctx, &curFP)
+			if err == nil && curFP != spec.TokensFingerprint {
+				var confResp internalclient.RunnerConfResponse
+				if _, fetchErr := s.coreIAM.DoJSON(ctx, http.MethodGet, "/internal/sites/"+spec.SiteID.String()+"/runner-conf", nil, &confResp); fetchErr != nil {
+					slog.Warn("reconcile_fetch_tokens_failed", "site_id", spec.SiteID, "error", fetchErr)
+				} else if syncErr := s.syncSiteTokens(ctx, spec.SiteID, confResp.Tokens, confResp.TokensFingerprint); syncErr != nil {
+					slog.Warn("reconcile_sync_tokens_failed", "site_id", spec.SiteID, "error", syncErr)
+				}
 			}
 		}
 	}
@@ -691,6 +692,9 @@ func (s *Service) checkOneRunner(ctx context.Context, r models.Runner) valkey.Ru
 			} else if cfgErr := s.ensureConfigured(ctx, r.SiteID, confResp.Conf, tok, true); cfgErr != nil {
 				slog.Warn("health_reconfigure_failed", "site_id", r.SiteID, "error", cfgErr)
 			} else {
+				if tokErr := s.syncSiteTokens(ctx, r.SiteID, confResp.Tokens, confResp.TokensFingerprint); tokErr != nil {
+					slog.Warn("health_reconfigure_sync_tokens_failed", "site_id", r.SiteID, "error", tokErr)
+				}
 				reCtx, reCancel := context.WithTimeout(wirerelay.WithAuthToken(ctx, tok), 5*time.Second)
 				resp, callErr = client.GetHealth(reCtx, &pb.HealthRequest{})
 				reCancel()
@@ -776,6 +780,16 @@ func buildRunnerStats(resp *pb.StatsResponse, prev *valkey.RunnerStats, now time
 			TxBytes:   p.GetTxBytes(),
 		})
 	}
+	tokenStats := make([]valkey.RunnerTokenStats, 0, len(resp.GetTokenStats()))
+	for _, ts := range resp.GetTokenStats() {
+		tokenStats = append(tokenStats, valkey.RunnerTokenStats{
+			TokenID:          ts.GetTokenId(),
+			RxBytes:          ts.GetRxBytes(),
+			TxBytes:          ts.GetTxBytes(),
+			ActiveStreams:    ts.GetActiveStreams(),
+			DeniedDialsTotal: ts.GetDeniedDialsTotal(),
+		})
+	}
 	var rxRate, txRate float64
 	if prev != nil && !prev.CollectedAt.IsZero() {
 		dt := now.Sub(prev.CollectedAt).Seconds()
@@ -800,6 +814,7 @@ func buildRunnerStats(resp *pb.StatsResponse, prev *valkey.RunnerStats, now time
 		DialErrorsTotal:      resp.GetDialErrorsTotal(),
 		StreamsRejectedTotal: resp.GetStreamsRejectedTotal(),
 		Peers:                peers,
+		TokenStats:           tokenStats,
 		CollectedAt:          now,
 	}
 }

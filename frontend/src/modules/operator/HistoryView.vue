@@ -5,6 +5,7 @@ import * as echarts from 'echarts'
 import { Calendar, ChevronDown, Download, LineChart, PanelLeftClose, PanelLeftOpen, Pause, Play, Search } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
 import { useAuthStore } from '../../stores/auth'
+import { useSiteStore } from '../../stores/sites'
 import { useThemeStore } from '../../stores/theme'
 import { useToastStore } from '../../stores/toast'
 import type { HistoryKeyInfo, HistoryQueryResponse, HistorySeries } from '../../types/webview'
@@ -14,9 +15,14 @@ import { usePagination } from '../../composables/usePagination'
 
 const route = useRoute()
 const auth = useAuthStore()
+const siteStore = useSiteStore()
 const theme = useThemeStore()
 const toast = useToastStore()
 const siteId = computed(() => String(route.params.siteId || ''))
+const site = computed(() => siteStore.byId(siteId.value))
+const isPortal = computed(() => site.value?.scopeType === 'PORTAL')
+const hideInternalMeta = computed(() => isPortal.value && !siteStore.canOperateSite(siteId.value))
+const canExport = computed(() => siteStore.canExportHistory(site.value))
 
 const SERIES_COLORS = [
   '#38bdf8', // sky
@@ -540,6 +546,7 @@ onUnmounted(() => {
           {{ keysPanelOpen ? 'Hide Keys' : `Keys (${selectedIds.length})` }}
         </button>
         <button
+          v-if="canExport"
           type="button"
           :disabled="exporting || selectedIds.length === 0"
           class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-sky-500 px-3.5 text-xs font-semibold leading-none text-slate-950 transition hover:bg-sky-400 disabled:opacity-40"
@@ -600,8 +607,11 @@ onUnmounted(() => {
     >
       <LineChart class="h-9 w-9 text-slate-700" />
       <p class="mt-3 text-sm font-medium text-slate-300">No history keys configured for this site</p>
-      <p class="mt-1 max-w-md text-xs text-slate-500">
+      <p v-if="!isPortal" class="mt-1 max-w-md text-xs text-slate-500">
         Ask a Site Operator to select registers for archival under Manage Site -> WebView & History -> History.
+      </p>
+      <p v-else class="mt-1 max-w-md text-xs text-slate-500">
+        No historical telemetry series are currently published to this workspace.
       </p>
     </div>
 
@@ -663,8 +673,8 @@ onUnmounted(() => {
               />
               <div class="min-w-0 flex-1">
                 <p class="truncate font-medium text-white">{{ k.registerName }}</p>
-                <p class="truncate text-[11px] text-slate-400">{{ k.deviceName }}</p>
-                <p class="mt-0.5 font-mono text-[10px] text-slate-500">
+                <p v-if="k.deviceName" class="truncate text-[11px] text-slate-400">{{ k.deviceName }}</p>
+                <p v-if="!hideInternalMeta" class="mt-0.5 font-mono text-[10px] text-slate-500">
                   poll {{ formatPoll(k.pollIntervalSeconds) }} | keep {{ k.retentionDays }}d
                   <span v-if="!k.isActive" class="ml-1 text-amber-400">(paused)</span>
                 </p>

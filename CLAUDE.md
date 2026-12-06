@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-WireDeck2 is a multi-site industrial remote-access platform: per-site WireGuard tunnels, browser VNC, Modbus dashboards with history and alarms. One Go module (`wiredeck`, Go 1.26.2) holds four service binaries plus shared `pkg/`; the UI is a Vue 3 SPA in `frontend/`.
+WireDeck2 is a multi-site industrial remote-access platform: per-site WireGuard tunnels, browser VNC, Modbus dashboards with history and alarms. One Go module (`wiredeck`, Go 1.26.11) holds four service binaries plus shared `pkg/`; the UI is a Vue 3 SPA in `frontend/`.
 
 ## Which docs to trust
 

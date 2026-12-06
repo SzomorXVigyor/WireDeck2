@@ -33,7 +33,7 @@ func (s *Service) RouterREST(ctx context.Context, siteID uuid.UUID, req internal
 	if !s.cfg.EnableTunnels {
 		return nil, ErrTunnelsDisabled
 	}
-	runnerAuth, err := s.GetRunnerAuth(ctx, siteID)
+	adminTok, err := s.getAdminRunnerToken(ctx, siteID)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +44,7 @@ func (s *Service) RouterREST(ctx context.Context, siteID uuid.UUID, req internal
 
 	out := &internalclient.RouterRESTResponse{Results: make([]internalclient.RouterRESTResult, 0, len(req.Calls))}
 	for _, call := range req.Calls {
-		stream, err := wirerelay.OpenTCPStream(ctx, client, runnerAuth.AuthToken, req.Host, req.Port)
+		stream, err := wirerelay.OpenTCPStream(ctx, client, adminTok, req.Host, req.Port)
 		if err != nil {
 			if len(out.Results) > 0 {
 				// Earlier calls already reached the router; report this one as failed and stop.

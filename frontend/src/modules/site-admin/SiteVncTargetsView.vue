@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ChevronDown, ChevronUp, Edit3, GripVertical, KeyRound, Monitor, Plus, Trash2, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, Edit3, Eye, GripVertical, KeyRound, Monitor, Plus, Trash2, X } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
 import { useSiteStore } from '../../stores/sites'
 import { useToastStore } from '../../stores/toast'
@@ -42,6 +42,7 @@ const formHost = ref('')
 const formPort = ref('5900')
 const formPassword = ref('')
 const formClearPassword = ref(false)
+const formReadOnly = ref(false)
 const formActive = ref(true)
 const formSubmitted = ref(false)
 const formTouched = ref<Record<string, boolean>>({})
@@ -146,6 +147,7 @@ function openCreate() {
   formPort.value = '5900'
   formPassword.value = ''
   formClearPassword.value = false
+  formReadOnly.value = false
   formActive.value = true
   formSubmitted.value = false
   formTouched.value = {}
@@ -155,10 +157,11 @@ function openCreate() {
 function openEdit(t: VncTarget) {
   editingId.value = t.id
   formName.value = t.name
-  formHost.value = t.host
-  formPort.value = String(t.port)
+  formHost.value = t.host || ''
+  formPort.value = String(t.port ?? 5900)
   formPassword.value = ''
   formClearPassword.value = false
+  formReadOnly.value = t.accessMode === 'VIEW_ONLY' || Boolean(t.viewOnly)
   formActive.value = t.isActive
   formSubmitted.value = false
   formTouched.value = {}
@@ -173,6 +176,7 @@ async function saveTarget() {
     return
   }
   saving.value = true
+  const accessMode = formReadOnly.value ? 'VIEW_ONLY' : 'INTERACTIVE'
   try {
     if (editingId.value) {
       await apiRequest(`/api/v1/vnc/sites/${siteId.value}/operator/targets/${editingId.value}`, {
@@ -181,6 +185,7 @@ async function saveTarget() {
           name: formName.value.trim(),
           host: formHost.value.trim(),
           port: Number(formPort.value),
+          accessMode,
           isActive: formActive.value,
           clearPassword: formClearPassword.value,
           ...(formPassword.value ? { password: formPassword.value } : {}),
@@ -194,6 +199,7 @@ async function saveTarget() {
           name: formName.value.trim(),
           host: formHost.value.trim(),
           port: Number(formPort.value),
+          accessMode,
           ...(formPassword.value ? { password: formPassword.value } : {}),
         }),
       })
@@ -268,7 +274,13 @@ function formatBytes(n: number): string {
             </div>
             <StatusBadge :status="t.isActive ? 'ACTIVE' : 'DISABLED'" size="sm" />
           </div>
-          <div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span
+              v-if="t.accessMode === 'VIEW_ONLY' || t.viewOnly"
+              class="inline-flex items-center gap-1 rounded bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-300"
+            >
+              <Eye class="h-3 w-3" /> Read-only
+            </span>
             <span
               v-if="t.hasPassword"
               class="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300"
@@ -349,7 +361,13 @@ function formatBytes(n: number): string {
               <td class="px-4 py-3 font-medium text-white">
                 <span class="inline-flex items-center gap-2">
                   <Monitor class="h-3.5 w-3.5 text-emerald-400" />
-                  {{ t.name }}
+                  <span>{{ t.name }}</span>
+                  <span
+                    v-if="t.accessMode === 'VIEW_ONLY' || t.viewOnly"
+                    class="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
+                  >
+                    <Eye class="h-3 w-3" /> Read-only
+                  </span>
                 </span>
               </td>
               <td class="px-4 py-3 font-mono text-slate-300">{{ t.host }}:{{ t.port }}</td>
@@ -515,9 +533,21 @@ function formatBytes(n: number): string {
               </label>
               <input v-model="formPassword" type="password" autocomplete="new-password" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-amber-500 focus:outline-none" />
             </div>
-            <div v-if="editingId" class="flex flex-wrap gap-4 text-xs text-slate-300">
-              <label class="inline-flex items-center gap-1.5"><input v-model="formActive" type="checkbox" /> Active</label>
-              <label class="inline-flex items-center gap-1.5"><input v-model="formClearPassword" type="checkbox" /> Remove stored password</label>
+            <div class="flex flex-wrap gap-x-4 gap-y-2 text-xs text-slate-300">
+              <label class="inline-flex items-center gap-1.5">
+                <input v-model="formReadOnly" type="checkbox" class="rounded border-slate-600 accent-amber-500" />
+                Read-only
+              </label>
+              <template v-if="editingId">
+                <label class="inline-flex items-center gap-1.5">
+                  <input v-model="formActive" type="checkbox" class="rounded border-slate-600 accent-amber-500" />
+                  Active
+                </label>
+                <label class="inline-flex items-center gap-1.5">
+                  <input v-model="formClearPassword" type="checkbox" class="rounded border-slate-600 accent-amber-500" />
+                  Remove stored password
+                </label>
+              </template>
             </div>
             <div class="flex items-center justify-end gap-2 pt-2">
               <button type="button" class="inline-flex h-9 items-center justify-center rounded-lg border border-slate-700 px-3.5 text-xs font-medium leading-none text-slate-300 hover:bg-slate-800" @click="showModal = false">Cancel</button>

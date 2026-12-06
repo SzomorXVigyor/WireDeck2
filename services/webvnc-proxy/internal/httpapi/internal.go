@@ -2,12 +2,14 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"wiredeck/pkg/auth"
+	"wiredeck/pkg/internalclient"
 	"wiredeck/pkg/telemetry"
 	"wiredeck/services/webvnc-proxy/internal/proxy"
 )
@@ -69,6 +71,31 @@ func NewInternalRouter(svc *proxy.Service, internalToken string, readyCheck func
 				return
 			}
 			svc.DrainUser(r.Context(), userID, "access_revoked")
+			w.WriteHeader(http.StatusNoContent)
+		})
+
+		ir.Delete("/portals/{portalId}", func(w http.ResponseWriter, r *http.Request) {
+			portalID, err := uuid.Parse(chi.URLParam(r, "portalId"))
+			if err != nil {
+				http.Error(w, "invalid portalId", http.StatusBadRequest)
+				return
+			}
+			if err := svc.DeletePortalData(r.Context(), portalID); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
+
+		ir.Post("/portals/{portalId}/endpoints-changed", func(w http.ResponseWriter, r *http.Request) {
+			portalID, err := uuid.Parse(chi.URLParam(r, "portalId"))
+			if err != nil {
+				http.Error(w, "invalid portalId", http.StatusBadRequest)
+				return
+			}
+			var req internalclient.PortalEndpointsChangedRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			svc.HandlePortalEndpointsChanged(r.Context(), portalID, req.AllowedEndpoints)
 			w.WriteHeader(http.StatusNoContent)
 		})
 	})

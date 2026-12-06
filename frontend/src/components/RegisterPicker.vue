@@ -49,7 +49,7 @@ watch(
     if (val) {
       const m = props.mappings.find((item) => item.id === val)
       if (m) {
-        selectedDeviceId.value = m.deviceId
+        selectedDeviceId.value = m.deviceId || ''
       }
     }
   },
@@ -73,7 +73,7 @@ const filteredMappings = computed(() => {
     }
     if (!q) return true
     const a = m.protocolAttributes
-    const devName = deviceMap.value[m.deviceId]?.name || ''
+    const devName = (m.deviceId ? deviceMap.value[m.deviceId]?.name : '') || ''
     const haystack = `${m.name} ${devName} ${a?.functionCode || ''} ${a?.registerAddress ?? ''} ${a?.dataType || ''} unit ${a?.slaveAddress ?? ''}`.toLowerCase()
     return haystack.includes(q)
   })
@@ -132,7 +132,7 @@ async function toggleDropdown() {
 }
 
 function selectMapping(m: RegisterMapping) {
-  selectedDeviceId.value = m.deviceId
+  selectedDeviceId.value = m.deviceId || ''
   emit('update:modelValue', m.id)
   searchQuery.value = ''
   dropdownOpen.value = false
@@ -146,7 +146,7 @@ function clearSelection() {
 function metaText(m: RegisterMapping): string {
   const a = m.protocolAttributes
   const access = a?.accessMode === 'READ_WRITE' ? 'R/W' : 'R'
-  const devName = !selectedDeviceId.value ? `${deviceMap.value[m.deviceId]?.name || ''} | ` : ''
+  const devName = !selectedDeviceId.value ? `${(m.deviceId ? deviceMap.value[m.deviceId]?.name : '') || ''} | ` : ''
   return `${devName}unit ${a?.slaveAddress ?? 1} | ${a?.functionCode ?? ''}@${a?.registerAddress ?? 0} [${a?.dataType ?? ''}] (${access})`
 }
 

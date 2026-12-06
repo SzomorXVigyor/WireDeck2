@@ -32,11 +32,16 @@ type ValueSample struct {
 	Timestamp time.Time `json:"timestamp"`
 }
 
-// WSTicket binds a single-use 30s WebSocket handshake ticket to a user and site.
+// WSTicket binds a single-use 30s WebSocket handshake ticket to a user and site or sub-site portal.
 type WSTicket struct {
-	UserID    uuid.UUID
-	SiteID    uuid.UUID
-	ExpiresAt time.Time
+	UserID               uuid.UUID  `json:"userId"`
+	SiteID               uuid.UUID  `json:"siteId"`
+	ScopeID              uuid.UUID  `json:"scopeId,omitempty"`
+	PortalID             *uuid.UUID `json:"portalId,omitempty"`
+	AllowedEndpoints     []string   `json:"allowedEndpoints,omitempty"`
+	DisplayName          string     `json:"displayName,omitempty"`
+	HideOperatorIdentity bool       `json:"hideOperatorIdentity,omitempty"`
+	ExpiresAt            time.Time  `json:"expiresAt"`
 }
 
 type wsClientMsg struct {
@@ -53,26 +58,41 @@ type wsServerMsg struct {
 }
 
 type wsClient struct {
-	id             uuid.UUID
-	userID         uuid.UUID
-	siteID         uuid.UUID
-	connectedAt    time.Time
-	conn           *websocket.Conn
-	sendCh         chan []byte
-	cancel         context.CancelFunc
-	revoke         func(reason string)
-	subs           map[uuid.UUID]struct{} // guarded by TelemetryHub.mu
-	pollIntervalMs int                    // guarded by TelemetryHub.mu
+	id                   uuid.UUID
+	userID               uuid.UUID
+	siteID               uuid.UUID
+	scopeID              uuid.UUID
+	portalID             *uuid.UUID
+	allowedEndpoints     []string
+	displayName          string
+	hideOperatorIdentity bool
+	connectedAt          time.Time
+	conn                 *websocket.Conn
+	sendCh               chan []byte
+	cancel               context.CancelFunc
+	revoke               func(reason string)
+	subs                 map[uuid.UUID]struct{} // guarded by TelemetryHub.mu
+	pollIntervalMs       int                    // guarded by TelemetryHub.mu
+}
+
+// AuthzRecheckResult carries refreshed authorization and portal endpoint state for periodic WS re-checks.
+type AuthzRecheckResult struct {
+	Allowed              bool
+	AllowedEndpoints     []string
+	DisplayName          string
+	HideOperatorIdentity bool
 }
 
 // TelemetryHub manages single-use WS tickets, multiplexed browser WebSocket clients,
 // subscription counts (driving demand-driven polling), and live ValueSample fan-out.
 type TelemetryHub struct {
-	ticketTTL          time.Duration
-	onSubChange        func(siteID uuid.UUID, mappingIDs []uuid.UUID)
-	filterSiteMappings func(ctx context.Context, siteID uuid.UUID, ids []uuid.UUID) ([]uuid.UUID, error)
-	recheckAuthz       func(ctx context.Context, siteID, userID uuid.UUID) (bool, error)
-	vk                 *valkey.Client
+	ticketTTL            time.Duration
+	onSubChange          func(siteID uuid.UUID, mappingIDs []uuid.UUID)
+	filterSiteMappings   func(ctx context.Context, siteID uuid.UUID, ids []uuid.UUID) ([]uuid.UUID, error)
+	filterPortalMappings func(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, ids []uuid.UUID) ([]uuid.UUID, error)
+	projectPortalAlarm   func(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, displayName string, hideOp bool, payload any) (any, bool)
+	recheckAuthz         func(ctx context.Context, scopeID, userID uuid.UUID) (AuthzRecheckResult, error)
+	vk                   *valkey.Client
 
 	ticketMu sync.Mutex
 	tickets  map[string]WSTicket
@@ -94,10 +114,36 @@ func (h *TelemetryHub) SetSiteMappingFilter(fn func(ctx context.Context, siteID 
 	h.filterSiteMappings = fn
 }
 
+// SetPortalMappingFilter registers a callback restricting portal WS subscriptions to dashboard
+// registers belonging to the portal's attached VPN endpoints.
+func (h *TelemetryHub) SetPortalMappingFilter(fn func(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, ids []uuid.UUID) ([]uuid.UUID, error)) {
+	h.filterPortalMappings = fn
+}
+
+// SetPortalAlarmProjector registers a callback that filters and aliases live alarm events for portal WS clients.
+func (h *TelemetryHub) SetPortalAlarmProjector(fn func(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, displayName string, hideOp bool, payload any) (any, bool)) {
+	h.projectPortalAlarm = fn
+}
+
 // SetAuthzRechecker registers a callback used by ServeConn to periodically re-verify that a
-// connected WebSocket user still has active site WebView authorization.
-func (h *TelemetryHub) SetAuthzRechecker(fn func(ctx context.Context, siteID, userID uuid.UUID) (bool, error)) {
+// connected WebSocket user still has active site WebView authorization and fresh portal endpoints.
+func (h *TelemetryHub) SetAuthzRechecker(fn func(ctx context.Context, siteID, userID uuid.UUID) (AuthzRecheckResult, error)) {
 	h.recheckAuthz = fn
+}
+
+func sanitizeSamplesForClient(portalID *uuid.UUID, batch []ValueSample) []ValueSample {
+	if portalID == nil || len(batch) == 0 {
+		return batch
+	}
+	sanitized := make([]ValueSample, len(batch))
+	for i, sm := range batch {
+		sm.SiteID = *portalID
+		if sm.Error != "" {
+			sm.Error = "Device temporarily unavailable"
+		}
+		sanitized[i] = sm
+	}
+	return sanitized
 }
 
 type SiteClientSummary struct {
@@ -156,12 +202,19 @@ func NewTelemetryHub(ticketTTL time.Duration, onSubChange func(uuid.UUID, []uuid
 }
 
 func (h *TelemetryHub) IssueTicket(siteID, userID uuid.UUID) (string, time.Time, error) {
+	return h.IssueScopedTicket(WSTicket{UserID: userID, SiteID: siteID, ScopeID: siteID})
+}
+
+func (h *TelemetryHub) IssueScopedTicket(ticket WSTicket) (string, time.Time, error) {
 	raw, _, err := wcrypto.GenerateToken(32)
 	if err != nil {
 		return "", time.Time{}, err
 	}
 	exp := time.Now().UTC().Add(h.ticketTTL)
-	ticket := WSTicket{UserID: userID, SiteID: siteID, ExpiresAt: exp}
+	ticket.ExpiresAt = exp
+	if ticket.ScopeID == uuid.Nil {
+		ticket.ScopeID = ticket.SiteID
+	}
 
 	if h.vk != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -275,7 +328,8 @@ func (h *TelemetryHub) Publish(samples []ValueSample) {
 	}
 
 	for c, batch := range perClient {
-		raw, err := json.Marshal(wsServerMsg{Type: "value_update", Samples: batch})
+		outBatch := sanitizeSamplesForClient(c.portalID, batch)
+		raw, err := json.Marshal(wsServerMsg{Type: "value_update", Samples: outBatch})
 		if err != nil {
 			continue
 		}
@@ -309,9 +363,10 @@ func (h *TelemetryHub) MarkSiteStale(siteID uuid.UUID, reason string) {
 	}
 }
 
-// PublishAlarmEvent fans out a live alarm state change to all WebSocket clients connected to siteID.
+// PublishAlarmEvent fans out a live alarm state change to WebSocket clients connected to siteID,
+// filtering and aliasing events for portal-scoped clients so ungranted alarms and operator PII never leak.
 func (h *TelemetryHub) PublishAlarmEvent(siteID uuid.UUID, alarmPayload any) {
-	raw, err := json.Marshal(wsServerMsg{Type: "alarm_event", Alarm: alarmPayload})
+	rawSite, err := json.Marshal(wsServerMsg{Type: "alarm_event", Alarm: alarmPayload})
 	if err != nil {
 		return
 	}
@@ -325,9 +380,55 @@ func (h *TelemetryHub) PublishAlarmEvent(siteID uuid.UUID, alarmPayload any) {
 	h.mu.RUnlock()
 
 	for _, c := range targets {
+		if c.portalID == nil {
+			select {
+			case c.sendCh <- rawSite:
+			default:
+			}
+			continue
+		}
+		if h.projectPortalAlarm == nil {
+			continue
+		}
+		h.mu.RLock()
+		eps := append([]string(nil), c.allowedEndpoints...)
+		dispName := c.displayName
+		hideOp := c.hideOperatorIdentity
+		h.mu.RUnlock()
+
+		pctx, pcancel := context.WithTimeout(context.Background(), 2*time.Second)
+		projected, ok := h.projectPortalAlarm(pctx, siteID, *c.portalID, eps, dispName, hideOp, alarmPayload)
+		pcancel()
+		if !ok {
+			continue
+		}
+		rawPortal, merr := json.Marshal(wsServerMsg{Type: "alarm_event", Alarm: projected})
+		if merr != nil {
+			continue
+		}
 		select {
-		case c.sendCh <- raw:
+		case c.sendCh <- rawPortal:
 		default:
+		}
+	}
+}
+
+// DisconnectPortal drops all active WebSocket clients bound to portalID.
+func (h *TelemetryHub) DisconnectPortal(portalID uuid.UUID) {
+	h.mu.RLock()
+	var targets []*wsClient
+	for _, c := range h.clients {
+		if c.portalID != nil && *c.portalID == portalID {
+			targets = append(targets, c)
+		}
+	}
+	h.mu.RUnlock()
+
+	for _, c := range targets {
+		if c.revoke != nil {
+			c.revoke("sub-site access updated")
+		} else {
+			c.cancel()
 		}
 	}
 }
@@ -348,12 +449,12 @@ func (h *TelemetryHub) DisconnectSite(siteID uuid.UUID) {
 	}
 }
 
-// DisconnectUserSite drops active WebSocket clients for a specific user on siteID with Policy Violation (1008).
-func (h *TelemetryHub) DisconnectUserSite(siteID, userID uuid.UUID) {
+// DisconnectUserSite drops active WebSocket clients for a specific user on siteID or portalID with Policy Violation (1008).
+func (h *TelemetryHub) DisconnectUserSite(siteOrPortalID, userID uuid.UUID) {
 	h.mu.RLock()
 	var targets []*wsClient
 	for _, c := range h.clients {
-		if c.siteID == siteID && c.userID == userID {
+		if (c.siteID == siteOrPortalID || c.scopeID == siteOrPortalID) && c.userID == userID {
 			targets = append(targets, c)
 		}
 	}
@@ -403,14 +504,23 @@ func (h *TelemetryHub) ServeConn(ctx context.Context, conn *websocket.Conn, tick
 		closeMu.Unlock()
 	}
 
+	scopeID := ticket.ScopeID
+	if scopeID == uuid.Nil {
+		scopeID = ticket.SiteID
+	}
 	client := &wsClient{
-		id:          uuid.New(),
-		userID:      ticket.UserID,
-		siteID:      ticket.SiteID,
-		connectedAt: time.Now().UTC(),
-		conn:        conn,
-		sendCh:      make(chan []byte, 64),
-		cancel:      cancel,
+		id:                   uuid.New(),
+		userID:               ticket.UserID,
+		siteID:               ticket.SiteID,
+		scopeID:              scopeID,
+		portalID:             ticket.PortalID,
+		allowedEndpoints:     ticket.AllowedEndpoints,
+		displayName:          ticket.DisplayName,
+		hideOperatorIdentity: ticket.HideOperatorIdentity,
+		connectedAt:          time.Now().UTC(),
+		conn:                 conn,
+		sendCh:               make(chan []byte, 64),
+		cancel:               cancel,
 		revoke: func(reason string) {
 			setCloseStatus(websocket.StatusPolicyViolation, reason)
 			cancel()
@@ -463,17 +573,20 @@ func (h *TelemetryHub) ServeConn(ctx context.Context, conn *websocket.Conn, tick
 					return
 				case <-ticker.C:
 					rctx, rcancel := context.WithTimeout(cctx, 5*time.Second)
-					allowed, err := h.recheckAuthz(rctx, ticket.SiteID, ticket.UserID)
+					res, err := h.recheckAuthz(rctx, scopeID, ticket.UserID)
 					rcancel()
 					if err != nil {
 						// Ignore transient control-plane blips so healthy wallboards are not dropped
 						continue
 					}
-					if !allowed {
+					if !res.Allowed {
 						slog.Info("webview_ws_authz_revoked", "site_id", ticket.SiteID, "user_id", ticket.UserID)
 						setCloseStatus(websocket.StatusPolicyViolation, "authorization revoked")
 						cancel()
 						return
+					}
+					if client.portalID != nil {
+						h.refreshPortalClientScope(client, res)
 					}
 				}
 			}
@@ -510,11 +623,70 @@ func (h *TelemetryHub) ServeConn(ctx context.Context, conn *websocket.Conn, tick
 	slog.Debug("webview_ws_disconnected", "site_id", ticket.SiteID, "user_id", ticket.UserID)
 }
 
+func (h *TelemetryHub) refreshPortalClientScope(c *wsClient, res AuthzRecheckResult) {
+	if c.portalID == nil {
+		return
+	}
+	h.mu.Lock()
+	c.allowedEndpoints = append([]string(nil), res.AllowedEndpoints...)
+	if res.DisplayName != "" {
+		c.displayName = res.DisplayName
+	}
+	c.hideOperatorIdentity = res.HideOperatorIdentity
+	curSubs := make([]uuid.UUID, 0, len(c.subs))
+	for id := range c.subs {
+		curSubs = append(curSubs, id)
+	}
+	h.mu.Unlock()
+
+	if len(curSubs) == 0 || h.filterPortalMappings == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	stillAllowed, err := h.filterPortalMappings(ctx, c.siteID, *c.portalID, res.AllowedEndpoints, curSubs)
+	cancel()
+	if err != nil {
+		return
+	}
+	allowedSet := make(map[uuid.UUID]struct{}, len(stillAllowed))
+	for _, id := range stillAllowed {
+		allowedSet[id] = struct{}{}
+	}
+	var toDrop []uuid.UUID
+	for _, id := range curSubs {
+		if _, ok := allowedSet[id]; !ok {
+			toDrop = append(toDrop, id)
+		}
+	}
+	if len(toDrop) > 0 {
+		h.unsubscribeClient(c, toDrop)
+	}
+}
+
 func (h *TelemetryHub) subscribeClient(c *wsClient, ids []uuid.UUID, pollIntervalMs int) {
 	if len(ids) == 0 {
 		return
 	}
-	if h.filterSiteMappings != nil {
+	if c.portalID != nil {
+		if h.filterPortalMappings == nil {
+			return
+		}
+		h.mu.RLock()
+		eps := append([]string(nil), c.allowedEndpoints...)
+		h.mu.RUnlock()
+
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		allowed, err := h.filterPortalMappings(ctx, c.siteID, *c.portalID, eps, ids)
+		cancel()
+		if err != nil {
+			slog.Warn("webview_ws_portal_subscribe_filter_failed", "site_id", c.siteID, "portal_id", *c.portalID, "error", err)
+			return
+		}
+		ids = allowed
+		if len(ids) == 0 {
+			return
+		}
+	} else if h.filterSiteMappings != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		allowed, err := h.filterSiteMappings(ctx, c.siteID, ids)
 		cancel()
@@ -599,7 +771,8 @@ func (h *TelemetryHub) subscribeClient(c *wsClient, ids []uuid.UUID, pollInterva
 	}
 
 	if len(snapshot) > 0 {
-		if raw, err := json.Marshal(wsServerMsg{Type: "snapshot", Samples: snapshot}); err == nil {
+		outSnap := sanitizeSamplesForClient(c.portalID, snapshot)
+		if raw, err := json.Marshal(wsServerMsg{Type: "snapshot", Samples: outSnap}); err == nil {
 			select {
 			case c.sendCh <- raw:
 			default:

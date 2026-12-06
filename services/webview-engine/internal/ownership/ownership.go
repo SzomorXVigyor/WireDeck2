@@ -12,5 +12,5 @@ type Provider interface {
 // SingleReplicaOwnership owns all sites unconditionally.
 type SingleReplicaOwnership struct{}
 
-func (SingleReplicaOwnership) OwnsSite(_ uuid.UUID) bool                        { return true }
-func (SingleReplicaOwnership) OnOwnershipChanged(_ func(uuid.UUID, bool))       {}
+func (SingleReplicaOwnership) OwnsSite(_ uuid.UUID) bool                  { return true }
+func (SingleReplicaOwnership) OnOwnershipChanged(_ func(uuid.UUID, bool)) {}

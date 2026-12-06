@@ -1,11 +1,16 @@
 // Frontend DTOs mirroring webvnc-proxy target and audit session endpoints; stored VNC passwords are never returned.
+export type VncAccessMode = 'VIEW_ONLY' | 'INTERACTIVE'
+
 export interface VncTarget {
   id: string
   siteId: string
+  portalId?: string
   name: string
-  host: string
-  port: number
-  hasPassword: boolean
+  host?: string
+  port?: number
+  accessMode?: VncAccessMode
+  viewOnly?: boolean
+  hasPassword?: boolean
   isActive: boolean
   createdAt: string
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { RegisterMapping, TelemetrySample, WebviewWidget } from '../../types/webview'
 import WidgetDisplay from './WidgetDisplay.vue'
 import WidgetLamp from './WidgetLamp.vue'
@@ -7,7 +8,7 @@ import WidgetButton from './WidgetButton.vue'
 import WidgetNumberInput from './WidgetNumberInput.vue'
 import WidgetGraph from './WidgetGraph.vue'
 
-defineProps<{
+const props = defineProps<{
   widget: WebviewWidget
   siteId?: string
   mapping?: RegisterMapping
@@ -23,6 +24,14 @@ defineProps<{
 const emit = defineEmits<{
   write: [mappingId: string, value: number, pulseMs?: number]
 }>()
+
+const effectiveCanWrite = computed(() => {
+  if (!props.canWrite) return false
+  if (props.mapping && typeof props.mapping.canWrite === 'boolean') {
+    return props.mapping.canWrite
+  }
+  return true
+})
 </script>
 
 <template>
@@ -46,7 +55,7 @@ const emit = defineEmits<{
     :widget="widget"
     :mapping="mapping"
     :sample="sample"
-    :can-write="canWrite"
+    :can-write="effectiveCanWrite"
     :preview="preview"
     :preview-state="previewState"
     @write="(mid, val) => emit('write', mid, val)"
@@ -56,7 +65,7 @@ const emit = defineEmits<{
     :widget="widget"
     :mapping="mapping"
     :sample="sample"
-    :can-write="canWrite"
+    :can-write="effectiveCanWrite"
     :preview="preview"
     :preview-triggered="previewTriggered"
     @write="(mid, val, pulse) => emit('write', mid, val, pulse)"
@@ -66,7 +75,7 @@ const emit = defineEmits<{
     :widget="widget"
     :mapping="mapping"
     :sample="sample"
-    :can-write="canWrite"
+    :can-write="effectiveCanWrite"
     :preview="preview"
     @write="(mid, val) => emit('write', mid, val)"
   />

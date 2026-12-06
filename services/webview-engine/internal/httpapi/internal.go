@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"wiredeck/pkg/auth"
+	"wiredeck/pkg/internalclient"
 	"wiredeck/pkg/telemetry"
 	"wiredeck/services/webview-engine/internal/engine"
 )
@@ -88,6 +89,31 @@ func NewInternalRouter(svc *engine.Service, internalToken string, dbPing func(co
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(report)
+		})
+
+		ir.Delete("/portals/{portalId}", func(w http.ResponseWriter, req *http.Request) {
+			portalID, err := uuid.Parse(chi.URLParam(req, "portalId"))
+			if err != nil {
+				http.Error(w, "invalid portalId", http.StatusBadRequest)
+				return
+			}
+			if err := svc.DeletePortalData(req.Context(), portalID); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
+
+		ir.Post("/portals/{portalId}/endpoints-changed", func(w http.ResponseWriter, req *http.Request) {
+			portalID, err := uuid.Parse(chi.URLParam(req, "portalId"))
+			if err != nil {
+				http.Error(w, "invalid portalId", http.StatusBadRequest)
+				return
+			}
+			var body internalclient.PortalEndpointsChangedRequest
+			_ = json.NewDecoder(req.Body).Decode(&body)
+			svc.HandlePortalEndpointsChanged(req.Context(), portalID, body.AllowedEndpoints)
+			w.WriteHeader(http.StatusNoContent)
 		})
 	})
 

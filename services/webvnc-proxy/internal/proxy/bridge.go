@@ -21,6 +21,7 @@ import (
 
 	"wiredeck/pkg/api"
 	wcrypto "wiredeck/pkg/crypto"
+	"wiredeck/pkg/internalclient"
 	"wiredeck/pkg/valkey"
 	"wiredeck/pkg/wireguard"
 	"wiredeck/pkg/wirerelay"
@@ -49,18 +50,27 @@ type Config struct {
 }
 
 type Ticket struct {
-	SiteID    uuid.UUID
-	TargetID  uuid.UUID
-	UserID    uuid.UUID
-	ExpiresAt time.Time
+	SiteID                uuid.UUID  `json:"siteId"`
+	ScopeID               uuid.UUID  `json:"scopeId"`
+	PortalID              *uuid.UUID `json:"portalId,omitempty"`
+	TransportID           uuid.UUID  `json:"transportId"`
+	TargetID              uuid.UUID  `json:"targetId"`
+	UserID                uuid.UUID  `json:"userId"`
+	ViewOnly              bool       `json:"viewOnly"`
+	MaxConcurrentSessions int        `json:"maxConcurrentSessions,omitempty"`
+	MaxSessionMinutes     int        `json:"maxSessionMinutes,omitempty"`
+	ExpiresAt             time.Time  `json:"expiresAt"`
 }
 
 type activeSession struct {
 	siteID     uuid.UUID
+	scopeID    uuid.UUID
+	portalID   *uuid.UUID
 	targetID   uuid.UUID
 	userID     uuid.UUID
 	targetHost string
 	targetPort int
+	viewOnly   bool
 	cancel     func(reason string)
 	done       chan struct{}
 }
@@ -121,11 +131,20 @@ func normalizeIPHost(raw string) string {
 	return s
 }
 
+func isBlockedManagementPort(port int) bool {
+	return port == 80 || port == 8291
+}
+
 // Target CRUD
 
-func (s *Service) ListTargets(ctx context.Context, siteID uuid.UUID, activeOnly bool) ([]models.VncTarget, error) {
+func (s *Service) ListTargets(ctx context.Context, siteID uuid.UUID, portalID *uuid.UUID, activeOnly bool) ([]models.VncTarget, error) {
 	var list []models.VncTarget
 	q := s.db.NewSelect().Model(&list).Where("site_id = ?", siteID).Order("sort_order ASC", "name ASC")
+	if portalID == nil {
+		q = q.Where("portal_id IS NULL")
+	} else {
+		q = q.Where("portal_id = ?", *portalID)
+	}
 	if activeOnly {
 		q = q.Where("is_active = TRUE")
 	}
@@ -134,9 +153,11 @@ func (s *Service) ListTargets(ctx context.Context, siteID uuid.UUID, activeOnly 
 
 type CreateTargetInput struct {
 	SiteID     uuid.UUID
+	PortalID   *uuid.UUID
 	Name       string
 	Host       string
 	Port       int
+	AccessMode string // VIEW_ONLY | INTERACTIVE (defaults to INTERACTIVE)
 	Password   string
 	LanSubnets []string
 }
@@ -150,7 +171,10 @@ func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (*mode
 	if _, err := netip.ParseAddr(host); err != nil {
 		return nil, api.NewValidationError("host must be a valid IPv4 or IPv6 address")
 	}
-	if !s.cfg.DevDirectDial && len(in.LanSubnets) > 0 && !wireguard.ContainsHost(host, in.LanSubnets) {
+	if in.PortalID != nil && len(in.LanSubnets) == 0 {
+		return nil, api.NewValidationError("attach at least one VPN endpoint to this sub-site before adding VNC edge points")
+	}
+	if (!s.cfg.DevDirectDial || in.PortalID != nil) && len(in.LanSubnets) > 0 && !wireguard.ContainsHost(host, in.LanSubnets) {
 		return nil, ErrHostOutOfSubnets
 	}
 	port := in.Port
@@ -159,6 +183,16 @@ func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (*mode
 	}
 	if port < 1 || port > 65535 {
 		return nil, api.NewValidationError("port must be between 1 and 65535")
+	}
+	if isBlockedManagementPort(port) {
+		return nil, api.NewValidationError("ports 80 and 8291 are reserved for router management and cannot be used as VNC targets")
+	}
+	accessMode := strings.TrimSpace(in.AccessMode)
+	if accessMode == "" {
+		accessMode = models.AccessModeInteractive
+	}
+	if accessMode != models.AccessModeViewOnly && accessMode != models.AccessModeInteractive {
+		return nil, api.NewValidationError("accessMode must be VIEW_ONLY or INTERACTIVE")
 	}
 	var encPass []byte
 	if in.Password != "" {
@@ -172,17 +206,24 @@ func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (*mode
 	t := &models.VncTarget{
 		ID:                uuid.New(),
 		SiteID:            in.SiteID,
+		PortalID:          in.PortalID,
 		Name:              name,
 		Host:              host,
 		Port:              port,
+		AccessMode:        accessMode,
 		PasswordEncrypted: encPass,
 		IsActive:          true,
 	}
-	// New targets go to the end of the site's list.
-	if err := s.db.NewSelect().Model((*models.VncTarget)(nil)).
+	// New targets go to the end of the site or portal list.
+	ordQ := s.db.NewSelect().Model((*models.VncTarget)(nil)).
 		ColumnExpr("COALESCE(MAX(sort_order) + 1, 0)").
-		Where("site_id = ?", in.SiteID).
-		Scan(ctx, &t.SortOrder); err != nil {
+		Where("site_id = ?", in.SiteID)
+	if in.PortalID == nil {
+		ordQ = ordQ.Where("portal_id IS NULL")
+	} else {
+		ordQ = ordQ.Where("portal_id = ?", *in.PortalID)
+	}
+	if err := ordQ.Scan(ctx, &t.SortOrder); err != nil {
 		return nil, err
 	}
 	if _, err := s.db.NewInsert().Model(t).Exec(ctx); err != nil {
@@ -196,10 +237,12 @@ func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (*mode
 
 type UpdateTargetInput struct {
 	SiteID        uuid.UUID
+	PortalID      *uuid.UUID
 	TargetID      uuid.UUID
 	Name          *string
 	Host          *string
 	Port          *int
+	AccessMode    *string
 	Password      *string
 	ClearPassword bool
 	IsActive      *bool
@@ -208,13 +251,20 @@ type UpdateTargetInput struct {
 
 func (s *Service) UpdateTarget(ctx context.Context, in UpdateTargetInput) (*models.VncTarget, error) {
 	t := new(models.VncTarget)
-	if err := s.db.NewSelect().Model(t).Where("id = ? AND site_id = ?", in.TargetID, in.SiteID).Scan(ctx); err != nil {
+	q := s.db.NewSelect().Model(t).Where("id = ? AND site_id = ?", in.TargetID, in.SiteID)
+	if in.PortalID == nil {
+		q = q.Where("portal_id IS NULL")
+	} else {
+		q = q.Where("portal_id = ?", *in.PortalID)
+	}
+	if err := q.Scan(ctx); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, err
 	}
 	endpointChanged := false
+	modeChanged := false
 	deactivated := false
 
 	if in.Name != nil {
@@ -229,7 +279,10 @@ func (s *Service) UpdateTarget(ctx context.Context, in UpdateTargetInput) (*mode
 		if _, err := netip.ParseAddr(h); err != nil {
 			return nil, api.NewValidationError("host must be a valid IPv4 or IPv6 address")
 		}
-		if !s.cfg.DevDirectDial && len(in.LanSubnets) > 0 && !wireguard.ContainsHost(h, in.LanSubnets) {
+		if in.PortalID != nil && len(in.LanSubnets) == 0 {
+			return nil, ErrHostOutOfSubnets
+		}
+		if (!s.cfg.DevDirectDial || in.PortalID != nil) && len(in.LanSubnets) > 0 && !wireguard.ContainsHost(h, in.LanSubnets) {
 			return nil, ErrHostOutOfSubnets
 		}
 		if normalizeIPHost(t.Host) != normalizeIPHost(h) {
@@ -241,10 +294,23 @@ func (s *Service) UpdateTarget(ctx context.Context, in UpdateTargetInput) (*mode
 		if *in.Port < 1 || *in.Port > 65535 {
 			return nil, api.NewValidationError("port must be between 1 and 65535")
 		}
+		if isBlockedManagementPort(*in.Port) {
+			return nil, api.NewValidationError("ports 80 and 8291 are reserved for router management and cannot be used as VNC targets")
+		}
 		if t.Port != *in.Port {
 			endpointChanged = true
 		}
 		t.Port = *in.Port
+	}
+	if in.AccessMode != nil {
+		m := strings.TrimSpace(*in.AccessMode)
+		if m != models.AccessModeViewOnly && m != models.AccessModeInteractive {
+			return nil, api.NewValidationError("accessMode must be VIEW_ONLY or INTERACTIVE")
+		}
+		if t.AccessMode != m {
+			modeChanged = true
+		}
+		t.AccessMode = m
 	}
 	if in.ClearPassword {
 		t.PasswordEncrypted = nil
@@ -267,7 +333,7 @@ func (s *Service) UpdateTarget(ctx context.Context, in UpdateTargetInput) (*mode
 	t.UpdatedAt = time.Now().UTC()
 
 	_, err := s.db.NewUpdate().Model(t).
-		Column("name", "host", "port", "password_encrypted", "is_active", "updated_at").
+		Column("name", "host", "port", "access_mode", "password_encrypted", "is_active", "updated_at").
 		WherePK().Exec(ctx)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
@@ -275,7 +341,7 @@ func (s *Service) UpdateTarget(ctx context.Context, in UpdateTargetInput) (*mode
 		}
 		return nil, err
 	}
-	if endpointChanged || deactivated {
+	if endpointChanged || modeChanged || deactivated {
 		reason := "target_changed"
 		if deactivated {
 			reason = "target_disabled"
@@ -285,16 +351,20 @@ func (s *Service) UpdateTarget(ctx context.Context, in UpdateTargetInput) (*mode
 	return t, nil
 }
 
-// ReorderTargets stores the display order of a site's targets. IDs that do not
-// belong to the site are ignored.
-func (s *Service) ReorderTargets(ctx context.Context, siteID uuid.UUID, orderedIDs []uuid.UUID) error {
+// ReorderTargets stores the display order of a site or portal's targets.
+func (s *Service) ReorderTargets(ctx context.Context, siteID uuid.UUID, portalID *uuid.UUID, orderedIDs []uuid.UUID) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		now := time.Now().UTC()
 		for idx, id := range orderedIDs {
-			if _, err := tx.NewUpdate().Model((*models.VncTarget)(nil)).
+			q := tx.NewUpdate().Model((*models.VncTarget)(nil)).
 				Set("sort_order = ?, updated_at = ?", idx, now).
-				Where("id = ? AND site_id = ?", id, siteID).
-				Exec(ctx); err != nil {
+				Where("id = ? AND site_id = ?", id, siteID)
+			if portalID == nil {
+				q = q.Where("portal_id IS NULL")
+			} else {
+				q = q.Where("portal_id = ?", *portalID)
+			}
+			if _, err := q.Exec(ctx); err != nil {
 				return err
 			}
 		}
@@ -302,9 +372,15 @@ func (s *Service) ReorderTargets(ctx context.Context, siteID uuid.UUID, orderedI
 	})
 }
 
-func (s *Service) DeleteTarget(ctx context.Context, siteID, targetID uuid.UUID) error {
-	res, err := s.db.NewDelete().Model((*models.VncTarget)(nil)).
-		Where("id = ? AND site_id = ?", targetID, siteID).Exec(ctx)
+func (s *Service) DeleteTarget(ctx context.Context, siteID uuid.UUID, portalID *uuid.UUID, targetID uuid.UUID) error {
+	q := s.db.NewDelete().Model((*models.VncTarget)(nil)).
+		Where("id = ? AND site_id = ?", targetID, siteID)
+	if portalID == nil {
+		q = q.Where("portal_id IS NULL")
+	} else {
+		q = q.Where("portal_id = ?", *portalID)
+	}
+	res, err := q.Exec(ctx)
 	if err != nil {
 		return err
 	}
@@ -315,34 +391,71 @@ func (s *Service) DeleteTarget(ctx context.Context, siteID, targetID uuid.UUID) 
 	return nil
 }
 
-func (s *Service) ListSessions(ctx context.Context, siteID uuid.UUID, limit int) ([]models.VncSession, error) {
+func (s *Service) ListSessions(ctx context.Context, siteID uuid.UUID, portalID *uuid.UUID, limit int) ([]models.VncSession, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
 	var list []models.VncSession
-	err := s.db.NewSelect().Model(&list).
+	q := s.db.NewSelect().Model(&list).
 		Relation("Target").
-		Where("vs.site_id = ?", siteID).
-		Order("vs.started_at DESC").
-		Limit(limit).
+		Where("vs.site_id = ?", siteID)
+	if portalID != nil {
+		q = q.Where("vs.portal_id = ?", *portalID)
+	} else {
+		q = q.Where("vs.portal_id IS NULL")
+	}
+	err := q.Order("vs.started_at DESC").
+		Limit(int64(limit)).
 		Scan(ctx)
 	return list, err
 }
 
 // Single-use WS ticket
 
-func (s *Service) IssueTicket(ctx context.Context, siteID, targetID, userID uuid.UUID) (string, time.Time, error) {
-	if err := s.checkSessionLimits(siteID, userID); err != nil {
+func (s *Service) IssueTicket(ctx context.Context, scopeID uuid.UUID, az *internalclient.SiteAuthzResponse, targetID, userID uuid.UUID) (string, time.Time, error) {
+	physSiteID := scopeID
+	if az != nil && az.SiteID != uuid.Nil {
+		physSiteID = az.SiteID
+	}
+	var portalID *uuid.UUID
+	var maxConcurrent, maxMins int
+	transportID := physSiteID
+
+	if az != nil && az.ScopeType == "PORTAL" && az.PortalID != nil {
+		pid := *az.PortalID
+		portalID = &pid
+		if az.TransportID != uuid.Nil {
+			transportID = az.TransportID
+		} else {
+			transportID = pid
+		}
+		if az.Capabilities != nil {
+			maxConcurrent = az.Capabilities.Vnc.MaxConcurrentSessions
+			maxMins = az.Capabilities.Vnc.MaxSessionMinutes
+		}
+	}
+
+	if err := s.checkSessionLimits(physSiteID, portalID, maxConcurrent, userID); err != nil {
 		return "", time.Time{}, err
 	}
-	exists, err := s.db.NewSelect().Model((*models.VncTarget)(nil)).
-		Where("id = ? AND site_id = ? AND is_active = TRUE", targetID, siteID).
-		Exists(ctx)
-	if err != nil {
+
+	target := new(models.VncTarget)
+	q := s.db.NewSelect().Model(target).Where("id = ? AND site_id = ? AND is_active = TRUE", targetID, physSiteID)
+	if portalID == nil {
+		q = q.Where("portal_id IS NULL")
+	} else {
+		q = q.Where("portal_id = ?", *portalID)
+	}
+	if err := q.Scan(ctx); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", time.Time{}, ErrNotFound
+		}
 		return "", time.Time{}, err
 	}
-	if !exists {
-		return "", time.Time{}, ErrNotFound
+	if portalID != nil {
+		if len(az.AllowedEndpoints) == 0 || !wireguard.ContainsHost(target.Host, az.AllowedEndpoints) {
+			return "", time.Time{}, ErrForbidden
+		}
 	}
 
 	raw, _, err := wcrypto.GenerateToken(32)
@@ -351,10 +464,16 @@ func (s *Service) IssueTicket(ctx context.Context, siteID, targetID, userID uuid
 	}
 	exp := time.Now().UTC().Add(s.cfg.TicketTTL)
 	ticket := Ticket{
-		SiteID:    siteID,
-		TargetID:  targetID,
-		UserID:    userID,
-		ExpiresAt: exp,
+		SiteID:                physSiteID,
+		ScopeID:               scopeID,
+		PortalID:              portalID,
+		TransportID:           transportID,
+		TargetID:              targetID,
+		UserID:                userID,
+		ViewOnly:              target.AccessMode == models.AccessModeViewOnly,
+		MaxConcurrentSessions: maxConcurrent,
+		MaxSessionMinutes:     maxMins,
+		ExpiresAt:             exp,
 	}
 
 	if s.vk != nil {
@@ -458,10 +577,45 @@ func (s *Service) DrainTarget(ctx context.Context, siteID, targetID uuid.UUID, r
 	})
 }
 
-// DrainUserSite terminates active VNC sessions for a user on a specific site.
-func (s *Service) DrainUserSite(ctx context.Context, siteID, userID uuid.UUID, reason string) {
+// DrainUserSite terminates active VNC sessions for a user on a specific site or portal scope.
+func (s *Service) DrainUserSite(ctx context.Context, siteOrPortalID, userID uuid.UUID, reason string) {
 	s.drainMatching(ctx, reason, func(h *activeSession) bool {
-		return h.siteID == siteID && h.userID == userID
+		return (h.siteID == siteOrPortalID || h.scopeID == siteOrPortalID) && h.userID == userID
+	})
+}
+
+// DrainPortal terminates all active VNC sessions belonging to portalID.
+func (s *Service) DrainPortal(ctx context.Context, portalID uuid.UUID, reason string) {
+	s.drainMatching(ctx, reason, func(h *activeSession) bool {
+		return h.portalID != nil && *h.portalID == portalID
+	})
+}
+
+// HandlePortalEndpointsChanged terminates active portal VNC sessions whose target host is no longer
+// inside allowedEndpoints.
+func (s *Service) HandlePortalEndpointsChanged(ctx context.Context, portalID uuid.UUID, allowedEndpoints []string) {
+	s.drainMatching(ctx, "endpoint_removed", func(h *activeSession) bool {
+		if h.portalID == nil || *h.portalID != portalID {
+			return false
+		}
+		if len(allowedEndpoints) == 0 {
+			return true
+		}
+		return !wireguard.ContainsHost(h.targetHost, allowedEndpoints)
+	})
+}
+
+// DeletePortalData drains active sessions and purges VNC targets & sessions for portalID.
+func (s *Service) DeletePortalData(ctx context.Context, portalID uuid.UUID) error {
+	s.DrainPortal(ctx, portalID, "portal_deleted")
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if _, err := tx.NewDelete().Model((*models.VncSession)(nil)).Where("portal_id = ?", portalID).Exec(ctx); err != nil {
+			return err
+		}
+		if _, err := tx.NewDelete().Model((*models.VncTarget)(nil)).Where("portal_id = ?", portalID).Exec(ctx); err != nil {
+			return err
+		}
+		return nil
 	})
 }
 
@@ -486,26 +640,36 @@ func (s *Service) RevalidateActiveSessions(ctx context.Context) {
 		return
 	}
 
-	// Re-verify authz per unique (siteID, userID)
+	// Re-verify authz per unique (scopeID, userID)
 	if s.cache != nil {
 		type pair struct {
-			siteID uuid.UUID
-			userID uuid.UUID
+			scopeID uuid.UUID
+			userID  uuid.UUID
 		}
-		checked := make(map[pair]bool)
+		checked := make(map[pair]*internalclient.SiteAuthzResponse)
 		for _, h := range snap {
-			p := pair{siteID: h.siteID, userID: h.userID}
-			allowed, done := checked[p]
+			sid := h.scopeID
+			if sid == uuid.Nil {
+				sid = h.siteID
+			}
+			p := pair{scopeID: sid, userID: h.userID}
+			az, done := checked[p]
 			if !done {
 				rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-				az, err := s.cache.CheckAuthz(rctx, h.siteID, h.userID)
+				resp, err := s.cache.CheckAuthz(rctx, sid, h.userID)
 				cancel()
 				if err != nil {
 					// Ignore transient control-plane blips
 					continue
 				}
-				allowed = az.Allowed && az.VncEnabled && (s.cfg.DevDirectDial || az.IsActive)
-				checked[p] = allowed
+				az = resp
+				checked[p] = az
+			}
+			allowed := az != nil && az.Allowed && az.VncEnabled && (s.cfg.DevDirectDial || az.IsActive)
+			if allowed && h.portalID != nil {
+				if len(az.AllowedEndpoints) == 0 || !wireguard.ContainsHost(h.targetHost, az.AllowedEndpoints) {
+					allowed = false
+				}
 			}
 			if !allowed {
 				h.cancel("access_revoked")
@@ -525,7 +689,7 @@ func (s *Service) RevalidateActiveSessions(ctx context.Context) {
 		}
 		var targets []models.VncTarget
 		qctx, qcancel := context.WithTimeout(ctx, 5*time.Second)
-		err := s.db.NewSelect().Model(&targets).Where("id IN (?)", bun.In(targetIDs)).Scan(qctx)
+		err := s.db.NewSelect().Model(&targets).Where("id IN (?)", bun.List(targetIDs)).Scan(qctx)
 		qcancel()
 		if err != nil {
 			return
@@ -536,7 +700,8 @@ func (s *Service) RevalidateActiveSessions(ctx context.Context) {
 		}
 		for _, h := range snap {
 			t, ok := byID[h.targetID]
-			if !ok || !t.IsActive || normalizeIPHost(t.Host) != normalizeIPHost(h.targetHost) || t.Port != h.targetPort {
+			wantViewOnly := t.AccessMode == models.AccessModeViewOnly
+			if !ok || !t.IsActive || normalizeIPHost(t.Host) != normalizeIPHost(h.targetHost) || t.Port != h.targetPort || wantViewOnly != h.viewOnly {
 				h.cancel("target_changed")
 			}
 		}
@@ -575,17 +740,33 @@ func (s *Service) PrepareStream(ctx context.Context, rawTicket string) (*Prepare
 		return nil, ErrInvalidTicket
 	}
 
+	scopeID := ticket.ScopeID
+	if scopeID == uuid.Nil {
+		scopeID = ticket.SiteID
+	}
 	// Re-verify membership & vncEnabled at connection time
-	authz, err := s.cache.CheckAuthz(ctx, ticket.SiteID, ticket.UserID)
+	authz, err := s.cache.CheckAuthz(ctx, scopeID, ticket.UserID)
 	if err != nil || !authz.Allowed || !authz.VncEnabled || (!s.cfg.DevDirectDial && !authz.IsActive) {
 		return nil, ErrForbidden
 	}
 
 	target := new(models.VncTarget)
-	if err := s.db.NewSelect().Model(target).
-		Where("id = ? AND site_id = ? AND is_active = TRUE", ticket.TargetID, ticket.SiteID).
-		Scan(ctx); err != nil {
+	tq := s.db.NewSelect().Model(target).Where("id = ? AND site_id = ? AND is_active = TRUE", ticket.TargetID, ticket.SiteID)
+	if ticket.PortalID == nil {
+		tq = tq.Where("portal_id IS NULL")
+	} else {
+		tq = tq.Where("portal_id = ?", *ticket.PortalID)
+	}
+	if err := tq.Scan(ctx); err != nil {
 		return nil, ErrNotFound
+	}
+	if ticket.PortalID != nil {
+		if len(authz.AllowedEndpoints) == 0 || !wireguard.ContainsHost(target.Host, authz.AllowedEndpoints) {
+			return nil, ErrForbidden
+		}
+	}
+	if target.AccessMode == models.AccessModeViewOnly {
+		ticket.ViewOnly = true
 	}
 
 	var plainPass string
@@ -632,23 +813,37 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 	}
 	defer baseCancel()
 
-	if s.cfg.MaxSession > 0 {
-		maxTimer := time.AfterFunc(s.cfg.MaxSession, func() {
+	maxDur := s.cfg.MaxSession
+	if ticket.MaxSessionMinutes > 0 {
+		capDur := time.Duration(ticket.MaxSessionMinutes) * time.Minute
+		if maxDur <= 0 || capDur < maxDur {
+			maxDur = capDur
+		}
+	}
+	if maxDur > 0 {
+		maxTimer := time.AfterFunc(maxDur, func() {
 			cancelWithReason("max_duration")
 		})
 		defer maxTimer.Stop()
 	}
 
 	// Register the session BEFORE dialing or handshaking so DrainSite immediately aborts
-	// hanging dials and RFB handshakes, and atomically enforce per-user/per-site session caps.
+	// hanging dials and RFB handshakes, and atomically enforce per-user/per-site/per-portal session caps.
 	sessID := uuid.New()
 	doneCh := make(chan struct{})
-	if !s.registerSession(ticket.SiteID, sessID, &activeSession{
+	scopeID := ticket.ScopeID
+	if scopeID == uuid.Nil {
+		scopeID = ticket.SiteID
+	}
+	if !s.registerSession(ticket.SiteID, ticket.PortalID, ticket.MaxConcurrentSessions, sessID, &activeSession{
 		siteID:     ticket.SiteID,
+		scopeID:    scopeID,
+		portalID:   ticket.PortalID,
 		targetID:   target.ID,
 		userID:     ticket.UserID,
 		targetHost: target.Host,
 		targetPort: target.Port,
+		viewOnly:   ticket.ViewOnly,
 		cancel:     cancelWithReason,
 		done:       doneCh,
 	}) {
@@ -684,14 +879,23 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 	})
 	defer handshakeTimer.Stop()
 
-	// Dial remote VNC host via WireRelay gRPC TunnelStream (or direct TCP in dev mode)
-	targetRW, closeTarget, err := s.openTargetStream(sessCtx, ticket.SiteID, target.Host, target.Port)
+	// Dial remote VNC host via WireRelay gRPC TunnelStream using the scoped transport token
+	// (portal scoped token for sub-sites, site-data token for physical sites).
+	transportID := ticket.TransportID
+	if transportID == uuid.Nil {
+		transportID = ticket.SiteID
+	}
+	targetRW, closeTarget, err := s.openTargetStream(sessCtx, transportID, target.Host, target.Port)
 	if err != nil {
-		slog.Warn("vnc_target_dial_failed", "site_id", ticket.SiteID, "target_id", target.ID, "error", err)
+		slog.Warn("vnc_target_dial_failed", "site_id", ticket.SiteID, "portal_id", ticket.PortalID, "target_id", target.ID, "error", err)
 		if sessCtx.Err() != nil {
 			_ = ws.CloseNow()
 		} else {
-			rfb.WriteBrowserFailure(wsConn, false, fmt.Sprintf("Failed to reach VNC target (%s:%d): %v", target.Host, target.Port, err))
+			failMsg := fmt.Sprintf("Failed to reach VNC target (%s:%d): %v", target.Host, target.Port, err)
+			if ticket.PortalID != nil {
+				failMsg = "Failed to reach VNC display"
+			}
+			rfb.WriteBrowserFailure(wsConn, false, failMsg)
 			_ = ws.Close(websocket.StatusTryAgainLater, "failed to reach VNC target")
 		}
 		return
@@ -717,6 +921,7 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 	sessRow := &models.VncSession{
 		ID:         sessID,
 		SiteID:     ticket.SiteID,
+		PortalID:   ticket.PortalID,
 		TargetID:   &tid,
 		TargetName: target.Name,
 		UserID:     ticket.UserID,
@@ -788,7 +993,11 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 	var wg sync.WaitGroup
 	wg.Add(2)
 
-	// Browser -> Target
+	// Browser -> Target (wrap in server-side RFB ViewOnlyWriter when target is read-only)
+	var browserToTarget io.Writer = targetRW
+	if ticket.ViewOnly {
+		browserToTarget = rfb.NewViewOnlyWriter(targetRW, plainPass != "")
+	}
 	go func() {
 		defer wg.Done()
 		buf := make([]byte, 32*1024)
@@ -797,7 +1006,7 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 			if n > 0 {
 				bytesIn.Add(int64(n))
 				lastInputActivity.Store(time.Now().UnixNano())
-				if _, werr := targetRW.Write(buf[:n]); werr != nil {
+				if _, werr := browserToTarget.Write(buf[:n]); werr != nil {
 					cancelWithReason("target_write_error")
 					return
 				}
@@ -861,10 +1070,21 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 	)
 }
 
-func (s *Service) checkSessionLimitsLocked(siteID, userID uuid.UUID) error {
+func (s *Service) checkSessionLimitsLocked(siteID uuid.UUID, portalID *uuid.UUID, portalMaxConcurrent int, userID uuid.UUID) error {
 	m := s.sessions[siteID]
 	if s.cfg.MaxSessionsPerSite > 0 && len(m) >= s.cfg.MaxSessionsPerSite {
 		return ErrSessionLimitExceeded
+	}
+	if portalID != nil && portalMaxConcurrent > 0 {
+		portalCount := 0
+		for _, h := range m {
+			if h.portalID != nil && *h.portalID == *portalID {
+				portalCount++
+			}
+		}
+		if portalCount >= portalMaxConcurrent {
+			return ErrSessionLimitExceeded
+		}
 	}
 	if s.cfg.MaxSessionsPerUserPerSite > 0 {
 		userCount := 0
@@ -880,16 +1100,16 @@ func (s *Service) checkSessionLimitsLocked(siteID, userID uuid.UUID) error {
 	return nil
 }
 
-func (s *Service) checkSessionLimits(siteID, userID uuid.UUID) error {
+func (s *Service) checkSessionLimits(siteID uuid.UUID, portalID *uuid.UUID, portalMaxConcurrent int, userID uuid.UUID) error {
 	s.sessMu.Lock()
 	defer s.sessMu.Unlock()
-	return s.checkSessionLimitsLocked(siteID, userID)
+	return s.checkSessionLimitsLocked(siteID, portalID, portalMaxConcurrent, userID)
 }
 
-func (s *Service) registerSession(siteID, sessID uuid.UUID, h *activeSession) bool {
+func (s *Service) registerSession(siteID uuid.UUID, portalID *uuid.UUID, portalMaxConcurrent int, sessID uuid.UUID, h *activeSession) bool {
 	s.sessMu.Lock()
 	defer s.sessMu.Unlock()
-	if err := s.checkSessionLimitsLocked(siteID, h.userID); err != nil {
+	if err := s.checkSessionLimitsLocked(siteID, portalID, portalMaxConcurrent, h.userID); err != nil {
 		return false
 	}
 	if s.sessions[siteID] == nil {

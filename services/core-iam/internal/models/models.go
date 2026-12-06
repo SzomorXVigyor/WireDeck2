@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
+	"wiredeck/pkg/internalclient"
 	"wiredeck/pkg/wireguard"
 )
 
@@ -172,4 +173,51 @@ type SiteMembership struct {
 
 	User *User `bun:"rel:belongs-to,join:user_id=id"`
 	Site *Site `bun:"rel:belongs-to,join:site_id=id"`
+}
+
+// SitePortal is a 3rd-party sub-site view scoped to a subset of a physical site's VPN endpoints.
+type SitePortal struct {
+	bun.BaseModel `bun:"table:site_portals,alias:sp"`
+
+	ID           uuid.UUID                         `bun:"id,pk,type:uuid,default:gen_random_uuid()"`
+	SiteID       uuid.UUID                         `bun:"site_id,notnull,type:uuid"`
+	Name         string                            `bun:"name,notnull"`
+	Slug         string                            `bun:"slug,notnull,unique"`
+	Description  string                            `bun:"description,notnull,default:''"`
+	IsActive     bool                              `bun:"is_active,notnull,default:true"`
+	ExpiresAt    *time.Time                        `bun:"expires_at"`
+	Capabilities internalclient.PortalCapabilities `bun:"capabilities,type:jsonb,notnull,default:'{}'"`
+	MaxStreams   int                               `bun:"max_streams,notnull,default:16"`
+	MaxBps       int64                             `bun:"max_bps,notnull,default:0"`
+	CreatedAt    time.Time                         `bun:"created_at,notnull,default:now()"`
+	UpdatedAt    time.Time                         `bun:"updated_at,notnull,default:now()"`
+
+	Site *Site `bun:"rel:belongs-to,join:site_id=id"`
+}
+
+// SitePortalEndpoint binds one VPN endpoint IP/CIDR from the parent site to a SitePortal.
+type SitePortalEndpoint struct {
+	bun.BaseModel `bun:"table:site_portal_endpoints,alias:spe"`
+
+	ID        uuid.UUID  `bun:"id,pk,type:uuid,default:gen_random_uuid()"`
+	PortalID  uuid.UUID  `bun:"portal_id,notnull,type:uuid"`
+	SiteID    uuid.UUID  `bun:"site_id,notnull,type:uuid"`
+	VPNPeerID *uuid.UUID `bun:"vpn_peer_id,type:uuid"`
+	CIDR      string     `bun:"cidr,notnull"`
+	Label     string     `bun:"label,notnull,default:''"`
+	CreatedAt time.Time  `bun:"created_at,notnull,default:now()"`
+}
+
+// SitePortalMember grants a 3rd-party external user access to a SitePortal (isolated from site_memberships).
+type SitePortalMember struct {
+	bun.BaseModel `bun:"table:site_portal_members,alias:spm"`
+
+	ID        uuid.UUID  `bun:"id,pk,type:uuid,default:gen_random_uuid()"`
+	PortalID  uuid.UUID  `bun:"portal_id,notnull,type:uuid"`
+	UserID    uuid.UUID  `bun:"user_id,notnull,type:uuid"`
+	ExpiresAt *time.Time `bun:"expires_at"`
+	CreatedAt time.Time  `bun:"created_at,notnull,default:now()"`
+
+	User   *User       `bun:"rel:belongs-to,join:user_id=id"`
+	Portal *SitePortal `bun:"rel:belongs-to,join:portal_id=id"`
 }

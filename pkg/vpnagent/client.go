@@ -90,6 +90,18 @@ func NewClient(baseURL, token string, timeout time.Duration) *Client {
 	}
 }
 
+// HTTPStatusError is returned when WireGate responds with a non-2xx HTTP status.
+type HTTPStatusError struct {
+	Method     string
+	Path       string
+	StatusCode int
+	Body       string
+}
+
+func (e *HTTPStatusError) Error() string {
+	return fmt.Sprintf("WireGate %s %s returned %d: %s", e.Method, e.Path, e.StatusCode, e.Body)
+}
+
 func (c *Client) do(ctx context.Context, method, path string, in any, out any) error {
 	var body io.Reader
 	if in != nil {
@@ -116,7 +128,12 @@ func (c *Client) do(ctx context.Context, method, path string, in any, out any) e
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("WireGate %s %s returned %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(msg)))
+		return &HTTPStatusError{
+			Method:     method,
+			Path:       path,
+			StatusCode: resp.StatusCode,
+			Body:       strings.TrimSpace(string(msg)),
+		}
 	}
 	if out != nil && resp.StatusCode != http.StatusNoContent {
 		return json.NewDecoder(resp.Body).Decode(out)

@@ -1,7 +1,59 @@
 // Frontend DTOs mirroring core-iam Huma v2 responses, runner-orchestrator records, and Valkey runtime snapshots.
 export type UserStatus = 'INVITED' | 'ACTIVE' | 'DISABLED'
 export type SiteRole = 'SITE_OPERATOR' | 'SITE_MEMBER'
+export type SiteScopeType = 'SITE' | 'PORTAL'
 export type SiteStatus = 'ONLINE' | 'DEGRADED' | 'OFFLINE' | 'UNKNOWN'
+
+export interface RunnerTokenStats {
+  tokenId: string
+  rxBytes: number
+  txBytes: number
+  activeStreams: number
+  deniedDialsTotal: number
+}
+
+export interface PortalEndpoint {
+  id: string
+  vpnPeerId?: string
+  cidr: string
+  label: string
+  createdAt: string
+}
+
+export interface PortalMember {
+  userId: string
+  email: string
+  status: UserStatus
+  createdAt: string
+}
+
+export interface PortalSummary {
+  id: string
+  siteId: string
+  parentSiteName?: string
+  parentVpnMode?: VpnMode
+  parentVncEnabled: boolean
+  parentWebviewEnabled: boolean
+  parentLanSubnets?: string[]
+  name: string
+  slug: string
+  description: string
+  isActive: boolean
+  status: SiteStatus
+  vncEnabled: boolean
+  webviewEnabled: boolean
+  endpointCount: number
+  memberCount: number
+  tokenStats?: RunnerTokenStats
+  createdAt: string
+  updatedAt: string
+}
+
+export interface PortalDetail extends PortalSummary {
+  endpoints: PortalEndpoint[]
+  members: PortalMember[]
+  warnings?: string[]
+}
 export type VpnMode = 'EXTERNAL' | 'MANAGED'
 export type VpnPeerType = 'SYSTEM_RELAY' | 'SYSTEM_ADMIN' | 'USER' | 'MANAGEMENT' | 'SITE'
 export type VpnConfigFormat = 'WIREGUARD' | 'MIKROTIK'
@@ -33,11 +85,15 @@ export interface WireguardMeta {
   persistentKeepalive: number
 }
 
-// Persisted site settings overlaid with live runner status, handshake state, and caller-scoped role.
+// Persisted site settings (or sub-site portal) overlaid with live runner status.
 export interface Site {
   id: string
+  scopeType?: SiteScopeType
+  parentSiteId?: string
+  parentSiteName?: string
   name: string
-  slug: string
+  slug?: string
+  description?: string
   vpnMode?: VpnMode
   role?: SiteRole
   vncEnabled: boolean
