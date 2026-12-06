@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Activity, RefreshCw, RotateCw } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
@@ -11,6 +12,7 @@ import TablePagination from '../../components/TablePagination.vue'
 import { usePagination } from '../../composables/usePagination'
 
 const toast = useToastStore()
+const { t } = useI18n()
 const runners = ref<RunnerRecord[]>([])
 const sitesById = ref<Record<string, Site>>({})
 const runnersPag = usePagination(runners)
@@ -35,7 +37,7 @@ async function loadRunners(silent = false) {
     sitesById.value = map
   } catch (err) {
     if (!silent) {
-      toast.error(err, 'Failed to fetch runners')
+      toast.error(err, t('platformAdmin.runners.toasts.loadFailed'))
     }
   } finally {
     loading.value = false
@@ -74,10 +76,10 @@ async function confirmRestartRunner() {
   try {
     await apiRequest(`/api/v1/iam/admin/runners/${target.siteId}/restart`, { method: 'POST' })
     runnerToRestart.value = null
-    toast.success('Runner restart triggered.')
+    toast.success(t('platformAdmin.runners.toasts.restartTriggered'))
     await loadRunners(true)
   } catch (err) {
-    toast.error(err, 'Failed to restart runner')
+    toast.error(err, t('platformAdmin.runners.toasts.restartFailed'))
   } finally {
     restarting.value = false
   }
@@ -88,8 +90,10 @@ async function confirmRestartRunner() {
   <div class="w-full space-y-5 sm:space-y-6">
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">Tunnel Runners</h1>
-        <p class="mt-0.5 text-xs text-slate-400">Site WireRelay tunnels across orchestrators.</p>
+        <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">
+          {{ t('platformAdmin.runners.title') }}
+        </h1>
+        <p class="mt-0.5 text-xs text-slate-400">{{ t('platformAdmin.runners.subtitle') }}</p>
       </div>
       <div class="hidden items-center gap-2 md:flex">
         <button
@@ -98,7 +102,7 @@ async function confirmRestartRunner() {
           @click="loadRunners(false)"
         >
           <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-          Refresh
+          {{ t('common.actions.refresh') }}
         </button>
       </div>
     </div>
@@ -123,13 +127,13 @@ async function confirmRestartRunner() {
           </div>
           <div class="grid grid-cols-2 gap-2 rounded-lg border border-slate-800/80 bg-slate-950/60 p-2.5 font-mono text-[11px]">
             <div>
-              <p class="text-[10px] text-slate-500">Streams</p>
+              <p class="text-[10px] text-slate-500">{{ t('platformAdmin.runners.streamsLabel') }}</p>
               <p class="tabular-nums text-slate-200">
                 {{ r.stats ? `${r.stats.activeStreams} / ${r.stats.maxStreams}` : '-' }}
               </p>
             </div>
             <div>
-              <p class="text-[10px] text-slate-500">Handshake</p>
+              <p class="text-[10px] text-slate-500">{{ t('platformAdmin.runners.handshakeLabel') }}</p>
               <p class="truncate tabular-nums text-slate-200">
                 {{ r.handshakeAgeSeconds !== undefined ? formatDurationSeconds(r.handshakeAgeSeconds) : formatHandshakeState(r.handshakeState) }}
               </p>
@@ -143,19 +147,19 @@ async function confirmRestartRunner() {
               :to="`/admin/runners/${r.siteId}`"
               class="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 hover:bg-indigo-500/25"
             >
-              <Activity class="h-3.5 w-3.5" /> Tunnel Metrics
+              <Activity class="h-3.5 w-3.5" /> {{ t('platformAdmin.runners.tunnelMetricsButton') }}
             </RouterLink>
             <button
               type="button"
               class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 hover:bg-slate-700"
               @click="runnerToRestart = r"
             >
-              <RotateCw class="h-3.5 w-3.5" /> Restart
+              <RotateCw class="h-3.5 w-3.5" /> {{ t('platformAdmin.runners.restartButton') }}
             </button>
           </div>
         </div>
         <div v-if="!loading && runners.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
-          No runners provisioned yet.
+          {{ t('platformAdmin.runners.empty') }}
         </div>
       </div>
 
@@ -164,13 +168,13 @@ async function confirmRestartRunner() {
         <table class="w-full text-left text-xs">
           <thead class="border-b border-slate-800 text-slate-400">
             <tr>
-              <th class="px-4 py-3">Site & Container</th>
-              <th class="px-4 py-3">Orchestrator</th>
-              <th class="px-4 py-3">Tunnel Health</th>
-              <th class="px-4 py-3 text-right">RX / TX Rate</th>
-              <th class="px-4 py-3 text-right">Streams</th>
-              <th class="px-4 py-3 text-right">Handshake Age</th>
-              <th class="px-4 py-3 text-right">Actions</th>
+              <th class="px-4 py-3">{{ t('platformAdmin.runners.table.siteContainer') }}</th>
+              <th class="px-4 py-3">{{ t('platformAdmin.runners.table.orchestrator') }}</th>
+              <th class="px-4 py-3">{{ t('platformAdmin.runners.table.tunnelHealth') }}</th>
+              <th class="px-4 py-3 text-right">{{ t('platformAdmin.runners.table.rxTxRate') }}</th>
+              <th class="px-4 py-3 text-right">{{ t('platformAdmin.runners.table.streams') }}</th>
+              <th class="px-4 py-3 text-right">{{ t('platformAdmin.runners.table.handshakeAge') }}</th>
+              <th class="px-4 py-3 text-right">{{ t('platformAdmin.runners.table.actions') }}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-800/70">
@@ -184,7 +188,7 @@ async function confirmRestartRunner() {
                 </RouterLink>
                 <p class="font-mono text-[11px] text-slate-400">{{ r.containerName }}</p>
                 <p class="font-mono text-[10px] text-slate-500">
-                  {{ r.image }} | {{ r.desiredState }} / {{ r.observedState || 'unknown' }}
+                  {{ r.image }} | {{ r.desiredState }} / {{ r.observedState || t('platformAdmin.runners.unknownState') }}
                 </p>
               </td>
               <td class="px-4 py-3 font-mono text-[11px] text-slate-300">
@@ -218,20 +222,20 @@ async function confirmRestartRunner() {
                     :to="`/admin/runners/${r.siteId}`"
                     class="inline-flex items-center gap-1 rounded border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1 text-[11px] text-indigo-200 transition hover:bg-indigo-500/25"
                   >
-                    <Activity class="h-3 w-3" /> Tunnel
+                    <Activity class="h-3 w-3" /> {{ t('platformAdmin.runners.tunnelShort') }}
                   </RouterLink>
                   <button
                     type="button"
                     class="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] text-slate-200 transition hover:bg-slate-700"
                     @click="runnerToRestart = r"
                   >
-                    <RotateCw class="h-3 w-3" /> Restart
+                    <RotateCw class="h-3 w-3" /> {{ t('platformAdmin.runners.restartButton') }}
                   </button>
                 </div>
               </td>
             </tr>
             <tr v-if="!loading && runners.length === 0">
-              <td colspan="7" class="px-4 py-8 text-center text-slate-500">No runners provisioned yet.</td>
+              <td colspan="7" class="px-4 py-8 text-center text-slate-500">{{ t('platformAdmin.runners.empty') }}</td>
             </tr>
           </tbody>
         </table>
@@ -245,10 +249,10 @@ async function confirmRestartRunner() {
 
     <ConfirmActionModal
       :open="runnerToRestart !== null"
-      title="Restart Site Runner"
+      :title="t('platformAdmin.runners.restartModal.title')"
       :item-name="runnerToRestart ? `${siteName(runnerToRestart.siteId)} (${runnerToRestart.containerName})` : ''"
-      description="Drains all active WebView and VNC sessions on this site, stops the WireRelay container, and restarts it with the site's WireGuard config."
-      confirm-label="Restart Runner"
+      :description="t('platformAdmin.runners.restartModal.description')"
+      :confirm-label="t('platformAdmin.runners.restartModal.confirmLabel')"
       tone="warning"
       :busy="restarting"
       @close="runnerToRestart = null"

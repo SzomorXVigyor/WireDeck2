@@ -69,7 +69,7 @@
     "infrastructure": "Infrastruktúra",
     "orchestrators": "Orkesztrátorok",
     "wireguardServers": "WireGuard szerverek",
-    "tunnelRunners": "Kapcsolat példányok",
+    "tunnelRunners": "Tunnel Runner példányok",
     "exitToOperatorView": "Vissza az operátor nézethez",
     "exitShort": "Kilépés"
   },
@@ -80,7 +80,7 @@
     "email": "E-mail-cím",
     "platformRole": "Platform szerepkör",
     "rolePlatformAdmin": "Platform Admin",
-    "roleStandardUser": "Általános felhasználó",
+    "roleStandardUser": "Felhasználó",
     "changePasswordTitle": "Jelszó módosítása",
     "currentPassword": "Jelenlegi jelszó",
     "newPassword": "Új jelszó (min. 8 karakter)",

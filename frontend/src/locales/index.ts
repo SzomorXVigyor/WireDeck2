@@ -4,6 +4,7 @@ import enAuth from './en/auth.json'
 import enNav from './en/nav.json'
 import enOperator from './en/operator.json'
 import enSiteAdmin from './en/siteAdmin.json'
+import enPlatformAdmin from './en/platformAdmin.json'
 
 export type SupportedLocale = 'en' | 'hu'
 export type LocaleMode = 'system' | SupportedLocale
@@ -28,6 +29,7 @@ export const enMessages = {
   nav: enNav,
   operator: enOperator,
   siteAdmin: enSiteAdmin,
+  platformAdmin: enPlatformAdmin,
 }
 
 export type MessageSchema = typeof enMessages
@@ -72,12 +74,13 @@ const inflightLoads = new Map<SupportedLocale, Promise<void>>()
 
 async function loadLocaleMessages(code: SupportedLocale): Promise<MessageSchema> {
   if (code === 'hu') {
-    const [common, auth, nav, operator, siteAdmin] = await Promise.all([
+    const [common, auth, nav, operator, siteAdmin, platformAdmin] = await Promise.all([
       import('./hu/common.json'),
       import('./hu/auth.json'),
       import('./hu/nav.json'),
       import('./hu/operator.json'),
       import('./hu/siteAdmin.json'),
+      import('./hu/platformAdmin.json'),
     ])
     return {
       common: common.default,
@@ -85,6 +88,7 @@ async function loadLocaleMessages(code: SupportedLocale): Promise<MessageSchema>
       nav: nav.default,
       operator: operator.default,
       siteAdmin: siteAdmin.default,
+      platformAdmin: platformAdmin.default,
     }
   }
   return enMessages

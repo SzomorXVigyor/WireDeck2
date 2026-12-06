@@ -11,7 +11,7 @@
     "never": "Még nem volt",
     "attachedVpnEndpoints": "Csatolt VPN végpontok",
     "noAttachedVpnEndpoints": "Jelenleg nincs VPN végpont csatolva ehhez az altelephelyhez. Végpontok csatolásához forduljon a Platform Adminhoz.",
-    "wireguardMetadataTitle": "WireGuard alagút metaadatok (nem bizalmas)",
+    "wireguardMetadataTitle": "WireGuard Kapcsolat metaadatok",
     "remoteEndpoint": "Távoli végpont",
     "allowedLanSubnets": "Engedélyezett LAN alhálózatok",
     "peerPublicKey": "Peer nyilvános kulcsa",
@@ -204,7 +204,7 @@
     "nameLabel": "Adatpanel neve",
     "namePlaceholder": "Fő kazán",
     "pollIntervalField": "Lekérdezési időköz",
-    "pollIntervalLabel": "Lekérdezési időköz (ms, 1000–60000)",
+    "pollIntervalLabel": "Lekérdezési időköz (ms, 1000-60000)",
     "pollIntervalHint": "Eszközönként legfeljebb 100 aktív regiszterig érvényes; 100 felett az eszköz védelme érdekében a minimális időköz automatikusan nő.",
     "tileScaleTitle": "Csempeméret",
     "density": {
@@ -358,7 +358,7 @@
     "minValueField": "Min. érték",
     "maxValueField": "Max. érték",
     "minExceedsMax": "A min. érték nem lehet nagyobb a max. értéknél.",
-    "registerTypeLimit": "Regisztertípus tartománya ({dataType}): {min} – {max}",
+    "registerTypeLimit": "Regisztertípus tartománya ({dataType}): {min} - {max}",
     "lamp": {
       "onStateTitle": "BE állapot (érték != 0)",
       "offStateTitle": "KI állapot (érték = 0)",
@@ -570,8 +570,8 @@
         "registerAddressField": "Regisztercím",
         "dataTypeLabel": "Adattípus",
         "dataTypeAria": "Modbus adattípus",
-        "wordOrderLabel": "Szósorrend",
-        "wordOrderAria": "Modbus szósorrend",
+        "wordOrderLabel": "Adatsorrend",
+        "wordOrderAria": "Modbus adatsorrend",
         "accessLabel": "Hozzáférési jogosultság",
         "accessAria": "Modbus hozzáférési jogosultság",
         "unitLabel": "Mértékegység (opcionális)",
@@ -583,7 +583,7 @@
       "deleteModal": {
         "subSiteTitle": "Regiszter eltávolítása az altelephelyről",
         "siteTitle": "Regiszter törlése",
-        "subSiteDesc": "Ez a regiszter (valamint előzményei, riasztásai és csempéi) csak erről az altelephelyről törlődik. A szülő telephely regisztere érintetlen marad.",
+        "subSiteDesc": "Ez a regiszter (valamint előzményei, riasztásai és csempéi) csak erről az altelephelyről kerül eltávolításra. A szülő telephely regisztere érintetlen marad.",
         "siteDesc": "A regiszterre hivatkozó csempék hozzárendelése megszűnik."
       },
       "toasts": {
@@ -599,7 +599,7 @@
       }
     },
     "dashboards": {
-      "dragTitle": "Kattintás: kiválasztás – Húzás: oldalak átrendezése",
+      "dragTitle": "Kattintás: kiválasztás - Húzás: oldalak átrendezése",
       "defaultTooltip": "Alapértelmezett adatpanel",
       "emptyStrip": "Még nincs létrehozott adatpanel.",
       "newButton": "Új adatpanel",
@@ -668,7 +668,7 @@
       "deleteModal": {
         "subSiteTitle": "Előzménybejegyzés eltávolítása az altelephelyről",
         "siteTitle": "Előzménybejegyzés eltávolítása",
-        "subSiteDesc": "Ez az előzménykulcs csak erről az altelephelyről törlődik. A szülő telephelyen az archiválás megszakítás nélkül folytatódik.",
+        "subSiteDesc": "Ez az előzménykulcs csak erről az altelephelyről kerül eltávolításra. A szülő telephelyen az archiválás megszakítás nélkül folytatódik.",
         "siteDesc": "A regiszter ütemezett háttér-lekérdezése leáll; ezután csak nyitott adatpanel mellett történik lekérdezés."
       },
       "toasts": {
@@ -741,7 +741,7 @@
       "deleteModal": {
         "subSiteTitle": "Riasztási szabály eltávolítása az altelephelyről",
         "siteTitle": "Riasztási szabály törlése",
-        "subSiteDesc": "Ez a riasztási szabály csak erről az altelephelyről törlődik. A szülő telephelyen a szabály továbbra is aktív marad.",
+        "subSiteDesc": "Ez a riasztási szabály csak erről az altelephelyről kerül eltávolításra. A szülő telephelyen a szabály továbbra is aktív marad.",
         "siteDesc": "A szabályhoz tartozó aktív riasztás megszűnik, és a háttér-lekérdezés leáll."
       },
       "toasts": {
@@ -759,14 +759,14 @@
       "subtitle": "A telephely-operátorok és a Platform Adminok mindig írhatják az írható regisztereket. Az egyes telephelyi tagok írási jogosultságát alább engedélyezheti.",
       "writeShort": "Írás",
       "allowWrites": "Regiszterírás engedélyezése",
-      "empty": "Ehhez a telephelyhez még nincs hozzárendelt telephelyi tag.",
+      "empty": "Ehhez a telephelyhez még nincsenek hozzárendelve telephelyi tagok.",
       "table": {
         "memberEmail": "Tag e-mail-címe",
         "role": "Szerepkör",
         "writePermission": "Regiszter-írási jogosultság"
       },
       "toasts": {
-        "updated": "{email} írási jogosultsága frissítve.",
+        "updated": "A(z) {email} írási jogosultsága frissítve.",
         "updateFailed": "A tag írási jogosultságának frissítése sikertelen"
       }
     },

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
   AlertTriangle,
@@ -29,6 +30,8 @@ import DeleteConfirmModal from '../../components/DeleteConfirmModal.vue'
 import TablePagination from '../../components/TablePagination.vue'
 import { usePagination } from '../../composables/usePagination'
 
+const { t, te } = useI18n()
+
 type SubSiteTab = 'services' | 'endpoints' | 'members' | 'settings'
 type ServiceKey = 'vncEnabled' | 'webviewEnabled'
 
@@ -40,29 +43,34 @@ interface PlatformServiceDef {
   badgeClass: string
 }
 
-const PLATFORM_SERVICES: PlatformServiceDef[] = [
+const platformServices = computed<PlatformServiceDef[]>(() => [
   {
     key: 'vncEnabled',
     parentKey: 'parentVncEnabled',
     name: 'WebVNC',
-    description: 'Browser remote VNC access scoped strictly to attached endpoints',
+    description: t('platformAdmin.subSiteDetail.services.vncDesc'),
     badgeClass: 'bg-emerald-500/15 text-emerald-300',
   },
   {
     key: 'webviewEnabled',
     parentKey: 'parentWebviewEnabled',
     name: 'WebView',
-    description: 'Modbus dashboards, controls, TimescaleDB history, and alarms for attached endpoints',
+    description: t('platformAdmin.subSiteDetail.services.webviewDesc'),
     badgeClass: 'bg-sky-500/15 text-sky-300',
   },
-]
+])
 
-const TABS: { id: SubSiteTab; label: string; icon: typeof Layers }[] = [
-  { id: 'services', label: 'Services', icon: Layers },
-  { id: 'endpoints', label: 'VPN Endpoints', icon: ShieldCheck },
-  { id: 'members', label: 'Members', icon: Users },
-  { id: 'settings', label: 'Settings', icon: Settings },
-]
+const tabs = computed<{ id: SubSiteTab; label: string; icon: typeof Layers }[]>(() => [
+  { id: 'services', label: t('platformAdmin.subSiteDetail.tabs.services'), icon: Layers },
+  { id: 'endpoints', label: t('platformAdmin.subSiteDetail.tabs.endpoints'), icon: ShieldCheck },
+  { id: 'members', label: t('platformAdmin.subSiteDetail.tabs.members'), icon: Users },
+  { id: 'settings', label: t('platformAdmin.subSiteDetail.tabs.settings'), icon: Settings },
+])
+
+function formatAccountStatus(status: string): string {
+  const key = `common.status.${status}`
+  return te(key) ? t(key) : status
+}
 
 const route = useRoute()
 const router = useRouter()
@@ -167,7 +175,7 @@ const membersList = computed(() => portal.value?.members ?? [])
 const membersPag = usePagination(membersList)
 
 const headerTitle = computed(() => {
-  if (!portal.value) return 'Sub-Site'
+  if (!portal.value) return t('platformAdmin.subSiteDetail.defaultTitle')
   return portal.value.parentSiteName
     ? `${portal.value.parentSiteName} / ${portal.value.name}`
     : portal.value.name
@@ -214,13 +222,13 @@ const userSelectOptions = computed<SelectOption<string>[]>(() =>
 
 const editNameErr = computed(() =>
   editSubmitted.value || editTouched.value
-    ? validateRequiredText(editName.value, 'Sub-site name', { min: 1, max: 120 })
+    ? validateRequiredText(editName.value, t('platformAdmin.sites.validation.subSiteNameField'), { min: 1, max: 120 })
     : null,
 )
 
 const editDescErr = computed(() =>
   editSubmitted.value || editTouched.value
-    ? validateOptionalText(editDescription.value, 'Description', 500)
+    ? validateOptionalText(editDescription.value, t('platformAdmin.sites.validation.descriptionField'), 500)
     : null,
 )
 
@@ -247,29 +255,29 @@ const cidrPlaceholder = computed(() => {
     const net = (ipv4ToInt(ip) & mask) >>> 0
     const normalizedCidr = `${intToIpv4(net)}/${prefix}`
     if (prefix === 32) return intToIpv4(net)
-    if (prefix === 31) return `${intToIpv4(net)} or ${normalizedCidr}`
-    return `${intToIpv4((net + 1) >>> 0)} or ${normalizedCidr}`
+    if (prefix === 31) return t('platformAdmin.subSiteDetail.endpoints.orJoiner', { a: intToIpv4(net), b: normalizedCidr })
+    return t('platformAdmin.subSiteDetail.endpoints.orJoiner', { a: intToIpv4((net + 1) >>> 0), b: normalizedCidr })
   }
-  return '192.168.10.1 or 192.168.10.0/24'
+  return t('platformAdmin.subSiteDetail.endpoints.orJoiner', { a: '192.168.10.1', b: '192.168.10.0/24' })
 })
 
 function validateSingleIpv4OrCidr(val: string): string | null {
   const raw = val.trim()
-  if (!raw) return `Enter an IPv4 address or CIDR (e.g. ${cidrPlaceholder.value}).`
+  if (!raw) return t('platformAdmin.subSiteDetail.endpoints.validation.required', { example: cidrPlaceholder.value })
   if (raw.includes('/')) {
     const [ip, prefixStr, extra] = raw.split('/')
     if (!ip || !prefixStr || extra !== undefined || !isValidIPv4(ip)) {
-      return `"${raw}" is not a valid IPv4 CIDR.`
+      return t('platformAdmin.subSiteDetail.endpoints.validation.invalidCidr', { value: raw })
     }
     if (!/^\d{1,2}$/.test(prefixStr)) {
-      return `Invalid prefix length in "${raw}".`
+      return t('platformAdmin.subSiteDetail.endpoints.validation.invalidPrefix', { value: raw })
     }
     const prefix = Number(prefixStr)
-    if (prefix < 0 || prefix > 32) return `IPv4 prefix must be between 0 and 32.`
+    if (prefix < 0 || prefix > 32) return t('platformAdmin.subSiteDetail.endpoints.validation.prefixRange')
     return null
   }
   if (!isValidIPv4(raw)) {
-    return `"${raw}" must be a valid IPv4 address or CIDR.`
+    return t('platformAdmin.subSiteDetail.endpoints.validation.invalidIpv4OrCidr', { value: raw })
   }
   return null
 }
@@ -298,8 +306,8 @@ async function loadPortal() {
       void loadUsers()
     }
   } catch (err) {
-    loadError.value = err instanceof Error ? err.message : 'Failed to load sub-site'
-    toast.error(err, 'Failed to load sub-site')
+    loadError.value = err instanceof Error ? err.message : t('platformAdmin.subSiteDetail.toast.loadFailed')
+    toast.error(err, t('platformAdmin.subSiteDetail.toast.loadFailed'))
   } finally {
     loading.value = false
   }
@@ -314,7 +322,7 @@ async function loadParentVpnPeers() {
     vpnPeers.value = res.peers || []
     vpnLoaded.value = true
   } catch (err) {
-    vpnLoadError.value = err instanceof Error ? err.message : 'Failed to load parent VPN endpoints'
+    vpnLoadError.value = err instanceof Error ? err.message : t('platformAdmin.subSiteDetail.toast.loadVpnFailed')
   } finally {
     loadingVpn.value = false
   }
@@ -326,7 +334,7 @@ async function loadUsers() {
     users.value = res.users || []
     usersLoaded.value = true
   } catch (err) {
-    toast.error(err, 'Failed to load platform users')
+    toast.error(err, t('platformAdmin.subSiteDetail.toast.loadUsersFailed'))
   }
 }
 
@@ -335,12 +343,16 @@ function requestToggleService(svc: PlatformServiceDef) {
   if (!portal.value[svc.parentKey] && !portal.value[svc.key]) return
   const enabling = !portal.value[svc.key]
   pendingConfirm.value = {
-    title: enabling ? `Enable ${svc.name}` : `Disable ${svc.name}`,
+    title: enabling
+      ? t('platformAdmin.subSiteDetail.services.confirmEnableTitle', { service: svc.name })
+      : t('platformAdmin.subSiteDetail.services.confirmDisableTitle', { service: svc.name }),
     itemName: `${headerTitle.value} (${svc.name})`,
     description: enabling
-      ? `Enable ${svc.name} on this sub-site so authorized users can access it.`
-      : `Disable ${svc.name} on this sub-site. Active ${svc.name} sessions for this sub-site will be disconnected.`,
-    confirmLabel: enabling ? `Enable ${svc.name}` : `Disable ${svc.name}`,
+      ? t('platformAdmin.subSiteDetail.services.confirmEnableDesc', { service: svc.name })
+      : t('platformAdmin.subSiteDetail.services.confirmDisableDesc', { service: svc.name }),
+    confirmLabel: enabling
+      ? t('platformAdmin.subSiteDetail.services.confirmEnableTitle', { service: svc.name })
+      : t('platformAdmin.subSiteDetail.services.confirmDisableTitle', { service: svc.name }),
     tone: enabling ? 'success' : 'warning',
     run: () => toggleService(svc.key),
   }
@@ -360,10 +372,10 @@ async function toggleService(key: ServiceKey) {
       },
     )
     portal.value = updated
-    toast.success(`Updated services for "${updated.name}".`)
+    toast.success(t('platformAdmin.subSiteDetail.toast.servicesUpdated', { name: updated.name }))
     void siteStore.fetchSites()
   } catch (err) {
-    toast.error(err, 'Failed to update sub-site services')
+    toast.error(err, t('platformAdmin.subSiteDetail.toast.servicesUpdateFailed'))
   } finally {
     savingSettings.value = false
   }
@@ -390,7 +402,7 @@ async function persistEndpoints(
     }
     void siteStore.fetchSites()
   } catch (err) {
-    toast.error(err, 'Failed to update attached endpoints')
+    toast.error(err, t('platformAdmin.subSiteDetail.toast.endpointsUpdateFailed'))
   } finally {
     savingEndpoints.value = false
   }
@@ -407,7 +419,7 @@ async function attachManagedPeer() {
     { vpnPeerId: peer.id, label: peer.name },
   ]
   selectedPeerId.value = ''
-  await persistEndpoints(next, `Attached VPN endpoint "${peer.name}".`)
+  await persistEndpoints(next, t('platformAdmin.subSiteDetail.toast.peerAttached', { name: peer.name }))
 }
 
 async function removeManagedPeer(endpointId: string, label: string) {
@@ -415,7 +427,7 @@ async function removeManagedPeer(endpointId: string, label: string) {
   const next = portal.value.endpoints
     .filter((ep) => ep.id !== endpointId && Boolean(ep.vpnPeerId))
     .map((ep) => ({ vpnPeerId: ep.vpnPeerId, label: ep.label }))
-  await persistEndpoints(next, `Detached VPN endpoint "${label}".`)
+  await persistEndpoints(next, t('platformAdmin.subSiteDetail.toast.peerDetached', { name: label }))
 }
 
 async function addManualCidr() {
@@ -423,7 +435,7 @@ async function addManualCidr() {
   cidrSubmitted.value = true
   const err = validateSingleIpv4OrCidr(newCidr.value)
   if (err) {
-    toast.error(err, 'Validation Error')
+    toast.error(err, t('siteAdmin.members.validationErrorTitle'))
     return
   }
   const cidrVal = newCidr.value.trim()
@@ -432,7 +444,7 @@ async function addManualCidr() {
     ...portal.value.endpoints.map((ep) => ({ cidr: ep.cidr, label: ep.label })),
     { cidr: cidrVal, label: labelVal || cidrVal },
   ]
-  await persistEndpoints(next, `Added endpoint "${cidrVal}".`)
+  await persistEndpoints(next, t('platformAdmin.subSiteDetail.toast.cidrAdded', { cidr: cidrVal }))
   newCidr.value = ''
   newCidrLabel.value = ''
   cidrSubmitted.value = false
@@ -443,13 +455,13 @@ async function removeManualCidr(endpointId: string, cidr: string) {
   const next = portal.value.endpoints
     .filter((ep) => ep.id !== endpointId)
     .map((ep) => ({ cidr: ep.cidr, label: ep.label }))
-  await persistEndpoints(next, `Removed endpoint "${cidr}".`)
+  await persistEndpoints(next, t('platformAdmin.subSiteDetail.toast.cidrRemoved', { cidr }))
 }
 
 async function assignExistingUser() {
   if (!portal.value || savingMember.value) return
   if (!assignUserEmail.value) {
-    toast.error('Please select a user to assign.', 'Validation Error')
+    toast.error(t('platformAdmin.subSiteDetail.toast.selectUserRequired'), t('siteAdmin.members.validationErrorTitle'))
     return
   }
   savingMember.value = true
@@ -462,10 +474,10 @@ async function assignExistingUser() {
       },
     )
     assignUserEmail.value = ''
-    toast.success('Assigned site member.')
+    toast.success(t('platformAdmin.subSiteDetail.toast.memberAssigned'))
     await loadPortal()
   } catch (err) {
-    toast.error(err, 'Failed to assign member')
+    toast.error(err, t('platformAdmin.subSiteDetail.toast.memberAssignFailed'))
   } finally {
     savingMember.value = false
   }
@@ -477,20 +489,20 @@ async function removeMember(userId: string) {
       `/api/v1/iam/admin/sites/${siteId.value}/portals/${portalId.value}/members/${userId}`,
       { method: 'DELETE' },
     )
-    toast.success('Removed site member.')
+    toast.success(t('platformAdmin.subSiteDetail.toast.memberRemoved'))
     await loadPortal()
   } catch (err) {
-    toast.error(err, 'Failed to remove member')
+    toast.error(err, t('platformAdmin.subSiteDetail.toast.memberRemoveFailed'))
   }
 }
 
 async function saveGeneralSettings() {
   if (!portal.value || savingSettings.value) return
   editSubmitted.value = true
-  const nErr = validateRequiredText(editName.value, 'Sub-site name', { min: 1, max: 120 })
-  const dErr = validateOptionalText(editDescription.value, 'Description', 500)
+  const nErr = validateRequiredText(editName.value, t('platformAdmin.sites.validation.subSiteNameField'), { min: 1, max: 120 })
+  const dErr = validateOptionalText(editDescription.value, t('platformAdmin.sites.validation.descriptionField'), 500)
   if (nErr || dErr) {
-    toast.error(nErr || dErr || 'Validation Error', 'Validation Error')
+    toast.error(nErr || dErr || t('siteAdmin.members.validationErrorTitle'), t('siteAdmin.members.validationErrorTitle'))
     return
   }
   savingSettings.value = true
@@ -509,10 +521,10 @@ async function saveGeneralSettings() {
     editName.value = updated.name
     editDescription.value = updated.description || ''
     editTouched.value = false
-    toast.success(`Saved settings for "${updated.name}".`)
+    toast.success(t('platformAdmin.subSiteDetail.toast.settingsSaved', { name: updated.name }))
     void siteStore.fetchSites()
   } catch (err) {
-    toast.error(err, 'Failed to save sub-site settings')
+    toast.error(err, t('platformAdmin.subSiteDetail.toast.settingsSaveFailed'))
   } finally {
     savingSettings.value = false
   }
@@ -522,12 +534,16 @@ function requestToggleActive() {
   if (!portal.value || togglingActive.value) return
   const activating = !portal.value.isActive
   pendingConfirm.value = {
-    title: activating ? 'Activate Sub-Site' : 'Deactivate Sub-Site',
+    title: activating
+      ? t('platformAdmin.subSiteDetail.settings.activateTitle')
+      : t('platformAdmin.subSiteDetail.settings.deactivateTitle'),
     itemName: headerTitle.value,
     description: activating
-      ? 'Restores access for assigned sub-site members and re-enables its WireRelay token.'
-      : 'Immediately revokes active sessions and blocks member access while preserving sub-site configuration.',
-    confirmLabel: activating ? 'Activate Sub-Site' : 'Deactivate Sub-Site',
+      ? t('platformAdmin.subSiteDetail.settings.activateConfirmDesc')
+      : t('platformAdmin.subSiteDetail.settings.deactivateConfirmDesc'),
+    confirmLabel: activating
+      ? t('platformAdmin.subSiteDetail.settings.activateTitle')
+      : t('platformAdmin.subSiteDetail.settings.deactivateTitle'),
     tone: activating ? 'success' : 'warning',
     run: toggleActive,
   }
@@ -546,10 +562,14 @@ async function toggleActive() {
       },
     )
     portal.value = updated
-    toast.success(`${cur.isActive ? 'Deactivated' : 'Activated'} sub-site "${cur.name}".`)
+    toast.success(
+      cur.isActive
+        ? t('platformAdmin.subSiteDetail.toast.deactivated', { name: cur.name })
+        : t('platformAdmin.subSiteDetail.toast.activated', { name: cur.name }),
+    )
     void siteStore.fetchSites()
   } catch (err) {
-    toast.error(err, 'Failed to update sub-site state')
+    toast.error(err, t('platformAdmin.subSiteDetail.toast.stateUpdateFailed'))
   } finally {
     togglingActive.value = false
   }
@@ -564,14 +584,14 @@ async function confirmDeletePortal() {
       `/api/v1/iam/admin/sites/${siteId.value}/portals/${cur.id}`,
       { method: 'DELETE' },
     )
-    toast.success(`Deleted sub-site "${cur.name}".`)
+    toast.success(t('platformAdmin.subSiteDetail.toast.deleted', { name: cur.name }))
     if (res?.warnings?.length) {
       toast.warning(res.warnings.join(' '))
     }
     void siteStore.fetchSites()
     await router.push(`/admin/sites/${siteId.value}?tab=sub-sites`)
   } catch (err) {
-    toast.error(err, 'Failed to delete sub-site')
+    toast.error(err, t('platformAdmin.subSiteDetail.toast.deleteFailed'))
   }
 }
 
@@ -600,14 +620,14 @@ onMounted(() => {
             class="inline-flex items-center gap-1 text-slate-400 transition hover:text-white"
           >
             <ArrowLeft class="h-3.5 w-3.5" />
-            Sites & Onboarding
+            {{ t('platformAdmin.sites.title') }}
           </RouterLink>
           <span class="text-slate-600">/</span>
           <RouterLink
             :to="`/admin/sites/${siteId}?tab=sub-sites`"
             class="truncate text-slate-300 transition hover:text-white"
           >
-            {{ portal?.parentSiteName || 'Parent Site' }}
+            {{ portal?.parentSiteName || t('platformAdmin.subSiteDetail.parentSiteFallback') }}
           </RouterLink>
           <span class="text-slate-600">/</span>
           <span class="truncate font-mono text-slate-300">{{ portal?.slug || portalId }}</span>
@@ -622,7 +642,7 @@ onMounted(() => {
             v-if="portal"
             class="hidden rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-300 sm:inline-flex"
           >
-            {{ portal.isActive ? 'ACTIVE' : 'STOPPED' }}
+            {{ portal.isActive ? t('common.status.ACTIVE') : t('common.status.STOPPED') }}
           </span>
           <span
             v-if="portal?.webviewEnabled"
@@ -645,23 +665,23 @@ onMounted(() => {
           class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25"
         >
           <SlidersHorizontal class="h-3.5 w-3.5" />
-          Manage Site
+          {{ t('platformAdmin.subSiteDetail.manageSite') }}
         </RouterLink>
         <RouterLink
           :to="`/sites/${portal.id}/overview`"
           class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
         >
           <ExternalLink class="h-3.5 w-3.5" />
-          Operator View
+          {{ t('platformAdmin.subSiteDetail.operatorView') }}
         </RouterLink>
       </div>
     </div>
 
     <!-- Common Site Sub-Page Tabs -->
     <div class="no-scrollbar overflow-x-auto border-b border-slate-800">
-      <div role="tablist" aria-label="Sub-site management sections" class="flex min-w-max items-center gap-1">
+      <div role="tablist" :aria-label="t('platformAdmin.subSiteDetail.tabsAria')" class="flex min-w-max items-center gap-1">
         <button
-          v-for="tab in TABS"
+          v-for="tab in tabs"
           :key="tab.id"
           type="button"
           role="tab"
@@ -694,7 +714,7 @@ onMounted(() => {
       <div class="flex items-start gap-2.5">
         <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
         <div>
-          <p class="font-semibold text-rose-100">Unable to load sub-site</p>
+          <p class="font-semibold text-rose-100">{{ t('platformAdmin.subSiteDetail.unableToLoad') }}</p>
           <p class="mt-0.5 text-rose-300">{{ loadError }}</p>
         </div>
       </div>
@@ -703,7 +723,7 @@ onMounted(() => {
         class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/20 px-3 text-xs font-medium text-rose-100 hover:bg-rose-500/30"
         @click="loadPortal"
       >
-        Retry
+        {{ t('common.actions.retry') }}
       </button>
     </div>
 
@@ -712,14 +732,14 @@ onMounted(() => {
       <div v-if="activeTab === 'services'" class="space-y-4">
         <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
           <div class="border-b border-slate-800 px-4 py-3 sm:px-5">
-            <h2 class="text-sm font-semibold text-white">Attached Sub-Site Services</h2>
+            <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.subSiteDetail.services.title') }}</h2>
             <p class="mt-0.5 text-xs text-slate-400">
-              Enable or disable platform services for this sub-site. Services cannot exceed what is enabled on the parent site.
+              {{ t('platformAdmin.subSiteDetail.services.subtitle') }}
             </p>
           </div>
           <div class="divide-y divide-slate-800/70">
             <div
-              v-for="svc in PLATFORM_SERVICES"
+              v-for="svc in platformServices"
               :key="svc.key"
               class="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5"
             >
@@ -730,13 +750,13 @@ onMounted(() => {
                     class="rounded-full px-2 py-0.5 font-mono text-[10px] font-medium uppercase"
                     :class="portal[svc.key] ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-400'"
                   >
-                    {{ portal[svc.key] ? 'Enabled' : 'Disabled' }}
+                    {{ portal[svc.key] ? t('platformAdmin.subSiteDetail.services.enabled') : t('platformAdmin.subSiteDetail.services.disabled') }}
                   </span>
                   <span
                     v-if="!portal[svc.parentKey]"
                     class="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-medium text-amber-300"
                   >
-                    Disabled on parent site
+                    {{ t('platformAdmin.subSiteDetail.services.disabledOnParent') }}
                   </span>
                 </div>
                 <p class="mt-1 text-xs text-slate-400">{{ svc.description }}</p>
@@ -754,7 +774,7 @@ onMounted(() => {
               >
                 <Minus v-if="portal[svc.key]" class="h-3.5 w-3.5" />
                 <Plus v-else class="h-3.5 w-3.5" />
-                {{ portal[svc.key] ? 'Disable Service' : 'Enable Service' }}
+                {{ portal[svc.key] ? t('platformAdmin.subSiteDetail.services.disableService') : t('platformAdmin.subSiteDetail.services.enableService') }}
               </button>
             </div>
           </div>
@@ -767,25 +787,25 @@ onMounted(() => {
         <section v-if="portal.tokenStats" class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
           <div class="grid grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-slate-800/80">
             <div class="p-3.5 sm:p-4">
-              <p class="text-[11px] text-slate-400">Active Streams</p>
+              <p class="text-[11px] text-slate-400">{{ t('platformAdmin.subSiteDetail.endpoints.activeStreams') }}</p>
               <p class="mt-1 font-mono text-base font-semibold tabular-nums text-white">
                 {{ portal.tokenStats.activeStreams }}
               </p>
             </div>
             <div class="border-l border-slate-800/80 p-3.5 sm:p-4 lg:border-l-0">
-              <p class="text-[11px] text-slate-400">Traffic Received</p>
+              <p class="text-[11px] text-slate-400">{{ t('platformAdmin.subSiteDetail.endpoints.trafficReceived') }}</p>
               <p class="mt-1 font-mono text-base font-semibold tabular-nums text-emerald-300">
                 {{ formatBytes(portal.tokenStats.rxBytes) }}
               </p>
             </div>
             <div class="border-t border-slate-800/80 p-3.5 sm:p-4 lg:border-t-0">
-              <p class="text-[11px] text-slate-400">Traffic Sent</p>
+              <p class="text-[11px] text-slate-400">{{ t('platformAdmin.subSiteDetail.endpoints.trafficSent') }}</p>
               <p class="mt-1 font-mono text-base font-semibold tabular-nums text-sky-300">
                 {{ formatBytes(portal.tokenStats.txBytes) }}
               </p>
             </div>
             <div class="border-l border-t border-slate-800/80 p-3.5 sm:p-4 lg:border-l-0 lg:border-t-0">
-              <p class="text-[11px] text-slate-400">Blocked Out-of-Scope Dials</p>
+              <p class="text-[11px] text-slate-400">{{ t('platformAdmin.subSiteDetail.endpoints.blockedDials') }}</p>
               <p
                 class="mt-1 font-mono text-base font-semibold tabular-nums"
                 :class="portal.tokenStats.deniedDialsTotal > 0 ? 'text-amber-300' : 'text-slate-300'"
@@ -801,9 +821,9 @@ onMounted(() => {
           <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
             <div class="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <h2 class="text-sm font-semibold text-white">Attach VPN Endpoint</h2>
+                <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.subSiteDetail.endpoints.attachTitle') }}</h2>
                 <p class="mt-0.5 text-xs text-slate-400">
-                  Select SITE or MANAGEMENT VPN endpoints from the parent site's managed WireGuard server. WireRelay enforces this exact IP allowlist on every dial.
+                  {{ t('platformAdmin.subSiteDetail.endpoints.attachDesc') }}
                 </p>
               </div>
               <button
@@ -813,7 +833,7 @@ onMounted(() => {
                 @click="loadParentVpnPeers"
               >
                 <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingVpn }" />
-                Refresh Peers
+                {{ t('platformAdmin.subSiteDetail.endpoints.refreshPeers') }}
               </button>
             </div>
 
@@ -828,12 +848,12 @@ onMounted(() => {
               v-else-if="vpnLoaded && eligiblePeers.length === 0"
               class="mt-4 rounded-lg border border-slate-800 bg-slate-950/60 p-4 text-xs text-slate-400"
             >
-              <p>No SITE or MANAGEMENT VPN endpoints exist on the parent site yet.</p>
+              <p>{{ t('platformAdmin.subSiteDetail.endpoints.noEligiblePeers') }}</p>
               <RouterLink
                 :to="`/admin/sites/${siteId}?tab=wireguard`"
                 class="mt-2 inline-flex items-center gap-1 font-medium text-indigo-300 hover:text-indigo-200 hover:underline"
               >
-                Create VPN endpoints on parent site
+                {{ t('platformAdmin.subSiteDetail.endpoints.createOnParent') }}
               </RouterLink>
             </div>
 
@@ -848,12 +868,12 @@ onMounted(() => {
                 :disabled="loadingVpn || unattachedPeerOptions.length === 0"
                 :placeholder="
                   loadingVpn
-                    ? 'Loading VPN endpoints...'
+                    ? t('platformAdmin.subSiteDetail.endpoints.loadingPeers')
                     : unattachedPeerOptions.length === 0
-                      ? 'All eligible VPN endpoints are already attached'
-                      : 'Select VPN endpoint to attach...'
+                      ? t('platformAdmin.subSiteDetail.endpoints.allAttached')
+                      : t('platformAdmin.subSiteDetail.endpoints.selectPeerPlaceholder')
                 "
-                aria-label="Select VPN endpoint"
+                :aria-label="t('platformAdmin.subSiteDetail.endpoints.selectPeerAria')"
                 class="w-full min-w-0 sm:flex-1"
                 trigger-class="h-10"
               />
@@ -863,21 +883,21 @@ onMounted(() => {
                 class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-indigo-500 px-4 text-xs font-semibold text-white transition hover:bg-indigo-400 disabled:opacity-50"
               >
                 <Plus class="h-3.5 w-3.5" />
-                Attach Endpoint
+                {{ t('platformAdmin.subSiteDetail.endpoints.attachBtn') }}
               </button>
             </form>
           </section>
 
           <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
             <div class="flex items-center justify-between border-b border-slate-800 px-4 py-3 sm:px-5">
-              <h2 class="text-sm font-semibold text-white">Attached VPN Endpoints</h2>
+              <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.subSiteDetail.endpoints.attachedListTitle') }}</h2>
               <span class="font-mono text-[11px] tabular-nums text-slate-500">
-                {{ portal.endpoints.length }} attached
+                {{ t('platformAdmin.subSiteDetail.endpoints.attachedCount', { count: portal.endpoints.length }) }}
               </span>
             </div>
 
             <div v-if="portal.endpoints.length === 0" class="px-4 py-6 text-center text-xs text-slate-500">
-              No VPN endpoints attached. Attach at least one endpoint so Site Operators can configure VNC targets and WebView devices.
+              {{ t('platformAdmin.subSiteDetail.endpoints.noAttachedManaged') }}
             </div>
 
             <div v-else>
@@ -897,7 +917,7 @@ onMounted(() => {
                     class="inline-flex h-8 shrink-0 items-center rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 text-[11px] font-medium text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-50"
                     @click="removeManagedPeer(ep.id, ep.label)"
                   >
-                    Detach
+                    {{ t('platformAdmin.subSiteDetail.endpoints.detach') }}
                   </button>
                 </div>
               </div>
@@ -906,10 +926,10 @@ onMounted(() => {
                 <table class="w-full text-left text-xs">
                   <thead class="border-b border-slate-800 text-slate-400">
                     <tr>
-                      <th class="px-4 py-2.5 sm:px-5">Endpoint</th>
-                      <th class="px-4 py-2.5">Allowed IP / CIDR</th>
-                      <th class="px-4 py-2.5 text-right">Attached</th>
-                      <th class="px-4 py-2.5 text-right sm:px-5">Actions</th>
+                      <th class="px-4 py-2.5 sm:px-5">{{ t('platformAdmin.subSiteDetail.endpoints.colEndpoint') }}</th>
+                      <th class="px-4 py-2.5">{{ t('platformAdmin.subSiteDetail.endpoints.colAllowedIp') }}</th>
+                      <th class="px-4 py-2.5 text-right">{{ t('platformAdmin.subSiteDetail.endpoints.colAttached') }}</th>
+                      <th class="px-4 py-2.5 text-right sm:px-5">{{ t('platformAdmin.sites.table.actions') }}</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-slate-800/70">
@@ -928,7 +948,7 @@ onMounted(() => {
                           class="text-xs font-medium text-rose-400 transition hover:text-rose-300 hover:underline disabled:opacity-50"
                           @click="removeManagedPeer(ep.id, ep.label)"
                         >
-                          Detach
+                          {{ t('platformAdmin.subSiteDetail.endpoints.detach') }}
                         </button>
                       </td>
                     </tr>
@@ -942,15 +962,15 @@ onMounted(() => {
         <!-- EXTERNAL WireGuard parent site: ONLY show manual IP/CIDR field -->
         <template v-else>
           <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
-            <h2 class="text-sm font-semibold text-white">Add Allowed IP / CIDR</h2>
+            <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.subSiteDetail.endpoints.addCidrTitle') }}</h2>
             <p class="mt-0.5 text-xs text-slate-400">
-              Specify IPv4 hosts or subnets reachable through this sub-site's WireRelay token. Must be within the parent site's LAN subnets.
+              {{ t('platformAdmin.subSiteDetail.endpoints.addCidrDesc') }}
             </p>
             <p
               v-if="portal.parentLanSubnets?.length"
               class="mt-2 font-mono text-[11px] text-slate-300"
             >
-              Parent LAN subnets: {{ portal.parentLanSubnets.join(', ') }}
+              {{ t('platformAdmin.subSiteDetail.endpoints.parentLanSubnets', { subnets: portal.parentLanSubnets.join(', ') }) }}
             </p>
 
             <form
@@ -959,7 +979,7 @@ onMounted(() => {
               @submit.prevent="addManualCidr"
             >
               <div class="w-full sm:flex-1">
-                <label class="mb-1 block text-xs text-slate-400">IPv4 Address or CIDR</label>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.subSiteDetail.endpoints.ipv4OrCidrLabel') }}</label>
                 <input
                   v-model="newCidr"
                   :placeholder="cidrPlaceholder"
@@ -969,10 +989,10 @@ onMounted(() => {
                 <p v-if="newCidrErr" class="mt-1 text-[11px] text-rose-400">{{ newCidrErr }}</p>
               </div>
               <div class="w-full sm:w-56">
-                <label class="mb-1 block text-xs text-slate-400">Label (optional)</label>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.subSiteDetail.endpoints.labelOptional') }}</label>
                 <input
                   v-model="newCidrLabel"
-                  placeholder="PLC Line 1"
+                  :placeholder="t('platformAdmin.subSiteDetail.endpoints.labelPlaceholder')"
                   class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-xs text-white focus:border-indigo-500 focus:outline-none"
                 />
               </div>
@@ -983,7 +1003,7 @@ onMounted(() => {
                   class="inline-flex h-10 w-full shrink-0 items-center justify-center gap-1.5 rounded-lg bg-indigo-500 px-4 text-xs font-semibold text-white transition hover:bg-indigo-400 disabled:opacity-50 sm:w-auto"
                 >
                   <Plus class="h-3.5 w-3.5" />
-                  Add Endpoint
+                  {{ t('platformAdmin.subSiteDetail.endpoints.addEndpointBtn') }}
                 </button>
               </div>
             </form>
@@ -991,14 +1011,14 @@ onMounted(() => {
 
           <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
             <div class="flex items-center justify-between border-b border-slate-800 px-4 py-3 sm:px-5">
-              <h2 class="text-sm font-semibold text-white">Allowed IP / CIDR Endpoints</h2>
+              <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.subSiteDetail.endpoints.configuredListTitle') }}</h2>
               <span class="font-mono text-[11px] tabular-nums text-slate-500">
-                {{ portal.endpoints.length }} configured
+                {{ t('platformAdmin.subSiteDetail.endpoints.configuredCount', { count: portal.endpoints.length }) }}
               </span>
             </div>
 
             <div v-if="portal.endpoints.length === 0" class="px-4 py-6 text-center text-xs text-slate-500">
-              No IP or CIDR endpoints added yet. Add at least one endpoint so Site Operators can configure VNC targets and WebView devices.
+              {{ t('platformAdmin.subSiteDetail.endpoints.noConfiguredManual') }}
             </div>
 
             <div v-else>
@@ -1018,7 +1038,7 @@ onMounted(() => {
                     class="inline-flex h-8 shrink-0 items-center rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 text-[11px] font-medium text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-50"
                     @click="removeManualCidr(ep.id, ep.cidr)"
                   >
-                    Remove
+                    {{ t('platformAdmin.sites.createSiteModal.remove') }}
                   </button>
                 </div>
               </div>
@@ -1027,10 +1047,10 @@ onMounted(() => {
                 <table class="w-full text-left text-xs">
                   <thead class="border-b border-slate-800 text-slate-400">
                     <tr>
-                      <th class="px-4 py-2.5 sm:px-5">Label</th>
-                      <th class="px-4 py-2.5">Allowed IP / CIDR</th>
-                      <th class="px-4 py-2.5 text-right">Added</th>
-                      <th class="px-4 py-2.5 text-right sm:px-5">Actions</th>
+                      <th class="px-4 py-2.5 sm:px-5">{{ t('platformAdmin.subSiteDetail.endpoints.colLabel') }}</th>
+                      <th class="px-4 py-2.5">{{ t('platformAdmin.subSiteDetail.endpoints.colAllowedIp') }}</th>
+                      <th class="px-4 py-2.5 text-right">{{ t('platformAdmin.subSiteDetail.endpoints.colAdded') }}</th>
+                      <th class="px-4 py-2.5 text-right sm:px-5">{{ t('platformAdmin.sites.table.actions') }}</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-slate-800/70">
@@ -1047,7 +1067,7 @@ onMounted(() => {
                           class="text-xs font-medium text-rose-400 transition hover:text-rose-300 hover:underline disabled:opacity-50"
                           @click="removeManualCidr(ep.id, ep.cidr)"
                         >
-                          Remove
+                          {{ t('platformAdmin.sites.createSiteModal.remove') }}
                         </button>
                       </td>
                     </tr>
@@ -1062,16 +1082,16 @@ onMounted(() => {
       <!-- Members tab -->
       <div v-else-if="activeTab === 'members'" class="space-y-5">
         <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
-          <h2 class="text-sm font-semibold text-white">Assign Site Member</h2>
+          <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.subSiteDetail.members.assignTitle') }}</h2>
           <p class="mt-0.5 text-xs text-slate-400">
-            Grant an existing non-admin user access to this sub-site as a Site Member. Parent Site Operators and Platform Administrators already have operator access and are not listed here.
+            {{ t('platformAdmin.subSiteDetail.members.assignDesc') }}
           </p>
           <form class="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-center" @submit.prevent="assignExistingUser">
             <CustomSelect
               v-model="assignUserEmail"
               :options="userSelectOptions"
-              placeholder="Select user..."
-              aria-label="Select user"
+              :placeholder="t('platformAdmin.subSiteDetail.members.selectUserPlaceholder')"
+              :aria-label="t('platformAdmin.subSiteDetail.members.selectUserAria')"
               class="w-full min-w-0 sm:flex-1"
               trigger-class="h-10"
             />
@@ -1080,19 +1100,21 @@ onMounted(() => {
               :disabled="savingMember"
               class="inline-flex h-10 shrink-0 items-center justify-center rounded-lg bg-indigo-500 px-4 text-xs font-semibold leading-none text-white transition hover:bg-indigo-400 disabled:opacity-50"
             >
-              Assign
+              {{ t('platformAdmin.subSiteDetail.members.assignBtn') }}
             </button>
           </form>
         </section>
 
         <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
           <div class="flex items-center justify-between border-b border-slate-800 px-4 py-3 sm:px-5">
-            <h2 class="text-sm font-semibold text-white">Assigned Members</h2>
-            <span class="font-mono text-[11px] tabular-nums text-slate-500">{{ membersList.length }} total</span>
+            <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.subSiteDetail.members.assignedTitle') }}</h2>
+            <span class="font-mono text-[11px] tabular-nums text-slate-500">
+              {{ t('platformAdmin.sites.totalCount', { count: membersList.length }) }}
+            </span>
           </div>
 
           <div v-if="membersList.length === 0" class="px-4 py-6 text-center text-xs text-slate-500">
-            No members explicitly assigned to this sub-site. Parent Site Operators and Platform Admins still retain operator access.
+            {{ t('platformAdmin.subSiteDetail.members.noMembers') }}
           </div>
 
           <div v-else>
@@ -1116,7 +1138,7 @@ onMounted(() => {
                   class="inline-flex h-8 shrink-0 items-center rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 text-[11px] font-medium text-rose-300 transition hover:bg-rose-500/20"
                   @click="removeMember(m.userId)"
                 >
-                  Remove
+                  {{ t('platformAdmin.sites.createSiteModal.remove') }}
                 </button>
               </div>
             </div>
@@ -1126,11 +1148,11 @@ onMounted(() => {
               <table class="w-full text-left text-xs">
                 <thead class="border-b border-slate-800 text-slate-400">
                   <tr>
-                    <th class="px-4 py-2.5 sm:px-5">Email</th>
-                    <th class="px-4 py-2.5">Role</th>
-                    <th class="px-4 py-2.5">Account Status</th>
-                    <th class="px-4 py-2.5 text-right">Assigned</th>
-                    <th class="px-4 py-2.5 text-right sm:px-5">Actions</th>
+                    <th class="px-4 py-2.5 sm:px-5">{{ t('platformAdmin.subSiteDetail.members.colEmail') }}</th>
+                    <th class="px-4 py-2.5">{{ t('platformAdmin.subSiteDetail.members.colRole') }}</th>
+                    <th class="px-4 py-2.5">{{ t('platformAdmin.subSiteDetail.members.colAccountStatus') }}</th>
+                    <th class="px-4 py-2.5 text-right">{{ t('platformAdmin.subSiteDetail.members.colAssigned') }}</th>
+                    <th class="px-4 py-2.5 text-right sm:px-5">{{ t('platformAdmin.sites.table.actions') }}</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-800/70">
@@ -1141,7 +1163,7 @@ onMounted(() => {
                         SITE_MEMBER
                       </span>
                     </td>
-                    <td class="px-4 py-2.5 font-mono text-[11px] text-slate-400">{{ m.status }}</td>
+                    <td class="px-4 py-2.5 font-mono text-[11px] text-slate-400">{{ formatAccountStatus(m.status) }}</td>
                     <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-400">
                       {{ formatDateTime(m.createdAt) }}
                     </td>
@@ -1151,7 +1173,7 @@ onMounted(() => {
                         class="text-xs font-medium text-rose-400 transition hover:text-rose-300 hover:underline"
                         @click="removeMember(m.userId)"
                       >
-                        Remove
+                        {{ t('platformAdmin.sites.createSiteModal.remove') }}
                       </button>
                     </td>
                   </tr>
@@ -1171,16 +1193,16 @@ onMounted(() => {
       <div v-else-if="activeTab === 'settings'" class="space-y-5">
         <section class="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
           <div>
-            <h2 class="text-sm font-semibold text-white">General Sub-Site Settings</h2>
+            <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.subSiteDetail.settings.generalTitle') }}</h2>
             <p class="mt-0.5 text-xs text-slate-400">
-              Update the sub-site display name and description or inspect immutable identifiers.
+              {{ t('platformAdmin.subSiteDetail.settings.generalDesc') }}
             </p>
           </div>
 
           <form novalidate class="space-y-3" @submit.prevent="saveGeneralSettings">
             <div class="grid gap-3 sm:grid-cols-2">
               <div>
-                <label class="mb-1 block text-xs text-slate-400">Sub-Site Name</label>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.sites.createSubSiteModal.subSiteName') }}</label>
                 <input
                   v-model="editName"
                   class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white focus:outline-none"
@@ -1190,10 +1212,10 @@ onMounted(() => {
                 <p v-if="editNameErr" class="mt-1 text-[11px] text-rose-400">{{ editNameErr }}</p>
               </div>
               <div>
-                <label class="mb-1 block text-xs text-slate-400">Description (optional)</label>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.sites.createSubSiteModal.descriptionOptional') }}</label>
                 <input
                   v-model="editDescription"
-                  placeholder="Shared partner view"
+                  :placeholder="t('platformAdmin.subSiteDetail.settings.descPlaceholder')"
                   class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white focus:outline-none"
                   :class="editDescErr ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-indigo-500'"
                   @blur="editTouched = true"
@@ -1207,22 +1229,22 @@ onMounted(() => {
                 :disabled="savingSettings"
                 class="inline-flex h-10 items-center justify-center rounded-lg bg-indigo-500 px-4 text-xs font-semibold leading-none text-white transition hover:bg-indigo-400 disabled:opacity-50"
               >
-                Save Settings
+                {{ t('platformAdmin.subSiteDetail.settings.saveSettings') }}
               </button>
             </div>
           </form>
 
           <dl class="grid gap-4 border-t border-slate-800 pt-4 text-xs sm:grid-cols-4">
             <div class="min-w-0">
-              <dt class="text-slate-500">Sub-Site ID</dt>
+              <dt class="text-slate-500">{{ t('platformAdmin.subSiteDetail.settings.subSiteId') }}</dt>
               <dd class="mt-1 break-all font-mono text-slate-200">{{ portal.id }}</dd>
             </div>
             <div class="min-w-0">
-              <dt class="text-slate-500">Slug</dt>
+              <dt class="text-slate-500">{{ t('platformAdmin.subSiteDetail.settings.slug') }}</dt>
               <dd class="mt-1 font-mono text-slate-200">{{ portal.slug }}</dd>
             </div>
             <div class="min-w-0">
-              <dt class="text-slate-500">Parent Site</dt>
+              <dt class="text-slate-500">{{ t('platformAdmin.subSiteDetail.settings.parentSite') }}</dt>
               <dd class="mt-1">
                 <RouterLink
                   :to="`/admin/sites/${portal.siteId}`"
@@ -1233,7 +1255,7 @@ onMounted(() => {
               </dd>
             </div>
             <div class="min-w-0">
-              <dt class="text-slate-500">Created At</dt>
+              <dt class="text-slate-500">{{ t('platformAdmin.subSiteDetail.settings.createdAt') }}</dt>
               <dd class="mt-1 font-mono tabular-nums text-slate-200">{{ formatDateTime(portal.createdAt) }}</dd>
             </div>
           </dl>
@@ -1243,13 +1265,13 @@ onMounted(() => {
         <section class="flex flex-col gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
           <div class="min-w-0">
             <h2 class="text-sm font-semibold text-white">
-              {{ portal.isActive ? 'Deactivate Sub-Site' : 'Activate Sub-Site' }}
+              {{ portal.isActive ? t('platformAdmin.subSiteDetail.settings.deactivateTitle') : t('platformAdmin.subSiteDetail.settings.activateTitle') }}
             </h2>
             <p class="mt-0.5 text-xs text-slate-400">
               {{
                 portal.isActive
-                  ? 'Blocks member access and drains active sessions for this sub-site while keeping all configuration intact.'
-                  : 'Re-enables member access and restores this sub-site token on the parent runner.'
+                  ? t('platformAdmin.subSiteDetail.settings.deactivateCardDesc')
+                  : t('platformAdmin.subSiteDetail.settings.activateCardDesc')
               }}
             </p>
           </div>
@@ -1265,16 +1287,16 @@ onMounted(() => {
             @click="requestToggleActive"
           >
             <Power class="h-3.5 w-3.5" />
-            {{ portal.isActive ? 'Deactivate Sub-Site' : 'Activate Sub-Site' }}
+            {{ portal.isActive ? t('platformAdmin.subSiteDetail.settings.deactivateTitle') : t('platformAdmin.subSiteDetail.settings.activateTitle') }}
           </button>
         </section>
 
         <!-- Danger Zone: Delete Sub-Site -->
         <section class="flex flex-col gap-3 rounded-xl border border-rose-500/30 bg-rose-500/5 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
           <div class="min-w-0">
-            <h2 class="text-sm font-semibold text-rose-200">Delete Sub-Site</h2>
+            <h2 class="text-sm font-semibold text-rose-200">{{ t('platformAdmin.subSiteDetail.settings.deleteTitle') }}</h2>
             <p class="mt-0.5 text-xs text-slate-400">
-              Permanently deletes this sub-site, revokes its WireRelay token, and removes its VNC targets, dashboards, and member assignments.
+              {{ t('platformAdmin.subSiteDetail.settings.deleteCardDesc') }}
             </p>
           </div>
           <button
@@ -1283,7 +1305,7 @@ onMounted(() => {
             @click="showDeleteModal = true"
           >
             <Trash2 class="h-3.5 w-3.5" />
-            Delete Sub-Site
+            {{ t('platformAdmin.subSiteDetail.settings.deleteTitle') }}
           </button>
         </section>
       </div>
@@ -1303,12 +1325,12 @@ onMounted(() => {
 
     <DeleteConfirmModal
       :open="showDeleteModal"
-      title="Delete Sub-Site"
+      :title="t('platformAdmin.subSiteDetail.settings.deleteTitle')"
       :item-name="portal?.name || ''"
-      description="This permanently deletes the sub-site, revokes its WireRelay token, and removes its VNC targets, dashboards, and members."
-      confirm-label="Delete Sub-Site"
+      :description="t('platformAdmin.subSiteDetail.settings.deleteModalDesc')"
+      :confirm-label="t('platformAdmin.subSiteDetail.settings.deleteTitle')"
       :require-confirm-text="portal?.slug || ''"
-      confirm-input-label="Type sub-site slug to confirm"
+      :confirm-input-label="t('platformAdmin.subSiteDetail.settings.deleteConfirmInputLabel')"
       @close="showDeleteModal = false"
       @confirm="confirmDeletePortal"
     />

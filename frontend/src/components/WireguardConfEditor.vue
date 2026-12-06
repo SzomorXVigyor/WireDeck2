@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Upload, AlertTriangle } from 'lucide-vue-next'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   modelValue: string
@@ -34,7 +37,7 @@ function onFileChange(e: Event) {
   <div class="space-y-3">
     <div class="flex items-center justify-between">
       <label class="text-xs font-medium uppercase tracking-wider text-slate-400">
-        WireGuard Client Config (.conf)
+        {{ t('platformAdmin.wireguardEditor.label') }}
       </label>
       <button
         type="button"
@@ -42,7 +45,7 @@ function onFileChange(e: Event) {
         @click="fileInput?.click()"
       >
         <Upload class="h-3.5 w-3.5" />
-        Load .conf file
+        {{ t('platformAdmin.wireguardEditor.loadFile') }}
       </button>
       <input ref="fileInput" type="file" accept=".conf,.txt" class="hidden" @change="onFileChange" />
     </div>
@@ -62,25 +65,27 @@ function onFileChange(e: Event) {
       <div class="flex items-start gap-2">
         <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
         <div>
-          <p class="font-medium text-amber-100">Catch-all AllowedIPs (0.0.0.0/0) detected</p>
+          <p class="font-medium text-amber-100">{{ t('platformAdmin.wireguardEditor.catchAllTitle') }}</p>
           <p class="mt-0.5 text-xs text-amber-200/80">
-            A catch-all route would break the runner container's network. Enter the site's actual LAN
-            subnets below (comma-separated) to narrow <code class="font-mono">AllowedIPs</code>
-            automatically before saving.
+            <i18n-t keypath="platformAdmin.wireguardEditor.catchAllBody" tag="span">
+              <template #code>
+                <code class="font-mono">AllowedIPs</code>
+              </template>
+            </i18n-t>
           </p>
         </div>
       </div>
       <input
         :value="props.overrideSubnets"
         type="text"
-        placeholder="e.g. 192.168.10.0/24, 10.200.1.0/24"
+        :placeholder="t('platformAdmin.wireguardEditor.overrideSubnetsPlaceholder')"
         class="w-full rounded-md border border-amber-500/50 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder-slate-500 focus:border-amber-400 focus:outline-none"
         @input="emit('update:overrideSubnets', ($event.target as HTMLInputElement).value)"
       />
     </div>
 
     <div v-if="props.warnings && props.warnings.length" class="rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-sky-200">
-      <p class="font-medium mb-1">Normalization Notes:</p>
+      <p class="font-medium mb-1">{{ t('platformAdmin.wireguardEditor.normalizationNotes') }}</p>
       <ul class="list-disc pl-4 space-y-0.5">
         <li v-for="(w, i) in props.warnings" :key="i">{{ w }}</li>
       </ul>
