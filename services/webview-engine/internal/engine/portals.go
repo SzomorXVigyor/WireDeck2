@@ -172,7 +172,7 @@ func (s *Service) ListPortalAvailableResources(ctx context.Context, siteID uuid.
 
 	var mappings []models.RegisterMapping
 	if err := s.db.NewSelect().Model(&mappings).
-		Where("site_id = ? AND device_id IN (?)", siteID, bun.In(devIDs)).
+		Where("site_id = ? AND device_id IN (?)", siteID, bun.List(devIDs)).
 		Order("name ASC").
 		Scan(ctx); err != nil {
 		return nil, err
@@ -189,13 +189,13 @@ func (s *Service) ListPortalAvailableResources(ctx context.Context, siteID uuid.
 	var rules []models.AlarmRule
 	if len(mapIDs) > 0 {
 		if err := s.db.NewSelect().Model(&hist).
-			Where("site_id = ? AND register_mapping_id IN (?)", siteID, bun.In(mapIDs)).
+			Where("site_id = ? AND register_mapping_id IN (?)", siteID, bun.List(mapIDs)).
 			Order("created_at ASC").
 			Scan(ctx); err != nil {
 			return nil, err
 		}
 		if err := s.db.NewSelect().Model(&rules).
-			Where("site_id = ? AND register_mapping_id IN (?)", siteID, bun.In(mapIDs)).
+			Where("site_id = ? AND register_mapping_id IN (?)", siteID, bun.List(mapIDs)).
 			Order("name ASC").
 			Scan(ctx); err != nil {
 			return nil, err
@@ -578,41 +578,41 @@ func unlinkPortalMappingsTx(ctx context.Context, tx bun.Tx, siteID, portalID uui
 		return nil
 	}
 	if _, err := tx.NewDelete().Model((*models.PortalMappingLink)(nil)).
-		Where("portal_id = ? AND site_id = ? AND register_mapping_id IN (?)", portalID, siteID, bun.In(mappingIDs)).
+		Where("portal_id = ? AND site_id = ? AND register_mapping_id IN (?)", portalID, siteID, bun.List(mappingIDs)).
 		Exec(ctx); err != nil {
 		return err
 	}
 	if _, err := tx.NewDelete().Model((*models.PortalHistoryLink)(nil)).
 		Where("portal_id = ? AND site_id = ? AND history_entry_id IN (SELECT id FROM history_entries WHERE site_id = ? AND register_mapping_id IN (?))",
-			portalID, siteID, siteID, bun.In(mappingIDs)).
+			portalID, siteID, siteID, bun.List(mappingIDs)).
 		Exec(ctx); err != nil {
 		return err
 	}
 	if _, err := tx.NewDelete().Model((*models.PortalAlarmLink)(nil)).
 		Where("portal_id = ? AND site_id = ? AND alarm_rule_id IN (SELECT id FROM alarm_rules WHERE site_id = ? AND register_mapping_id IN (?))",
-			portalID, siteID, siteID, bun.In(mappingIDs)).
+			portalID, siteID, siteID, bun.List(mappingIDs)).
 		Exec(ctx); err != nil {
 		return err
 	}
 	if _, err := tx.NewDelete().Model((*models.PortalRegisterWrite)(nil)).
-		Where("portal_id = ? AND site_id = ? AND register_mapping_id IN (?)", portalID, siteID, bun.In(mappingIDs)).
+		Where("portal_id = ? AND site_id = ? AND register_mapping_id IN (?)", portalID, siteID, bun.List(mappingIDs)).
 		Exec(ctx); err != nil {
 		return err
 	}
 	if _, err := tx.NewDelete().Model((*models.PortalHistoryGrant)(nil)).
-		Where("portal_id = ? AND site_id = ? AND register_mapping_id IN (?)", portalID, siteID, bun.In(mappingIDs)).
+		Where("portal_id = ? AND site_id = ? AND register_mapping_id IN (?)", portalID, siteID, bun.List(mappingIDs)).
 		Exec(ctx); err != nil {
 		return err
 	}
 	if _, err := tx.NewDelete().Model((*models.PortalAlarmGrant)(nil)).
 		Where("portal_id = ? AND site_id = ? AND alarm_rule_id IN (SELECT id FROM alarm_rules WHERE site_id = ? AND register_mapping_id IN (?))",
-			portalID, siteID, siteID, bun.In(mappingIDs)).
+			portalID, siteID, siteID, bun.List(mappingIDs)).
 		Exec(ctx); err != nil {
 		return err
 	}
 	if _, err := tx.NewDelete().Model((*models.Widget)(nil)).
 		Where("dashboard_id IN (SELECT id FROM dashboards WHERE site_id = ? AND portal_id = ?) AND register_mapping_id IN (?)",
-			siteID, portalID, bun.In(mappingIDs)).
+			siteID, portalID, bun.List(mappingIDs)).
 		Exec(ctx); err != nil {
 		return err
 	}
@@ -877,7 +877,7 @@ func (s *Service) verifyPortalMappingsAllowed(ctx context.Context, siteID uuid.U
 		return err
 	}
 	var rows []models.RegisterMapping
-	if err := s.db.NewSelect().Model(&rows).Where("site_id = ? AND id IN (?)", siteID, bun.In(mappingIDs)).Scan(ctx); err != nil {
+	if err := s.db.NewSelect().Model(&rows).Where("site_id = ? AND id IN (?)", siteID, bun.List(mappingIDs)).Scan(ctx); err != nil {
 		return err
 	}
 	found := make(map[uuid.UUID]models.RegisterMapping, len(rows))
@@ -908,7 +908,7 @@ func (s *Service) verifyPortalMappingsLinked(ctx context.Context, siteID, portal
 	unique := uniqueUUIDs(mappingIDs)
 	var linked []models.PortalMappingLink
 	if err := s.db.NewSelect().Model(&linked).
-		Where("portal_id = ? AND site_id = ? AND register_mapping_id IN (?)", portalID, siteID, bun.In(unique)).
+		Where("portal_id = ? AND site_id = ? AND register_mapping_id IN (?)", portalID, siteID, bun.List(unique)).
 		Scan(ctx); err != nil {
 		return err
 	}
@@ -1080,7 +1080,7 @@ func (s *Service) SetPortalAlarmGrants(ctx context.Context, siteID, portalID uui
 			ruleIDs[i] = g.AlarmRuleID
 		}
 		var rules []models.AlarmRule
-		if err := s.db.NewSelect().Model(&rules).Where("site_id = ? AND id IN (?)", siteID, bun.In(ruleIDs)).Scan(ctx); err != nil {
+		if err := s.db.NewSelect().Model(&rules).Where("site_id = ? AND id IN (?)", siteID, bun.List(ruleIDs)).Scan(ctx); err != nil {
 			return nil, err
 		}
 		if len(rules) != len(uniqueUUIDs(ruleIDs)) {
@@ -1226,7 +1226,7 @@ func (s *Service) PortalWorkspaceData(ctx context.Context, userID uuid.UUID, az 
 	}
 	var mappings []models.RegisterMapping
 	if len(ids) > 0 {
-		if err := s.db.NewSelect().Model(&mappings).Where("site_id = ? AND id IN (?)", siteID, bun.In(ids)).Order("name ASC").Scan(ctx); err != nil {
+		if err := s.db.NewSelect().Model(&mappings).Where("site_id = ? AND id IN (?)", siteID, bun.List(ids)).Order("name ASC").Scan(ctx); err != nil {
 			return nil, nil, false, err
 		}
 	}
@@ -1398,47 +1398,50 @@ func (s *Service) ProjectAlarmForPortalWS(ctx context.Context, siteID, portalID 
 	return projectAlarmViewForPortal(ev, portalID, displayName, hideOp), true
 }
 
-func (s *Service) ListPortalAlarmEvents(ctx context.Context, az *internalclient.SiteAuthzResponse, filter AlarmEventFilter) ([]AlarmEventView, AlarmSummary, error) {
+func (s *Service) queryPortalActiveAlarmRows(ctx context.Context, az *internalclient.SiteAuthzResponse) ([]activeAlarmRow, error) {
 	if az == nil || az.PortalID == nil || !az.WebviewEnabled {
-		return []AlarmEventView{}, AlarmSummary{}, nil
+		return nil, nil
+	}
+	allowed, err := s.portalLinkedAlarmRuleIDs(ctx, az.SiteID, *az.PortalID, az.AllowedEndpoints)
+	if err != nil || len(allowed) == 0 {
+		return nil, err
+	}
+	ruleIDs := make([]uuid.UUID, 0, len(allowed))
+	for rid := range allowed {
+		ruleIDs = append(ruleIDs, rid)
+	}
+	var active []activeAlarmRow
+	err = s.db.NewSelect().
+		Table("alarm_events").
+		Column("id", "site_id", "severity", "acknowledged_at").
+		Where("site_id = ? AND rule_id IN (?) AND state = ?", az.SiteID, bun.List(ruleIDs), models.AlarmStateActive).
+		Scan(ctx, &active)
+	return active, err
+}
+
+func (s *Service) listPortalAlarmEventsWithActive(ctx context.Context, az *internalclient.SiteAuthzResponse, filter AlarmEventFilter) ([]activeAlarmRow, []AlarmEventView, error) {
+	if az == nil || az.PortalID == nil || !az.WebviewEnabled {
+		return nil, []AlarmEventView{}, nil
 	}
 	allowed, err := s.portalLinkedAlarmRuleIDs(ctx, az.SiteID, *az.PortalID, az.AllowedEndpoints)
 	if err != nil {
-		return nil, AlarmSummary{}, err
+		return nil, nil, err
 	}
 	if len(allowed) == 0 {
-		return []AlarmEventView{}, AlarmSummary{}, nil
+		return nil, []AlarmEventView{}, nil
 	}
 	ruleIDs := make([]uuid.UUID, 0, len(allowed))
 	for rid := range allowed {
 		ruleIDs = append(ruleIDs, rid)
 	}
 
-	var active []struct {
-		Severity       string     `bun:"severity"`
-		AcknowledgedAt *time.Time `bun:"acknowledged_at"`
-	}
+	var active []activeAlarmRow
 	if err := s.db.NewSelect().
 		Table("alarm_events").
-		Column("severity", "acknowledged_at").
-		Where("site_id = ? AND rule_id IN (?) AND state = ?", az.SiteID, bun.In(ruleIDs), models.AlarmStateActive).
+		Column("id", "site_id", "severity", "acknowledged_at").
+		Where("site_id = ? AND rule_id IN (?) AND state = ?", az.SiteID, bun.List(ruleIDs), models.AlarmStateActive).
 		Scan(ctx, &active); err != nil {
-		return nil, AlarmSummary{}, err
-	}
-	var sum AlarmSummary
-	sum.ActiveCount = len(active)
-	for _, r := range active {
-		switch r.Severity {
-		case models.AlarmSeverityCritical:
-			sum.ActiveCritical++
-		case models.AlarmSeverityWarning:
-			sum.ActiveWarning++
-		case models.AlarmSeverityInfo:
-			sum.ActiveInfo++
-		}
-		if r.AcknowledgedAt == nil {
-			sum.UnacknowledgedCount++
-		}
+		return nil, nil, err
 	}
 
 	limit := filter.Limit
@@ -1450,7 +1453,7 @@ func (s *Service) ListPortalAlarmEvents(ctx context.Context, az *internalclient.
 		offset = 0
 	}
 	q := s.db.NewSelect().Model((*models.AlarmEvent)(nil)).
-		Where("site_id = ? AND rule_id IN (?)", az.SiteID, bun.In(ruleIDs))
+		Where("site_id = ? AND rule_id IN (?)", az.SiteID, bun.List(ruleIDs))
 	switch strings.ToUpper(strings.TrimSpace(filter.State)) {
 	case models.AlarmStateActive:
 		q = q.Where("state = ?", models.AlarmStateActive)
@@ -1472,7 +1475,7 @@ func (s *Service) ListPortalAlarmEvents(ctx context.Context, az *internalclient.
 		Limit(int64(limit)).
 		Offset(int64(offset)).
 		Scan(ctx, &rows); err != nil {
-		return nil, AlarmSummary{}, err
+		return nil, nil, err
 	}
 
 	hideOp := shouldHidePortalOperatorIdentity(az)
@@ -1486,7 +1489,15 @@ func (s *Service) ListPortalAlarmEvents(ctx context.Context, az *internalclient.
 		}
 		out = append(out, projectAlarmViewForPortal(s.ToAlarmEventView(ev), *az.PortalID, az.DisplayName, hideOp))
 	}
-	return out, sum, nil
+	return active, out, nil
+}
+
+func (s *Service) ListPortalAlarmEvents(ctx context.Context, az *internalclient.SiteAuthzResponse, filter AlarmEventFilter) ([]AlarmEventView, AlarmSummary, error) {
+	active, out, err := s.listPortalAlarmEventsWithActive(ctx, az, filter)
+	if err != nil {
+		return nil, AlarmSummary{}, err
+	}
+	return out, summarizeActiveAlarms(active), nil
 }
 
 func (s *Service) AcknowledgePortalAlarmEvent(ctx context.Context, az *internalclient.SiteAuthzResponse, eventID, userID uuid.UUID, userEmail, note string) (*AlarmEventView, error) {
@@ -1720,9 +1731,4 @@ func sortAlarmViews(events []AlarmEventView) {
 		}
 		return events[i].TriggeredAt.After(events[j].TriggeredAt)
 	})
-}
-
-// formatPortalErr wraps sentinel errors cleanly for Huma mapping.
-func formatPortalErr(msg string) error {
-	return fmt.Errorf("%w: %s", ErrForbidden, msg)
 }

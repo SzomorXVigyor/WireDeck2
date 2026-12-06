@@ -154,7 +154,7 @@ func (s *IAMService) buildSiteTokenPolicies(ctx context.Context, site *models.Si
 			portalIDs = append(portalIDs, p.ID)
 		}
 		var eps []models.SitePortalEndpoint
-		if err := s.db.NewSelect().Model(&eps).Where("portal_id IN (?)", bun.In(portalIDs)).Scan(ctx); err != nil {
+		if err := s.db.NewSelect().Model(&eps).Where("portal_id IN (?)", bun.List(portalIDs)).Scan(ctx); err != nil {
 			return nil, "", err
 		}
 		byPortal := make(map[uuid.UUID][]string, len(portalIDs))
@@ -313,7 +313,7 @@ func (s *IAMService) buildPortalSummaries(ctx context.Context, portals []models.
 		Table("site_portal_endpoints").
 		Column("portal_id").
 		ColumnExpr("COUNT(*) AS cnt").
-		Where("portal_id IN (?)", bun.In(portalIDs)).
+		Where("portal_id IN (?)", bun.List(portalIDs)).
 		Group("portal_id").
 		Scan(ctx, &epRows)
 	for _, r := range epRows {
@@ -329,7 +329,7 @@ func (s *IAMService) buildPortalSummaries(ctx context.Context, portals []models.
 		Table("site_portal_members").
 		Column("portal_id").
 		ColumnExpr("COUNT(*) AS cnt").
-		Where("portal_id IN (?)", bun.In(portalIDs)).
+		Where("portal_id IN (?)", bun.List(portalIDs)).
 		Group("portal_id").
 		Scan(ctx, &memRows)
 	for _, r := range memRows {
@@ -789,7 +789,7 @@ func (s *IAMService) SetPortalEndpoints(ctx context.Context, siteID, portalID uu
 		peerMap := make(map[uuid.UUID]models.SiteVPNPeer)
 		var peers []models.SiteVPNPeer
 		if err := s.db.NewSelect().Model(&peers).
-			Where("site_id = ? AND is_system = FALSE AND peer_type IN (?)", siteID, bun.In([]string{wireguard.PeerTypeSite, wireguard.PeerTypeManagement})).
+			Where("site_id = ? AND is_system = FALSE AND peer_type IN (?)", siteID, bun.List([]string{wireguard.PeerTypeSite, wireguard.PeerTypeManagement})).
 			Scan(ctx); err != nil {
 			return nil, err
 		}

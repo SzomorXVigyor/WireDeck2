@@ -27,8 +27,8 @@ const (
 	mikrotikAdminPasswordFile = "mikrotik_templates/03-admin-password.txt"
 	mikrotikWGPeerFile        = "mikrotik_templates/04-wg-peer-template.txt"
 	mikrotikServiceAccessFile = "mikrotik_templates/05-service-access.txt"
-	mikrotikWanDHCPFile   = "mikrotik_templates/wan-dhcp.txt"
-	mikrotikWanStaticFile = "mikrotik_templates/wan-static.txt"
+	mikrotikWanDHCPFile       = "mikrotik_templates/wan-dhcp.txt"
+	mikrotikWanStaticFile     = "mikrotik_templates/wan-static.txt"
 )
 
 // MikrotikTemplate describes an embedded RouterOS board base configuration.

@@ -163,10 +163,10 @@ func main() {
 	var tsdbStore history.Store
 	var histIngester *history.Ingester
 	if tsdbURL := strings.TrimSpace(os.Getenv("TSDB_DATABASE_URL")); tsdbURL != "" {
-		flushMs := time.Duration(parseIntEnv("HISTORY_FLUSH_MS", 1000)) * time.Millisecond
+		flushInterval := time.Duration(parseIntEnv("HISTORY_FLUSH_MS", 1000)) * time.Millisecond
 		flushRows := parseIntEnv("HISTORY_FLUSH_ROWS", 500)
 		maxBufferRows := parseIntEnv("HISTORY_MAX_BUFFER_ROWS", flushRows*20)
-		histIngester = history.NewIngesterWithCap(nil, flushMs, flushRows, maxBufferRows)
+		histIngester = history.NewIngesterWithCap(nil, flushInterval, flushRows, maxBufferRows)
 
 		if st, err := history.NewTimescaleStore(ctx, tsdbURL); err != nil {
 			slog.Error("tsdb_connect_failed_retrying_in_background", "error", err)
@@ -197,7 +197,7 @@ func main() {
 			tsdbStore = st
 			svc.SetHistoryStore(st)
 			histIngester.SetStore(st)
-			slog.Info("tsdb_history_enabled", "flush_ms", flushMs.Milliseconds(), "flush_rows", flushRows, "max_buffer_rows", maxBufferRows)
+			slog.Info("tsdb_history_enabled", "flush_ms", flushInterval.Milliseconds(), "flush_rows", flushRows, "max_buffer_rows", maxBufferRows)
 		}
 
 		scheduler.AddSampleHook(func(sample engine.ValueSample, _ models.RegisterMapping, he *models.HistoryEntry) {

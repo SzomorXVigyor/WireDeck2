@@ -89,11 +89,11 @@ func ParseAndNormalize(ctx context.Context, rawConf string, opts Options) (*Pars
 		ifaceCount  int
 		peerCount   int
 
-		privateKey  string
-		addresses   []string
-		mtu         int
-		hasMTU      bool
-		warnings    []string
+		privateKey string
+		addresses  []string
+		mtu        int
+		hasMTU     bool
+		warnings   []string
 
 		peerPubKey   string
 		presharedKey string
@@ -234,7 +234,7 @@ func ParseAndNormalize(ctx context.Context, rawConf string, opts Options) (*Pars
 		}
 		for _, res := range opts.ReservedCIDRs {
 			if pfx.Overlaps(res) {
-				return nil, fmt.Errorf("Address %s overlaps reserved platform CIDR %s", pfx, res)
+				return nil, fmt.Errorf("address %s overlaps reserved platform CIDR %s", pfx, res)
 			}
 		}
 		normalizedAddresses = append(normalizedAddresses, pfx.String())

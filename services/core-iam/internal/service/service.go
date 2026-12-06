@@ -973,7 +973,7 @@ func (s *IAMService) CreateInvitedUser(ctx context.Context, email string, isPlat
 			for i, m := range memberships {
 				siteIDs[i] = m.SiteID
 			}
-			existingCount, err := tx.NewSelect().Model((*models.Site)(nil)).Where("id IN (?)", bun.In(siteIDs)).Count(ctx)
+			existingCount, err := tx.NewSelect().Model((*models.Site)(nil)).Where("id IN (?)", bun.List(siteIDs)).Count(ctx)
 			if err != nil {
 				return err
 			}
@@ -1347,7 +1347,7 @@ func (s *IAMService) ListAccessibleSites(ctx context.Context, userID uuid.UUID, 
 	var opPortals []models.SitePortal
 	if len(operatorSiteIDs) > 0 {
 		if err := s.db.NewSelect().Model(&opPortals).
-			Where("site_id IN (?)", bun.In(operatorSiteIDs)).
+			Where("site_id IN (?)", bun.List(operatorSiteIDs)).
 			Order("name ASC").
 			Scan(ctx); err != nil {
 			return nil, err
@@ -2264,7 +2264,7 @@ func (s *IAMService) GetSiteRuntimeMetrics(ctx context.Context, siteID uuid.UUID
 			ids = append(ids, uid)
 		}
 		var users []models.User
-		if err := s.db.NewSelect().Model(&users).Column("id", "email").Where("id IN (?)", bun.In(ids)).Scan(ctx); err == nil {
+		if err := s.db.NewSelect().Model(&users).Column("id", "email").Where("id IN (?)", bun.List(ids)).Scan(ctx); err == nil {
 			for _, u := range users {
 				userEmails[u.ID] = u.Email
 			}

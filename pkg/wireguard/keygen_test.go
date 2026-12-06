@@ -181,7 +181,7 @@ func TestRenderMikrotikRouterAndExtraInterfaces(t *testing.T) {
 	for _, want := range []string{
 		`add type=interface-status interface=ether1 leds=led1`,
 		`add address=192.168.42.1/24 interface=bridge1 network=192.168.42.0`,
-		`connection-mark=no-mark hw-offload=yes`,
+		`connection-state=established,related connection-mark=no-mark`,
 		"/ip neighbor discovery-settings\nset discover-interface-list=LAN",
 		"/system package update\nset channel=long-term",
 		"/system ntp client\nset enabled=yes servers=hu.pool.ntp.org,pool.ntp.org",

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"strings"
 	"time"
 
@@ -31,14 +32,48 @@ func sha256Hex(raw string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func clampUint64ToInt64(v uint64) int64 {
+	if v > math.MaxInt64 {
+		return math.MaxInt64
+	}
+	return int64(v)
+}
+
+func clampInt64ToUint64(v int64) uint64 {
+	if v <= 0 {
+		return 0
+	}
+	return uint64(v)
+}
+
+func clampIntToUint32(v, minVal int) uint32 {
+	if v < minVal {
+		v = minVal
+	}
+	if v > math.MaxInt32 {
+		v = math.MaxInt32
+	}
+	return uint32(v)
+}
+
+func clampUint32ToInt(v uint32, fallback int) int {
+	if v == 0 {
+		return fallback
+	}
+	if v > math.MaxInt32 {
+		return math.MaxInt32
+	}
+	return int(v)
+}
+
 func tokenModelToProto(m models.RunnerToken) *pb.TokenPolicy {
 	return &pb.TokenPolicy{
 		TokenId:              m.TokenID,
 		TokenHash:            m.TokenHash,
 		AllowedCidrs:         append([]string(nil), m.AllowedCIDRs...),
 		DeniedPorts:          append([]uint32(nil), m.DeniedPorts...),
-		MaxConcurrentStreams: uint32(max(m.MaxConcurrentStreams, 1)),
-		MaxBps:               uint64(max(m.MaxBps, 0)),
+		MaxConcurrentStreams: clampIntToUint32(m.MaxConcurrentStreams, 1),
+		MaxBps:               clampInt64ToUint64(m.MaxBps),
 		AllowPing:            m.AllowPing,
 		AllowTunnel:          m.AllowTunnel,
 		IsReservedPool:       m.IsReservedPool,
@@ -170,10 +205,7 @@ func (s *Service) upsertTokenRow(ctx context.Context, siteID uuid.UUID, spec int
 	if denied == nil {
 		denied = []uint32{80, 8291}
 	}
-	maxStreams := int(spec.MaxConcurrentStreams)
-	if maxStreams <= 0 {
-		maxStreams = 16
-	}
+	maxStreams := clampUint32ToInt(spec.MaxConcurrentStreams, 16)
 
 	row := &models.RunnerToken{
 		SiteID:               siteID,
@@ -184,7 +216,7 @@ func (s *Service) upsertTokenRow(ctx context.Context, siteID uuid.UUID, spec int
 		AllowedCIDRs:         cidrs,
 		DeniedPorts:          denied,
 		MaxConcurrentStreams: maxStreams,
-		MaxBps:               int64(spec.MaxBps),
+		MaxBps:               clampUint64ToInt64(spec.MaxBps),
 		AllowPing:            spec.AllowPing,
 		AllowTunnel:          spec.AllowTunnel,
 		IsReservedPool:       spec.IsReservedPool,

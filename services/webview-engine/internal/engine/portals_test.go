@@ -49,3 +49,38 @@ func TestExtractWidgetMappingIDsIncludesGraphSeries(t *testing.T) {
 		t.Fatalf("unexpected extracted mapping IDs: %+v", got)
 	}
 }
+
+func TestSummarizeActiveAlarmsDeduplicatesSharedEvents(t *testing.T) {
+	sharedID := uuid.New()
+	otherID := uuid.New()
+	ack := time.Now().UTC()
+	rows := []activeAlarmRow{
+		{ID: sharedID, Severity: models.AlarmSeverityCritical},
+		{ID: sharedID, Severity: models.AlarmSeverityCritical}, // sibling portal referencing same alarm event
+		{ID: otherID, Severity: models.AlarmSeverityWarning, AcknowledgedAt: &ack},
+	}
+	sum := summarizeActiveAlarms(rows)
+	if sum.ActiveCount != 2 || sum.ActiveCritical != 1 || sum.ActiveWarning != 1 || sum.UnacknowledgedCount != 1 {
+		t.Fatalf("unexpected deduplicated summary: %+v", sum)
+	}
+}
+
+func TestMergeAndPaginateAlarmViewsOffsetLimitAndDedupe(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	id1, id2, id3, id4 := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	events := []AlarmEventView{
+		{ID: id4, State: models.AlarmStateCleared, TriggeredAt: t0.Add(4 * time.Minute)},
+		{ID: id2, State: models.AlarmStateActive, TriggeredAt: t0.Add(2 * time.Minute)},
+		{ID: id1, State: models.AlarmStateActive, TriggeredAt: t0.Add(3 * time.Minute)},
+		{ID: id1, State: models.AlarmStateActive, TriggeredAt: t0.Add(3 * time.Minute)}, // duplicate across sibling portals
+		{ID: id3, State: models.AlarmStateActive, TriggeredAt: t0.Add(1 * time.Minute)},
+	}
+	// Sorted deduped order: id1 (ACTIVE +3m), id2 (ACTIVE +2m), id3 (ACTIVE +1m), id4 (CLEARED +4m)
+	page := mergeAndPaginateAlarmViews(events, 1, 2)
+	if len(page) != 2 || page[0].ID != id2 || page[1].ID != id3 {
+		t.Fatalf("expected [id2, id3] for offset=1 limit=2, got %+v", page)
+	}
+	if empty := mergeAndPaginateAlarmViews(events, 10, 5); len(empty) != 0 {
+		t.Fatalf("expected empty slice past end, got %d items", len(empty))
+	}
+}

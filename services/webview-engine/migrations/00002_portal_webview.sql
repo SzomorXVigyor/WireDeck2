@@ -62,5 +62,6 @@ DROP TABLE IF EXISTS portal_register_writes;
 DROP INDEX IF EXISTS idx_dashboards_portal;
 DROP INDEX IF EXISTS dashboards_portal_name_uidx;
 DROP INDEX IF EXISTS dashboards_site_name_uidx;
+DELETE FROM dashboards WHERE portal_id IS NOT NULL;
 ALTER TABLE dashboards DROP COLUMN IF EXISTS portal_id;
 ALTER TABLE dashboards ADD CONSTRAINT dashboards_site_id_name_key UNIQUE (site_id, name);

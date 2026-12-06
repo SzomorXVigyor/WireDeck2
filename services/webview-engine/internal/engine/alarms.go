@@ -509,14 +509,84 @@ func (s *Service) DeleteAlarmRule(ctx context.Context, siteID, ruleID uuid.UUID)
 	return nil
 }
 
-func (s *Service) queryAlarmEvents(ctx context.Context, siteIDs []uuid.UUID, filter AlarmEventFilter) ([]AlarmEventView, AlarmSummary, error) {
-	if len(siteIDs) == 0 {
-		return []AlarmEventView{}, AlarmSummary{}, nil
-	}
+type activeAlarmRow struct {
+	ID             uuid.UUID  `bun:"id"`
+	SiteID         uuid.UUID  `bun:"site_id"`
+	Severity       string     `bun:"severity"`
+	AcknowledgedAt *time.Time `bun:"acknowledged_at"`
+}
 
-	summary, err := s.computeAlarmSummary(ctx, siteIDs)
-	if err != nil {
-		return nil, AlarmSummary{}, err
+func summarizeActiveAlarms(rows []activeAlarmRow) AlarmSummary {
+	var sum AlarmSummary
+	seen := make(map[uuid.UUID]struct{}, len(rows))
+	for _, r := range rows {
+		if r.ID != uuid.Nil {
+			if _, dup := seen[r.ID]; dup {
+				continue
+			}
+			seen[r.ID] = struct{}{}
+		}
+		sum.ActiveCount++
+		switch r.Severity {
+		case models.AlarmSeverityCritical:
+			sum.ActiveCritical++
+		case models.AlarmSeverityWarning:
+			sum.ActiveWarning++
+		case models.AlarmSeverityInfo:
+			sum.ActiveInfo++
+		}
+		if r.AcknowledgedAt == nil {
+			sum.UnacknowledgedCount++
+		}
+	}
+	return sum
+}
+
+func mergeAndPaginateAlarmViews(events []AlarmEventView, offset, limit int) []AlarmEventView {
+	if len(events) == 0 {
+		return []AlarmEventView{}
+	}
+	seen := make(map[uuid.UUID]struct{}, len(events))
+	deduped := make([]AlarmEventView, 0, len(events))
+	for _, ev := range events {
+		if ev.ID != uuid.Nil {
+			if _, dup := seen[ev.ID]; dup {
+				continue
+			}
+			seen[ev.ID] = struct{}{}
+		}
+		deduped = append(deduped, ev)
+	}
+	sortAlarmViews(deduped)
+	if offset < 0 {
+		offset = 0
+	}
+	if offset >= len(deduped) {
+		return []AlarmEventView{}
+	}
+	deduped = deduped[offset:]
+	if limit > 0 && len(deduped) > limit {
+		deduped = deduped[:limit]
+	}
+	return deduped
+}
+
+func (s *Service) querySiteActiveAlarmRows(ctx context.Context, siteIDs []uuid.UUID) ([]activeAlarmRow, error) {
+	if len(siteIDs) == 0 {
+		return nil, nil
+	}
+	var active []activeAlarmRow
+	err := s.db.NewSelect().
+		Table("alarm_events").
+		Column("id", "site_id", "severity", "acknowledged_at").
+		Where("site_id IN (?) AND state = ?", bun.List(siteIDs), models.AlarmStateActive).
+		Scan(ctx, &active)
+	return active, err
+}
+
+func (s *Service) queryAlarmEventViews(ctx context.Context, siteIDs []uuid.UUID, filter AlarmEventFilter) ([]AlarmEventView, error) {
+	if len(siteIDs) == 0 {
+		return []AlarmEventView{}, nil
 	}
 
 	limit := filter.Limit
@@ -528,7 +598,7 @@ func (s *Service) queryAlarmEvents(ctx context.Context, siteIDs []uuid.UUID, fil
 		offset = 0
 	}
 
-	q := s.db.NewSelect().Model((*models.AlarmEvent)(nil)).Where("site_id IN (?)", bun.In(siteIDs))
+	q := s.db.NewSelect().Model((*models.AlarmEvent)(nil)).Where("site_id IN (?)", bun.List(siteIDs))
 
 	switch strings.ToUpper(strings.TrimSpace(filter.State)) {
 	case models.AlarmStateActive:
@@ -552,52 +622,53 @@ func (s *Service) queryAlarmEvents(ctx context.Context, siteIDs []uuid.UUID, fil
 		Limit(int64(limit)).
 		Offset(int64(offset)).
 		Scan(ctx, &rows); err != nil {
-		return nil, AlarmSummary{}, err
+		return nil, err
 	}
 
 	out := make([]AlarmEventView, len(rows))
 	for i, ev := range rows {
 		out[i] = s.ToAlarmEventView(ev)
 	}
-	return out, summary, nil
+	return out, nil
 }
 
-func (s *Service) computeAlarmSummary(ctx context.Context, siteIDs []uuid.UUID) (AlarmSummary, error) {
+func (s *Service) queryAlarmEvents(ctx context.Context, siteIDs []uuid.UUID, filter AlarmEventFilter) ([]AlarmEventView, AlarmSummary, error) {
 	if len(siteIDs) == 0 {
-		return AlarmSummary{}, nil
+		return []AlarmEventView{}, AlarmSummary{}, nil
 	}
-	var active []struct {
-		Severity       string     `bun:"severity"`
-		AcknowledgedAt *time.Time `bun:"acknowledged_at"`
-	}
-	err := s.db.NewSelect().
-		Table("alarm_events").
-		Column("severity", "acknowledged_at").
-		Where("site_id IN (?) AND state = ?", bun.In(siteIDs), models.AlarmStateActive).
-		Scan(ctx, &active)
+	active, err := s.querySiteActiveAlarmRows(ctx, siteIDs)
 	if err != nil {
-		return AlarmSummary{}, err
+		return nil, AlarmSummary{}, err
 	}
-	var sum AlarmSummary
-	sum.ActiveCount = len(active)
-	for _, r := range active {
-		switch r.Severity {
-		case models.AlarmSeverityCritical:
-			sum.ActiveCritical++
-		case models.AlarmSeverityWarning:
-			sum.ActiveWarning++
-		case models.AlarmSeverityInfo:
-			sum.ActiveInfo++
-		}
-		if r.AcknowledgedAt == nil {
-			sum.UnacknowledgedCount++
-		}
+	out, err := s.queryAlarmEventViews(ctx, siteIDs, filter)
+	if err != nil {
+		return nil, AlarmSummary{}, err
 	}
-	return sum, nil
+	return out, summarizeActiveAlarms(active), nil
 }
 
 func (s *Service) ListSiteAlarmEvents(ctx context.Context, siteID uuid.UUID, filter AlarmEventFilter) ([]AlarmEventView, AlarmSummary, error) {
 	return s.queryAlarmEvents(ctx, []uuid.UUID{siteID}, filter)
+}
+
+func portalScopeToAlarmAuthz(ps internalclient.UserPortalScope) *internalclient.SiteAuthzResponse {
+	pid := ps.PortalID
+	return &internalclient.SiteAuthzResponse{
+		Allowed:          true,
+		ScopeType:        "PORTAL",
+		SiteID:           ps.SiteID,
+		PortalID:         &pid,
+		DisplayName:      ps.DisplayName,
+		WebviewEnabled:   ps.WebviewEnabled,
+		AllowedEndpoints: ps.AllowedEndpoints,
+		Capabilities: &internalclient.PortalCapabilities{
+			Alarms: internalclient.AlarmsCapability{
+				Enabled:              ps.AlarmsEnabled,
+				AllowAcknowledge:     ps.AllowAcknowledge,
+				HideOperatorIdentity: ps.HideOperatorIdentity,
+			},
+		},
+	}
 }
 
 // ListGlobalAlarmEvents re-checks the caller's active status and allowed sites/portals via sitecache before querying.
@@ -632,65 +703,52 @@ func (s *Service) ListGlobalAlarmEvents(ctx context.Context, userID uuid.UUID, f
 		portalScopes = matchedPortals
 	}
 
+	if len(portalScopes) == 0 {
+		if len(siteIDs) == 0 {
+			return []AlarmEventView{}, AlarmSummary{}, nil
+		}
+		return s.queryAlarmEvents(ctx, siteIDs, filter)
+	}
+
+	limit := filter.Limit
+	if limit <= 0 || limit > 1000 {
+		limit = 200
+	}
+	offset := max(filter.Offset, 0)
+	fetchLimit := min(offset+limit, 1000)
+	subFilter := filter
+	subFilter.Offset = 0
+	subFilter.Limit = fetchLimit
+
 	var allEvents []AlarmEventView
-	var totalSum AlarmSummary
+	var allActive []activeAlarmRow
 
 	if len(siteIDs) > 0 {
-		evs, sum, err := s.queryAlarmEvents(ctx, siteIDs, filter)
+		siteActive, err := s.querySiteActiveAlarmRows(ctx, siteIDs)
+		if err != nil {
+			return nil, AlarmSummary{}, err
+		}
+		allActive = append(allActive, siteActive...)
+		evs, err := s.queryAlarmEventViews(ctx, siteIDs, subFilter)
 		if err != nil {
 			return nil, AlarmSummary{}, err
 		}
 		allEvents = append(allEvents, evs...)
-		totalSum.ActiveCount += sum.ActiveCount
-		totalSum.ActiveCritical += sum.ActiveCritical
-		totalSum.ActiveWarning += sum.ActiveWarning
-		totalSum.ActiveInfo += sum.ActiveInfo
-		totalSum.UnacknowledgedCount += sum.UnacknowledgedCount
 	}
 
 	for _, ps := range portalScopes {
 		if !ps.AlarmsEnabled {
 			continue
 		}
-		pid := ps.PortalID
-		az := &internalclient.SiteAuthzResponse{
-			Allowed:          true,
-			ScopeType:        "PORTAL",
-			SiteID:           ps.SiteID,
-			PortalID:         &pid,
-			DisplayName:      ps.DisplayName,
-			WebviewEnabled:   ps.WebviewEnabled,
-			AllowedEndpoints: ps.AllowedEndpoints,
-			Capabilities: &internalclient.PortalCapabilities{
-				Alarms: internalclient.AlarmsCapability{
-					Enabled:              ps.AlarmsEnabled,
-					AllowAcknowledge:     ps.AllowAcknowledge,
-					HideOperatorIdentity: ps.HideOperatorIdentity,
-				},
-			},
-		}
-		pevs, psum, err := s.ListPortalAlarmEvents(ctx, az, filter)
+		pActive, pEvs, err := s.listPortalAlarmEventsWithActive(ctx, portalScopeToAlarmAuthz(ps), subFilter)
 		if err != nil {
 			return nil, AlarmSummary{}, err
 		}
-		allEvents = append(allEvents, pevs...)
-		totalSum.ActiveCount += psum.ActiveCount
-		totalSum.ActiveCritical += psum.ActiveCritical
-		totalSum.ActiveWarning += psum.ActiveWarning
-		totalSum.ActiveInfo += psum.ActiveInfo
-		totalSum.UnacknowledgedCount += psum.UnacknowledgedCount
+		allActive = append(allActive, pActive...)
+		allEvents = append(allEvents, pEvs...)
 	}
 
-	if allEvents == nil {
-		allEvents = []AlarmEventView{}
-	}
-	if len(portalScopes) > 0 && len(allEvents) > 1 {
-		sortAlarmViews(allEvents)
-		if filter.Limit > 0 && len(allEvents) > filter.Limit {
-			allEvents = allEvents[:filter.Limit]
-		}
-	}
-	return allEvents, totalSum, nil
+	return mergeAndPaginateAlarmViews(allEvents, offset, limit), summarizeActiveAlarms(allActive), nil
 }
 
 func (s *Service) GetGlobalAlarmSummary(ctx context.Context, userID uuid.UUID) (AlarmSummary, map[string]int, error) {
@@ -702,37 +760,17 @@ func (s *Service) GetGlobalAlarmSummary(ctx context.Context, userID uuid.UUID) (
 		return AlarmSummary{}, nil, ErrForbidden
 	}
 
-	var sum AlarmSummary
+	var allActive []activeAlarmRow
 	bySite := make(map[string]int)
 
 	if len(allowed.SiteIDs) > 0 {
-		var active []struct {
-			SiteID         uuid.UUID  `bun:"site_id"`
-			Severity       string     `bun:"severity"`
-			AcknowledgedAt *time.Time `bun:"acknowledged_at"`
-		}
-		err = s.db.NewSelect().
-			Table("alarm_events").
-			Column("site_id", "severity", "acknowledged_at").
-			Where("site_id IN (?) AND state = ?", bun.In(allowed.SiteIDs), models.AlarmStateActive).
-			Scan(ctx, &active)
+		siteActive, err := s.querySiteActiveAlarmRows(ctx, allowed.SiteIDs)
 		if err != nil {
 			return AlarmSummary{}, nil, err
 		}
-		sum.ActiveCount += len(active)
-		for _, r := range active {
+		allActive = append(allActive, siteActive...)
+		for _, r := range siteActive {
 			bySite[r.SiteID.String()]++
-			switch r.Severity {
-			case models.AlarmSeverityCritical:
-				sum.ActiveCritical++
-			case models.AlarmSeverityWarning:
-				sum.ActiveWarning++
-			case models.AlarmSeverityInfo:
-				sum.ActiveInfo++
-			}
-			if r.AcknowledgedAt == nil {
-				sum.UnacknowledgedCount++
-			}
 		}
 	}
 
@@ -740,38 +778,17 @@ func (s *Service) GetGlobalAlarmSummary(ctx context.Context, userID uuid.UUID) (
 		if !ps.AlarmsEnabled {
 			continue
 		}
-		pid := ps.PortalID
-		az := &internalclient.SiteAuthzResponse{
-			Allowed:          true,
-			ScopeType:        "PORTAL",
-			SiteID:           ps.SiteID,
-			PortalID:         &pid,
-			DisplayName:      ps.DisplayName,
-			WebviewEnabled:   ps.WebviewEnabled,
-			AllowedEndpoints: ps.AllowedEndpoints,
-			Capabilities: &internalclient.PortalCapabilities{
-				Alarms: internalclient.AlarmsCapability{
-					Enabled:              ps.AlarmsEnabled,
-					AllowAcknowledge:     ps.AllowAcknowledge,
-					HideOperatorIdentity: ps.HideOperatorIdentity,
-				},
-			},
-		}
-		_, psum, err := s.ListPortalAlarmEvents(ctx, az, AlarmEventFilter{State: models.AlarmStateActive, Limit: 1})
+		pActive, err := s.queryPortalActiveAlarmRows(ctx, portalScopeToAlarmAuthz(ps))
 		if err != nil {
 			return AlarmSummary{}, nil, err
 		}
-		if psum.ActiveCount > 0 {
-			bySite[ps.PortalID.String()] = psum.ActiveCount
+		if len(pActive) > 0 {
+			bySite[ps.PortalID.String()] = len(pActive)
 		}
-		sum.ActiveCount += psum.ActiveCount
-		sum.ActiveCritical += psum.ActiveCritical
-		sum.ActiveWarning += psum.ActiveWarning
-		sum.ActiveInfo += psum.ActiveInfo
-		sum.UnacknowledgedCount += psum.UnacknowledgedCount
+		allActive = append(allActive, pActive...)
 	}
 
-	return sum, bySite, nil
+	return summarizeActiveAlarms(allActive), bySite, nil
 }
 
 func (s *Service) AcknowledgeAlarmEvent(ctx context.Context, siteID, eventID, userID uuid.UUID, userEmail, note string) (*AlarmEventView, error) {

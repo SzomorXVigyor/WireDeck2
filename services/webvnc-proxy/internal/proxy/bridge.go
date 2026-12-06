@@ -400,7 +400,9 @@ func (s *Service) ListSessions(ctx context.Context, siteID uuid.UUID, portalID *
 		Relation("Target").
 		Where("vs.site_id = ?", siteID)
 	if portalID != nil {
-		q = q.Where("target.portal_id = ?", *portalID)
+		q = q.Where("vs.portal_id = ?", *portalID)
+	} else {
+		q = q.Where("vs.portal_id IS NULL")
 	}
 	err := q.Order("vs.started_at DESC").
 		Limit(int64(limit)).
@@ -687,7 +689,7 @@ func (s *Service) RevalidateActiveSessions(ctx context.Context) {
 		}
 		var targets []models.VncTarget
 		qctx, qcancel := context.WithTimeout(ctx, 5*time.Second)
-		err := s.db.NewSelect().Model(&targets).Where("id IN (?)", bun.In(targetIDs)).Scan(qctx)
+		err := s.db.NewSelect().Model(&targets).Where("id IN (?)", bun.List(targetIDs)).Scan(qctx)
 		qcancel()
 		if err != nil {
 			return

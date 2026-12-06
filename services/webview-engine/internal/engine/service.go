@@ -166,7 +166,7 @@ func (s *Service) FilterSiteMappingIDs(ctx context.Context, siteID uuid.UUID, id
 	if err := s.db.NewSelect().
 		Table("register_mappings").
 		Column("id").
-		Where("site_id = ? AND id IN (?)", siteID, bun.In(uniq)).
+		Where("site_id = ? AND id IN (?)", siteID, bun.List(uniq)).
 		Scan(ctx, &allowed); err != nil {
 		return nil, err
 	}
