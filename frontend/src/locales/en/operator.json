@@ -7,7 +7,7 @@
     "loadingAria": "Loading sites",
     "loadingSr": "Loading sites...",
     "emptyTitle": "No Sites Available",
-    "emptyMessage": "You do not have access to any sites yet. Contact a platform administrator to assign site membership.",
+    "emptyMessage": "You do not have access to any sites yet. Contact your site operator or support to request access.",
     "onboardFirst": "Onboard First Site in Admin Console",
     "noMatchesTitle": "No matching sites",
     "noMatchesMessage": "Try a different search term.",

@@ -1,7 +1,7 @@
 {
   "tunnel": {
     "title": "Kapcsolat részletei",
-    "subtitle": "A telephely kapcsolati állapota, handshake telemetriája és az kapcsolat metaadatai.",
+    "subtitle": "A telephely kapcsolati állapota, handshake telemetriája és a kapcsolat metaadatai.",
     "statusTitle": "Kapcsolat állapota",
     "parentSite": "Szülő telephely",
     "siteSlug": "Telephely azonosító",
@@ -10,12 +10,12 @@
     "lastHandshake": "Utolsó handshake",
     "never": "Még nem volt",
     "attachedVpnEndpoints": "Csatolt VPN végpontok",
-    "noAttachedVpnEndpoints": "Jelenleg nincs VPN végpont csatolva ehhez az altelephelyhez. Végpontok csatolásához forduljon a Platform Adminhoz.",
+    "noAttachedVpnEndpoints": "Jelenleg nincs VPN végpont csatolva ehhez az altelephelyhez. Végpontok csatolásához forduljon az ügyfélszolgálathoz.",
     "wireguardMetadataTitle": "WireGuard Kapcsolat metaadatok",
     "remoteEndpoint": "Távoli végpont",
     "allowedLanSubnets": "Engedélyezett LAN alhálózatok",
     "peerPublicKey": "Peer nyilvános kulcsa",
-    "platformClientPublicKey": "Platform kliens nyilvános kulcsa"
+    "platformClientPublicKey": "Kliens nyilvános kulcsa"
   },
   "subSites": {
     "title": "Altelephelyek",
@@ -25,7 +25,7 @@
     "loadErrorToast": "Az altelephelyek betöltése sikertelen",
     "emptyTitleNamed": "A(z) {siteName} telephelyhez még nincs csatolt altelephely",
     "emptyTitleDefault": "Ehhez a telephelyhez még nincs csatolt altelephely",
-    "emptyDesc": "Az altelephelyeket a Platform Adminok hozzák létre, és ők csatolják hozzájuk az engedélyezett VPN végpontokat. Létrehozás után itt és a fő telephelylistában is megjelennek.",
+    "emptyDesc": "Ha altelephelyek kerülnek beállításra ehhez a telephelyhez, azok itt és a fő telephelylistában is megjelennek.",
     "inactive": "Inaktív",
     "openLiveView": "Élő nézet megnyitása",
     "liveView": "Élő nézet",
@@ -46,7 +46,7 @@
     "adding": "Hozzáadás...",
     "addInviteButton": "Tag hozzáadása / meghívása",
     "listTitle": "Telephely tagjai",
-    "listDesc": "A telephely-operátorok itt kezelhetik a {role} jogosultságokat. A telephely-operátorok kijelölése a Platform Admin felületen történik.",
+    "listDesc": "A telephely-operátorok itt kezelhetik a telephely {role} jogosultságait.",
     "resendInvite": "Meghívó újraküldése",
     "remove": "Eltávolítás",
     "empty": "Még nincsenek hozzárendelt tagok.",
@@ -59,7 +59,7 @@
     "toasts": {
       "loadFailed": "A telephely tagjainak betöltése sikertelen",
       "invitedSuccess": "{email} meghívva SITE_MEMBER szerepkörrel, az aktiválási e-mail elküldve.",
-      "invitedMailFailed": "{email} létrehozva SITE_MEMBER szerepkörrel, de a MailGopher nem tudta sorba állítani az e-mailt.",
+      "invitedMailFailed": "{email} létrehozva SITE_MEMBER szerepkörrel, de az aktiválási e-mailt nem sikerült sorba állítani.",
       "addedExisting": "A meglévő {email} felhasználó hozzáadva ehhez a telephelyhez ({role}).",
       "addFailed": "A tag hozzáadása sikertelen",
       "resendSuccess": "A meghívó e-mail újraküldve erre a címre: {email}.",
@@ -71,7 +71,7 @@
     "removeModal": {
       "revokeTitle": "Telephely-hozzáférés visszavonása",
       "removeTitle": "Telephelyi tag eltávolítása",
-      "revokeDesc": "Ez visszavonja a felhasználó hozzáférését ehhez a telephelyhez. A függőben lévő platformmeghívó nem törlődik; magát a meghívót csak Platform Admin törölheti.",
+      "revokeDesc": "Ez visszavonja a felhasználó hozzáférését ehhez a telephelyhez. A függőben lévő fiókmeghívója az esetleges további telephelyekhez érvényben marad.",
       "removeDesc": "A felhasználó azonnal elveszíti a hozzáférését ehhez a telephelyhez."
     }
   },
@@ -101,7 +101,7 @@
     "statusOffline": "Nem elérhető",
     "downloadConf": ".conf letöltése",
     "readOnly": "Csak olvasható",
-    "empty": "Még nincsenek beállított VPN végpontok. Végpontok hozzáadásához forduljon a Platform Adminhoz.",
+    "empty": "Ehhez a telephelyhez még nincsenek beállított VPN végpontok.",
     "table": {
       "endpoint": "Végpont",
       "type": "Típus",
@@ -756,7 +756,7 @@
     },
     "policies": {
       "title": "Telephelyi tagok regiszter-írási jogosultságai",
-      "subtitle": "A telephely-operátorok és a Platform Adminok mindig írhatják az írható regisztereket. Az egyes telephelyi tagok írási jogosultságát alább engedélyezheti.",
+      "subtitle": "A telephely-operátorok mindig írhatják az írható regisztereket. Az egyes telephelyi tagok írási jogosultságát alább engedélyezheti.",
       "writeShort": "Írás",
       "allowWrites": "Regiszterírás engedélyezése",
       "empty": "Ehhez a telephelyhez még nincsenek hozzárendelve telephelyi tagok.",

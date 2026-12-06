@@ -7,7 +7,7 @@
     "loadingAria": "Telephelyek betöltése",
     "loadingSr": "Telephelyek betöltése...",
     "emptyTitle": "Nincs elérhető telephely",
-    "emptyMessage": "Még nincs hozzáférése egyetlen telephelyhez sem. Forduljon a rendszergazdához a telephely-hozzáférés beállításához.",
+    "emptyMessage": "Még nincs hozzáférése egyetlen telephelyhez sem. Hozzáférés igényléséhez forduljon a telephely-operátorhoz vagy az ügyfélszolgálathoz.",
     "onboardFirst": "Első telephely felvétele az Admin konzolon",
     "noMatchesTitle": "Nincs egyező telephely",
     "noMatchesMessage": "Próbáljon másik keresési kifejezést.",

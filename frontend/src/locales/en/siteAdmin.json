@@ -10,12 +10,12 @@
     "lastHandshake": "Last Handshake",
     "never": "Never",
     "attachedVpnEndpoints": "Attached VPN Endpoints",
-    "noAttachedVpnEndpoints": "No VPN endpoints are currently attached to this sub-site. Contact a Platform Administrator to attach endpoints.",
+    "noAttachedVpnEndpoints": "No VPN endpoints are currently attached to this sub-site. Contact support to have endpoints attached.",
     "wireguardMetadataTitle": "WireGuard Tunnel Metadata",
     "remoteEndpoint": "Remote Endpoint",
     "allowedLanSubnets": "Allowed LAN Subnets",
     "peerPublicKey": "Peer Public Key",
-    "platformClientPublicKey": "Platform Client Public Key"
+    "platformClientPublicKey": "Client Public Key"
   },
   "subSites": {
     "title": "Sub-Sites",
@@ -25,7 +25,7 @@
     "loadErrorToast": "Failed to load sub-sites",
     "emptyTitleNamed": "No sub-sites attached to {siteName}",
     "emptyTitleDefault": "No sub-sites attached to this site",
-    "emptyDesc": "Platform Administrators create sub-sites and attach their allowed VPN endpoints. Once created, they appear here and in your main site list.",
+    "emptyDesc": "Once sub-sites are configured for this site, they will appear here and in your main site list.",
     "inactive": "Inactive",
     "openLiveView": "Open Live View",
     "liveView": "Live View",
@@ -46,7 +46,7 @@
     "adding": "Adding...",
     "addInviteButton": "Add / Invite Member",
     "listTitle": "Site Members",
-    "listDesc": "Site Operators manage {role} access here. Site Operator assignments are managed in the Platform Admin panel.",
+    "listDesc": "Site Operators manage {role} access for this site here.",
     "resendInvite": "Resend Invite",
     "remove": "Remove",
     "empty": "No members assigned yet.",
@@ -59,7 +59,7 @@
     "toasts": {
       "loadFailed": "Failed to load site members",
       "invitedSuccess": "Invited {email} as SITE_MEMBER and dispatched activation email.",
-      "invitedMailFailed": "Created {email} as SITE_MEMBER, but MailGopher failed to queue email.",
+      "invitedMailFailed": "Created {email} as SITE_MEMBER, but the activation email could not be queued.",
       "addedExisting": "Added existing user {email} to this site ({role}).",
       "addFailed": "Failed to add member",
       "resendSuccess": "Re-sent invite email to {email}.",
@@ -71,7 +71,7 @@
     "removeModal": {
       "revokeTitle": "Revoke Site Access",
       "removeTitle": "Remove Site Member",
-      "revokeDesc": "This revokes this user's access to this site. Their pending platform invitation itself is not deleted; only a Platform Administrator can delete the invitation.",
+      "revokeDesc": "This revokes the user's access to this site. Their pending account invitation will remain active for any other sites they may be invited to.",
       "removeDesc": "This user will lose access to this site immediately."
     }
   },
@@ -101,7 +101,7 @@
     "statusOffline": "Offline",
     "downloadConf": "Download .conf",
     "readOnly": "Read-only",
-    "empty": "No VPN endpoints configured yet. Contact a Platform Admin to add endpoints.",
+    "empty": "No VPN endpoints are configured for this site yet.",
     "table": {
       "endpoint": "Endpoint",
       "type": "Type",
@@ -756,7 +756,7 @@
     },
     "policies": {
       "title": "Site Member Register Write Policies",
-      "subtitle": "Site Operators and Platform Admins can always write to writable registers. Grant individual Site Members write access below.",
+      "subtitle": "Site Operators can always write to writable registers. Grant individual Site Members write access below.",
       "writeShort": "Write",
       "allowWrites": "Allow register writes",
       "empty": "No Site Members assigned to this site yet.",
