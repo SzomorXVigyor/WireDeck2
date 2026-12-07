@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { Mail, Plus, ShieldCheck, Trash2, X } from 'lucide-vue-next'
 import { ApiError, apiRequest } from '../../services/api'
 import { useAuthStore } from '../../stores/auth'
@@ -19,13 +20,15 @@ interface DraftSiteMembership {
   role: SiteRole
 }
 
-const SITE_ROLE_OPTIONS: SelectOption<SiteRole>[] = [
-  { value: 'SITE_MEMBER', label: 'Site Member' },
-  { value: 'SITE_OPERATOR', label: 'Site Operator' },
-]
-
 const auth = useAuthStore()
 const toast = useToastStore()
+const { t } = useI18n()
+
+const SITE_ROLE_OPTIONS = computed<SelectOption<SiteRole>[]>(() => [
+  { value: 'SITE_MEMBER', label: t('platformAdmin.users.roleSiteMember') },
+  { value: 'SITE_OPERATOR', label: t('platformAdmin.users.roleSiteOperator') },
+])
+
 const users = ref<User[]>([])
 const sites = ref<Site[]>([])
 const usersPag = usePagination(users)
@@ -43,7 +46,9 @@ const inviteTouched = ref(false)
 const inviting = ref(false)
 
 const inviteEmailErr = computed(() =>
-  inviteSubmitted.value || inviteTouched.value ? validateEmail(inviteEmail.value, 'User email') : null,
+  inviteSubmitted.value || inviteTouched.value
+    ? validateEmail(inviteEmail.value, t('platformAdmin.users.inviteModal.emailField'))
+    : null,
 )
 
 const availableSiteOptions = computed<SelectOption<string>[]>(() => {
@@ -90,7 +95,7 @@ async function loadUsers() {
     const res = await apiRequest<{ users: User[] }>('/api/v1/iam/admin/users')
     users.value = res.users || []
   } catch (err) {
-    toast.error(err, 'Failed to load users')
+    toast.error(err, t('platformAdmin.users.toasts.loadUsersFailed'))
   }
 }
 
@@ -99,7 +104,7 @@ async function loadSites() {
     const res = await apiRequest<{ sites: Site[] }>('/api/v1/iam/admin/sites')
     sites.value = res.sites || []
   } catch (err) {
-    toast.error(err, 'Failed to load sites')
+    toast.error(err, t('platformAdmin.users.toasts.loadSitesFailed'))
   }
 }
 
@@ -121,9 +126,9 @@ onUnmounted(() => {
 
 async function createInvite() {
   inviteSubmitted.value = true
-  const emailErr = validateEmail(inviteEmail.value, 'User email')
+  const emailErr = validateEmail(inviteEmail.value, t('platformAdmin.users.inviteModal.emailField'))
   if (emailErr) {
-    toast.error(emailErr, 'Validation Error')
+    toast.error(emailErr, t('siteAdmin.members.validationErrorTitle'))
     return
   }
   inviting.value = true
@@ -152,16 +157,16 @@ async function createInvite() {
     inviteAdmin.value = false
     inviteMemberships.value = []
     if (res.inviteSent) {
-      toast.success(`Invite email dispatched to ${res.user.email}.`)
+      toast.success(t('platformAdmin.users.toasts.inviteSent', { email: res.user.email }))
     } else {
       toast.warning(
-        `User ${res.user.email} created, but MailGopher failed to queue email. Use Resend Invite once SMTP is ready.`,
-        'Invite Email Pending',
+        t('platformAdmin.users.toasts.inviteMailFailed', { email: res.user.email }),
+        t('platformAdmin.users.toasts.invitePendingTitle'),
       )
     }
     await loadUsers()
   } catch (err) {
-    toast.error(err, 'Failed to invite user')
+    toast.error(err, t('platformAdmin.users.toasts.inviteFailed'))
   } finally {
     inviting.value = false
   }
@@ -174,12 +179,12 @@ async function resendInvite(u: User) {
       method: 'POST',
     })
     if (res.inviteSent) {
-      toast.success(`Re-sent invite email to ${u.email}.`)
+      toast.success(t('platformAdmin.users.toasts.resendSent', { email: u.email }))
     } else {
-      toast.warning(`Failed to queue invite email to ${u.email}.`)
+      toast.warning(t('platformAdmin.users.toasts.resendMailFailed', { email: u.email }))
     }
   } catch (err) {
-    toast.error(err, 'Failed to resend invite')
+    toast.error(err, t('platformAdmin.users.toasts.resendFailed'))
     // A 409 indicates the invitation was already accepted or purged; refresh so the table catches up.
     if (err instanceof ApiError && err.status === 409) {
       await loadUsers()
@@ -196,10 +201,14 @@ async function toggleDisabled(u: User) {
       method: 'PATCH',
       body: JSON.stringify({ status: nextStatus }),
     })
-    toast.success(`${nextStatus === 'ACTIVE' ? 'Enabled' : 'Disabled'} ${u.email}.`)
+    toast.success(
+      nextStatus === 'ACTIVE'
+        ? t('platformAdmin.users.toasts.enabled', { email: u.email })
+        : t('platformAdmin.users.toasts.disabled', { email: u.email }),
+    )
     await loadUsers()
   } catch (err) {
-    toast.error(err, 'Failed to update user status')
+    toast.error(err, t('platformAdmin.users.toasts.statusUpdateFailed'))
   }
 }
 
@@ -214,10 +223,19 @@ async function confirmDeleteUser() {
   if (!u) return
   try {
     await apiRequest(`/api/v1/iam/admin/users/${u.id}`, { method: 'DELETE' })
-    toast.success(u.status === 'INVITED' ? `Revoked invitation for ${u.email}.` : `Deleted user ${u.email}.`)
+    toast.success(
+      u.status === 'INVITED'
+        ? t('platformAdmin.users.toasts.revoked', { email: u.email })
+        : t('platformAdmin.users.toasts.deleted', { email: u.email }),
+    )
     await loadUsers()
   } catch (err) {
-    toast.error(err, u.status === 'INVITED' ? 'Failed to revoke invitation' : 'Failed to delete user')
+    toast.error(
+      err,
+      u.status === 'INVITED'
+        ? t('platformAdmin.users.toasts.revokeFailed')
+        : t('platformAdmin.users.toasts.deleteFailed'),
+    )
   }
 }
 </script>
@@ -226,8 +244,10 @@ async function confirmDeleteUser() {
   <div class="w-full space-y-5 sm:space-y-6">
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">Users & Email Invites</h1>
-        <p class="mt-0.5 text-xs text-slate-400">Create users via single-use 48-hour email invitations dispatched by MailGopher. Unregistered invitations are automatically removed after 168 hours without a resend.</p>
+        <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">
+          {{ t('platformAdmin.users.title') }}
+        </h1>
+        <p class="mt-0.5 text-xs text-slate-400">{{ t('platformAdmin.users.subtitle') }}</p>
       </div>
       <button
         type="button"
@@ -235,7 +255,7 @@ async function confirmDeleteUser() {
         @click="openInviteModal"
       >
         <Plus class="h-4 w-4" />
-        Invite User
+        {{ t('platformAdmin.users.inviteButton') }}
       </button>
     </div>
 
@@ -246,18 +266,20 @@ async function confirmDeleteUser() {
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <p class="break-all font-mono text-sm font-medium text-white">{{ u.email }}</p>
-              <p class="mt-0.5 text-slate-400">{{ u.isPlatformAdmin ? 'Platform Admin' : 'Standard User' }}</p>
+              <p class="mt-0.5 text-slate-400">
+                {{ u.isPlatformAdmin ? t('platformAdmin.users.rolePlatformAdmin') : t('platformAdmin.users.roleStandardUser') }}
+              </p>
             </div>
             <StatusBadge :status="u.status" size="sm" />
           </div>
 
           <div class="space-y-1.5">
-            <p class="text-[11px] font-medium text-slate-400">Accessible Sites</p>
+            <p class="text-[11px] font-medium text-slate-400">{{ t('platformAdmin.users.accessibleSites') }}</p>
             <span
               v-if="u.isPlatformAdmin"
               class="inline-flex items-center gap-1 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[11px] font-medium text-indigo-300"
             >
-              <ShieldCheck class="h-3 w-3" /> All sites (Platform Admin)
+              <ShieldCheck class="h-3 w-3" /> {{ t('platformAdmin.users.allSitesAdmin') }}
             </span>
             <div v-else-if="u.memberships && u.memberships.length > 0" class="flex flex-wrap gap-1.5">
               <RouterLink
@@ -275,7 +297,7 @@ async function confirmDeleteUser() {
                 </span>
               </RouterLink>
             </div>
-            <span v-else class="text-slate-500">No sites assigned</span>
+            <span v-else class="text-slate-500">{{ t('platformAdmin.users.noSitesAssigned') }}</span>
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
@@ -286,7 +308,7 @@ async function confirmDeleteUser() {
               class="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 text-[11px] font-medium text-amber-200 hover:bg-amber-500/20 disabled:opacity-50"
               @click="resendInvite(u)"
             >
-              <Mail class="h-3.5 w-3.5" /> Resend Invite
+              <Mail class="h-3.5 w-3.5" /> {{ t('platformAdmin.users.resendInvite') }}
             </button>
             <button
               v-if="u.status !== 'INVITED'"
@@ -294,19 +316,23 @@ async function confirmDeleteUser() {
               class="inline-flex h-8 flex-1 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 px-2.5 text-[11px] font-medium text-slate-200 hover:bg-slate-700"
               @click="toggleDisabled(u)"
             >
-              {{ u.status === 'DISABLED' ? 'Enable Account' : 'Disable Account' }}
+              {{ u.status === 'DISABLED' ? t('platformAdmin.users.enableAccount') : t('platformAdmin.users.disableAccount') }}
             </button>
             <button
               type="button"
               :disabled="u.id === auth.user?.id"
               :title="
                 u.id === auth.user?.id
-                  ? 'Platform Administrators cannot delete their own profile'
+                  ? t('platformAdmin.users.cannotDeleteSelfTooltip')
                   : u.status === 'INVITED'
-                    ? 'Revoke and delete invitation'
-                    : 'Delete user'
+                    ? t('platformAdmin.users.revokeInviteTooltip')
+                    : t('platformAdmin.users.deleteUserAria')
               "
-              :aria-label="u.status === 'INVITED' ? 'Revoke invitation' : 'Delete user'"
+              :aria-label="
+                u.status === 'INVITED'
+                  ? t('platformAdmin.users.revokeInviteAria')
+                  : t('platformAdmin.users.deleteUserAria')
+              "
               class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-35"
               @click="deleteUser(u)"
             >
@@ -314,7 +340,9 @@ async function confirmDeleteUser() {
             </button>
           </div>
         </div>
-        <div v-if="users.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">No users found.</div>
+        <div v-if="users.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
+          {{ t('platformAdmin.users.empty') }}
+        </div>
       </div>
 
       <!-- Desktop Table -->
@@ -322,24 +350,26 @@ async function confirmDeleteUser() {
         <table class="w-full text-left text-xs">
           <thead class="border-b border-slate-800 text-slate-400">
             <tr>
-              <th class="px-4 py-3">Email</th>
-              <th class="px-4 py-3">Status</th>
-              <th class="px-4 py-3">Role</th>
-              <th class="px-4 py-3">Accessible Sites</th>
-              <th class="px-4 py-3 text-right">Actions</th>
+              <th class="px-4 py-3">{{ t('platformAdmin.users.table.email') }}</th>
+              <th class="px-4 py-3">{{ t('platformAdmin.users.table.status') }}</th>
+              <th class="px-4 py-3">{{ t('platformAdmin.users.table.role') }}</th>
+              <th class="px-4 py-3">{{ t('platformAdmin.users.table.accessibleSites') }}</th>
+              <th class="px-4 py-3 text-right">{{ t('platformAdmin.users.table.actions') }}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-800/70">
             <tr v-for="u in usersPag.paginatedItems.value" :key="u.id" class="hover:bg-slate-800/30">
               <td class="px-4 py-3 font-mono text-slate-200">{{ u.email }}</td>
               <td class="px-4 py-3"><StatusBadge :status="u.status" size="sm" /></td>
-              <td class="whitespace-nowrap px-4 py-3 text-slate-300">{{ u.isPlatformAdmin ? 'Platform Admin' : 'Standard User' }}</td>
+              <td class="whitespace-nowrap px-4 py-3 text-slate-300">
+                {{ u.isPlatformAdmin ? t('platformAdmin.users.rolePlatformAdmin') : t('platformAdmin.users.roleStandardUser') }}
+              </td>
               <td class="px-4 py-3">
                 <span
                   v-if="u.isPlatformAdmin"
                   class="inline-flex items-center gap-1 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[11px] font-medium text-indigo-300"
                 >
-                  <ShieldCheck class="h-3 w-3" /> All sites (Platform Admin)
+                  <ShieldCheck class="h-3 w-3" /> {{ t('platformAdmin.users.allSitesAdmin') }}
                 </span>
                 <div v-else-if="u.memberships && u.memberships.length > 0" class="flex flex-wrap gap-1.5">
                   <RouterLink
@@ -357,7 +387,7 @@ async function confirmDeleteUser() {
                     </span>
                   </RouterLink>
                 </div>
-                <span v-else class="text-slate-500">No sites assigned</span>
+                <span v-else class="text-slate-500">{{ t('platformAdmin.users.noSitesAssigned') }}</span>
               </td>
               <td class="px-4 py-3 text-right">
                 <div class="inline-flex items-center justify-end gap-1.5">
@@ -368,7 +398,7 @@ async function confirmDeleteUser() {
                     class="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-50"
                     @click="resendInvite(u)"
                   >
-                    <Mail class="h-3 w-3" /> Resend Invite
+                    <Mail class="h-3 w-3" /> {{ t('platformAdmin.users.resendInvite') }}
                   </button>
                   <button
                     v-if="u.status !== 'INVITED'"
@@ -376,7 +406,7 @@ async function confirmDeleteUser() {
                     class="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 transition hover:bg-slate-700"
                     @click="toggleDisabled(u)"
                   >
-                    {{ u.status === 'DISABLED' ? 'Enable' : 'Disable' }}
+                    {{ u.status === 'DISABLED' ? t('platformAdmin.users.enableShort') : t('platformAdmin.users.disableShort') }}
                   </button>
                   <button
                     type="button"
@@ -384,12 +414,16 @@ async function confirmDeleteUser() {
                     class="inline-flex items-center rounded border border-rose-500/30 bg-rose-500/10 p-1 text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-35"
                     :title="
                       u.id === auth.user?.id
-                        ? 'Platform Administrators cannot delete their own profile'
+                        ? t('platformAdmin.users.cannotDeleteSelfTooltip')
                         : u.status === 'INVITED'
-                          ? 'Revoke and delete invitation'
-                          : 'Delete user'
+                          ? t('platformAdmin.users.revokeInviteTooltip')
+                          : t('platformAdmin.users.deleteUserAria')
                     "
-                    :aria-label="u.status === 'INVITED' ? 'Revoke invitation' : 'Delete user'"
+                    :aria-label="
+                      u.status === 'INVITED'
+                        ? t('platformAdmin.users.revokeInviteAria')
+                        : t('platformAdmin.users.deleteUserAria')
+                    "
                     @click="deleteUser(u)"
                   >
                     <Trash2 class="h-3.5 w-3.5" />
@@ -398,7 +432,7 @@ async function confirmDeleteUser() {
               </td>
             </tr>
             <tr v-if="users.length === 0">
-              <td colspan="5" class="px-4 py-8 text-center text-slate-500">No users found.</td>
+              <td colspan="5" class="px-4 py-8 text-center text-slate-500">{{ t('platformAdmin.users.empty') }}</td>
             </tr>
           </tbody>
         </table>
@@ -421,10 +455,12 @@ async function confirmDeleteUser() {
       >
         <div class="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl sm:p-6">
           <div class="flex items-center justify-between gap-2">
-            <h2 id="invite-user-title" class="text-base font-semibold text-white">Invite New User</h2>
+            <h2 id="invite-user-title" class="text-base font-semibold text-white">
+              {{ t('platformAdmin.users.inviteModal.title') }}
+            </h2>
             <button
               type="button"
-              aria-label="Close modal"
+              :aria-label="t('common.actions.closeModal')"
               class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
               @click="showInvite = false"
             >
@@ -433,7 +469,7 @@ async function confirmDeleteUser() {
           </div>
           <form novalidate class="mt-4 space-y-4" @submit.prevent="createInvite">
             <div>
-              <label class="mb-1 block text-xs text-slate-400">User Email</label>
+              <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.users.inviteModal.emailLabel') }}</label>
               <input
                 v-model="inviteEmail"
                 type="email"
@@ -447,21 +483,21 @@ async function confirmDeleteUser() {
 
             <label class="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-200">
               <input v-model="inviteAdmin" type="checkbox" />
-              Grant Platform Administrator privileges
+              {{ t('platformAdmin.users.inviteModal.grantAdminLabel') }}
             </label>
 
             <div
               v-if="inviteAdmin"
               class="rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-2.5 text-xs text-indigo-200"
             >
-              Platform Administrators automatically have operator access to all sites and are not assigned individual site roles.
+              {{ t('platformAdmin.users.inviteModal.adminNotice') }}
             </div>
 
             <div v-else class="space-y-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
               <div>
-                <p class="text-xs font-medium text-slate-200">Initial Site Access (Optional)</p>
+                <p class="text-xs font-medium text-slate-200">{{ t('platformAdmin.users.inviteModal.initialSitesTitle') }}</p>
                 <p class="mt-0.5 text-[11px] text-slate-400">
-                  Leave empty to invite with zero site access, or pre-assign sites as Site Operator or Site Member.
+                  {{ t('platformAdmin.users.inviteModal.initialSitesDesc') }}
                 </p>
               </div>
 
@@ -476,12 +512,12 @@ async function confirmDeleteUser() {
                     v-model="m.role"
                     :options="SITE_ROLE_OPTIONS"
                     size="sm"
-                    :aria-label="`Site role for ${m.siteName}`"
+                    :aria-label="t('platformAdmin.users.inviteModal.siteRoleForAria', { siteName: m.siteName })"
                     class="w-36 shrink-0"
                   />
                   <button
                     type="button"
-                    :aria-label="`Remove ${m.siteName}`"
+                    :aria-label="t('platformAdmin.users.inviteModal.removeSiteAria', { siteName: m.siteName })"
                     class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-slate-800 hover:text-rose-300"
                     @click="removeDraftMembership(m.siteId)"
                   >
@@ -491,14 +527,14 @@ async function confirmDeleteUser() {
               </div>
 
               <div v-if="sites.length === 0" class="text-[11px] text-slate-500">
-                No sites exist yet. You can assign site access later.
+                {{ t('platformAdmin.users.inviteModal.noSitesYet') }}
               </div>
               <div v-else-if="availableSiteOptions.length > 0" class="flex flex-col gap-2 sm:flex-row sm:items-center">
                 <CustomSelect
                   v-model="draftSiteId"
                   :options="availableSiteOptions"
-                  placeholder="Select site..."
-                  aria-label="Select site to assign"
+                  :placeholder="t('platformAdmin.users.inviteModal.selectSitePlaceholder')"
+                  :aria-label="t('platformAdmin.users.inviteModal.selectSiteAria')"
                   size="sm"
                   class="w-full min-w-0 sm:flex-1"
                 />
@@ -506,7 +542,7 @@ async function confirmDeleteUser() {
                   <CustomSelect
                     v-model="draftRole"
                     :options="SITE_ROLE_OPTIONS"
-                    aria-label="Select initial site role"
+                    :aria-label="t('platformAdmin.users.inviteModal.selectRoleAria')"
                     size="sm"
                     class="flex-1 sm:w-36 sm:flex-initial"
                   />
@@ -516,11 +552,11 @@ async function confirmDeleteUser() {
                     class="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25 disabled:cursor-not-allowed disabled:opacity-40"
                     @click="addDraftMembership"
                   >
-                    <Plus class="h-3.5 w-3.5" /> Add
+                    <Plus class="h-3.5 w-3.5" /> {{ t('platformAdmin.users.inviteModal.addButton') }}
                   </button>
                 </div>
               </div>
-              <p v-else class="text-[11px] text-slate-500">All available sites have been added.</p>
+              <p v-else class="text-[11px] text-slate-500">{{ t('platformAdmin.users.inviteModal.allSitesAdded') }}</p>
             </div>
 
             <div class="flex items-center justify-end gap-2 pt-2">
@@ -529,14 +565,18 @@ async function confirmDeleteUser() {
                 class="inline-flex h-9 items-center justify-center rounded-lg border border-slate-700 px-3.5 text-xs font-medium leading-none text-slate-300 hover:bg-slate-800"
                 @click="showInvite = false"
               >
-                Cancel
+                {{ t('common.actions.cancel') }}
               </button>
               <button
                 type="submit"
                 :disabled="inviting"
                 class="inline-flex h-9 items-center justify-center rounded-lg bg-indigo-500 px-4 text-xs font-semibold leading-none text-white hover:bg-indigo-400 disabled:opacity-50"
               >
-                {{ inviting ? 'Sending Invite...' : 'Create & Send Invite' }}
+                {{
+                  inviting
+                    ? t('platformAdmin.users.inviteModal.sendingButton')
+                    : t('platformAdmin.users.inviteModal.submitButton')
+                }}
               </button>
             </div>
           </form>
@@ -546,12 +586,16 @@ async function confirmDeleteUser() {
 
     <DeleteConfirmModal
       :open="Boolean(userToDelete)"
-      :title="userToDelete?.status === 'INVITED' ? 'Revoke Invitation' : 'Delete User'"
+      :title="
+        userToDelete?.status === 'INVITED'
+          ? t('platformAdmin.users.deleteModal.revokeTitle')
+          : t('platformAdmin.users.deleteModal.deleteTitle')
+      "
       :item-name="userToDelete?.email || ''"
       :description="
         userToDelete?.status === 'INVITED'
-          ? 'This pending invitation, its activation link, and any assigned site memberships will be permanently deleted.'
-          : 'This user account and all of its site memberships will be permanently removed.'
+          ? t('platformAdmin.users.deleteModal.revokeDesc')
+          : t('platformAdmin.users.deleteModal.deleteDesc')
       "
       @close="userToDelete = null"
       @confirm="confirmDeleteUser"

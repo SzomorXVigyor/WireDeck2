@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import {
   AlertTriangle,
   ArrowRight,
@@ -22,6 +23,7 @@ const route = useRoute()
 const auth = useAuthStore()
 const siteStore = useSiteStore()
 const toast = useToastStore()
+const { t } = useI18n()
 
 const siteId = computed(() => String(route.params.siteId || ''))
 const site = computed(() => siteStore.byId(siteId.value))
@@ -40,8 +42,8 @@ async function loadPortals() {
     )
     portals.value = res.portals || []
   } catch (err) {
-    loadError.value = err instanceof Error ? err.message : 'Failed to load sub-sites'
-    toast.error(err, 'Failed to load sub-sites')
+    loadError.value = err instanceof Error ? err.message : t('siteAdmin.subSites.loadErrorToast')
+    toast.error(err, t('siteAdmin.subSites.loadErrorToast'))
   } finally {
     loading.value = false
   }
@@ -61,9 +63,9 @@ watch(siteId, loadPortals)
     <!-- Header -->
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">Sub-Sites</h1>
+        <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('siteAdmin.subSites.title') }}</h1>
         <p class="mt-0.5 text-xs text-slate-400">
-          Open a sub-site's operator workspace to manage its members, VNC edge points, and WebView dashboards.
+          {{ t('siteAdmin.subSites.subtitle') }}
         </p>
       </div>
       <RouterLink
@@ -71,7 +73,7 @@ watch(siteId, loadPortals)
         :to="`/admin/sites/${siteId}?tab=sub-sites`"
         class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3.5 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25 sm:self-auto"
       >
-        Manage in Admin Console
+        {{ t('siteAdmin.subSites.manageInAdminConsole') }}
         <ArrowRight class="h-3.5 w-3.5" />
       </RouterLink>
     </div>
@@ -94,7 +96,7 @@ watch(siteId, loadPortals)
       <div class="flex items-start gap-2.5">
         <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
         <div>
-          <p class="font-semibold text-rose-100">Unable to load sub-sites</p>
+          <p class="font-semibold text-rose-100">{{ t('siteAdmin.subSites.loadErrorTitle') }}</p>
           <p class="mt-0.5 text-rose-300">{{ loadError }}</p>
         </div>
       </div>
@@ -103,7 +105,7 @@ watch(siteId, loadPortals)
         class="inline-flex h-8 shrink-0 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3 text-xs font-medium text-rose-100 hover:bg-rose-500/30"
         @click="loadPortals"
       >
-        Retry
+        {{ t('common.actions.retry') }}
       </button>
     </div>
 
@@ -113,9 +115,15 @@ watch(siteId, loadPortals)
       class="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-14 text-center"
     >
       <Share2 class="h-9 w-9 text-slate-700" />
-      <p class="mt-3 text-sm font-medium text-slate-200">No sub-sites attached to {{ site?.name || 'this site' }}</p>
+      <p class="mt-3 text-sm font-medium text-slate-200">
+        {{
+          site?.name
+            ? t('siteAdmin.subSites.emptyTitleNamed', { siteName: site.name })
+            : t('siteAdmin.subSites.emptyTitleDefault')
+        }}
+      </p>
       <p class="mt-1 max-w-md text-xs text-slate-500">
-        Platform Administrators create sub-sites and attach their allowed VPN endpoints. Once created, they appear here and in your main site list.
+        {{ t('siteAdmin.subSites.emptyDesc') }}
       </p>
     </div>
 
@@ -141,7 +149,7 @@ watch(siteId, loadPortals)
                   v-if="!p.isActive"
                   class="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-400"
                 >
-                  Inactive
+                  {{ t('siteAdmin.subSites.inactive') }}
                 </span>
               </div>
               <p v-if="p.description" class="mt-1 line-clamp-2 text-xs text-slate-400">
@@ -152,17 +160,17 @@ watch(siteId, loadPortals)
             <div class="flex shrink-0 items-center gap-1.5">
               <RouterLink
                 :to="`/sites/${p.id}/overview`"
-                title="Open Live View"
+                :title="t('siteAdmin.subSites.openLiveView')"
                 class="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-[11px] font-medium text-slate-200 transition hover:bg-slate-800"
               >
                 <ExternalLink class="h-3.5 w-3.5" />
-                <span class="hidden sm:inline">Live View</span>
+                <span class="hidden sm:inline">{{ t('siteAdmin.subSites.liveView') }}</span>
               </RouterLink>
               <RouterLink
                 :to="`/sites/${p.id}/manage/members`"
                 class="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/25"
               >
-                Manage
+                {{ t('siteAdmin.subSites.manage') }}
                 <ArrowRight class="h-3.5 w-3.5" />
               </RouterLink>
             </div>
@@ -175,7 +183,7 @@ watch(siteId, loadPortals)
               class="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-950/60 px-2 py-1 text-slate-300 transition hover:border-amber-500/40 hover:text-white"
             >
               <Users class="h-3 w-3" />
-              Members ({{ p.memberCount }})
+              {{ t('siteAdmin.subSites.membersCount', { count: p.memberCount }) }}
             </RouterLink>
             <RouterLink
               v-if="p.vncEnabled"
@@ -183,7 +191,7 @@ watch(siteId, loadPortals)
               class="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-emerald-300 transition hover:bg-emerald-500/20"
             >
               <Monitor class="h-3 w-3" />
-              VNC Edge Points
+              {{ t('siteAdmin.subSites.vncEdgePoints') }}
             </RouterLink>
             <RouterLink
               v-if="p.webviewEnabled"
@@ -191,7 +199,7 @@ watch(siteId, loadPortals)
               class="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-1 text-sky-300 transition hover:bg-sky-500/20"
             >
               <Sliders class="h-3 w-3" />
-              WebView & History
+              {{ t('siteAdmin.subSites.webviewAndHistory') }}
             </RouterLink>
           </div>
         </div>
@@ -200,12 +208,12 @@ watch(siteId, loadPortals)
           <span class="inline-flex items-center gap-1.5">
             <Network class="h-3.5 w-3.5 text-slate-500" />
             <strong class="text-slate-200">{{ p.endpointCount }}</strong>
-            attached endpoint{{ p.endpointCount === 1 ? '' : 's' }}
+            {{ t('siteAdmin.subSites.attachedEndpoints', p.endpointCount) }}
           </span>
           <span class="inline-flex items-center gap-1.5">
             <Users class="h-3.5 w-3.5 text-slate-500" />
             <strong class="text-slate-200">{{ p.memberCount }}</strong>
-            member{{ p.memberCount === 1 ? '' : 's' }}
+            {{ t('siteAdmin.subSites.memberCountLabel', p.memberCount) }}
           </span>
         </div>
       </div>

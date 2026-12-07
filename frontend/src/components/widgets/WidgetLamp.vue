@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+const { t, te } = useI18n()
 import type { ColorOption, LampMode, LampStateConfig, RegisterMapping, TelemetrySample, WebviewWidget } from '../../types/webview'
 import { resolveStateColorValue, resolveStateVisual, resolveTileAccent, resolveTileSize } from '../../utils/tiles'
 
@@ -33,13 +36,13 @@ function readStateCfg(key: 'on' | 'off'): LampStateConfig {
     return {
       mode: (raw.mode as LampMode) || 'on',
       color: resolveStateColorValue(raw.color, 'tile_accent'),
-      text: raw.text ?? String(props.widget.extra?.onLabel || 'ON'),
+      text: raw.text ?? String(props.widget.extra?.onLabel || t('operator.widgets.lamp.on')),
     }
   }
   return {
     mode: (raw.mode as LampMode) || 'off',
     color: resolveStateColorValue(raw.color, 'tile_accent'),
-    text: raw.text ?? String(props.widget.extra?.offLabel || 'OFF'),
+    text: raw.text ?? String(props.widget.extra?.offLabel || t('operator.widgets.lamp.off')),
   }
 }
 
@@ -93,15 +96,15 @@ const isHero = computed(() => tileSize.value === 'lg' || tileSize.value === 'tal
         class="font-semibold leading-snug tracking-tight text-slate-200"
         :class="tileSize === 'sm' ? 'line-clamp-2 text-[11px] sm:text-xs' : 'truncate text-xs sm:text-[13px]'"
       >
-        {{ widget.name || 'Untitled Lamp' }}
+        {{ widget.name || t('operator.widgets.lamp.untitled') }}
       </p>
       <span
         v-if="quality !== 'GOOD'"
         class="shrink-0 rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide"
         :class="quality === 'BAD' ? 'bg-rose-500/20 text-rose-300' : 'bg-amber-500/20 text-amber-300'"
-        :title="sample?.error || 'Waiting for fresh telemetry'"
+        :title="sample?.error || t('operator.widgets.waitingTelemetry')"
       >
-        {{ quality }}
+        {{ te(`operator.widgets.quality.${quality}`) ? t(`operator.widgets.quality.${quality}`) : quality }}
       </span>
     </div>
 
@@ -143,7 +146,7 @@ const isHero = computed(() => tileSize.value === 'lg' || tileSize.value === 'tal
                 : 'text-base sm:text-lg',
         ]"
       >
-        {{ hasData ? activeState.text : 'No data' }}
+        {{ hasData ? activeState.text : t('operator.widgets.lamp.noData') }}
       </span>
     </div>
 
@@ -152,7 +155,7 @@ const isHero = computed(() => tileSize.value === 'lg' || tileSize.value === 'tal
       v-if="isHero"
       class="flex items-center justify-between gap-2 border-t border-slate-800/60 pt-2 text-[10px] text-slate-400"
     >
-      <span class="truncate font-mono">{{ mapping?.name || 'Status Lamp' }}</span>
+      <span class="truncate font-mono">{{ mapping?.name || t('operator.widgets.lamp.fallback') }}</span>
       <span class="shrink-0 font-mono uppercase text-slate-500">
         {{ activeState.mode }}
       </span>

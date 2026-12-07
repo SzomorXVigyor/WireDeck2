@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { AlertTriangle, Download, ExternalLink, FileText, Loader2 } from 'lucide-vue-next'
+import LanguageSwitcher from '../../components/LanguageSwitcher.vue'
 import WireDeckLogo from '../../components/WireDeckLogo.vue'
 import { useLegalStore, type LegalDocumentResponse } from '../../stores/legal'
 
 const appVersion = __APP_VERSION__
+const { t } = useI18n()
 const route = useRoute()
 const legal = useLegalStore()
 
@@ -18,7 +21,7 @@ const error = ref<string | null>(null)
 const docData = ref<LegalDocumentResponse | null>(null)
 
 const fallbackTitle = computed(() =>
-  docKey.value === 'terms' ? 'Terms of Service' : 'Privacy Policy',
+  docKey.value === 'terms' ? t('auth.legal.termsOfService') : t('auth.legal.privacyPolicy'),
 )
 const fallbackSourceUrl = computed(() =>
   docKey.value === 'terms' ? legal.termsOfServiceUrl : legal.privacyPolicyUrl,
@@ -32,7 +35,7 @@ async function loadDocument() {
   try {
     docData.value = await legal.fetchDocument(docKey.value)
   } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Unable to load legal document.'
+    error.value = err instanceof Error ? err.message : t('auth.legal.unableToLoadFallback')
   } finally {
     loading.value = false
   }
@@ -53,12 +56,13 @@ watch(docKey, () => {
     <header class="sticky top-0 z-10 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-sm">
       <div class="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <div class="flex items-center gap-3">
+          <LanguageSwitcher variant="compact" align="left" />
           <WireDeckLogo size="sm" />
           <div class="min-w-0">
             <h1 class="truncate text-sm font-semibold text-white sm:text-base">
               {{ docData?.title || fallbackTitle }}
             </h1>
-            <p class="text-[11px] text-slate-400">WireDeck Legal Document</p>
+            <p class="text-[11px] text-slate-400">{{ t('auth.legal.documentSubtitle') }}</p>
           </div>
         </div>
 
@@ -73,14 +77,14 @@ watch(docKey, () => {
               class="rounded-md px-2.5 py-1 font-medium transition"
               :class="docKey === 'terms' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'"
             >
-              Terms
+              {{ t('auth.legal.termsShort') }}
             </RouterLink>
             <RouterLink
               to="/legal/privacy"
               class="rounded-md px-2.5 py-1 font-medium transition"
               :class="docKey === 'privacy' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'"
             >
-              Privacy
+              {{ t('auth.legal.privacyShort') }}
             </RouterLink>
           </div>
 
@@ -93,7 +97,7 @@ watch(docKey, () => {
             class="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-sky-500/60 hover:text-sky-300"
           >
             <Download class="h-3.5 w-3.5" />
-            Download
+            {{ t('common.actions.download') }}
           </a>
         </div>
       </div>
@@ -106,8 +110,10 @@ watch(docKey, () => {
         class="flex flex-col items-center justify-center rounded-2xl border border-slate-800 bg-slate-900/60 px-6 py-16 text-center"
       >
         <Loader2 class="mb-3 h-7 w-7 animate-spin text-sky-400" />
-        <p class="text-sm font-medium text-white">Loading {{ fallbackTitle }}...</p>
-        <p class="mt-1 text-xs text-slate-400">Fetching the latest document from remote storage.</p>
+        <p class="text-sm font-medium text-white">
+          {{ t('auth.legal.loadingTitle', { title: fallbackTitle }) }}
+        </p>
+        <p class="mt-1 text-xs text-slate-400">{{ t('auth.legal.loadingSubtitle') }}</p>
       </div>
 
       <div
@@ -119,7 +125,7 @@ watch(docKey, () => {
             <AlertTriangle class="h-4 w-4" />
           </div>
           <div class="min-w-0">
-            <h2 class="text-sm font-semibold text-white">Unable to Load Document</h2>
+            <h2 class="text-sm font-semibold text-white">{{ t('auth.legal.unableToLoadTitle') }}</h2>
             <p class="mt-1 text-xs leading-relaxed text-rose-200">{{ error }}</p>
           </div>
         </div>
@@ -130,7 +136,7 @@ watch(docKey, () => {
             rel="noopener noreferrer"
             class="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-400"
           >
-            Open Source Document Directly
+            {{ t('auth.legal.openSourceDirectly') }}
             <ExternalLink class="h-3.5 w-3.5" />
           </a>
         </div>
@@ -151,7 +157,7 @@ watch(docKey, () => {
             rel="noopener noreferrer"
             class="inline-flex items-center gap-1 font-mono text-[11px] text-slate-400 transition hover:text-sky-300"
           >
-            Source file
+            {{ t('auth.legal.sourceFile') }}
             <ExternalLink class="h-3 w-3" />
           </a>
         </div>

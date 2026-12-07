@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Activity,
@@ -29,6 +30,7 @@ import {
 import { ApiError, apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
 import { useSiteStore } from '../../stores/sites'
+import { useLocaleStore } from '../../stores/locale'
 import { copyToClipboard } from '../../utils/clipboard'
 import { validateCidrList, validateOptionalText, validateRequiredText } from '../../utils/validation'
 import type { PortalDetail, PortalSummary, Site, SiteMember, SiteRole, SiteRuntimeMetricsResponse, User } from '../../types/iam'
@@ -49,6 +51,9 @@ import AdminSiteVpnPanel from '../../components/AdminSiteVpnPanel.vue'
 import TablePagination from '../../components/TablePagination.vue'
 import { usePagination } from '../../composables/usePagination'
 
+const { t, te } = useI18n()
+const localeStore = useLocaleStore()
+
 type SiteTab = 'metrics' | 'services' | 'wireguard' | 'sub-sites' | 'members' | 'settings'
 type ServiceKey = 'webviewEnabled' | 'vncEnabled'
 
@@ -59,34 +64,39 @@ interface PlatformServiceDef {
   badgeClass: string
 }
 
-const PLATFORM_SERVICES: PlatformServiceDef[] = [
+const platformServices = computed<PlatformServiceDef[]>(() => [
   {
     key: 'vncEnabled',
     name: 'WebVNC',
-    description: 'Browser remote VNC access with server-side authentication',
+    description: t('platformAdmin.sites.services.vncDesc'),
     badgeClass: 'bg-emerald-500/15 text-emerald-300',
   },
   {
     key: 'webviewEnabled',
     name: 'WebView',
-    description: 'Modbus dashboards, controls, TimescaleDB history, and alarms',
+    description: t('platformAdmin.sites.services.webviewDesc'),
     badgeClass: 'bg-sky-500/15 text-sky-300',
   },
-]
+])
 
 const SITE_ROLE_OPTIONS: SelectOption<SiteRole>[] = [
   { value: 'SITE_MEMBER', label: 'SITE_MEMBER' },
   { value: 'SITE_OPERATOR', label: 'SITE_OPERATOR' },
 ]
 
-const TABS: { id: SiteTab; label: string; icon: typeof Activity }[] = [
-  { id: 'metrics', label: 'Metrics', icon: Activity },
-  { id: 'services', label: 'Services', icon: Layers },
-  { id: 'wireguard', label: 'WireGuard', icon: ShieldCheck },
-  { id: 'sub-sites', label: 'Sub-Sites', icon: Share2 },
-  { id: 'members', label: 'Members', icon: Users },
-  { id: 'settings', label: 'Settings', icon: Settings },
-]
+const tabs = computed<{ id: SiteTab; label: string; icon: typeof Activity }[]>(() => [
+  { id: 'metrics', label: t('platformAdmin.siteDetail.tabs.metrics'), icon: Activity },
+  { id: 'services', label: t('platformAdmin.siteDetail.tabs.services'), icon: Layers },
+  { id: 'wireguard', label: t('platformAdmin.siteDetail.tabs.wireguard'), icon: ShieldCheck },
+  { id: 'sub-sites', label: t('platformAdmin.siteDetail.tabs.subSites'), icon: Share2 },
+  { id: 'members', label: t('platformAdmin.siteDetail.tabs.members'), icon: Users },
+  { id: 'settings', label: t('platformAdmin.siteDetail.tabs.settings'), icon: Settings },
+])
+
+function formatAccountStatus(status: string): string {
+  const key = `common.status.${status}`
+  return te(key) ? t(key) : status
+}
 
 const route = useRoute()
 const router = useRouter()
@@ -185,7 +195,7 @@ async function executePendingConfirm() {
 
 const editNameErr = computed(() =>
   editNameSubmitted.value || editNameTouched.value
-    ? validateRequiredText(editName.value, 'Site name', { min: 2, max: 100 })
+    ? validateRequiredText(editName.value, t('platformAdmin.sites.validation.siteNameField'), { min: 2, max: 100 })
     : null,
 )
 
@@ -225,11 +235,13 @@ const createSubSiteSubmitted = ref(false)
 
 const newSubSiteNameErr = computed(() =>
   createSubSiteSubmitted.value
-    ? validateRequiredText(newSubSiteName.value, 'Sub-site name', { min: 1, max: 120 })
+    ? validateRequiredText(newSubSiteName.value, t('platformAdmin.sites.validation.subSiteNameField'), { min: 1, max: 120 })
     : null,
 )
 const newSubSiteDescErr = computed(() =>
-  createSubSiteSubmitted.value ? validateOptionalText(newSubSiteDesc.value, 'Description', 500) : null,
+  createSubSiteSubmitted.value
+    ? validateOptionalText(newSubSiteDesc.value, t('platformAdmin.sites.validation.descriptionField'), 500)
+    : null,
 )
 
 async function loadSubSites() {
@@ -243,8 +255,8 @@ async function loadSubSites() {
     subSites.value = res.portals || []
     subSitesLoaded.value = true
   } catch (err) {
-    subSitesError.value = err instanceof Error ? err.message : 'Failed to load sub-sites'
-    toast.error(err, 'Failed to load sub-sites')
+    subSitesError.value = err instanceof Error ? err.message : t('platformAdmin.siteDetail.toast.loadSubSitesFailed')
+    toast.error(err, t('platformAdmin.siteDetail.toast.loadSubSitesFailed'))
   } finally {
     loadingSubSites.value = false
   }
@@ -273,10 +285,10 @@ function toggleNewSubSiteService(key: ServiceKey) {
 async function createSubSite() {
   if (!site.value || creatingSubSite.value) return
   createSubSiteSubmitted.value = true
-  const nErr = validateRequiredText(newSubSiteName.value, 'Sub-site name', { min: 1, max: 120 })
-  const dErr = validateOptionalText(newSubSiteDesc.value, 'Description', 500)
+  const nErr = validateRequiredText(newSubSiteName.value, t('platformAdmin.sites.validation.subSiteNameField'), { min: 1, max: 120 })
+  const dErr = validateOptionalText(newSubSiteDesc.value, t('platformAdmin.sites.validation.descriptionField'), 500)
   if (nErr || dErr) {
-    toast.error(nErr || dErr || 'Validation Error', 'Validation Error')
+    toast.error(nErr || dErr || t('siteAdmin.members.validationErrorTitle'), t('siteAdmin.members.validationErrorTitle'))
     return
   }
   creatingSubSite.value = true
@@ -292,11 +304,11 @@ async function createSubSite() {
       }),
     })
     showCreateSubSite.value = false
-    toast.success(`Created sub-site "${created.name}".`)
+    toast.success(t('platformAdmin.sites.toast.createdSubSite', { name: created.name }))
     void siteStore.fetchSites()
     await router.push(`/admin/sites/${site.value.id}/sub-sites/${created.id}?tab=endpoints`)
   } catch (err) {
-    toast.error(err, 'Failed to create sub-site')
+    toast.error(err, t('platformAdmin.sites.toast.createSubSiteFailed'))
   } finally {
     creatingSubSite.value = false
   }
@@ -331,7 +343,7 @@ async function loadSiteRecord() {
     }
   } catch (err) {
     if (!data.value) {
-      loadError.value = err instanceof Error ? err.message : 'Failed to load site'
+      loadError.value = err instanceof Error ? err.message : t('platformAdmin.siteDetail.toast.loadSiteFailed')
     }
   }
 }
@@ -377,10 +389,10 @@ async function loadMetrics(silent = false) {
       }
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Failed to load site metrics'
+    const msg = err instanceof Error ? err.message : t('platformAdmin.siteDetail.toast.loadMetricsFailed')
     loadError.value = msg
     if (!silent) {
-      toast.error(err, 'Failed to load site metrics')
+      toast.error(err, t('platformAdmin.siteDetail.toast.loadMetricsFailed'))
     }
   } finally {
     loading.value = false
@@ -400,7 +412,7 @@ async function loadMembersAndUsers() {
     users.value = uRes.users || []
     membersLoaded.value = true
   } catch (err) {
-    toast.error(err, 'Failed to load site members')
+    toast.error(err, t('platformAdmin.siteDetail.toast.loadMembersFailed'))
   } finally {
     loadingMembers.value = false
   }
@@ -437,12 +449,16 @@ function requestToggleService(svc: PlatformServiceDef) {
   if (!site.value || savingSettings.value) return
   const enabling = !site.value[svc.key]
   pendingConfirm.value = {
-    title: enabling ? `Enable ${svc.name}` : `Disable ${svc.name}`,
+    title: enabling
+      ? t('platformAdmin.subSiteDetail.services.confirmEnableTitle', { service: svc.name })
+      : t('platformAdmin.subSiteDetail.services.confirmDisableTitle', { service: svc.name }),
     itemName: `${site.value.name} (${svc.name})`,
     description: enabling
-      ? `Enable ${svc.name} on this site so authorized members can access it.`
-      : `Disable ${svc.name} on this site. Active ${svc.name} sessions will be drained immediately.`,
-    confirmLabel: enabling ? `Enable ${svc.name}` : `Disable ${svc.name}`,
+      ? t('platformAdmin.siteDetail.services.confirmEnableDesc', { service: svc.name })
+      : t('platformAdmin.siteDetail.services.confirmDisableDesc', { service: svc.name }),
+    confirmLabel: enabling
+      ? t('platformAdmin.subSiteDetail.services.confirmEnableTitle', { service: svc.name })
+      : t('platformAdmin.subSiteDetail.services.confirmDisableTitle', { service: svc.name }),
     tone: enabling ? 'success' : 'warning',
     run: () => toggleService(svc.key),
   }
@@ -465,9 +481,9 @@ async function toggleService(key: ServiceKey) {
     if (data.value) {
       data.value = { ...data.value, site: { ...data.value.site, ...updated } }
     }
-    toast.success(`Updated services for "${updated.name}".`)
+    toast.success(t('platformAdmin.subSiteDetail.toast.servicesUpdated', { name: updated.name }))
   } catch (err) {
-    toast.error(err, 'Failed to update site services')
+    toast.error(err, t('platformAdmin.siteDetail.toast.servicesUpdateFailed'))
   } finally {
     savingSettings.value = false
   }
@@ -476,9 +492,9 @@ async function toggleService(key: ServiceKey) {
 async function saveSiteName() {
   if (!site.value || savingSettings.value) return
   editNameSubmitted.value = true
-  const nameErr = validateRequiredText(editName.value, 'Site name', { min: 2, max: 100 })
+  const nameErr = validateRequiredText(editName.value, t('platformAdmin.sites.validation.siteNameField'), { min: 2, max: 100 })
   if (nameErr) {
-    toast.error(nameErr, 'Validation Error')
+    toast.error(nameErr, t('siteAdmin.members.validationErrorTitle'))
     return
   }
   savingSettings.value = true
@@ -497,9 +513,9 @@ async function saveSiteName() {
     if (data.value) {
       data.value = { ...data.value, site: { ...data.value.site, ...updated } }
     }
-    toast.success(`Renamed site to "${updated.name}".`)
+    toast.success(t('platformAdmin.siteDetail.toast.renamedSite', { name: updated.name }))
   } catch (err) {
-    toast.error(err, 'Failed to rename site')
+    toast.error(err, t('platformAdmin.siteDetail.toast.renameFailed'))
   } finally {
     savingSettings.value = false
   }
@@ -509,10 +525,10 @@ async function rotateSiteConf() {
   if (!site.value || !wgConf.value.trim() || rotatingWg.value) return
   const subnetErr =
     wgNeedsNarrowing.value && !wgOverrideSubnets.value.trim()
-      ? 'Enter the site LAN subnets to narrow 0.0.0.0/0.'
-      : validateCidrList(wgOverrideSubnets.value, 'LAN Subnets')
+      ? t('platformAdmin.sites.validation.narrowingRequired')
+      : validateCidrList(wgOverrideSubnets.value, t('platformAdmin.sites.validation.lanSubnetsField'))
   if (subnetErr) {
-    toast.error(subnetErr, 'Validation Error')
+    toast.error(subnetErr, t('siteAdmin.members.validationErrorTitle'))
     return
   }
   rotatingWg.value = true
@@ -537,17 +553,17 @@ async function rotateSiteConf() {
     wgConf.value = ''
     wgOverrideSubnets.value = ''
     wgNeedsNarrowing.value = false
-    toast.success('WireGuard config rotated and runner updated.')
+    toast.success(t('platformAdmin.siteDetail.toast.wgRotated'))
     await loadMetrics(true)
   } catch (err) {
     if (err instanceof ApiError && err.isCatchAllAllowedIPs()) {
       wgNeedsNarrowing.value = true
       toast.warning(
-        'Config uses 0.0.0.0/0. Enter the site LAN subnets and submit again.',
-        'Subnet Narrowing Required',
+        t('platformAdmin.siteDetail.toast.wgNarrowingMsg'),
+        t('platformAdmin.sites.toast.narrowingTitle'),
       )
     } else {
-      toast.error(err, 'Config rotation failed')
+      toast.error(err, t('platformAdmin.siteDetail.toast.wgRotateFailed'))
     }
   } finally {
     rotatingWg.value = false
@@ -557,7 +573,7 @@ async function rotateSiteConf() {
 async function addOrUpdateMember() {
   if (!site.value || savingMember.value) return
   if (!assignUserId.value) {
-    toast.error('Please select a user to assign.', 'Validation Error')
+    toast.error(t('platformAdmin.subSiteDetail.toast.selectUserRequired'), t('siteAdmin.members.validationErrorTitle'))
     return
   }
   savingMember.value = true
@@ -566,10 +582,10 @@ async function addOrUpdateMember() {
       method: 'PUT',
       body: JSON.stringify({ role: assignRole.value }),
     })
-    toast.success('Updated site member role.')
+    toast.success(t('platformAdmin.siteDetail.toast.memberRoleUpdated'))
     await loadMembersAndUsers()
   } catch (err) {
-    toast.error(err, 'Failed to assign member')
+    toast.error(err, t('platformAdmin.subSiteDetail.toast.memberAssignFailed'))
   } finally {
     savingMember.value = false
   }
@@ -581,10 +597,10 @@ async function removeMember(userId: string) {
     await apiRequest(`/api/v1/iam/admin/sites/${site.value.id}/members/${userId}`, {
       method: 'DELETE',
     })
-    toast.success('Removed site member.')
+    toast.success(t('platformAdmin.subSiteDetail.toast.memberRemoved'))
     await loadMembersAndUsers()
   } catch (err) {
-    toast.error(err, 'Failed to remove member')
+    toast.error(err, t('platformAdmin.subSiteDetail.toast.memberRemoveFailed'))
   }
 }
 
@@ -592,12 +608,16 @@ function requestToggleSiteActive() {
   if (!site.value || togglingActive.value) return
   const activating = !site.value.isActive
   pendingConfirm.value = {
-    title: activating ? 'Activate Site Runner' : 'Deactivate Site Runner',
+    title: activating
+      ? t('platformAdmin.siteDetail.settings.activateRunnerTitle')
+      : t('platformAdmin.siteDetail.settings.deactivateRunnerTitle'),
     itemName: `${site.value.name} (${site.value.slug})`,
     description: activating
-      ? 'Starts the WireRelay tunnel container and delivers its WireGuard configuration over gRPC.'
-      : 'Stops the WireRelay tunnel container and immediately disconnects all active WebView and VNC sessions on this site.',
-    confirmLabel: activating ? 'Activate Site' : 'Deactivate Site',
+      ? t('platformAdmin.siteDetail.settings.activateRunnerConfirmDesc')
+      : t('platformAdmin.siteDetail.settings.deactivateRunnerConfirmDesc'),
+    confirmLabel: activating
+      ? t('platformAdmin.siteDetail.settings.activateSiteBtn')
+      : t('platformAdmin.siteDetail.settings.deactivateSiteBtn'),
     tone: activating ? 'success' : 'warning',
     run: toggleSiteActive,
   }
@@ -614,10 +634,14 @@ async function toggleSiteActive() {
     if (data.value) {
       data.value = { ...data.value, site: { ...data.value.site, ...updated } }
     }
-    toast.success(`${cur.isActive ? 'Deactivated' : 'Activated'} site "${cur.name}".`)
+    toast.success(
+      cur.isActive
+        ? t('platformAdmin.siteDetail.toast.siteDeactivated', { name: cur.name })
+        : t('platformAdmin.siteDetail.toast.siteActivated', { name: cur.name }),
+    )
     await loadMetrics(true)
   } catch (err) {
-    toast.error(err, 'Failed to update site state')
+    toast.error(err, t('platformAdmin.siteDetail.toast.siteStateFailed'))
   } finally {
     togglingActive.value = false
   }
@@ -629,16 +653,16 @@ async function confirmDeleteSite() {
   if (!cur) return
   try {
     await apiRequest(`/api/v1/iam/admin/sites/${cur.id}`, { method: 'DELETE' })
-    toast.success(`Deleted site "${cur.name}".`)
+    toast.success(t('platformAdmin.siteDetail.toast.siteDeleted', { name: cur.name }))
     await router.push('/admin/sites')
   } catch (err) {
-    toast.error(err, 'Failed to delete site')
+    toast.error(err, t('platformAdmin.siteDetail.toast.siteDeleteFailed'))
   }
 }
 
 async function copyText(val: string) {
   if (!(await copyToClipboard(val))) {
-    toast.error('Could not copy to clipboard.')
+    toast.error(t('platformAdmin.vpnPanel.toast.copyFailed'))
     return
   }
   copiedKey.value = val
@@ -718,7 +742,7 @@ onUnmounted(() => {
             class="inline-flex items-center gap-1 text-slate-400 transition hover:text-white"
           >
             <ArrowLeft class="h-3.5 w-3.5" />
-            Sites & Onboarding
+            {{ t('platformAdmin.sites.title') }}
           </RouterLink>
           <span class="text-slate-600">/</span>
           <span class="truncate font-mono text-slate-300">{{ site?.slug || siteId }}</span>
@@ -726,14 +750,14 @@ onUnmounted(() => {
 
         <div class="flex flex-wrap items-center gap-2">
           <h1 class="truncate text-lg font-semibold tracking-tight text-white sm:text-xl">
-            {{ site?.name || 'Site Workspace' }}
+            {{ site?.name || t('platformAdmin.siteDetail.defaultTitle') }}
           </h1>
           <StatusBadge v-if="site" :status="site.status" size="sm" />
           <span
             v-if="site"
             class="hidden rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-300 sm:inline-flex"
           >
-            {{ site.isActive ? 'ACTIVE' : 'STOPPED' }}
+            {{ site.isActive ? t('common.status.ACTIVE') : t('common.status.STOPPED') }}
           </span>
           <span
             v-if="site?.webviewEnabled"
@@ -756,7 +780,7 @@ onUnmounted(() => {
           class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25"
         >
           <Cpu class="h-3.5 w-3.5" />
-          Tunnel Metrics
+          {{ t('platformAdmin.siteDetail.tunnelMetrics') }}
         </RouterLink>
         <RouterLink
           v-if="site"
@@ -764,7 +788,7 @@ onUnmounted(() => {
           class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
         >
           <ExternalLink class="h-3.5 w-3.5" />
-          Operator View
+          {{ t('platformAdmin.subSiteDetail.operatorView') }}
         </RouterLink>
         <template v-if="activeTab === 'metrics'">
           <button
@@ -774,7 +798,7 @@ onUnmounted(() => {
             @click="loadMetrics(true)"
           >
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshing }" />
-            Refresh
+            {{ t('common.actions.refresh') }}
           </button>
         </template>
       </div>
@@ -782,9 +806,9 @@ onUnmounted(() => {
 
     <!-- Common Site Sub-Page Tabs -->
     <div class="no-scrollbar overflow-x-auto border-b border-slate-800">
-      <div role="tablist" aria-label="Site management sections" class="flex min-w-max items-center gap-1">
+      <div role="tablist" :aria-label="t('platformAdmin.siteDetail.tabsAria')" class="flex min-w-max items-center gap-1">
         <button
-          v-for="tab in TABS"
+          v-for="tab in tabs"
           :key="tab.id"
           type="button"
           role="tab"
@@ -817,7 +841,7 @@ onUnmounted(() => {
       <div class="flex items-start gap-2.5">
         <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
         <div>
-          <p class="font-semibold text-rose-100">Unable to load site</p>
+          <p class="font-semibold text-rose-100">{{ t('platformAdmin.siteDetail.unableToLoad') }}</p>
           <p class="mt-0.5 text-rose-300">{{ loadError }}</p>
         </div>
       </div>
@@ -826,7 +850,7 @@ onUnmounted(() => {
         class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/20 px-3 text-xs font-medium text-rose-100 hover:bg-rose-500/30"
         @click="loadAll"
       >
-        Retry
+        {{ t('common.actions.retry') }}
       </button>
     </div>
 
@@ -837,7 +861,7 @@ onUnmounted(() => {
         <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
           <div class="grid grid-cols-2 lg:grid-cols-5 lg:divide-x lg:divide-slate-800/80">
             <div class="p-3.5 sm:p-4">
-              <p class="text-[11px] text-slate-400">Active Sessions</p>
+              <p class="text-[11px] text-slate-400">{{ t('platformAdmin.siteDetail.metrics.activeSessions') }}</p>
               <p class="mt-1.5 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
                 {{ totalSessions }}
               </p>
@@ -847,18 +871,18 @@ onUnmounted(() => {
             </div>
 
             <div class="border-l border-slate-800/80 p-3.5 sm:p-4 lg:border-l-0">
-              <p class="text-[11px] text-slate-400">Valkey Cache</p>
+              <p class="text-[11px] text-slate-400">{{ t('platformAdmin.siteDetail.metrics.valkeyCache') }}</p>
               <p class="mt-1.5 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
                 {{ cache ? cache.webviewSampleCount : 0 }}
-                <span class="text-xs font-normal text-slate-500">samples</span>
+                <span class="text-xs font-normal text-slate-500">{{ t('platformAdmin.siteDetail.metrics.samplesUnit') }}</span>
               </p>
               <p class="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">
-                {{ cache ? cache.authzCacheEntries : 0 }} authz entries
+                {{ t('platformAdmin.siteDetail.metrics.authzEntries', { count: cache ? cache.authzCacheEntries : 0 }) }}
               </p>
             </div>
 
             <div class="border-t border-slate-800/80 p-3.5 sm:p-4 lg:border-t-0">
-              <p class="text-[11px] text-slate-400">WebView Devices</p>
+              <p class="text-[11px] text-slate-400">{{ t('platformAdmin.siteDetail.metrics.webviewDevices') }}</p>
               <p class="mt-1.5 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
                 {{ healthyDeviceCount }}
                 <span class="text-xs font-normal text-slate-500">/ {{ devices.length }}</span>
@@ -867,35 +891,50 @@ onUnmounted(() => {
                 class="mt-0.5 font-mono text-[11px]"
                 :class="failingDeviceCount > 0 ? 'text-amber-300' : 'text-slate-500'"
               >
-                {{ failingDeviceCount > 0 ? `${failingDeviceCount} backing off` : 'all healthy' }}
+                {{
+                  failingDeviceCount > 0
+                    ? t('platformAdmin.siteDetail.metrics.backingOff', { count: failingDeviceCount })
+                    : t('platformAdmin.siteDetail.metrics.allHealthy')
+                }}
               </p>
             </div>
 
             <div class="border-l border-t border-slate-800/80 p-3.5 sm:p-4 lg:border-l-0 lg:border-t-0">
-              <p class="text-[11px] text-slate-400">VNC Sessions</p>
+              <p class="text-[11px] text-slate-400">{{ t('platformAdmin.siteDetail.metrics.vncSessions') }}</p>
               <p class="mt-1.5 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
                 {{ vncSessions.length }}
               </p>
               <p class="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">
-                {{ vncSessions.length > 0 ? formatBytes(vncCombinedBytes) : 'no live traffic' }}
+                {{ vncSessions.length > 0 ? formatBytes(vncCombinedBytes) : t('platformAdmin.siteDetail.metrics.noLiveTraffic') }}
               </p>
             </div>
 
             <div class="col-span-2 border-t border-slate-800/80 p-3.5 sm:p-4 lg:col-span-1 lg:border-t-0">
-              <p class="text-[11px] text-slate-400">Alarms</p>
+              <p class="text-[11px] text-slate-400">{{ t('platformAdmin.siteDetail.metrics.alarms') }}</p>
               <p
                 class="mt-1.5 font-mono text-base font-semibold tabular-nums sm:text-lg"
                 :class="alarmSummary.activeCount > 0 ? 'text-rose-300' : pendingAlarmsCount > 0 ? 'text-amber-300' : 'text-white'"
               >
                 {{ alarmSummary.activeCount }}
-                <span class="text-xs font-normal text-slate-500">active</span>
+                <span class="text-xs font-normal text-slate-500">{{ t('platformAdmin.siteDetail.metrics.activeUnit') }}</span>
               </p>
               <p class="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">
                 <template v-if="alarmSummary.activeCritical > 0 || alarmSummary.activeWarning > 0">
-                  {{ alarmSummary.activeCritical }} crit | {{ alarmSummary.activeWarning }} warn | {{ pendingAlarmsCount }} hold
+                  {{
+                    t('platformAdmin.siteDetail.metrics.alarmSummaryCritWarn', {
+                      crit: alarmSummary.activeCritical,
+                      warn: alarmSummary.activeWarning,
+                      hold: pendingAlarmsCount,
+                    })
+                  }}
                 </template>
                 <template v-else>
-                  {{ pendingAlarmsCount }} pending hold | {{ alarmSummary.unacknowledgedCount }} unacked
+                  {{
+                    t('platformAdmin.siteDetail.metrics.alarmSummaryPending', {
+                      hold: pendingAlarmsCount,
+                      unacked: alarmSummary.unacknowledgedCount,
+                    })
+                  }}
                 </template>
               </p>
             </div>
@@ -907,21 +946,21 @@ onUnmounted(() => {
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3 sm:px-5">
             <div class="flex items-center gap-2 text-sm font-semibold text-white">
               <Database class="h-4 w-4 text-indigo-400" />
-              Valkey Cache State
+              {{ t('platformAdmin.siteDetail.metrics.valkeyStateTitle') }}
             </div>
             <span v-if="data?.collectedAt" class="hidden font-mono text-[11px] tabular-nums text-slate-500 sm:inline">
-              Snapshot {{ formatDateTime(data.collectedAt) }}
+              {{ t('platformAdmin.siteDetail.metrics.snapshotAt', { time: formatDateTime(data.collectedAt) }) }}
             </span>
           </div>
           <dl class="grid grid-cols-2 text-xs lg:grid-cols-4 lg:divide-x lg:divide-slate-800/70">
             <div class="p-3.5 sm:p-4">
-              <dt class="text-slate-500">Warm Register Samples</dt>
+              <dt class="text-slate-500">{{ t('platformAdmin.siteDetail.metrics.warmRegisterSamples') }}</dt>
               <dd class="mt-1 font-mono text-base font-semibold tabular-nums text-white">
                 {{ cache.webviewSampleCount }}
               </dd>
             </div>
             <div class="border-l border-slate-800/70 p-3.5 sm:p-4 lg:border-l-0">
-              <dt class="text-slate-500">Sample Quality</dt>
+              <dt class="text-slate-500">{{ t('platformAdmin.siteDetail.metrics.sampleQuality') }}</dt>
               <dd class="mt-1.5 flex flex-wrap items-center gap-1 font-mono text-[10px] tabular-nums sm:text-[11px]">
                 <span class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-300">GOOD {{ cache.goodSamples }}</span>
                 <span class="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-300">STALE {{ cache.staleSamples }}</span>
@@ -929,13 +968,17 @@ onUnmounted(() => {
               </dd>
             </div>
             <div class="border-t border-slate-800/70 p-3.5 sm:p-4 lg:border-t-0">
-              <dt class="text-slate-500">Sample Cache TTL</dt>
+              <dt class="text-slate-500">{{ t('platformAdmin.siteDetail.metrics.sampleCacheTtl') }}</dt>
               <dd class="mt-1 font-mono text-base font-semibold tabular-nums text-slate-100">
-                {{ cache.sampleCacheTtlSeconds > 0 ? formatDurationSeconds(cache.sampleCacheTtlSeconds) : 'Empty' }}
+                {{
+                  cache.sampleCacheTtlSeconds > 0
+                    ? formatDurationSeconds(cache.sampleCacheTtlSeconds)
+                    : t('platformAdmin.siteDetail.metrics.empty')
+                }}
               </dd>
             </div>
             <div class="border-l border-t border-slate-800/70 p-3.5 sm:p-4 lg:border-l-0 lg:border-t-0">
-              <dt class="text-slate-500">Cached Authz Entries</dt>
+              <dt class="text-slate-500">{{ t('platformAdmin.siteDetail.metrics.cachedAuthzEntries') }}</dt>
               <dd class="mt-1 font-mono text-base font-semibold tabular-nums text-slate-100">
                 {{ cache.authzCacheEntries }}
               </dd>
@@ -948,69 +991,79 @@ onUnmounted(() => {
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3 sm:px-5">
             <div class="flex items-center gap-2 text-sm font-semibold text-white">
               <Database class="h-4 w-4 text-sky-400" />
-              Time-Series Database
+              {{ t('platformAdmin.siteDetail.metrics.tsdbTitle') }}
             </div>
             <span class="font-mono text-[11px] tabular-nums text-slate-500">
               <template v-if="tsdb.available">
-                {{ tsdb.activeSeries }} / {{ tsdb.configuredSeries }} series
+                {{
+                  t('platformAdmin.siteDetail.metrics.tsdbSeriesCount', {
+                    active: tsdb.activeSeries,
+                    configured: tsdb.configuredSeries,
+                  })
+                }}
               </template>
               <template v-else>
-                Unavailable
+                {{ t('platformAdmin.siteDetail.metrics.unavailable') }}
               </template>
             </span>
           </div>
 
           <div v-if="!tsdb.available" class="px-4 py-5 text-center text-xs text-slate-500">
-            Time-series history database is not configured or temporarily unreachable.
+            {{ t('platformAdmin.siteDetail.metrics.tsdbUnavailableDesc') }}
           </div>
 
           <dl v-else class="grid grid-cols-2 text-xs lg:grid-cols-4 lg:divide-x lg:divide-slate-800/70">
             <div class="p-3.5 sm:p-4">
-              <dt class="text-slate-500">Estimated Storage</dt>
+              <dt class="text-slate-500">{{ t('platformAdmin.siteDetail.metrics.estimatedStorage') }}</dt>
               <dd class="mt-1 font-mono text-base font-semibold tabular-nums text-white">
                 {{ formatBytes(tsdb.estimatedTotalBytes) }}
               </dd>
               <p class="mt-1 hidden font-mono text-[11px] tabular-nums text-slate-500 sm:block">
-                Raw {{ formatBytes(tsdb.estimatedRawBytes) }} | Agg {{ formatBytes(tsdbAggBytes) }}
+                {{
+                  t('platformAdmin.siteDetail.metrics.rawAndAggBytes', {
+                    raw: formatBytes(tsdb.estimatedRawBytes),
+                    agg: formatBytes(tsdbAggBytes),
+                  })
+                }}
               </p>
             </div>
 
             <div class="border-l border-slate-800/70 p-3.5 sm:p-4 lg:border-l-0">
-              <dt class="text-slate-500">Raw Samples (30d)</dt>
+              <dt class="text-slate-500">{{ t('platformAdmin.siteDetail.metrics.rawSamples30d') }}</dt>
               <dd class="mt-1 font-mono text-base font-semibold tabular-nums text-slate-100">
-                {{ tsdb.rawSamples.toLocaleString() }}
+                {{ tsdb.rawSamples.toLocaleString(localeStore.intlLocale) }}
               </dd>
               <p class="mt-1 font-mono text-[11px] tabular-nums text-slate-500">
-                Est. {{ formatBytes(tsdb.estimatedRawBytes) }}
+                {{ t('platformAdmin.siteDetail.metrics.estBytes', { bytes: formatBytes(tsdb.estimatedRawBytes) }) }}
               </p>
             </div>
 
             <div class="border-t border-slate-800/70 p-3.5 sm:p-4 lg:border-t-0">
-              <dt class="text-slate-500">Aggregates (1y)</dt>
+              <dt class="text-slate-500">{{ t('platformAdmin.siteDetail.metrics.aggregates1y') }}</dt>
               <dd class="mt-1 font-mono text-xs font-semibold tabular-nums text-slate-100 sm:text-sm">
-                {{ tsdb.agg1mBuckets.toLocaleString() }}
+                {{ tsdb.agg1mBuckets.toLocaleString(localeStore.intlLocale) }}
                 <span class="text-[11px] font-normal text-slate-500">1m</span>
                 |
-                {{ tsdb.agg1hBuckets.toLocaleString() }}
+                {{ tsdb.agg1hBuckets.toLocaleString(localeStore.intlLocale) }}
                 <span class="text-[11px] font-normal text-slate-500">1h</span>
               </dd>
               <p class="mt-1 font-mono text-[11px] tabular-nums text-slate-500">
-                Est. {{ formatBytes(tsdbAggBytes) }}
+                {{ t('platformAdmin.siteDetail.metrics.estBytes', { bytes: formatBytes(tsdbAggBytes) }) }}
               </p>
             </div>
 
             <div class="border-l border-t border-slate-800/70 p-3.5 sm:p-4 lg:border-l-0 lg:border-t-0">
-              <dt class="text-slate-500">Archived Span</dt>
+              <dt class="text-slate-500">{{ t('platformAdmin.siteDetail.metrics.archivedSpan') }}</dt>
               <template v-if="tsdb.oldestSampleAt && tsdb.newestSampleAt">
                 <dd class="mt-1 font-mono text-[11px] tabular-nums text-slate-200">
                   {{ formatDateTime(tsdb.oldestSampleAt) }}
                 </dd>
                 <p class="mt-0.5 font-mono text-[11px] tabular-nums text-slate-400">
-                  to {{ formatDateTime(tsdb.newestSampleAt) }}
+                  {{ t('platformAdmin.siteDetail.metrics.toDateTime', { time: formatDateTime(tsdb.newestSampleAt) }) }}
                 </p>
               </template>
               <dd v-else class="mt-1 font-mono text-xs text-slate-500">
-                No archived samples yet
+                {{ t('platformAdmin.siteDetail.metrics.noArchivedSamples') }}
               </dd>
             </div>
           </dl>
@@ -1021,19 +1074,19 @@ onUnmounted(() => {
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3 sm:px-5">
             <div class="flex items-center gap-2 text-sm font-semibold text-white">
               <Radio class="h-4 w-4 text-sky-400" />
-              WebView Live Sessions
+              {{ t('platformAdmin.siteDetail.metrics.webviewSessionsTitle') }}
             </div>
             <span class="font-mono text-[11px] tabular-nums text-slate-500">
-              {{ webview?.activeWsClients ?? 0 }} clients<span class="hidden sm:inline"> | {{ webview?.subscribedMappings ?? 0 }} subscribed registers</span>
+              {{ t('platformAdmin.siteDetail.metrics.clientsCount', { count: webview?.activeWsClients ?? 0 }) }}<span class="hidden sm:inline"> | {{ t('platformAdmin.siteDetail.metrics.subscribedRegistersCount', { count: webview?.subscribedMappings ?? 0 }) }}</span>
             </span>
           </div>
 
           <div v-if="!site.webviewEnabled && webviewSessions.length === 0" class="px-4 py-5 text-center text-xs text-slate-500">
-            WebView service is not enabled on this site.
+            {{ t('platformAdmin.siteDetail.metrics.webviewNotEnabled') }}
           </div>
 
           <div v-else-if="webviewSessions.length === 0" class="px-4 py-5 text-center text-xs text-slate-500">
-            No browser WebView WebSocket clients connected right now.
+            {{ t('platformAdmin.siteDetail.metrics.noWebviewClients') }}
           </div>
 
           <div v-else>
@@ -1041,7 +1094,9 @@ onUnmounted(() => {
               <div v-for="ws in webviewSessions" :key="ws.clientId" class="flex items-center justify-between gap-2 p-3.5 text-xs">
                 <div class="min-w-0">
                   <p class="truncate font-mono text-slate-100">{{ ws.userEmail || shortKey(ws.userId, 8, 4) }}</p>
-                  <p class="mt-0.5 font-mono text-[11px] text-slate-400">{{ ws.subscribedCount }} regs</p>
+                  <p class="mt-0.5 font-mono text-[11px] text-slate-400">
+                    {{ t('platformAdmin.siteDetail.metrics.regsShort', { count: ws.subscribedCount }) }}
+                  </p>
                 </div>
                 <span class="shrink-0 font-mono text-[11px] tabular-nums text-slate-300">
                   {{ formatElapsedSince(ws.connectedAt, nowMs) }}
@@ -1052,11 +1107,11 @@ onUnmounted(() => {
               <table class="w-full text-left text-xs">
                 <thead class="border-b border-slate-800 text-slate-400">
                   <tr>
-                    <th class="px-4 py-2.5 sm:px-5">User</th>
-                    <th class="px-4 py-2.5">Client ID</th>
-                    <th class="px-4 py-2.5 text-right">Subscribed Regs</th>
-                    <th class="px-4 py-2.5 text-right">Poll Interval</th>
-                    <th class="px-4 py-2.5 text-right sm:px-5">Connected</th>
+                    <th class="px-4 py-2.5 sm:px-5">{{ t('platformAdmin.siteDetail.metrics.colUser') }}</th>
+                    <th class="px-4 py-2.5">{{ t('platformAdmin.siteDetail.metrics.colClientId') }}</th>
+                    <th class="px-4 py-2.5 text-right">{{ t('platformAdmin.siteDetail.metrics.colSubscribedRegs') }}</th>
+                    <th class="px-4 py-2.5 text-right">{{ t('platformAdmin.siteDetail.metrics.colPollInterval') }}</th>
+                    <th class="px-4 py-2.5 text-right sm:px-5">{{ t('platformAdmin.siteDetail.metrics.colConnected') }}</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-800/70">
@@ -1088,19 +1143,19 @@ onUnmounted(() => {
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3 sm:px-5">
             <div class="flex items-center gap-2 text-sm font-semibold text-white">
               <Monitor class="h-4 w-4 text-emerald-400" />
-              Live VNC Sessions
+              {{ t('platformAdmin.siteDetail.metrics.vncSessionsTitle') }}
             </div>
             <span class="font-mono text-[11px] tabular-nums text-slate-500">
-              {{ vncSessions.length }} active
+              {{ t('platformAdmin.siteDetail.metrics.activeCount', { count: vncSessions.length }) }}
             </span>
           </div>
 
           <div v-if="!site.vncEnabled && vncSessions.length === 0" class="px-4 py-5 text-center text-xs text-slate-500">
-            WebVNC service is not enabled on this site.
+            {{ t('platformAdmin.siteDetail.metrics.vncNotEnabled') }}
           </div>
 
           <div v-else-if="vncSessions.length === 0" class="px-4 py-5 text-center text-xs text-slate-500">
-            No active VNC sessions on this site right now.
+            {{ t('platformAdmin.siteDetail.metrics.noVncSessions') }}
           </div>
 
           <div v-else>
@@ -1121,12 +1176,12 @@ onUnmounted(() => {
               <table class="w-full text-left text-xs">
                 <thead class="border-b border-slate-800 text-slate-400">
                   <tr>
-                    <th class="px-4 py-2.5 sm:px-5">Target</th>
-                    <th class="px-4 py-2.5">User</th>
-                    <th class="px-4 py-2.5 text-right">Duration</th>
-                    <th class="px-4 py-2.5 text-right">Browser -> Target</th>
-                    <th class="px-4 py-2.5 text-right">Target -> Browser</th>
-                    <th class="px-4 py-2.5 text-right sm:px-5">Last Activity</th>
+                    <th class="px-4 py-2.5 sm:px-5">{{ t('platformAdmin.siteDetail.metrics.colTarget') }}</th>
+                    <th class="px-4 py-2.5">{{ t('platformAdmin.siteDetail.metrics.colUser') }}</th>
+                    <th class="px-4 py-2.5 text-right">{{ t('platformAdmin.siteDetail.metrics.colDuration') }}</th>
+                    <th class="px-4 py-2.5 text-right">{{ t('platformAdmin.siteDetail.metrics.colBrowserToTarget') }}</th>
+                    <th class="px-4 py-2.5 text-right">{{ t('platformAdmin.siteDetail.metrics.colTargetToBrowser') }}</th>
+                    <th class="px-4 py-2.5 text-right sm:px-5">{{ t('platformAdmin.siteDetail.metrics.colLastActivity') }}</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-800/70">
@@ -1148,7 +1203,7 @@ onUnmounted(() => {
                       {{ formatBytes(sess.bytesOut) }}
                     </td>
                     <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-400 sm:px-5">
-                      {{ formatElapsedSince(sess.lastActivityAt, nowMs) }} ago
+                      {{ t('platformAdmin.vpnPanel.agoDuration', { duration: formatElapsedSince(sess.lastActivityAt, nowMs) }) }}
                     </td>
                   </tr>
                 </tbody>
@@ -1162,19 +1217,19 @@ onUnmounted(() => {
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3 sm:px-5">
             <div class="flex items-center gap-2 text-sm font-semibold text-white">
               <Gauge class="h-4 w-4 text-sky-400" />
-              WebView Devices
+              {{ t('platformAdmin.siteDetail.metrics.webviewDevices') }}
             </div>
             <span v-if="webview?.updatedAt" class="hidden font-mono text-[11px] tabular-nums text-slate-500 sm:inline">
-              Updated {{ formatDateTime(webview.updatedAt) }}
+              {{ t('platformAdmin.siteDetail.metrics.updatedAt', { time: formatDateTime(webview.updatedAt) }) }}
             </span>
           </div>
 
           <div v-if="!site.webviewEnabled && devices.length === 0" class="px-4 py-5 text-center text-xs text-slate-500">
-            WebView service is not enabled on this site.
+            {{ t('platformAdmin.siteDetail.metrics.webviewNotEnabled') }}
           </div>
 
           <div v-else-if="devices.length === 0" class="px-4 py-5 text-center text-xs text-slate-500">
-            No active Modbus devices reported in Valkey runtime state yet.
+            {{ t('platformAdmin.siteDetail.metrics.noDevicesReported') }}
           </div>
 
           <div v-else>
@@ -1190,18 +1245,28 @@ onUnmounted(() => {
                         : 'bg-amber-500/15 text-amber-300'
                     "
                   >
-                    {{ dev.healthy ? 'HEALTHY' : `BACKOFF (${dev.failures})` }}
+                    {{
+                      dev.healthy
+                        ? t('platformAdmin.siteDetail.metrics.healthyBadge')
+                        : t('platformAdmin.siteDetail.metrics.backoffBadge', { count: dev.failures })
+                    }}
                   </span>
                 </div>
                 <div class="grid grid-cols-2 gap-2 font-mono text-[11px] text-slate-400">
                   <div>
-                    <span class="text-slate-500">Poll: </span>
-                    <span class="text-slate-200">{{ dev.inFlight ? 'in-flight' : 'idle' }}</span>
+                    <span class="text-slate-500">{{ t('platformAdmin.siteDetail.metrics.pollLabel') }} </span>
+                    <span class="text-slate-200">
+                      {{ dev.inFlight ? t('platformAdmin.siteDetail.metrics.inFlight') : t('platformAdmin.siteDetail.metrics.idleLower') }}
+                    </span>
                   </div>
                   <div>
-                    <span class="text-slate-500">Last: </span>
+                    <span class="text-slate-500">{{ t('platformAdmin.siteDetail.metrics.lastLabel') }} </span>
                     <span class="text-slate-200">
-                      {{ dev.lastPolledAt ? formatElapsedSince(dev.lastPolledAt, nowMs) + ' ago' : '-' }}
+                      {{
+                        dev.lastPolledAt
+                          ? t('platformAdmin.vpnPanel.agoDuration', { duration: formatElapsedSince(dev.lastPolledAt, nowMs) })
+                          : '-'
+                      }}
                     </span>
                   </div>
                 </div>
@@ -1212,12 +1277,12 @@ onUnmounted(() => {
               <table class="w-full text-left text-xs">
                 <thead class="border-b border-slate-800 text-slate-400">
                   <tr>
-                    <th class="px-4 py-2.5 sm:px-5">Device</th>
-                    <th class="px-4 py-2.5">Health</th>
-                    <th class="px-4 py-2.5">Poll Activity</th>
-                    <th class="px-4 py-2.5 text-right">Consecutive Failures</th>
-                    <th class="px-4 py-2.5 text-right">Last Polled</th>
-                    <th class="px-4 py-2.5 text-right sm:px-5">Next Retry</th>
+                    <th class="px-4 py-2.5 sm:px-5">{{ t('platformAdmin.siteDetail.metrics.colDevice') }}</th>
+                    <th class="px-4 py-2.5">{{ t('platformAdmin.siteDetail.metrics.colHealth') }}</th>
+                    <th class="px-4 py-2.5">{{ t('platformAdmin.siteDetail.metrics.colPollActivity') }}</th>
+                    <th class="px-4 py-2.5 text-right">{{ t('platformAdmin.siteDetail.metrics.colFailures') }}</th>
+                    <th class="px-4 py-2.5 text-right">{{ t('platformAdmin.siteDetail.metrics.colLastPolled') }}</th>
+                    <th class="px-4 py-2.5 text-right sm:px-5">{{ t('platformAdmin.siteDetail.metrics.colNextRetry') }}</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-800/70">
@@ -1235,11 +1300,15 @@ onUnmounted(() => {
                             : 'bg-amber-500/15 text-amber-300'
                         "
                       >
-                        {{ dev.healthy ? 'HEALTHY' : 'BACKING OFF' }}
+                        {{
+                          dev.healthy
+                            ? t('platformAdmin.siteDetail.metrics.healthyBadge')
+                            : t('platformAdmin.siteDetail.metrics.backingOffBadge')
+                        }}
                       </span>
                     </td>
                     <td class="px-4 py-2.5 font-mono text-[11px] text-slate-300">
-                      {{ dev.inFlight ? 'Polling' : 'Idle' }}
+                      {{ dev.inFlight ? t('platformAdmin.siteDetail.metrics.polling') : t('platformAdmin.siteDetail.metrics.idle') }}
                     </td>
                     <td
                       class="px-4 py-2.5 text-right font-mono tabular-nums"
@@ -1265,14 +1334,14 @@ onUnmounted(() => {
       <div v-else-if="activeTab === 'services'" class="space-y-4">
         <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
           <div class="border-b border-slate-800 px-4 py-3 sm:px-5">
-            <h2 class="text-sm font-semibold text-white">Attached Site Services</h2>
+            <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.siteDetail.services.title') }}</h2>
             <p class="mt-0.5 text-xs text-slate-400">
-              Enable or disable platform services for this site. Disabling a service immediately drains its live sessions.
+              {{ t('platformAdmin.siteDetail.services.subtitle') }}
             </p>
           </div>
           <div class="divide-y divide-slate-800/70">
             <div
-              v-for="svc in PLATFORM_SERVICES"
+              v-for="svc in platformServices"
               :key="svc.key"
               class="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5"
             >
@@ -1283,7 +1352,7 @@ onUnmounted(() => {
                     class="rounded-full px-2 py-0.5 font-mono text-[10px] font-medium uppercase"
                     :class="site[svc.key] ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-400'"
                   >
-                    {{ site[svc.key] ? 'Enabled' : 'Disabled' }}
+                    {{ site[svc.key] ? t('platformAdmin.subSiteDetail.services.enabled') : t('platformAdmin.subSiteDetail.services.disabled') }}
                   </span>
                 </div>
                 <p class="mt-1 text-xs text-slate-400">{{ svc.description }}</p>
@@ -1301,7 +1370,7 @@ onUnmounted(() => {
               >
                 <Minus v-if="site[svc.key]" class="h-3.5 w-3.5" />
                 <Plus v-else class="h-3.5 w-3.5" />
-                {{ site[svc.key] ? 'Disable Service' : 'Enable Service' }}
+                {{ site[svc.key] ? t('platformAdmin.subSiteDetail.services.disableService') : t('platformAdmin.subSiteDetail.services.enableService') }}
               </button>
             </div>
           </div>
@@ -1316,9 +1385,9 @@ onUnmounted(() => {
           <section v-if="site.wireguard" class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
           <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 class="text-sm font-semibold text-white">Active WireGuard Metadata (Non-Secret)</h2>
+              <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.siteDetail.wireguard.metadataTitle') }}</h2>
               <p class="mt-0.5 text-xs text-slate-400">
-                Private keys are encrypted at rest and delivered to the runner strictly in RAM over gRPC.
+                {{ t('platformAdmin.siteDetail.wireguard.metadataSubtitle') }}
               </p>
             </div>
             <RouterLink
@@ -1326,30 +1395,30 @@ onUnmounted(() => {
               class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
             >
               <Cpu class="h-3.5 w-3.5 text-indigo-400" />
-              Inspect Tunnel Traffic
+              {{ t('platformAdmin.siteDetail.wireguard.inspectTraffic') }}
             </RouterLink>
           </div>
           <dl class="grid gap-x-6 gap-y-4 text-xs sm:grid-cols-2 lg:grid-cols-3">
             <div class="min-w-0">
-              <dt class="text-slate-500">Remote Endpoint</dt>
+              <dt class="text-slate-500">{{ t('platformAdmin.siteDetail.wireguard.remoteEndpoint') }}</dt>
               <dd class="mt-1 break-all font-mono text-slate-200">
                 {{ site.wireguard.endpointHost }}:{{ site.wireguard.endpointPort }}
               </dd>
             </div>
             <div class="min-w-0">
-              <dt class="text-slate-500">Allowed LAN Subnets</dt>
+              <dt class="text-slate-500">{{ t('platformAdmin.siteDetail.wireguard.allowedLanSubnets') }}</dt>
               <dd class="mt-1 break-words font-mono text-slate-200">
                 {{ site.wireguard.lanSubnets.join(', ') }}
               </dd>
             </div>
             <div class="min-w-0">
-              <dt class="text-slate-500">MTU / Persistent Keepalive</dt>
+              <dt class="text-slate-500">{{ t('platformAdmin.siteDetail.wireguard.mtuKeepalive') }}</dt>
               <dd class="mt-1 font-mono tabular-nums text-slate-200">
                 {{ site.wireguard.mtu || 1420 }} / {{ site.wireguard.persistentKeepalive }}s
               </dd>
             </div>
             <div class="min-w-0">
-              <dt class="text-slate-500">Peer Public Key</dt>
+              <dt class="text-slate-500">{{ t('platformAdmin.siteDetail.wireguard.peerPublicKey') }}</dt>
               <dd class="mt-1 flex items-center gap-1.5 font-mono text-slate-200">
                 <span class="truncate" :title="site.wireguard.publicKey">{{ site.wireguard.publicKey }}</span>
                 <button
@@ -1363,7 +1432,7 @@ onUnmounted(() => {
               </dd>
             </div>
             <div class="min-w-0">
-              <dt class="text-slate-500">Platform Client Public Key</dt>
+              <dt class="text-slate-500">{{ t('platformAdmin.siteDetail.wireguard.clientPublicKey') }}</dt>
               <dd class="mt-1 flex items-center gap-1.5 font-mono text-slate-200">
                 <span class="truncate" :title="site.wireguard.clientPublicKey">{{ site.wireguard.clientPublicKey }}</span>
                 <button
@@ -1377,7 +1446,7 @@ onUnmounted(() => {
               </dd>
             </div>
             <div class="min-w-0">
-              <dt class="text-slate-500">Config Fingerprint</dt>
+              <dt class="text-slate-500">{{ t('platformAdmin.siteDetail.wireguard.configFingerprint') }}</dt>
               <dd class="mt-1 truncate font-mono text-slate-200" :title="site.wireguard.confFingerprint">
                 {{ shortKey(site.wireguard.confFingerprint, 16, 8) }}
               </dd>
@@ -1386,9 +1455,9 @@ onUnmounted(() => {
         </section>
 
         <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
-          <h2 class="text-sm font-semibold text-white">Rotate WireGuard Client Config</h2>
+          <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.siteDetail.wireguard.rotateTitle') }}</h2>
           <p class="mt-0.5 text-xs text-slate-400">
-            Upload or paste a replacement WireGuard client config. Active sessions are drained before rotating the runner.
+            {{ t('platformAdmin.siteDetail.wireguard.rotateSubtitle') }}
           </p>
           <form class="mt-4 space-y-3" @submit.prevent="rotateSiteConf">
             <WireguardConfEditor
@@ -1402,7 +1471,7 @@ onUnmounted(() => {
               :disabled="rotatingWg || !wgConf.trim()"
               class="inline-flex h-9 items-center justify-center rounded-lg bg-sky-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
             >
-              {{ rotatingWg ? 'Validating & Rotating...' : 'Validate & Rotate WireGuard Config' }}
+              {{ rotatingWg ? t('platformAdmin.siteDetail.wireguard.rotating') : t('platformAdmin.siteDetail.wireguard.rotateAction') }}
             </button>
           </form>
         </section>
@@ -1414,9 +1483,9 @@ onUnmounted(() => {
         <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
           <div class="flex flex-col gap-3 border-b border-slate-800 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
             <div>
-              <h2 class="text-sm font-semibold text-white">Sub-Sites</h2>
+              <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.sites.subSitesTitle') }}</h2>
               <p class="mt-0.5 text-xs text-slate-400">
-                Create scoped sub-sites sharing this site's WireRelay tunnel with isolated per-token VPN endpoint allowlists.
+                {{ t('platformAdmin.siteDetail.subSites.subtitle') }}
               </p>
             </div>
             <button
@@ -1425,12 +1494,12 @@ onUnmounted(() => {
               @click="openCreateSubSiteModal"
             >
               <Plus class="h-4 w-4" />
-              Create Sub-Site
+              {{ t('platformAdmin.sites.createSubSite') }}
             </button>
           </div>
 
           <div v-if="loadingSubSites && !subSitesLoaded" class="px-4 py-6 text-center text-xs text-slate-500">
-            Loading sub-sites...
+            {{ t('platformAdmin.siteDetail.subSites.loading') }}
           </div>
 
           <div
@@ -1443,12 +1512,12 @@ onUnmounted(() => {
               class="inline-flex h-8 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3 text-xs font-medium text-rose-100 hover:bg-rose-500/30"
               @click="loadSubSites"
             >
-              Retry
+              {{ t('common.actions.retry') }}
             </button>
           </div>
 
           <div v-else-if="subSites.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
-            No sub-sites created under this site yet.
+            {{ t('platformAdmin.siteDetail.subSites.empty') }}
           </div>
 
           <div v-else>
@@ -1469,20 +1538,25 @@ onUnmounted(() => {
                 </div>
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-                    <template v-for="svc in PLATFORM_SERVICES" :key="svc.key">
+                    <template v-for="svc in platformServices" :key="svc.key">
                       <span v-if="p[svc.key]" class="rounded px-2 py-0.5 font-medium" :class="svc.badgeClass">
                         {{ svc.name }}
                       </span>
                     </template>
                     <span class="font-mono text-slate-400">
-                      {{ p.endpointCount }} endpoints | {{ p.memberCount }} members
+                      {{
+                        t('platformAdmin.siteDetail.subSites.summaryCounts', {
+                          endpoints: p.endpointCount,
+                          members: p.memberCount,
+                        })
+                      }}
                     </span>
                   </div>
                   <RouterLink
                     :to="`/admin/sites/${site.id}/sub-sites/${p.id}`"
                     class="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/25"
                   >
-                    Manage
+                    {{ t('platformAdmin.sites.manage') }}
                     <ChevronRight class="h-3.5 w-3.5" />
                   </RouterLink>
                 </div>
@@ -1494,12 +1568,12 @@ onUnmounted(() => {
               <table class="w-full text-left text-xs">
                 <thead class="border-b border-slate-800 text-slate-400">
                   <tr>
-                    <th class="px-4 py-2.5 sm:px-5">Sub-Site</th>
-                    <th class="px-4 py-2.5">Status</th>
-                    <th class="px-4 py-2.5">Services</th>
-                    <th class="px-4 py-2.5 text-right">VPN Endpoints</th>
-                    <th class="px-4 py-2.5 text-right">Members</th>
-                    <th class="px-4 py-2.5 text-right sm:px-5">Actions</th>
+                    <th class="px-4 py-2.5 sm:px-5">{{ t('platformAdmin.siteDetail.subSites.colSubSite') }}</th>
+                    <th class="px-4 py-2.5">{{ t('platformAdmin.sites.table.status') }}</th>
+                    <th class="px-4 py-2.5">{{ t('platformAdmin.siteDetail.tabs.services') }}</th>
+                    <th class="px-4 py-2.5 text-right">{{ t('platformAdmin.subSiteDetail.tabs.endpoints') }}</th>
+                    <th class="px-4 py-2.5 text-right">{{ t('platformAdmin.siteDetail.tabs.members') }}</th>
+                    <th class="px-4 py-2.5 text-right sm:px-5">{{ t('platformAdmin.sites.table.actions') }}</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-800/70">
@@ -1515,16 +1589,20 @@ onUnmounted(() => {
                     </td>
                     <td class="space-y-0.5 px-4 py-2.5">
                       <StatusBadge :status="p.status" size="sm" />
-                      <p class="font-mono text-[10px] text-slate-500">{{ p.isActive ? 'ACTIVE' : 'STOPPED' }}</p>
+                      <p class="font-mono text-[10px] text-slate-500">
+                        {{ p.isActive ? t('common.status.ACTIVE') : t('common.status.STOPPED') }}
+                      </p>
                     </td>
                     <td class="px-4 py-2.5 text-[11px]">
                       <div class="flex flex-wrap gap-1.5">
-                        <template v-for="svc in PLATFORM_SERVICES" :key="svc.key">
+                        <template v-for="svc in platformServices" :key="svc.key">
                           <span v-if="p[svc.key]" class="rounded px-1.5 py-0.5 font-medium" :class="svc.badgeClass">
                             {{ svc.name }}
                           </span>
                         </template>
-                        <span v-if="!PLATFORM_SERVICES.some((svc) => p[svc.key])" class="text-slate-500">None</span>
+                        <span v-if="!platformServices.some((svc) => p[svc.key])" class="text-slate-500">
+                          {{ t('platformAdmin.sites.none') }}
+                        </span>
                       </div>
                     </td>
                     <td class="px-4 py-2.5 text-right font-mono tabular-nums text-slate-200">
@@ -1538,7 +1616,7 @@ onUnmounted(() => {
                         :to="`/admin/sites/${site.id}/sub-sites/${p.id}`"
                         class="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 py-1.5 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/25"
                       >
-                        Manage
+                        {{ t('platformAdmin.sites.manage') }}
                         <ChevronRight class="h-3.5 w-3.5" />
                       </RouterLink>
                     </td>
@@ -1559,16 +1637,16 @@ onUnmounted(() => {
       <!-- Members tab -->
       <div v-else-if="activeTab === 'members'" class="space-y-5">
         <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
-          <h2 class="text-sm font-semibold text-white">Assign Site Member</h2>
+          <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.subSiteDetail.members.assignTitle') }}</h2>
           <p class="mt-0.5 text-xs text-slate-400">
-            Grant an existing non-admin user access to this site as a Site Member or Site Operator. Platform Administrators already have operator access to all sites and are not listed here.
+            {{ t('platformAdmin.siteDetail.members.assignDesc') }}
           </p>
           <form class="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-center" @submit.prevent="addOrUpdateMember">
             <CustomSelect
               v-model="assignUserId"
               :options="userSelectOptions"
-              placeholder="Select user..."
-              aria-label="Select user"
+              :placeholder="t('platformAdmin.subSiteDetail.members.selectUserPlaceholder')"
+              :aria-label="t('platformAdmin.subSiteDetail.members.selectUserAria')"
               class="w-full min-w-0 sm:flex-1"
               trigger-class="h-10"
             />
@@ -1576,7 +1654,7 @@ onUnmounted(() => {
               <CustomSelect
                 v-model="assignRole"
                 :options="SITE_ROLE_OPTIONS"
-                aria-label="Site role"
+                :aria-label="t('platformAdmin.siteDetail.members.siteRoleAria')"
                 class="flex-1 sm:w-44 sm:flex-initial"
                 trigger-class="h-10"
               />
@@ -1585,7 +1663,7 @@ onUnmounted(() => {
                 :disabled="savingMember"
                 class="inline-flex h-10 shrink-0 items-center justify-center rounded-lg bg-indigo-500 px-4 text-xs font-semibold leading-none text-white transition hover:bg-indigo-400 disabled:opacity-50"
               >
-                Assign
+                {{ t('platformAdmin.subSiteDetail.members.assignBtn') }}
               </button>
             </div>
           </form>
@@ -1593,16 +1671,18 @@ onUnmounted(() => {
 
         <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
           <div class="flex items-center justify-between border-b border-slate-800 px-4 py-3 sm:px-5">
-            <h2 class="text-sm font-semibold text-white">Assigned Members</h2>
-            <span class="font-mono text-[11px] tabular-nums text-slate-500">{{ siteMembers.length }} total</span>
+            <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.subSiteDetail.members.assignedTitle') }}</h2>
+            <span class="font-mono text-[11px] tabular-nums text-slate-500">
+              {{ t('platformAdmin.sites.totalCount', { count: siteMembers.length }) }}
+            </span>
           </div>
 
           <div v-if="loadingMembers && !membersLoaded" class="px-4 py-6 text-center text-xs text-slate-500">
-            Loading members...
+            {{ t('platformAdmin.siteDetail.members.loading') }}
           </div>
 
           <div v-else-if="siteMembers.length === 0" class="px-4 py-6 text-center text-xs text-slate-500">
-            No members explicitly assigned to this site. Platform Admins still retain operator access.
+            {{ t('platformAdmin.siteDetail.members.empty') }}
           </div>
 
           <div v-else>
@@ -1629,7 +1709,7 @@ onUnmounted(() => {
                   class="inline-flex h-8 shrink-0 items-center rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 text-[11px] font-medium text-rose-300 transition hover:bg-rose-500/20"
                   @click="removeMember(m.userId)"
                 >
-                  Remove
+                  {{ t('platformAdmin.sites.createSiteModal.remove') }}
                 </button>
               </div>
             </div>
@@ -1639,11 +1719,11 @@ onUnmounted(() => {
               <table class="w-full text-left text-xs">
                 <thead class="border-b border-slate-800 text-slate-400">
                   <tr>
-                    <th class="px-4 py-2.5 sm:px-5">Email</th>
-                    <th class="px-4 py-2.5">Role</th>
-                    <th class="px-4 py-2.5">Account Status</th>
-                    <th class="px-4 py-2.5 text-right">Assigned</th>
-                    <th class="px-4 py-2.5 text-right sm:px-5">Actions</th>
+                    <th class="px-4 py-2.5 sm:px-5">{{ t('platformAdmin.subSiteDetail.members.colEmail') }}</th>
+                    <th class="px-4 py-2.5">{{ t('platformAdmin.subSiteDetail.members.colRole') }}</th>
+                    <th class="px-4 py-2.5">{{ t('platformAdmin.subSiteDetail.members.colAccountStatus') }}</th>
+                    <th class="px-4 py-2.5 text-right">{{ t('platformAdmin.subSiteDetail.members.colAssigned') }}</th>
+                    <th class="px-4 py-2.5 text-right sm:px-5">{{ t('platformAdmin.sites.table.actions') }}</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-800/70">
@@ -1661,7 +1741,7 @@ onUnmounted(() => {
                         {{ m.role }}
                       </span>
                     </td>
-                    <td class="px-4 py-2.5 font-mono text-[11px] text-slate-400">{{ m.status }}</td>
+                    <td class="px-4 py-2.5 font-mono text-[11px] text-slate-400">{{ formatAccountStatus(m.status) }}</td>
                     <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-400">
                       {{ formatDateTime(m.createdAt) }}
                     </td>
@@ -1671,7 +1751,7 @@ onUnmounted(() => {
                         class="text-xs font-medium text-rose-400 transition hover:text-rose-300 hover:underline"
                         @click="removeMember(m.userId)"
                       >
-                        Remove
+                        {{ t('platformAdmin.sites.createSiteModal.remove') }}
                       </button>
                     </td>
                   </tr>
@@ -1692,13 +1772,13 @@ onUnmounted(() => {
         <!-- General Info & Rename -->
         <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5 space-y-4">
           <div>
-            <h2 class="text-sm font-semibold text-white">General Site Settings</h2>
-            <p class="mt-0.5 text-xs text-slate-400">Update the site display name or inspect immutable identifiers.</p>
+            <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.siteDetail.settings.generalTitle') }}</h2>
+            <p class="mt-0.5 text-xs text-slate-400">{{ t('platformAdmin.siteDetail.settings.generalDesc') }}</p>
           </div>
 
           <form novalidate class="flex flex-col gap-2.5 sm:flex-row sm:items-end" @submit.prevent="saveSiteName">
             <div class="w-full sm:max-w-md sm:flex-1">
-              <label class="mb-1 block text-xs text-slate-400">Site Name</label>
+              <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.sites.createSiteModal.siteName') }}</label>
               <input
                 v-model="editName"
                 class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white focus:outline-none"
@@ -1712,21 +1792,21 @@ onUnmounted(() => {
               :disabled="savingSettings"
               class="inline-flex h-10 shrink-0 items-center justify-center rounded-lg bg-indigo-500 px-4 text-xs font-semibold leading-none text-white transition hover:bg-indigo-400 disabled:opacity-50"
             >
-              Save Name
+              {{ t('platformAdmin.siteDetail.settings.saveName') }}
             </button>
           </form>
 
           <dl class="grid gap-4 border-t border-slate-800 pt-4 text-xs sm:grid-cols-3">
             <div class="min-w-0">
-              <dt class="text-slate-500">Site ID</dt>
+              <dt class="text-slate-500">{{ t('platformAdmin.siteDetail.settings.siteId') }}</dt>
               <dd class="mt-1 break-all font-mono text-slate-200">{{ site.id }}</dd>
             </div>
             <div class="min-w-0">
-              <dt class="text-slate-500">Slug</dt>
+              <dt class="text-slate-500">{{ t('platformAdmin.subSiteDetail.settings.slug') }}</dt>
               <dd class="mt-1 font-mono text-slate-200">{{ site.slug }}</dd>
             </div>
             <div class="min-w-0">
-              <dt class="text-slate-500">Created At</dt>
+              <dt class="text-slate-500">{{ t('platformAdmin.subSiteDetail.settings.createdAt') }}</dt>
               <dd class="mt-1 font-mono tabular-nums text-slate-200">{{ formatDateTime(site.createdAt) }}</dd>
             </div>
           </dl>
@@ -1736,13 +1816,13 @@ onUnmounted(() => {
         <section class="flex flex-col gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
           <div class="min-w-0">
             <h2 class="text-sm font-semibold text-white">
-              {{ site.isActive ? 'Deactivate Site Runner' : 'Activate Site Runner' }}
+              {{ site.isActive ? t('platformAdmin.siteDetail.settings.deactivateRunnerTitle') : t('platformAdmin.siteDetail.settings.activateRunnerTitle') }}
             </h2>
             <p class="mt-0.5 text-xs text-slate-400">
               {{
                 site.isActive
-                  ? 'Stops the WireRelay container and drains active WebView and VNC sessions while keeping all site configuration intact.'
-                  : 'Starts the WireRelay container and pushes its WireGuard config over gRPC.'
+                  ? t('platformAdmin.siteDetail.settings.deactivateRunnerCardDesc')
+                  : t('platformAdmin.siteDetail.settings.activateRunnerCardDesc')
               }}
             </p>
           </div>
@@ -1758,16 +1838,16 @@ onUnmounted(() => {
             @click="requestToggleSiteActive"
           >
             <Power class="h-3.5 w-3.5" />
-            {{ site.isActive ? 'Deactivate Site' : 'Activate Site' }}
+            {{ site.isActive ? t('platformAdmin.siteDetail.settings.deactivateSiteBtn') : t('platformAdmin.siteDetail.settings.activateSiteBtn') }}
           </button>
         </section>
 
         <!-- Danger Zone: Delete Site -->
         <section class="flex flex-col gap-3 rounded-xl border border-rose-500/30 bg-rose-500/5 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
           <div class="min-w-0">
-            <h2 class="text-sm font-semibold text-rose-200">Delete Site</h2>
+            <h2 class="text-sm font-semibold text-rose-200">{{ t('platformAdmin.siteDetail.settings.deleteTitle') }}</h2>
             <p class="mt-0.5 text-xs text-slate-400">
-              Permanently removes this site, its runner container, VNC targets, WebView dashboards, devices, and alarm rules.
+              {{ t('platformAdmin.siteDetail.settings.deleteCardDesc') }}
             </p>
           </div>
           <button
@@ -1776,7 +1856,7 @@ onUnmounted(() => {
             @click="showDeleteModal = true"
           >
             <Trash2 class="h-3.5 w-3.5" />
-            Delete Site
+            {{ t('platformAdmin.siteDetail.settings.deleteTitle') }}
           </button>
         </section>
       </div>
@@ -1796,12 +1876,12 @@ onUnmounted(() => {
 
     <DeleteConfirmModal
       :open="showDeleteModal"
-      title="Delete Site"
+      :title="t('platformAdmin.siteDetail.settings.deleteTitle')"
       :item-name="site?.name || ''"
-      description="This permanently removes the site, its runner container, VNC targets, WebView dashboards, and history."
-      confirm-label="Delete Site"
+      :description="t('platformAdmin.siteDetail.settings.deleteModalDesc')"
+      :confirm-label="t('platformAdmin.siteDetail.settings.deleteTitle')"
       :require-confirm-text="site?.slug || ''"
-      confirm-input-label="Type site slug to confirm"
+      :confirm-input-label="t('platformAdmin.siteDetail.settings.deleteConfirmInputLabel')"
       @close="showDeleteModal = false"
       @confirm="confirmDeleteSite"
     />
@@ -1815,10 +1895,10 @@ onUnmounted(() => {
       >
         <div class="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl sm:p-6">
           <div class="flex items-center justify-between gap-2">
-            <h2 class="text-base font-semibold text-white">Create Sub-Site</h2>
+            <h2 class="text-base font-semibold text-white">{{ t('platformAdmin.sites.createSubSiteModal.title') }}</h2>
             <button
               type="button"
-              aria-label="Close modal"
+              :aria-label="t('common.actions.closeModal')"
               class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
               @click="showCreateSubSite = false"
             >
@@ -1826,15 +1906,19 @@ onUnmounted(() => {
             </button>
           </div>
           <p class="mt-1 text-xs text-slate-400">
-            Parent site: <span class="font-medium text-slate-200">{{ site.name }}</span>
+            <i18n-t keypath="platformAdmin.siteDetail.subSites.parentSiteLabel" tag="span">
+              <template #name>
+                <span class="font-medium text-slate-200">{{ site.name }}</span>
+              </template>
+            </i18n-t>
           </p>
 
           <form novalidate class="mt-4 space-y-4" @submit.prevent="createSubSite">
             <div>
-              <label class="mb-1 block text-xs text-slate-400">Sub-Site Name</label>
+              <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.sites.createSubSiteModal.subSiteName') }}</label>
               <input
                 v-model="newSubSiteName"
-                placeholder="Partner Line A"
+                :placeholder="t('platformAdmin.sites.createSubSiteModal.subSiteNamePlaceholder')"
                 class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white focus:outline-none"
                 :class="newSubSiteNameErr ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-indigo-500'"
               />
@@ -1842,10 +1926,10 @@ onUnmounted(() => {
             </div>
 
             <div>
-              <label class="mb-1 block text-xs text-slate-400">Description (optional)</label>
+              <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.sites.createSubSiteModal.descriptionOptional') }}</label>
               <input
                 v-model="newSubSiteDesc"
-                placeholder="External partner access"
+                :placeholder="t('platformAdmin.sites.createSubSiteModal.descriptionPlaceholder')"
                 class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white focus:outline-none"
                 :class="newSubSiteDescErr ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-indigo-500'"
               />
@@ -1853,10 +1937,12 @@ onUnmounted(() => {
             </div>
 
             <div class="space-y-2">
-              <p class="text-xs font-medium uppercase tracking-wider text-slate-400">Sub-Site Services</p>
+              <p class="text-xs font-medium uppercase tracking-wider text-slate-400">
+                {{ t('platformAdmin.sites.createSubSiteModal.subSiteServices') }}
+              </p>
               <div class="divide-y divide-slate-800 rounded-xl border border-slate-800 bg-slate-950/70">
                 <div
-                  v-for="svc in PLATFORM_SERVICES"
+                  v-for="svc in platformServices"
                   :key="svc.key"
                   class="flex items-center justify-between gap-3 px-3.5 py-2.5"
                 >
@@ -1867,7 +1953,7 @@ onUnmounted(() => {
                         v-if="!site[svc.key]"
                         class="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-300"
                       >
-                        Disabled on parent
+                        {{ t('platformAdmin.sites.createSubSiteModal.disabledOnParent') }}
                       </span>
                     </div>
                     <p class="text-[11px] text-slate-400">{{ svc.description }}</p>
@@ -1885,7 +1971,7 @@ onUnmounted(() => {
                   >
                     <Minus v-if="site[svc.key] && newSubSiteServices[svc.key]" class="h-3 w-3" />
                     <Plus v-else class="h-3 w-3" />
-                    {{ site[svc.key] && newSubSiteServices[svc.key] ? 'Remove' : 'Add' }}
+                    {{ site[svc.key] && newSubSiteServices[svc.key] ? t('platformAdmin.sites.createSiteModal.remove') : t('platformAdmin.sites.createSiteModal.add') }}
                   </button>
                 </div>
               </div>
@@ -1893,7 +1979,7 @@ onUnmounted(() => {
 
             <label class="inline-flex items-center gap-2 text-xs text-slate-200">
               <input v-model="newSubSiteActive" type="checkbox" />
-              Activate sub-site immediately
+              {{ t('platformAdmin.sites.createSubSiteModal.activateImmediately') }}
             </label>
 
             <div class="flex items-center justify-end gap-2 pt-2">
@@ -1902,14 +1988,14 @@ onUnmounted(() => {
                 class="inline-flex h-9 items-center justify-center rounded-lg border border-slate-700 px-3.5 text-xs font-medium leading-none text-slate-300 hover:bg-slate-800"
                 @click="showCreateSubSite = false"
               >
-                Cancel
+                {{ t('common.actions.cancel') }}
               </button>
               <button
                 type="submit"
                 :disabled="creatingSubSite"
                 class="inline-flex h-9 items-center justify-center rounded-lg bg-indigo-500 px-4 text-xs font-semibold leading-none text-white hover:bg-indigo-400 disabled:opacity-50"
               >
-                {{ creatingSubSite ? 'Creating...' : 'Create Sub-Site' }}
+                {{ creatingSubSite ? t('platformAdmin.sites.createSubSiteModal.creating') : t('platformAdmin.sites.createSubSite') }}
               </button>
             </div>
           </form>

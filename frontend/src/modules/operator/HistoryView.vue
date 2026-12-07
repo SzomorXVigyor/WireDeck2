@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import * as echarts from 'echarts'
 import { Calendar, ChevronDown, Download, LineChart, PanelLeftClose, PanelLeftOpen, Pause, Play, Search } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
 import { useAuthStore } from '../../stores/auth'
+import { useLocaleStore } from '../../stores/locale'
 import { useSiteStore } from '../../stores/sites'
 import { useThemeStore } from '../../stores/theme'
 import { useToastStore } from '../../stores/toast'
@@ -13,8 +15,10 @@ import { clampPrecision, decodePrecision, formatPrecisionValue } from '../../uti
 import TablePagination from '../../components/TablePagination.vue'
 import { usePagination } from '../../composables/usePagination'
 
+const { t } = useI18n()
 const route = useRoute()
 const auth = useAuthStore()
+const localeStore = useLocaleStore()
 const siteStore = useSiteStore()
 const theme = useThemeStore()
 const toast = useToastStore()
@@ -38,16 +42,25 @@ const SERIES_COLORS = [
 ]
 
 type PresetKey = '15m' | '1h' | '6h' | '24h' | '7d' | '30d' | '90d' | 'custom'
-const PRESETS: { key: PresetKey; label: string; ms?: number }[] = [
-  { key: '15m', label: '15m', ms: 15 * 60 * 1000 },
-  { key: '1h', label: '1h', ms: 60 * 60 * 1000 },
-  { key: '6h', label: '6h', ms: 6 * 60 * 60 * 1000 },
-  { key: '24h', label: '24h', ms: 24 * 60 * 60 * 1000 },
-  { key: '7d', label: '7d', ms: 7 * 24 * 60 * 60 * 1000 },
-  { key: '30d', label: '30d', ms: 30 * 24 * 60 * 60 * 1000 },
-  { key: '90d', label: '90d', ms: 90 * 24 * 60 * 60 * 1000 },
-  { key: 'custom', label: 'Custom' },
-]
+const PRESET_MS: Partial<Record<PresetKey, number>> = {
+  '15m': 15 * 60 * 1000,
+  '1h': 60 * 60 * 1000,
+  '6h': 6 * 60 * 60 * 1000,
+  '24h': 24 * 60 * 60 * 1000,
+  '7d': 7 * 24 * 60 * 60 * 1000,
+  '30d': 30 * 24 * 60 * 60 * 1000,
+  '90d': 90 * 24 * 60 * 60 * 1000,
+}
+const presets = computed<{ key: PresetKey; label: string; ms?: number }[]>(() => [
+  { key: '15m', label: t('operator.history.presets.15m'), ms: PRESET_MS['15m'] },
+  { key: '1h', label: t('operator.history.presets.1h'), ms: PRESET_MS['1h'] },
+  { key: '6h', label: t('operator.history.presets.6h'), ms: PRESET_MS['6h'] },
+  { key: '24h', label: t('operator.history.presets.24h'), ms: PRESET_MS['24h'] },
+  { key: '7d', label: t('operator.history.presets.7d'), ms: PRESET_MS['7d'] },
+  { key: '30d', label: t('operator.history.presets.30d'), ms: PRESET_MS['30d'] },
+  { key: '90d', label: t('operator.history.presets.90d'), ms: PRESET_MS['90d'] },
+  { key: 'custom', label: t('operator.history.presets.custom') },
+])
 
 const keys = ref<HistoryKeyInfo[]>([])
 const selectedIds = ref<string[]>([])
@@ -114,8 +127,7 @@ function resolveRange(): { from: Date; to: Date } {
       return { from: f, to: t }
     }
   }
-  const found = PRESETS.find((p) => p.key === preset.value)
-  const ms = found?.ms ?? 60 * 60 * 1000
+  const ms = PRESET_MS[preset.value] ?? 60 * 60 * 1000
   const to = new Date()
   return { from: new Date(to.getTime() - ms), to }
 }
@@ -344,7 +356,7 @@ async function loadKeys() {
       renderChart()
     }
   } catch (err) {
-    toast.error(err, 'Failed to load history keys')
+    toast.error(err, t('operator.history.loadKeysError'))
   } finally {
     loadingKeys.value = false
   }
@@ -378,7 +390,7 @@ async function queryHistory(silent = false) {
     renderChart(silent)
   } catch (err) {
     if (!silent) {
-      toast.error(err, 'Failed to query history')
+      toast.error(err, t('operator.history.queryError'))
     }
   } finally {
     if (silent) {
@@ -426,7 +438,7 @@ async function exportCsv() {
       credentials: 'include',
     })
     if (!resp.ok) {
-      throw new Error((await resp.text()) || `Export failed (HTTP ${resp.status})`)
+      throw new Error((await resp.text()) || t('operator.history.exportFailedStatus', { status: resp.status }))
     }
     const blob = await resp.blob()
     const url = URL.createObjectURL(blob)
@@ -437,9 +449,9 @@ async function exportCsv() {
     a.click()
     a.remove()
     URL.revokeObjectURL(url)
-    toast.success('History CSV exported.')
+    toast.success(t('operator.history.exportSuccess'))
   } catch (err) {
-    toast.error(err, 'CSV export failed')
+    toast.error(err, t('operator.history.exportFailed'))
   } finally {
     exporting.value = false
   }
@@ -485,7 +497,7 @@ watch(siteId, () => {
 })
 
 watch(
-  () => theme.resolvedTheme,
+  () => [theme.resolvedTheme, localeStore.resolvedLocale],
   () => {
     renderChart()
   },
@@ -508,12 +520,12 @@ onUnmounted(() => {
     <!-- Top Header & Actions -->
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div class="flex flex-wrap items-center gap-2.5">
-        <h2 class="text-lg font-semibold tracking-tight text-white sm:text-xl">WebView History</h2>
+        <h2 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('operator.history.title') }}</h2>
         <span
           v-if="result?.resolution"
           class="rounded-full border border-slate-700 bg-slate-800 px-2.5 py-0.5 font-mono text-[11px] text-slate-300"
         >
-          Resolution: {{ result.resolution }}
+          {{ t('operator.history.resolution', { value: result.resolution }) }}
         </span>
       </div>
 
@@ -527,12 +539,12 @@ onUnmounted(() => {
               ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
               : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
           "
-          :title="autoRefresh ? `Auto-updating every ${Math.round(autoRefreshIntervalMs / 1000)}s` : 'Auto-update paused'"
+          :title="autoRefresh ? t('operator.history.autoUpdateTooltip', { seconds: Math.round(autoRefreshIntervalMs / 1000) }) : t('operator.history.autoUpdatePausedTooltip')"
           @click="autoRefresh = !autoRefresh"
         >
           <Play v-if="autoRefresh" class="h-3 w-3 fill-current" />
           <Pause v-else class="h-3 w-3" />
-          <span>{{ autoRefresh ? 'Live' : 'Paused' }}</span>
+          <span>{{ autoRefresh ? t('operator.history.live') : t('operator.history.paused') }}</span>
         </button>
 
         <button
@@ -543,7 +555,7 @@ onUnmounted(() => {
         >
           <PanelLeftClose v-if="keysPanelOpen" class="h-3.5 w-3.5" />
           <PanelLeftOpen v-else class="h-3.5 w-3.5" />
-          {{ keysPanelOpen ? 'Hide Keys' : `Keys (${selectedIds.length})` }}
+          {{ keysPanelOpen ? t('operator.history.hideKeys') : t('operator.history.showKeysCount', { count: selectedIds.length }) }}
         </button>
         <button
           v-if="canExport"
@@ -553,7 +565,7 @@ onUnmounted(() => {
           @click="exportCsv"
         >
           <Download class="h-3.5 w-3.5" />
-          {{ exporting ? 'Exporting...' : 'Export CSV' }}
+          {{ exporting ? t('operator.history.exporting') : t('operator.history.exportCsv') }}
         </button>
       </div>
     </div>
@@ -563,7 +575,7 @@ onUnmounted(() => {
       <div class="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
         <Calendar class="mr-1 h-4 w-4 shrink-0 text-slate-400" />
         <button
-          v-for="p in PRESETS"
+          v-for="p in presets"
           :key="p.key"
           type="button"
           class="shrink-0 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition"
@@ -584,7 +596,7 @@ onUnmounted(() => {
           type="datetime-local"
           class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white sm:w-auto"
         />
-        <span class="hidden text-slate-500 sm:inline">to</span>
+        <span class="hidden text-slate-500 sm:inline">{{ t('operator.history.rangeTo') }}</span>
         <input
           v-model="customTo"
           type="datetime-local"
@@ -595,7 +607,7 @@ onUnmounted(() => {
           class="h-9 rounded-lg bg-sky-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 sm:h-8"
           @click="queryHistory(false)"
         >
-          Apply Range
+          {{ t('operator.history.applyRange') }}
         </button>
       </div>
     </div>
@@ -606,12 +618,12 @@ onUnmounted(() => {
       class="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-14 text-center"
     >
       <LineChart class="h-9 w-9 text-slate-700" />
-      <p class="mt-3 text-sm font-medium text-slate-300">No history keys configured for this site</p>
+      <p class="mt-3 text-sm font-medium text-slate-300">{{ t('operator.history.emptyTitle') }}</p>
       <p v-if="!isPortal" class="mt-1 max-w-md text-xs text-slate-500">
-        Ask a Site Operator to select registers for archival under Manage Site -> WebView & History -> History.
+        {{ t('operator.history.emptyOperatorHint') }}
       </p>
       <p v-else class="mt-1 max-w-md text-xs text-slate-500">
-        No historical telemetry series are currently published to this workspace.
+        {{ t('operator.history.emptyPortalHint') }}
       </p>
     </div>
 
@@ -633,11 +645,11 @@ onUnmounted(() => {
               class="h-4 w-4 shrink-0 text-slate-400 transition-transform lg:hidden"
               :class="keysPanelOpen ? '' : '-rotate-90'"
             />
-            <span>History Keys ({{ selectedIds.length }}/{{ keys.length }})</span>
+            <span>{{ t('operator.history.keysHeading', { selected: selectedIds.length, total: keys.length }) }}</span>
           </button>
           <div class="flex items-center gap-2.5 text-[11px]">
-            <button type="button" class="text-sky-300 hover:underline" @click="selectAllVisible">All</button>
-            <button type="button" class="text-slate-400 hover:underline" @click="clearSelection">Clear</button>
+            <button type="button" class="text-sky-300 hover:underline" @click="selectAllVisible">{{ t('operator.history.selectAll') }}</button>
+            <button type="button" class="text-slate-400 hover:underline" @click="clearSelection">{{ t('operator.history.clearSelection') }}</button>
           </div>
         </div>
 
@@ -647,7 +659,7 @@ onUnmounted(() => {
             <input
               v-model="keySearch"
               type="text"
-              placeholder="Filter keys..."
+              :placeholder="t('operator.history.filterPlaceholder')"
               class="w-full rounded-lg border border-slate-700 bg-slate-950 py-1.5 pl-8 pr-2.5 text-xs text-white focus:border-sky-500 focus:outline-none"
             />
           </div>
@@ -675,13 +687,13 @@ onUnmounted(() => {
                 <p class="truncate font-medium text-white">{{ k.registerName }}</p>
                 <p v-if="k.deviceName" class="truncate text-[11px] text-slate-400">{{ k.deviceName }}</p>
                 <p v-if="!hideInternalMeta" class="mt-0.5 font-mono text-[10px] text-slate-500">
-                  poll {{ formatPoll(k.pollIntervalSeconds) }} | keep {{ k.retentionDays }}d
-                  <span v-if="!k.isActive" class="ml-1 text-amber-400">(paused)</span>
+                  {{ t('operator.history.pollMeta', { poll: formatPoll(k.pollIntervalSeconds), days: k.retentionDays }) }}
+                  <span v-if="!k.isActive" class="ml-1 text-amber-400">{{ t('operator.history.keyPaused') }}</span>
                 </p>
               </div>
             </button>
             <p v-if="filteredKeys.length === 0" class="py-4 text-center text-xs text-slate-500">
-              No matching keys.
+              {{ t('operator.history.noMatchingKeys') }}
             </p>
           </div>
         </div>
@@ -696,13 +708,13 @@ onUnmounted(() => {
               v-if="selectedIds.length === 0"
               class="pointer-events-none absolute inset-0 flex items-center justify-center px-4 text-center text-xs text-slate-500"
             >
-              Select one or more history keys to plot trends.
+              {{ t('operator.history.selectKeysHint') }}
             </div>
             <div
               v-else-if="!loadingChart && result && result.series.every((s) => s.points.length === 0)"
               class="pointer-events-none absolute inset-0 flex items-center justify-center px-4 text-center text-xs text-slate-500"
             >
-              No archived data points recorded in this time window yet.
+              {{ t('operator.history.noDataPoints') }}
             </div>
           </div>
         </section>
@@ -710,7 +722,7 @@ onUnmounted(() => {
         <!-- Summary Statistics -->
         <section v-if="summaries.length > 0" class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
           <div class="px-4 pt-4 pb-2">
-            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Range Statistics</h3>
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">{{ t('operator.history.rangeStats') }}</h3>
           </div>
 
           <!-- Mobile Stat Cards -->
@@ -721,14 +733,16 @@ onUnmounted(() => {
                   <span class="h-2.5 w-2.5 shrink-0 rounded-full" :style="{ backgroundColor: row.color }" />
                   <span class="truncate font-medium text-white">{{ row.registerName }}</span>
                 </span>
-                <span class="shrink-0 font-mono text-[11px] text-slate-400">{{ row.pointsCount }} pts</span>
+                <span class="shrink-0 font-mono text-[11px] text-slate-400">
+                  {{ t('operator.history.pointsShort', { count: row.pointsCount }) }}
+                </span>
               </div>
               <p class="text-[11px] text-slate-500">{{ row.deviceName }}</p>
               <div class="grid grid-cols-2 gap-2 rounded-lg border border-slate-800/80 bg-slate-950/60 p-2.5 font-mono text-[11px] tabular-nums">
-                <div><span class="text-slate-500">Latest:</span> <span class="text-slate-100">{{ row.latest }}</span></div>
-                <div><span class="text-slate-500">Avg:</span> <span class="text-slate-300">{{ row.avg }}</span></div>
-                <div><span class="text-slate-500">Min:</span> <span class="text-slate-300">{{ row.min }}</span></div>
-                <div><span class="text-slate-500">Max:</span> <span class="text-slate-300">{{ row.max }}</span></div>
+                <div><span class="text-slate-500">{{ t('operator.history.table.latest') }}:</span> <span class="text-slate-100">{{ row.latest }}</span></div>
+                <div><span class="text-slate-500">{{ t('operator.history.table.avgShort') }}:</span> <span class="text-slate-300">{{ row.avg }}</span></div>
+                <div><span class="text-slate-500">{{ t('operator.history.table.min') }}:</span> <span class="text-slate-300">{{ row.min }}</span></div>
+                <div><span class="text-slate-500">{{ t('operator.history.table.max') }}:</span> <span class="text-slate-300">{{ row.max }}</span></div>
               </div>
             </div>
           </div>
@@ -738,12 +752,12 @@ onUnmounted(() => {
             <table class="w-full text-left text-xs">
               <thead class="border-b border-slate-800 text-slate-400">
                 <tr>
-                  <th class="px-4 py-2.5">Series</th>
-                  <th class="px-4 py-2.5">Latest</th>
-                  <th class="px-4 py-2.5">Min</th>
-                  <th class="px-4 py-2.5">Max</th>
-                  <th class="px-4 py-2.5">Average</th>
-                  <th class="px-4 py-2.5 text-right">Samples</th>
+                  <th class="px-4 py-2.5">{{ t('operator.history.table.series') }}</th>
+                  <th class="px-4 py-2.5">{{ t('operator.history.table.latest') }}</th>
+                  <th class="px-4 py-2.5">{{ t('operator.history.table.min') }}</th>
+                  <th class="px-4 py-2.5">{{ t('operator.history.table.max') }}</th>
+                  <th class="px-4 py-2.5">{{ t('operator.history.table.average') }}</th>
+                  <th class="px-4 py-2.5 text-right">{{ t('operator.history.table.samples') }}</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-800/70">

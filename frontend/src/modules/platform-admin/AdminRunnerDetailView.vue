@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -27,6 +28,7 @@ import ConfirmActionModal from '../../components/ConfirmActionModal.vue'
 
 const route = useRoute()
 const toast = useToastStore()
+const { t } = useI18n()
 
 const siteId = computed(() => String(route.params.siteId || ''))
 const runner = ref<RunnerRecord | null>(null)
@@ -52,10 +54,10 @@ async function loadRunner(silent = false) {
     site.value = res.site ?? null
     loadError.value = null
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Failed to load runner telemetry'
+    const msg = err instanceof Error ? err.message : t('platformAdmin.runnerDetail.loadErrorFallback')
     loadError.value = msg
     if (!silent) {
-      toast.error(err, 'Failed to load runner telemetry')
+      toast.error(err, t('platformAdmin.runnerDetail.loadErrorFallback'))
     }
   } finally {
     loading.value = false
@@ -85,10 +87,10 @@ async function restartRunner() {
   try {
     await apiRequest(`/api/v1/iam/admin/runners/${siteId.value}/restart`, { method: 'POST' })
     showRestartConfirm.value = false
-    toast.success('Runner restart triggered.')
+    toast.success(t('platformAdmin.runners.toasts.restartTriggered'))
     await loadRunner(true)
   } catch (err) {
-    toast.error(err, 'Failed to restart runner')
+    toast.error(err, t('platformAdmin.runners.toasts.restartFailed'))
   } finally {
     restarting.value = false
   }
@@ -135,7 +137,7 @@ onUnmounted(stopPolling)
             class="inline-flex items-center gap-1 text-slate-400 transition hover:text-white"
           >
             <ArrowLeft class="h-3.5 w-3.5" />
-            Tunnel Runners
+            {{ t('platformAdmin.runners.title') }}
           </RouterLink>
           <span class="text-slate-600">/</span>
           <span class="truncate font-mono text-slate-300">{{ site?.slug || siteId }}</span>
@@ -143,14 +145,18 @@ onUnmounted(stopPolling)
 
         <div class="flex flex-wrap items-center gap-2">
           <h1 class="truncate text-lg font-semibold tracking-tight text-white sm:text-xl">
-            {{ site?.name ? `${site.name} Tunnel` : 'Site Runner Tunnel' }}
+            {{
+              site?.name
+                ? t('platformAdmin.runnerDetail.namedTitle', { siteName: site.name })
+                : t('platformAdmin.runnerDetail.fallbackTitle')
+            }}
           </h1>
           <StatusBadge v-if="runner" :status="runner.status" size="sm" />
           <span
             v-if="runner"
             class="hidden rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-300 md:inline-flex"
           >
-            {{ runner.desiredState }} / {{ runner.observedState || 'unknown' }}
+            {{ runner.desiredState }} / {{ runner.observedState || t('platformAdmin.runners.unknownState') }}
           </span>
           <span
             v-if="runner?.nodeName"
@@ -172,7 +178,7 @@ onUnmounted(stopPolling)
           class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
         >
           <Server class="h-3.5 w-3.5 text-indigo-400" />
-          Site Metrics
+          {{ t('platformAdmin.runnerDetail.siteMetricsButton') }}
         </RouterLink>
         <button
           type="button"
@@ -181,7 +187,7 @@ onUnmounted(stopPolling)
           @click="loadRunner(true)"
         >
           <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshing }" />
-          Refresh
+          {{ t('common.actions.refresh') }}
         </button>
         <button
           type="button"
@@ -190,7 +196,7 @@ onUnmounted(stopPolling)
           @click="showRestartConfirm = true"
         >
           <RotateCw class="h-3.5 w-3.5" :class="{ 'animate-spin': restarting }" />
-          Restart Runner
+          {{ t('platformAdmin.runnerDetail.restartRunnerButton') }}
         </button>
       </div>
     </div>
@@ -209,7 +215,7 @@ onUnmounted(stopPolling)
       <div class="flex items-start gap-2.5">
         <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
         <div>
-          <p class="font-semibold text-rose-100">Unable to load tunnel runner telemetry</p>
+          <p class="font-semibold text-rose-100">{{ t('platformAdmin.runnerDetail.loadErrorTitle') }}</p>
           <p class="mt-0.5 text-rose-300">{{ loadError }}</p>
         </div>
       </div>
@@ -218,7 +224,7 @@ onUnmounted(stopPolling)
         class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/20 px-3 text-xs font-medium text-rose-100 hover:bg-rose-500/30"
         @click="loadRunner(false)"
       >
-        Retry
+        {{ t('common.actions.retry') }}
       </button>
     </div>
 
@@ -231,7 +237,7 @@ onUnmounted(stopPolling)
         <div class="flex items-start gap-2.5">
           <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
           <div class="min-w-0">
-            <p class="font-semibold text-rose-200">Last Runner Error</p>
+            <p class="font-semibold text-rose-200">{{ t('platformAdmin.runnerDetail.lastErrorTitle') }}</p>
             <p class="mt-0.5 break-words font-mono text-[11px] text-rose-300">{{ runner.lastError }}</p>
           </div>
         </div>
@@ -242,7 +248,7 @@ onUnmounted(stopPolling)
           @click="showRestartConfirm = true"
         >
           <RotateCw class="h-3.5 w-3.5" :class="{ 'animate-spin': restarting }" />
-          Restart Runner
+          {{ t('platformAdmin.runnerDetail.restartRunnerButton') }}
         </button>
       </div>
 
@@ -253,13 +259,13 @@ onUnmounted(stopPolling)
           <div class="p-3.5 sm:p-4">
             <div class="flex items-center gap-1.5 text-[11px] text-slate-400">
               <ArrowDownLeft class="h-3.5 w-3.5 text-emerald-400" />
-              <span>Inbound (RX)</span>
+              <span>{{ t('platformAdmin.runnerDetail.inboundRx') }}</span>
             </div>
             <p class="mt-1.5 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
               {{ stats ? formatByteRate(stats.rxBytesPerSec) : '-' }}
             </p>
             <p class="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">
-              Total {{ stats ? formatBytes(stats.rxBytes) : '-' }}
+              {{ t('platformAdmin.runnerDetail.totalPrefix', { value: stats ? formatBytes(stats.rxBytes) : '-' }) }}
             </p>
           </div>
 
@@ -267,20 +273,20 @@ onUnmounted(stopPolling)
           <div class="border-l border-slate-800/80 p-3.5 sm:p-4 lg:border-l-0">
             <div class="flex items-center gap-1.5 text-[11px] text-slate-400">
               <ArrowUpRight class="h-3.5 w-3.5 text-sky-400" />
-              <span>Outbound (TX)</span>
+              <span>{{ t('platformAdmin.runnerDetail.outboundTx') }}</span>
             </div>
             <p class="mt-1.5 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
               {{ stats ? formatByteRate(stats.txBytesPerSec) : '-' }}
             </p>
             <p class="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">
-              Total {{ stats ? formatBytes(stats.txBytes) : '-' }}
+              {{ t('platformAdmin.runnerDetail.totalPrefix', { value: stats ? formatBytes(stats.txBytes) : '-' }) }}
             </p>
           </div>
 
           <!-- Active Streams -->
           <div class="border-t border-slate-800/80 p-3.5 sm:p-4 lg:border-t-0">
             <div class="flex items-center justify-between text-[11px] text-slate-400">
-              <span>Active Streams</span>
+              <span>{{ t('platformAdmin.runnerDetail.activeStreams') }}</span>
               <span v-if="stats" class="font-mono tabular-nums text-slate-500">{{ streamUtilizationPct }}%</span>
             </div>
             <p class="mt-1.5 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
@@ -301,18 +307,18 @@ onUnmounted(stopPolling)
 
           <!-- Relay Uptime -->
           <div class="border-l border-t border-slate-800/80 p-3.5 sm:p-4 lg:border-l-0 lg:border-t-0">
-            <p class="text-[11px] text-slate-400">Relay Uptime</p>
+            <p class="text-[11px] text-slate-400">{{ t('platformAdmin.runnerDetail.relayUptime') }}</p>
             <p class="mt-1.5 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
               {{ stats ? formatDurationSeconds(stats.uptimeSeconds) : '-' }}
             </p>
             <p class="mt-0.5 truncate font-mono text-[11px] text-slate-500">
-              gRPC {{ runner.configured ? 'configured' : 'awaiting config' }}
+              {{ runner.configured ? t('platformAdmin.runnerDetail.grpcConfigured') : t('platformAdmin.runnerDetail.grpcAwaiting') }}
             </p>
           </div>
 
           <!-- Handshake Age -->
           <div class="border-t border-slate-800/80 p-3.5 sm:p-4 lg:border-t-0">
-            <p class="text-[11px] text-slate-400">Handshake Age</p>
+            <p class="text-[11px] text-slate-400">{{ t('platformAdmin.runnerDetail.handshakeAge') }}</p>
             <p class="mt-1.5 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
               {{ runner.handshakeAgeSeconds !== undefined ? formatDurationSeconds(runner.handshakeAgeSeconds) : '-' }}
             </p>
@@ -323,7 +329,7 @@ onUnmounted(stopPolling)
 
           <!-- Dial Errors & Rejected Streams -->
           <div class="border-l border-t border-slate-800/80 p-3.5 sm:p-4 lg:border-l-0 lg:border-t-0">
-            <p class="text-[11px] text-slate-400">Errors / Rejected</p>
+            <p class="text-[11px] text-slate-400">{{ t('platformAdmin.runnerDetail.errorsRejected') }}</p>
             <p
               class="mt-1.5 font-mono text-base font-semibold tabular-nums sm:text-lg"
               :class="totalErrors > 0 ? 'text-amber-300' : 'text-white'"
@@ -335,7 +341,7 @@ onUnmounted(stopPolling)
               <template v-else>-</template>
             </p>
             <p class="mt-0.5 truncate font-mono text-[11px] text-slate-500">
-              {{ stats ? 'since relay start' : 'stats unavailable' }}
+              {{ stats ? t('platformAdmin.runnerDetail.sinceRelayStart') : t('platformAdmin.runnerDetail.statsUnavailable') }}
             </p>
           </div>
         </div>
@@ -345,59 +351,59 @@ onUnmounted(stopPolling)
       <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
         <div class="mb-4 flex items-center gap-2 text-sm font-semibold text-white">
           <ShieldCheck class="h-4 w-4 text-indigo-400" />
-          Container & Tunnel Configuration
+          {{ t('platformAdmin.runnerDetail.configSectionTitle') }}
         </div>
         <dl class="grid gap-x-6 gap-y-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
           <div class="min-w-0">
-            <dt class="text-slate-500">Container Name</dt>
+            <dt class="text-slate-500">{{ t('platformAdmin.runnerDetail.containerName') }}</dt>
             <dd class="mt-1 break-all font-mono text-slate-200">{{ runner.containerName }}</dd>
           </div>
           <div class="hidden min-w-0 md:block">
-            <dt class="text-slate-500">Container ID</dt>
+            <dt class="text-slate-500">{{ t('platformAdmin.runnerDetail.containerId') }}</dt>
             <dd class="mt-1 truncate font-mono text-slate-200" :title="runner.containerId">
               {{ runner.containerId ? shortKey(runner.containerId, 12, 0) : '-' }}
             </dd>
           </div>
           <div class="hidden min-w-0 md:block">
-            <dt class="text-slate-500">WireRelay Image</dt>
+            <dt class="text-slate-500">{{ t('platformAdmin.runnerDetail.wireRelayImage') }}</dt>
             <dd class="mt-1 break-all font-mono text-slate-200">{{ runner.image }}</dd>
           </div>
           <div class="hidden min-w-0 md:block">
-            <dt class="text-slate-500">Config Fingerprint</dt>
+            <dt class="text-slate-500">{{ t('platformAdmin.runnerDetail.configFingerprint') }}</dt>
             <dd class="mt-1 truncate font-mono text-slate-200" :title="runner.confFingerprint">
               {{ shortKey(runner.confFingerprint, 16, 8) }}
             </dd>
           </div>
           <div class="min-w-0">
-            <dt class="text-slate-500">Last Handshake</dt>
+            <dt class="text-slate-500">{{ t('platformAdmin.runnerDetail.lastHandshake') }}</dt>
             <dd class="mt-1 font-mono tabular-nums text-slate-200">{{ formatDateTime(runner.lastHandshakeAt) }}</dd>
           </div>
           <div class="hidden min-w-0 md:block">
-            <dt class="text-slate-500">Last Health Check</dt>
+            <dt class="text-slate-500">{{ t('platformAdmin.runnerDetail.lastHealthCheck') }}</dt>
             <dd class="mt-1 font-mono tabular-nums text-slate-200">{{ formatDateTime(runner.lastCheckedAt) }}</dd>
           </div>
           <div class="hidden min-w-0 md:block">
-            <dt class="text-slate-500">Last Reconciled</dt>
+            <dt class="text-slate-500">{{ t('platformAdmin.runnerDetail.lastReconciled') }}</dt>
             <dd class="mt-1 font-mono tabular-nums text-slate-200">{{ formatDateTime(runner.lastReconciledAt) }}</dd>
           </div>
           <div v-if="site?.wireguard" class="min-w-0">
-            <dt class="text-slate-500">Remote Endpoint</dt>
+            <dt class="text-slate-500">{{ t('platformAdmin.runnerDetail.remoteEndpoint') }}</dt>
             <dd class="mt-1 break-all font-mono text-slate-200">
               {{ site.wireguard.endpointHost }}:{{ site.wireguard.endpointPort }}
             </dd>
           </div>
           <div v-if="site?.wireguard" class="min-w-0 sm:col-span-2">
-            <dt class="text-slate-500">Allowed LAN Subnets</dt>
+            <dt class="text-slate-500">{{ t('platformAdmin.runnerDetail.allowedLanSubnets') }}</dt>
             <dd class="mt-1 break-words font-mono text-slate-200">{{ site.wireguard.lanSubnets.join(', ') }}</dd>
           </div>
           <div v-if="site?.wireguard" class="hidden min-w-0 md:block">
-            <dt class="text-slate-500">MTU / Keepalive</dt>
+            <dt class="text-slate-500">{{ t('platformAdmin.runnerDetail.mtuKeepalive') }}</dt>
             <dd class="mt-1 font-mono tabular-nums text-slate-200">
               {{ site.wireguard.mtu || 1420 }} / {{ site.wireguard.persistentKeepalive }}s
             </dd>
           </div>
           <div v-if="site?.wireguard" class="hidden min-w-0 md:block">
-            <dt class="text-slate-500">Platform Client Key</dt>
+            <dt class="text-slate-500">{{ t('platformAdmin.runnerDetail.platformClientKey') }}</dt>
             <dd class="mt-1 truncate font-mono text-slate-200" :title="site.wireguard.clientPublicKey">
               {{ shortKey(site.wireguard.clientPublicKey, 14, 6) }}
             </dd>
@@ -408,10 +414,10 @@ onUnmounted(stopPolling)
 
     <ConfirmActionModal
       :open="showRestartConfirm"
-      title="Restart Site Runner"
+      :title="t('platformAdmin.runners.restartModal.title')"
       :item-name="runner?.containerName || site?.name"
-      description="Drains all active WebView and VNC sessions on this site, stops the WireRelay container, and restarts it with the site's WireGuard config."
-      confirm-label="Restart Runner"
+      :description="t('platformAdmin.runners.restartModal.description')"
+      :confirm-label="t('platformAdmin.runners.restartModal.confirmLabel')"
       tone="warning"
       :busy="restarting"
       @close="showRestartConfirm = false"

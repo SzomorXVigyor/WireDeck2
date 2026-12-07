@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, watchEffect } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { AlertTriangle, ArrowRight, Bell, LineChart, Monitor, Sliders } from 'lucide-vue-next'
 import { useAlarmStore } from '../../stores/alarms'
 import { useSiteStore } from '../../stores/sites'
 import StatusBadge from '../../components/StatusBadge.vue'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const siteStore = useSiteStore()
@@ -29,7 +31,7 @@ const statusBanner = computed(() => {
       status: 'INACTIVE',
       tone: 'border-slate-700 bg-slate-900/70 text-slate-200',
       iconTone: 'text-slate-400',
-      message: 'This site is currently inactive. Tunnel connectivity and remote services are paused.',
+      message: t('operator.siteOverview.bannerInactive'),
     }
   }
   if (s.status === 'ONLINE') return null
@@ -38,7 +40,7 @@ const statusBanner = computed(() => {
       status: s.status,
       tone: 'border-amber-500/40 bg-amber-500/10 text-amber-200',
       iconTone: 'text-amber-400',
-      message: 'Site tunnel is degraded. Remote consoles or live telemetry may be intermittent.',
+      message: t('operator.siteOverview.bannerDegraded'),
     }
   }
   if (s.status === 'OFFLINE') {
@@ -46,14 +48,14 @@ const statusBanner = computed(() => {
       status: s.status,
       tone: 'border-rose-500/40 bg-rose-500/10 text-rose-200',
       iconTone: 'text-rose-400',
-      message: 'Site tunnel is offline. Remote VNC consoles and live register polling are unavailable.',
+      message: t('operator.siteOverview.bannerOffline'),
     }
   }
   return {
     status: s.status,
     tone: 'border-slate-700 bg-slate-900/70 text-slate-200',
     iconTone: 'text-slate-400',
-    message: 'Site tunnel status is currently unknown. Connectivity may be unavailable.',
+    message: t('operator.siteOverview.bannerUnknown'),
   }
 })
 </script>
@@ -88,8 +90,8 @@ const statusBanner = computed(() => {
           <ArrowRight class="h-4 w-4 text-slate-600 transition group-hover:translate-x-0.5 group-hover:text-emerald-400" />
         </div>
         <div class="mt-3.5">
-          <p class="text-sm font-semibold text-white">Browser VNC</p>
-          <p class="mt-1 text-xs text-slate-400">Secure HMI access</p>
+          <p class="text-sm font-semibold text-white">{{ t('operator.siteOverview.vncTitle') }}</p>
+          <p class="mt-1 text-xs text-slate-400">{{ t('operator.siteOverview.vncSubtitle') }}</p>
         </div>
       </RouterLink>
 
@@ -105,8 +107,8 @@ const statusBanner = computed(() => {
           <ArrowRight class="h-4 w-4 text-slate-600 transition group-hover:translate-x-0.5 group-hover:text-sky-400" />
         </div>
         <div class="mt-3.5">
-          <p class="text-sm font-semibold text-white">WebView Live</p>
-          <p class="mt-1 text-xs text-slate-400">Dashboards & controls</p>
+          <p class="text-sm font-semibold text-white">{{ t('operator.siteOverview.webviewTitle') }}</p>
+          <p class="mt-1 text-xs text-slate-400">{{ t('operator.siteOverview.webviewSubtitle') }}</p>
         </div>
       </RouterLink>
 
@@ -122,8 +124,8 @@ const statusBanner = computed(() => {
           <ArrowRight class="h-4 w-4 text-slate-600 transition group-hover:translate-x-0.5 group-hover:text-violet-400" />
         </div>
         <div class="mt-3.5">
-          <p class="text-sm font-semibold text-white">WebView History</p>
-          <p class="mt-1 text-xs text-slate-400">Historical sensor trends</p>
+          <p class="text-sm font-semibold text-white">{{ t('operator.siteOverview.historyTitle') }}</p>
+          <p class="mt-1 text-xs text-slate-400">{{ t('operator.siteOverview.historySubtitle') }}</p>
         </div>
       </RouterLink>
 
@@ -141,14 +143,14 @@ const statusBanner = computed(() => {
               v-if="activeAlarms > 0"
               class="rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-white"
             >
-              {{ activeAlarms }} active
+              {{ t('operator.siteOverview.activeBadge', { count: activeAlarms }) }}
             </span>
             <ArrowRight class="h-4 w-4 text-slate-600 transition group-hover:translate-x-0.5 group-hover:text-amber-400" />
           </div>
         </div>
         <div class="mt-3.5">
-          <p class="text-sm font-semibold text-white">Alarm Center</p>
-          <p class="mt-1 text-xs text-slate-400">Latched alerts & acknowledgements</p>
+          <p class="text-sm font-semibold text-white">{{ t('operator.siteOverview.alarmsTitle') }}</p>
+          <p class="mt-1 text-xs text-slate-400">{{ t('operator.siteOverview.alarmsSubtitle') }}</p>
         </div>
       </RouterLink>
     </div>

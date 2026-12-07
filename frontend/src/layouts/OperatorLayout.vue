@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Activity,
@@ -29,6 +30,7 @@ import type { Site } from '../types/iam'
 
 const appVersion = __APP_VERSION__
 
+const { t, te } = useI18n()
 const auth = useAuthStore()
 const siteStore = useSiteStore()
 const alarmStore = useAlarmStore()
@@ -68,15 +70,20 @@ const filteredSites = computed(() => {
   )
 })
 
+function localizedStatus(status: string): string {
+  const key = `common.status.${status}`
+  return te(key) ? t(key) : status
+}
+
 const mobileHeaderTitle = computed(() => {
   if (activeSite.value) return siteDisplayName(activeSite.value)
   switch (route.name) {
     case 'global-alarms':
-      return 'Global Alarm Center'
+      return t('nav.operatorShell.globalAlarmCenter')
     case 'profile':
-      return 'Profile & Password'
+      return t('nav.operatorShell.profileAndPassword')
     case 'preferences':
-      return 'Preferences'
+      return t('nav.operatorShell.preferences')
     default:
       return 'WireDeck'
   }
@@ -85,16 +92,16 @@ const mobileHeaderTitle = computed(() => {
 const currentSiteSection = computed(() => {
   switch (route.name) {
     case 'site-vnc':
-      return { label: 'VNC', icon: Monitor }
+      return { label: t('nav.operatorShell.sections.vnc'), icon: Monitor }
     case 'site-webview':
     case 'site-webview-dashboard':
-      return { label: 'WebView', icon: Sliders }
+      return { label: t('nav.operatorShell.sections.webview'), icon: Sliders }
     case 'site-history':
-      return { label: 'History', icon: LineChart }
+      return { label: t('nav.operatorShell.sections.history'), icon: LineChart }
     case 'site-alarms':
-      return { label: 'Alarms', icon: Bell }
+      return { label: t('nav.operatorShell.sections.alarms'), icon: Bell }
     default:
-      return { label: 'Overview', icon: Activity }
+      return { label: t('nav.operatorShell.sections.overview'), icon: Activity }
   }
 })
 
@@ -165,20 +172,22 @@ function siteInitials(name: string): string {
         <RouterLink
           v-if="!desktopCollapsed"
           to="/"
-          title="All Sites"
+          :title="t('nav.operatorShell.allSites')"
           class="flex min-w-0 items-center gap-2.5 rounded-lg py-1 pl-1 pr-2 transition hover:bg-slate-800/70"
         >
           <WireDeckLogo size="md" class="shrink-0" />
           <div class="min-w-0 leading-tight">
             <p class="truncate text-sm font-semibold tracking-tight text-white">WireDeck</p>
-            <p class="truncate text-[10px] uppercase tracking-wider text-slate-400">Operations</p>
+            <p class="truncate text-[10px] uppercase tracking-wider text-slate-400">
+              {{ t('nav.operatorShell.operations') }}
+            </p>
           </div>
         </RouterLink>
         <button
           type="button"
           class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white"
-          :title="desktopCollapsed ? 'Expand sidebar' : 'Collapse sidebar'"
-          :aria-label="desktopCollapsed ? 'Expand sidebar' : 'Collapse sidebar'"
+          :title="desktopCollapsed ? t('nav.operatorShell.expandSidebar') : t('nav.operatorShell.collapseSidebar')"
+          :aria-label="desktopCollapsed ? t('nav.operatorShell.expandSidebar') : t('nav.operatorShell.collapseSidebar')"
           @click="toggleDesktopCollapsed"
         >
           <PanelLeftOpen v-if="desktopCollapsed" class="h-4 w-4" />
@@ -191,8 +200,8 @@ function siteInitials(name: string): string {
         <RouterLink
           v-if="desktopCollapsed"
           to="/"
-          title="All Sites"
-          aria-label="All Sites"
+          :title="t('nav.operatorShell.allSites')"
+          :aria-label="t('nav.operatorShell.allSites')"
           class="flex items-center justify-center rounded-lg p-2.5 text-slate-300 transition hover:bg-slate-800/70 hover:text-white"
           :class="route.name === 'home' ? 'bg-sky-500/15 text-sky-300' : ''"
         >
@@ -208,7 +217,7 @@ function siteInitials(name: string): string {
             :aria-expanded="sitesSectionOpen"
             @click="sitesSectionOpen = !sitesSectionOpen"
           >
-            <span>Accessible Sites ({{ siteStore.sites.length }})</span>
+            <span>{{ t('nav.operatorShell.accessibleSites', { count: siteStore.sites.length }) }}</span>
             <ChevronDown
               class="h-3.5 w-3.5 transition-transform duration-150"
               :class="sitesSectionOpen ? '' : '-rotate-90'"
@@ -220,7 +229,7 @@ function siteInitials(name: string): string {
             <input
               v-model="siteFilter"
               type="text"
-              placeholder="Filter sites..."
+              :placeholder="t('nav.operatorShell.filterSitesPlaceholder')"
               class="w-full rounded-lg border border-slate-800 bg-slate-950 py-1.5 pl-8 pr-2.5 text-xs text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none"
             />
           </div>
@@ -229,7 +238,7 @@ function siteInitials(name: string): string {
             v-if="!desktopCollapsed && sitesSectionOpen && siteStore.sites.length === 0"
             class="mt-1 px-2 text-xs text-slate-500"
           >
-            No sites assigned yet.
+            {{ t('nav.operatorShell.noSitesAssigned') }}
           </div>
 
           <nav v-if="desktopCollapsed || sitesSectionOpen" class="mt-1.5 space-y-1">
@@ -237,7 +246,7 @@ function siteInitials(name: string): string {
               v-for="site in desktopCollapsed ? siteStore.sites : filteredSites"
               :key="site.id"
               :to="siteStore.defaultSiteRoute(site)"
-              :title="`${siteDisplayName(site)} (${site.status})`"
+              :title="`${siteDisplayName(site)} (${localizedStatus(site.status)})`"
               class="flex items-center rounded-lg text-sm transition"
               :class="[
                 desktopCollapsed ? 'justify-center p-2 relative' : 'justify-between gap-2 px-2.5 py-2',
@@ -260,7 +269,7 @@ function siteInitials(name: string): string {
                 <span
                   class="h-2 w-2 shrink-0 rounded-full"
                   :class="dotColor(site.status)"
-                  :title="site.status"
+                  :title="localizedStatus(site.status)"
                 />
               </template>
             </RouterLink>
@@ -268,7 +277,7 @@ function siteInitials(name: string): string {
               v-if="!desktopCollapsed && siteStore.sites.length > 0 && filteredSites.length === 0"
               class="px-2 py-2 text-xs text-slate-500"
             >
-              No matching sites.
+              {{ t('nav.operatorShell.noMatchingSites') }}
             </p>
           </nav>
         </div>
@@ -278,14 +287,14 @@ function siteInitials(name: string): string {
           <RouterLink
             v-if="siteStore.hasAnyAlarms"
             to="/alarms"
-            title="Global Alarm Center"
+            :title="t('nav.operatorShell.globalAlarmCenter')"
             class="relative flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800/70 hover:text-white"
             :class="desktopCollapsed ? 'justify-center p-2.5' : 'justify-between gap-2 px-2.5 py-2'"
             active-class="bg-sky-500/15 text-sky-300 font-medium"
           >
             <span class="flex min-w-0 items-center gap-2.5">
               <Bell class="h-4 w-4 shrink-0" />
-              <span v-if="!desktopCollapsed" class="truncate">Global Alarm Center</span>
+              <span v-if="!desktopCollapsed" class="truncate">{{ t('nav.operatorShell.globalAlarmCenter') }}</span>
             </span>
             <span
               v-if="alarmStore.summary.activeCount > 0"
@@ -305,24 +314,24 @@ function siteInitials(name: string): string {
 
           <RouterLink
             to="/profile"
-            title="Profile & Password"
+            :title="t('nav.operatorShell.profileAndPassword')"
             class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800/70 hover:text-white"
             :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-2.5 py-2'"
             active-class="bg-sky-500/15 text-sky-300 font-medium"
           >
             <UserIcon class="h-4 w-4 shrink-0" />
-            <span v-if="!desktopCollapsed" class="truncate">Profile & Password</span>
+            <span v-if="!desktopCollapsed" class="truncate">{{ t('nav.operatorShell.profileAndPassword') }}</span>
           </RouterLink>
 
           <RouterLink
             to="/preferences"
-            title="Preferences"
+            :title="t('nav.operatorShell.preferences')"
             class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800/70 hover:text-white"
             :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-2.5 py-2'"
             active-class="bg-sky-500/15 text-sky-300 font-medium"
           >
             <SlidersHorizontal class="h-4 w-4 shrink-0" />
-            <span v-if="!desktopCollapsed" class="truncate">Preferences</span>
+            <span v-if="!desktopCollapsed" class="truncate">{{ t('nav.operatorShell.preferences') }}</span>
           </RouterLink>
         </div>
       </div>
@@ -332,12 +341,12 @@ function siteInitials(name: string): string {
         <RouterLink
           v-if="auth.isPlatformAdmin"
           to="/admin/sites"
-          title="Platform Admin Console"
+          :title="t('nav.operatorShell.platformAdminConsole')"
           class="flex w-full items-center justify-center gap-2 rounded-lg border border-indigo-500/40 bg-indigo-500/15 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25"
           :class="desktopCollapsed ? 'h-9' : 'h-9 px-3'"
         >
           <Shield class="h-4 w-4 shrink-0" />
-          <span v-if="!desktopCollapsed" class="truncate">Platform Admin Console</span>
+          <span v-if="!desktopCollapsed" class="truncate">{{ t('nav.operatorShell.platformAdminConsole') }}</span>
         </RouterLink>
 
         <div
@@ -354,8 +363,8 @@ function siteInitials(name: string): string {
           <button
             type="button"
             class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-rose-300"
-            title="Sign out"
-            aria-label="Sign out"
+            :title="t('common.actions.signOut')"
+            :aria-label="t('common.actions.signOut')"
             @click="handleLogout"
           >
             <LogOut class="h-4 w-4" />
@@ -379,7 +388,7 @@ function siteInitials(name: string): string {
         class="fixed inset-0 z-50 flex lg:hidden"
         role="dialog"
         aria-modal="true"
-        aria-label="Navigation menu"
+        :aria-label="t('nav.operatorShell.navigationMenu')"
       >
         <div
           class="fixed inset-0 bg-black/65 backdrop-blur-xs"
@@ -389,19 +398,19 @@ function siteInitials(name: string): string {
           <div class="flex h-14 shrink-0 items-center justify-between border-b border-slate-800 px-4">
             <RouterLink
               to="/"
-              title="All Sites"
+              :title="t('nav.operatorShell.allSites')"
               class="flex min-w-0 items-center gap-2.5 rounded-lg py-1 pr-2 transition hover:bg-slate-800/70"
               @click="closeMobileDrawer"
             >
               <WireDeckLogo size="md" />
               <div class="leading-tight">
                 <p class="text-sm font-semibold tracking-tight text-white">WireDeck</p>
-                <p class="text-[10px] uppercase tracking-wider text-slate-400">Operations</p>
+                <p class="text-[10px] uppercase tracking-wider text-slate-400">{{ t('nav.operatorShell.operations') }}</p>
               </div>
             </RouterLink>
             <button
               type="button"
-              aria-label="Close navigation menu"
+              :aria-label="t('nav.operatorShell.closeNavigationMenu')"
               class="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white"
               @click="closeMobileDrawer"
             >
@@ -417,7 +426,7 @@ function siteInitials(name: string): string {
                 :aria-expanded="sitesSectionOpen"
                 @click="sitesSectionOpen = !sitesSectionOpen"
               >
-                <span>Accessible Sites ({{ siteStore.sites.length }})</span>
+                <span>{{ t('nav.operatorShell.accessibleSites', { count: siteStore.sites.length }) }}</span>
                 <ChevronDown
                   class="h-3.5 w-3.5 transition-transform duration-150"
                   :class="sitesSectionOpen ? '' : '-rotate-90'"
@@ -429,13 +438,13 @@ function siteInitials(name: string): string {
                 <input
                   v-model="siteFilter"
                   type="text"
-                  placeholder="Filter sites..."
+                  :placeholder="t('nav.operatorShell.filterSitesPlaceholder')"
                   class="w-full rounded-lg border border-slate-700 bg-slate-950 py-2 pl-8 pr-3 text-xs text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none"
                 />
               </div>
 
               <div v-if="sitesSectionOpen && siteStore.sites.length === 0" class="mt-2 px-2 text-xs text-slate-500">
-                No sites assigned yet.
+                {{ t('nav.operatorShell.noSitesAssigned') }}
               </div>
 
               <nav v-if="sitesSectionOpen" class="mt-2 space-y-1">
@@ -451,7 +460,7 @@ function siteInitials(name: string): string {
                   "
                 >
                   <span class="truncate">{{ siteDisplayName(site) }}</span>
-                  <span class="h-2.5 w-2.5 shrink-0 rounded-full" :class="dotColor(site.status)" :title="site.status" />
+                  <span class="h-2.5 w-2.5 shrink-0 rounded-full" :class="dotColor(site.status)" :title="localizedStatus(site.status)" />
                 </RouterLink>
               </nav>
             </div>
@@ -465,7 +474,7 @@ function siteInitials(name: string): string {
               >
                 <span class="flex items-center gap-2.5">
                   <Bell class="h-4 w-4" />
-                  Global Alarm Center
+                  {{ t('nav.operatorShell.globalAlarmCenter') }}
                 </span>
                 <span
                   v-if="alarmStore.summary.activeCount > 0"
@@ -485,7 +494,7 @@ function siteInitials(name: string): string {
                 active-class="bg-sky-500/15 text-sky-300 font-medium"
               >
                 <UserIcon class="h-4 w-4" />
-                Profile & Password
+                {{ t('nav.operatorShell.profileAndPassword') }}
               </RouterLink>
               <RouterLink
                 to="/preferences"
@@ -493,7 +502,7 @@ function siteInitials(name: string): string {
                 active-class="bg-sky-500/15 text-sky-300 font-medium"
               >
                 <SlidersHorizontal class="h-4 w-4" />
-                Preferences
+                {{ t('nav.operatorShell.preferences') }}
               </RouterLink>
             </div>
           </div>
@@ -505,15 +514,15 @@ function siteInitials(name: string): string {
               class="flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 hover:bg-indigo-500/25"
             >
               <Shield class="h-4 w-4" />
-              Platform Admin Console
+              {{ t('nav.operatorShell.platformAdminConsole') }}
             </RouterLink>
             <div class="flex items-center justify-between gap-2 px-1">
               <span class="truncate text-xs text-slate-400" :title="auth.user?.email">{{ auth.user?.email }}</span>
               <button
                 type="button"
                 class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-rose-300"
-                title="Sign out"
-                aria-label="Sign out"
+                :title="t('common.actions.signOut')"
+                :aria-label="t('common.actions.signOut')"
                 @click="handleLogout"
               >
                 <LogOut class="h-4 w-4" />
@@ -536,7 +545,7 @@ function siteInitials(name: string): string {
           <div class="flex min-w-0 items-center gap-2">
             <button
               type="button"
-              aria-label="Open navigation menu"
+              :aria-label="t('nav.operatorShell.openNavigationMenu')"
               class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-300 transition hover:bg-slate-800 hover:text-white"
               @click="openMobileDrawer"
             >
@@ -546,11 +555,11 @@ function siteInitials(name: string): string {
               <span
                 class="h-2.5 w-2.5 shrink-0 rounded-full"
                 :class="dotColor(activeSite.status)"
-                :title="activeSite.status"
+                :title="localizedStatus(activeSite.status)"
               />
               <span class="truncate text-sm font-semibold leading-none text-white">{{ mobileHeaderTitle }}</span>
             </div>
-            <RouterLink v-else to="/" title="All Sites" class="flex min-w-0 items-center gap-2 rounded-lg py-1 pr-1 transition hover:opacity-90">
+            <RouterLink v-else to="/" :title="t('nav.operatorShell.allSites')" class="flex min-w-0 items-center gap-2 rounded-lg py-1 pr-1 transition hover:opacity-90">
               <WireDeckLogo size="sm" class="shrink-0" />
               <span class="truncate text-sm font-semibold leading-none text-white">{{ mobileHeaderTitle }}</span>
             </RouterLink>
@@ -563,13 +572,13 @@ function siteInitials(name: string): string {
               class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 text-xs font-medium leading-none text-amber-200 hover:bg-amber-500/25"
             >
               <Settings class="h-3.5 w-3.5" />
-              <span class="hidden sm:inline">Manage Site</span>
-              <span class="sm:hidden">Manage</span>
+              <span class="hidden sm:inline">{{ t('nav.operatorShell.manageSite') }}</span>
+              <span class="sm:hidden">{{ t('nav.operatorShell.manageShort') }}</span>
             </RouterLink>
             <RouterLink
               v-else-if="siteStore.hasAnyAlarms && alarmStore.summary.activeCount > 0 && route.name !== 'global-alarms'"
               to="/alarms"
-              aria-label="Active alarms"
+              :aria-label="t('nav.operatorShell.activeAlarmsAria')"
               class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 text-xs font-semibold leading-none text-rose-200"
             >
               <Bell class="h-3.5 w-3.5" />
@@ -608,7 +617,7 @@ function siteInitials(name: string): string {
 
         <nav
           v-if="mobileSiteNavOpen"
-          aria-label="Site sections"
+          :aria-label="t('nav.operatorShell.siteSectionsAria')"
           class="space-y-1 border-t border-slate-800/80 px-3 py-2"
         >
           <RouterLink
@@ -616,7 +625,7 @@ function siteInitials(name: string): string {
             class="flex h-10 items-center gap-2.5 rounded-lg px-3 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
             active-class="bg-slate-800 text-white"
           >
-            <Activity class="h-4 w-4" /> Overview
+            <Activity class="h-4 w-4" /> {{ t('nav.operatorShell.sections.overview') }}
           </RouterLink>
           <RouterLink
             v-if="siteStore.canViewVnc(activeSite)"
@@ -624,7 +633,7 @@ function siteInitials(name: string): string {
             class="flex h-10 items-center gap-2.5 rounded-lg px-3 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
             active-class="bg-slate-800 text-white"
           >
-            <Monitor class="h-4 w-4" /> VNC
+            <Monitor class="h-4 w-4" /> {{ t('nav.operatorShell.sections.vnc') }}
           </RouterLink>
           <RouterLink
             v-if="siteStore.canViewWebview(activeSite)"
@@ -632,7 +641,7 @@ function siteInitials(name: string): string {
             class="flex h-10 items-center gap-2.5 rounded-lg px-3 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
             active-class="bg-slate-800 text-white"
           >
-            <Sliders class="h-4 w-4" /> WebView
+            <Sliders class="h-4 w-4" /> {{ t('nav.operatorShell.sections.webview') }}
           </RouterLink>
           <RouterLink
             v-if="siteStore.canViewHistory(activeSite)"
@@ -640,7 +649,7 @@ function siteInitials(name: string): string {
             class="flex h-10 items-center gap-2.5 rounded-lg px-3 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
             active-class="bg-slate-800 text-white"
           >
-            <LineChart class="h-4 w-4" /> History
+            <LineChart class="h-4 w-4" /> {{ t('nav.operatorShell.sections.history') }}
           </RouterLink>
           <RouterLink
             v-if="siteStore.canViewAlarms(activeSite)"
@@ -649,7 +658,7 @@ function siteInitials(name: string): string {
             active-class="bg-slate-800 text-white"
           >
             <span class="flex items-center gap-2.5">
-              <Bell class="h-4 w-4" /> Alarms
+              <Bell class="h-4 w-4" /> {{ t('nav.operatorShell.sections.alarms') }}
             </span>
             <span
               v-if="alarmStore.siteActiveCount(activeSite.id) > 0"
@@ -668,7 +677,7 @@ function siteInitials(name: string): string {
       >
         <div class="flex min-w-0 items-center gap-4">
           <div class="flex min-w-0 items-center gap-2">
-            <span class="h-2 w-2 shrink-0 rounded-full" :class="dotColor(activeSite.status)" :title="activeSite.status" />
+            <span class="h-2 w-2 shrink-0 rounded-full" :class="dotColor(activeSite.status)" :title="localizedStatus(activeSite.status)" />
             <h1 class="truncate text-sm font-semibold leading-none text-white" :title="siteDisplayName(activeSite)">
               {{ siteDisplayName(activeSite) }}
             </h1>
@@ -676,7 +685,7 @@ function siteInitials(name: string): string {
 
           <nav
             v-if="!siteStore.isVncOnly(activeSite)"
-            aria-label="Site sections"
+            :aria-label="t('nav.operatorShell.siteSectionsAria')"
             class="flex items-center gap-1"
           >
             <RouterLink
@@ -684,7 +693,7 @@ function siteInitials(name: string): string {
               class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium leading-none text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
               active-class="bg-slate-800 text-white"
             >
-              <Activity class="h-3.5 w-3.5" /> Overview
+              <Activity class="h-3.5 w-3.5" /> {{ t('nav.operatorShell.sections.overview') }}
             </RouterLink>
             <RouterLink
               v-if="siteStore.canViewVnc(activeSite)"
@@ -692,7 +701,7 @@ function siteInitials(name: string): string {
               class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium leading-none text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
               active-class="bg-slate-800 text-white"
             >
-              <Monitor class="h-3.5 w-3.5" /> VNC
+              <Monitor class="h-3.5 w-3.5" /> {{ t('nav.operatorShell.sections.vnc') }}
             </RouterLink>
             <RouterLink
               v-if="siteStore.canViewWebview(activeSite)"
@@ -700,7 +709,7 @@ function siteInitials(name: string): string {
               class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium leading-none text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
               active-class="bg-slate-800 text-white"
             >
-              <Sliders class="h-3.5 w-3.5" /> WebView
+              <Sliders class="h-3.5 w-3.5" /> {{ t('nav.operatorShell.sections.webview') }}
             </RouterLink>
             <RouterLink
               v-if="siteStore.canViewHistory(activeSite)"
@@ -708,7 +717,7 @@ function siteInitials(name: string): string {
               class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium leading-none text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
               active-class="bg-slate-800 text-white"
             >
-              <LineChart class="h-3.5 w-3.5" /> History
+              <LineChart class="h-3.5 w-3.5" /> {{ t('nav.operatorShell.sections.history') }}
             </RouterLink>
             <RouterLink
               v-if="siteStore.canViewAlarms(activeSite)"
@@ -716,7 +725,7 @@ function siteInitials(name: string): string {
               class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium leading-none text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
               active-class="bg-slate-800 text-white"
             >
-              <Bell class="h-3.5 w-3.5" /> Alarms
+              <Bell class="h-3.5 w-3.5" /> {{ t('nav.operatorShell.sections.alarms') }}
               <span
                 v-if="alarmStore.siteActiveCount(activeSite.id) > 0"
                 class="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-white"
@@ -733,7 +742,7 @@ function siteInitials(name: string): string {
           class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-medium leading-none text-amber-200 transition hover:bg-amber-500/25"
         >
           <Settings class="h-3.5 w-3.5" />
-          Manage Site
+          {{ t('nav.operatorShell.manageSite') }}
         </RouterLink>
       </header>
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { X } from 'lucide-vue-next'
 import type { DashboardLayoutConfig, TileDensity, WebviewDashboard } from '../../types/webview'
 import { resolveDashboardLayout } from '../../utils/tiles'
@@ -27,6 +28,7 @@ const emit = defineEmits<{
 }>()
 
 const toast = useToastStore()
+const { t } = useI18n()
 
 const name = ref('')
 const pollIntervalMs = ref('1000')
@@ -35,9 +37,36 @@ const density = ref<TileDensity>('comfortable')
 const submitted = ref(false)
 const touched = ref<Record<string, boolean>>({})
 
+const densityOptions = computed(
+  () =>
+    [
+      {
+        value: 'compact' as const,
+        label: t('siteAdmin.dashboardOptions.density.compactLabel'),
+        sub: t('siteAdmin.dashboardOptions.density.compactSub'),
+      },
+      {
+        value: 'comfortable' as const,
+        label: t('siteAdmin.dashboardOptions.density.comfortableLabel'),
+        sub: t('siteAdmin.dashboardOptions.density.comfortableSub'),
+      },
+      {
+        value: 'spacious' as const,
+        label: t('siteAdmin.dashboardOptions.density.spaciousLabel'),
+        sub: t('siteAdmin.dashboardOptions.density.spaciousSub'),
+      },
+    ] as const,
+)
+
 const fieldErrors = computed(() => ({
-  name: validateRequiredText(name.value, 'Dashboard name', { min: 1, max: 100 }),
-  pollIntervalMs: validateIntegerRange(pollIntervalMs.value, 'Poll interval', 1000, 60000, { required: true }),
+  name: validateRequiredText(name.value, t('siteAdmin.dashboardOptions.nameLabel'), { min: 1, max: 100 }),
+  pollIntervalMs: validateIntegerRange(
+    pollIntervalMs.value,
+    t('siteAdmin.dashboardOptions.pollIntervalField'),
+    1000,
+    60000,
+    { required: true },
+  ),
 }))
 
 function showErr(field: 'name' | 'pollIntervalMs'): string | null {
@@ -73,7 +102,7 @@ function handleSubmit() {
   submitted.value = true
   const err = firstError(fieldErrors.value)
   if (err) {
-    toast.error(err, 'Validation Error')
+    toast.error(err, t('siteAdmin.members.validationErrorTitle'))
     return
   }
   emit('save', {
@@ -110,11 +139,11 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
       >
         <div class="flex items-center justify-between">
           <h3 class="text-sm font-semibold text-white">
-            {{ dashboard ? 'Dashboard Settings' : 'New Dashboard' }}
+            {{ dashboard ? t('siteAdmin.dashboardOptions.editTitle') : t('siteAdmin.dashboardOptions.createTitle') }}
           </h3>
           <button
             type="button"
-            aria-label="Close modal"
+            :aria-label="t('common.actions.closeModal')"
             class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
             @click="emit('close')"
           >
@@ -123,10 +152,10 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
         </div>
 
         <div>
-          <label class="mb-1 block text-xs text-slate-400">Dashboard Name</label>
+          <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.dashboardOptions.nameLabel') }}</label>
           <input
             v-model="name"
-            placeholder="Main Boiler"
+            :placeholder="t('siteAdmin.dashboardOptions.namePlaceholder')"
             class="w-full rounded-lg border bg-slate-950 px-3 py-2 text-xs text-white focus:outline-none"
             :class="showErr('name') ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-amber-500'"
             @blur="touched.name = true"
@@ -135,7 +164,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
         </div>
 
         <div>
-          <label class="mb-1 block text-xs text-slate-400">Poll Interval (ms, 1000-60000)</label>
+          <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.dashboardOptions.pollIntervalLabel') }}</label>
           <NumericTextInput
             v-model="pollIntervalMs"
             :min="1000"
@@ -146,20 +175,18 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
             @blur="touched.pollIntervalMs = true"
           />
           <p class="mt-1 text-[11px] text-slate-500">
-            Applies up to 100 active registers per device; above 100, the minimum rate increases automatically to protect the device.
+            {{ t('siteAdmin.dashboardOptions.pollIntervalHint') }}
           </p>
         </div>
 
         <!-- Tile Scale / Density -->
         <div class="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
-          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Tile Scale</p>
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            {{ t('siteAdmin.dashboardOptions.tileScaleTitle') }}
+          </p>
           <div class="grid grid-cols-3 gap-1.5">
             <button
-              v-for="opt in [
-                { value: 'compact', label: 'Compact', sub: 'High density' },
-                { value: 'comfortable', label: 'Balanced', sub: 'Recommended' },
-                { value: 'spacious', label: 'Spacious', sub: 'Large view' },
-              ] as const"
+              v-for="opt in densityOptions"
               :key="opt.value"
               type="button"
               class="rounded-lg border px-2 py-2 text-center transition"
@@ -178,10 +205,10 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 
         <div class="space-y-1">
           <label class="inline-flex items-center gap-2 text-xs text-slate-300">
-            <input v-model="isDefault" type="checkbox" /> Set as default dashboard
+            <input v-model="isDefault" type="checkbox" /> {{ t('siteAdmin.dashboardOptions.setAsDefault') }}
           </label>
           <p class="text-[11px] text-slate-500">
-            Only one dashboard can be default per site. Enabling this replaces any previous default.
+            {{ t('siteAdmin.dashboardOptions.defaultHint') }}
           </p>
         </div>
 
@@ -191,13 +218,13 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
             class="h-9 rounded-lg border border-slate-700 px-3.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
             @click="emit('close')"
           >
-            Cancel
+            {{ t('common.actions.cancel') }}
           </button>
           <button
             type="submit"
             class="h-9 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 hover:bg-amber-400"
           >
-            {{ submitLabel || 'Save' }}
+            {{ submitLabel || t('common.actions.save') }}
           </button>
         </div>
       </form>

@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ChevronDown, ChevronUp, Edit3, Eye, GripVertical, KeyRound, Monitor, Plus, Trash2, X } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
 import { useSiteStore } from '../../stores/sites'
 import { useToastStore } from '../../stores/toast'
+import { useLocaleStore } from '../../stores/locale'
 import type { VncSession, VncTarget } from '../../types/vnc'
 import { subnetPlaceholderIp } from '../../utils/format'
 import { firstError, validateIpAddress, validatePort, validateRequiredText } from '../../utils/validation'
@@ -18,6 +20,8 @@ import { usePagination } from '../../composables/usePagination'
 const route = useRoute()
 const siteStore = useSiteStore()
 const toast = useToastStore()
+const localeStore = useLocaleStore()
+const { t } = useI18n()
 const siteId = computed(() => String(route.params.siteId || ''))
 const site = computed(() => siteStore.byId(siteId.value))
 const hostPlaceholder = computed(() =>
@@ -50,9 +54,9 @@ const saving = ref(false)
 const deleteTarget = ref<VncTarget | null>(null)
 
 const formErrors = computed(() => ({
-  name: validateRequiredText(formName.value, 'Display name', { min: 1, max: 100 }),
-  host: validateIpAddress(formHost.value, 'Host IP'),
-  port: validatePort(formPort.value, 'Port'),
+  name: validateRequiredText(formName.value, t('siteAdmin.vncTargets.modal.displayName'), { min: 1, max: 100 }),
+  host: validateIpAddress(formHost.value, t('siteAdmin.vncTargets.modal.hostIp')),
+  port: validatePort(formPort.value, t('siteAdmin.vncTargets.modal.port')),
 }))
 
 function showFormErr(field: 'name' | 'host' | 'port'): string | null {
@@ -68,20 +72,20 @@ async function loadData() {
     targets.value = tRes.targets || []
     sessions.value = sRes.sessions || []
   } catch (err) {
-    toast.error(err, 'Failed to load VNC edge points')
+    toast.error(err, t('siteAdmin.vncTargets.toasts.loadFailed'))
   }
 }
 
 async function saveOrder(next: VncTarget[]) {
-  if (next.every((t, i) => t.id === targets.value[i]?.id)) return
+  if (next.every((target, i) => target.id === targets.value[i]?.id)) return
   targets.value = next
   try {
     await apiRequest(`/api/v1/vnc/sites/${siteId.value}/operator/targets/reorder`, {
       method: 'POST',
-      body: JSON.stringify({ targetIds: next.map((t) => t.id) }),
+      body: JSON.stringify({ targetIds: next.map((target) => target.id) }),
     })
   } catch (err) {
-    toast.error(err, 'Failed to reorder VNC edge points')
+    toast.error(err, t('siteAdmin.vncTargets.toasts.reorderFailed'))
     await loadData()
   }
 }
@@ -98,8 +102,8 @@ function onTargetDragStart(e: DragEvent, id: string) {
 function onTargetDragOver(overId: string) {
   const list = dragTargetList.value
   if (!list || !draggedTargetId.value || draggedTargetId.value === overId) return
-  const from = list.findIndex((t) => t.id === draggedTargetId.value)
-  const to = list.findIndex((t) => t.id === overId)
+  const from = list.findIndex((target) => target.id === draggedTargetId.value)
+  const to = list.findIndex((target) => target.id === overId)
   if (from === -1 || to === -1) return
   const next = [...list]
   next.splice(to, 0, ...next.splice(from, 1))
@@ -114,7 +118,7 @@ function finishTargetDrag() {
 }
 
 function moveTarget(id: string, dir: -1 | 1) {
-  const from = targets.value.findIndex((t) => t.id === id)
+  const from = targets.value.findIndex((target) => target.id === id)
   const to = from + dir
   if (from === -1 || to < 0 || to >= targets.value.length) return
   const next = [...targets.value]
@@ -154,15 +158,15 @@ function openCreate() {
   showModal.value = true
 }
 
-function openEdit(t: VncTarget) {
-  editingId.value = t.id
-  formName.value = t.name
-  formHost.value = t.host || ''
-  formPort.value = String(t.port ?? 5900)
+function openEdit(target: VncTarget) {
+  editingId.value = target.id
+  formName.value = target.name
+  formHost.value = target.host || ''
+  formPort.value = String(target.port ?? 5900)
   formPassword.value = ''
   formClearPassword.value = false
-  formReadOnly.value = t.accessMode === 'VIEW_ONLY' || Boolean(t.viewOnly)
-  formActive.value = t.isActive
+  formReadOnly.value = target.accessMode === 'VIEW_ONLY' || Boolean(target.viewOnly)
+  formActive.value = target.isActive
   formSubmitted.value = false
   formTouched.value = {}
   showModal.value = true
@@ -172,7 +176,7 @@ async function saveTarget() {
   formSubmitted.value = true
   const vErr = firstError(formErrors.value)
   if (vErr) {
-    toast.error(vErr, 'Validation Error')
+    toast.error(vErr, t('siteAdmin.members.validationErrorTitle'))
     return
   }
   saving.value = true
@@ -191,7 +195,7 @@ async function saveTarget() {
           ...(formPassword.value ? { password: formPassword.value } : {}),
         }),
       })
-      toast.success(`Updated VNC edge point "${formName.value.trim()}".`)
+      toast.success(t('siteAdmin.vncTargets.toasts.updatedSuccess', { name: formName.value.trim() }))
     } else {
       await apiRequest(`/api/v1/vnc/sites/${siteId.value}/operator/targets`, {
         method: 'POST',
@@ -203,33 +207,33 @@ async function saveTarget() {
           ...(formPassword.value ? { password: formPassword.value } : {}),
         }),
       })
-      toast.success(`Added VNC edge point "${formName.value.trim()}".`)
+      toast.success(t('siteAdmin.vncTargets.toasts.addedSuccess', { name: formName.value.trim() }))
     }
     showModal.value = false
     await loadData()
   } catch (err) {
-    toast.error(err, 'Failed to save VNC edge point')
+    toast.error(err, t('siteAdmin.vncTargets.toasts.saveFailed'))
   } finally {
     saving.value = false
   }
 }
 
-function removeTarget(t: VncTarget) {
-  deleteTarget.value = t
+function removeTarget(target: VncTarget) {
+  deleteTarget.value = target
 }
 
 async function confirmRemoveTarget() {
-  const t = deleteTarget.value
+  const target = deleteTarget.value
   deleteTarget.value = null
-  if (!t) return
+  if (!target) return
   try {
-    await apiRequest(`/api/v1/vnc/sites/${siteId.value}/operator/targets/${t.id}`, {
+    await apiRequest(`/api/v1/vnc/sites/${siteId.value}/operator/targets/${target.id}`, {
       method: 'DELETE',
     })
-    toast.success(`Deleted VNC edge point "${t.name}".`)
+    toast.success(t('siteAdmin.vncTargets.toasts.deletedSuccess', { name: target.name }))
     await loadData()
   } catch (err) {
-    toast.error(err, 'Failed to delete VNC edge point')
+    toast.error(err, t('siteAdmin.vncTargets.toasts.deleteFailed'))
   }
 }
 
@@ -244,9 +248,9 @@ function formatBytes(n: number): string {
   <div class="w-full space-y-5 sm:space-y-6">
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">VNC Edge Points</h1>
+        <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('siteAdmin.vncTargets.title') }}</h1>
         <p class="mt-0.5 text-xs text-slate-400">
-          Host IPs are validated against the site LAN subnets. Passwords are AES-256-GCM encrypted and used strictly server-side.
+          {{ t('siteAdmin.vncTargets.subtitle') }}
         </p>
       </div>
       <button
@@ -255,7 +259,7 @@ function formatBytes(n: number): string {
         @click="openCreate"
       >
         <Plus class="h-4 w-4" />
-        Add VNC Edge Point
+        {{ t('siteAdmin.vncTargets.addButton') }}
       </button>
     </div>
 
@@ -263,70 +267,70 @@ function formatBytes(n: number): string {
     <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
       <!-- Mobile Cards -->
       <div class="divide-y divide-slate-800/70 md:hidden">
-        <div v-for="(t, idx) in targetPag.paginatedItems.value" :key="t.id" class="space-y-2.5 p-4 text-xs">
+        <div v-for="(item, idx) in targetPag.paginatedItems.value" :key="item.id" class="space-y-2.5 p-4 text-xs">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <p class="flex items-center gap-2 text-sm font-semibold text-white">
                 <Monitor class="h-4 w-4 shrink-0 text-emerald-400" />
-                <span class="truncate">{{ t.name }}</span>
+                <span class="truncate">{{ item.name }}</span>
               </p>
-              <p class="mt-0.5 font-mono text-slate-400">{{ t.host }}:{{ t.port }}</p>
+              <p class="mt-0.5 font-mono text-slate-400">{{ item.host }}:{{ item.port }}</p>
             </div>
-            <StatusBadge :status="t.isActive ? 'ACTIVE' : 'DISABLED'" size="sm" />
+            <StatusBadge :status="item.isActive ? 'ACTIVE' : 'DISABLED'" size="sm" />
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
             <span
-              v-if="t.accessMode === 'VIEW_ONLY' || t.viewOnly"
+              v-if="item.accessMode === 'VIEW_ONLY' || item.viewOnly"
               class="inline-flex items-center gap-1 rounded bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-300"
             >
-              <Eye class="h-3 w-3" /> Read-only
+              <Eye class="h-3 w-3" /> {{ t('siteAdmin.vncTargets.readOnly') }}
             </span>
             <span
-              v-if="t.hasPassword"
+              v-if="item.hasPassword"
               class="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300"
             >
-              <KeyRound class="h-3 w-3" /> Server-side password set
+              <KeyRound class="h-3 w-3" /> {{ t('siteAdmin.vncTargets.passwordSet') }}
             </span>
-            <span v-else class="text-slate-500">No stored password</span>
+            <span v-else class="text-slate-500">{{ t('siteAdmin.vncTargets.noStoredPassword') }}</span>
           </div>
           <div class="flex items-center gap-2 pt-0.5">
             <button
               type="button"
-              aria-label="Move up"
+              :aria-label="t('siteAdmin.vncTargets.moveUp')"
               class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 disabled:opacity-30"
               :disabled="targetPag.startIndex.value + idx === 0"
-              @click="moveTarget(t.id, -1)"
+              @click="moveTarget(item.id, -1)"
             >
               <ChevronUp class="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
-              aria-label="Move down"
+              :aria-label="t('siteAdmin.vncTargets.moveDown')"
               class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 disabled:opacity-30"
               :disabled="targetPag.startIndex.value + idx === targets.length - 1"
-              @click="moveTarget(t.id, 1)"
+              @click="moveTarget(item.id, 1)"
             >
               <ChevronDown class="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
               class="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 text-[11px] font-medium text-slate-200 hover:bg-slate-700"
-              @click="openEdit(t)"
+              @click="openEdit(item)"
             >
-              <Edit3 class="h-3 w-3" /> Edit
+              <Edit3 class="h-3 w-3" /> {{ t('siteAdmin.vncTargets.edit') }}
             </button>
             <button
               type="button"
-              aria-label="Delete VNC edge point"
+              :aria-label="t('siteAdmin.vncTargets.deleteAria')"
               class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
-              @click="removeTarget(t)"
+              @click="removeTarget(item)"
             >
               <Trash2 class="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
         <div v-if="targets.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
-          No VNC edge points configured yet.
+          {{ t('siteAdmin.vncTargets.emptyTargets') }}
         </div>
       </div>
 
@@ -335,66 +339,66 @@ function formatBytes(n: number): string {
         <table class="w-full text-left text-xs">
           <thead class="border-b border-slate-800 text-slate-400">
             <tr>
-              <th class="w-8 py-3 pl-3 pr-0"><span class="sr-only">Order</span></th>
-              <th class="px-4 py-3">Name</th>
-              <th class="px-4 py-3">Endpoint</th>
-              <th class="px-4 py-3">Auth</th>
-              <th class="px-4 py-3">Status</th>
-              <th class="px-4 py-3 text-right">Actions</th>
+              <th class="w-8 py-3 pl-3 pr-0"><span class="sr-only">{{ t('siteAdmin.vncTargets.table.order') }}</span></th>
+              <th class="px-4 py-3">{{ t('siteAdmin.vncTargets.table.name') }}</th>
+              <th class="px-4 py-3">{{ t('siteAdmin.vncTargets.table.endpoint') }}</th>
+              <th class="px-4 py-3">{{ t('siteAdmin.vncTargets.table.auth') }}</th>
+              <th class="px-4 py-3">{{ t('siteAdmin.vncTargets.table.status') }}</th>
+              <th class="px-4 py-3 text-right">{{ t('siteAdmin.vncTargets.table.actions') }}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-800/70">
             <tr
-              v-for="t in targetPag.paginatedItems.value"
-              :key="t.id"
+              v-for="item in targetPag.paginatedItems.value"
+              :key="item.id"
               draggable="true"
               class="hover:bg-slate-800/30"
-              :class="draggedTargetId === t.id ? 'opacity-40' : ''"
-              @dragstart="onTargetDragStart($event, t.id)"
-              @dragover.prevent="onTargetDragOver(t.id)"
+              :class="draggedTargetId === item.id ? 'opacity-40' : ''"
+              @dragstart="onTargetDragStart($event, item.id)"
+              @dragover.prevent="onTargetDragOver(item.id)"
               @drop.prevent="finishTargetDrag"
               @dragend="finishTargetDrag"
             >
-              <td class="py-3 pl-3 pr-0 text-slate-500" title="Drag to reorder">
-                <GripVertical class="h-3.5 w-3.5" :class="draggedTargetId === t.id ? 'cursor-grabbing' : 'cursor-grab'" />
+              <td class="py-3 pl-3 pr-0 text-slate-500" :title="t('siteAdmin.vncTargets.dragToReorder')">
+                <GripVertical class="h-3.5 w-3.5" :class="draggedTargetId === item.id ? 'cursor-grabbing' : 'cursor-grab'" />
               </td>
               <td class="px-4 py-3 font-medium text-white">
                 <span class="inline-flex items-center gap-2">
                   <Monitor class="h-3.5 w-3.5 text-emerald-400" />
-                  <span>{{ t.name }}</span>
+                  <span>{{ item.name }}</span>
                   <span
-                    v-if="t.accessMode === 'VIEW_ONLY' || t.viewOnly"
+                    v-if="item.accessMode === 'VIEW_ONLY' || item.viewOnly"
                     class="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
                   >
-                    <Eye class="h-3 w-3" /> Read-only
+                    <Eye class="h-3 w-3" /> {{ t('siteAdmin.vncTargets.readOnly') }}
                   </span>
                 </span>
               </td>
-              <td class="px-4 py-3 font-mono text-slate-300">{{ t.host }}:{{ t.port }}</td>
+              <td class="px-4 py-3 font-mono text-slate-300">{{ item.host }}:{{ item.port }}</td>
               <td class="px-4 py-3">
                 <span
-                  v-if="t.hasPassword"
+                  v-if="item.hasPassword"
                   class="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300"
                 >
-                  <KeyRound class="h-3 w-3" /> Server-side password set
+                  <KeyRound class="h-3 w-3" /> {{ t('siteAdmin.vncTargets.passwordSet') }}
                 </span>
-                <span v-else class="text-slate-500">No password</span>
+                <span v-else class="text-slate-500">{{ t('siteAdmin.vncTargets.noPassword') }}</span>
               </td>
-              <td class="px-4 py-3"><StatusBadge :status="t.isActive ? 'ACTIVE' : 'DISABLED'" size="sm" /></td>
+              <td class="px-4 py-3"><StatusBadge :status="item.isActive ? 'ACTIVE' : 'DISABLED'" size="sm" /></td>
               <td class="px-4 py-3 text-right">
                 <div class="inline-flex items-center justify-end gap-1.5">
                   <button
                     type="button"
                     class="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 transition hover:bg-slate-700"
-                    @click="openEdit(t)"
+                    @click="openEdit(item)"
                   >
-                    <Edit3 class="h-3 w-3" /> Edit
+                    <Edit3 class="h-3 w-3" /> {{ t('siteAdmin.vncTargets.edit') }}
                   </button>
                   <button
                     type="button"
-                    aria-label="Delete VNC edge point"
+                    :aria-label="t('siteAdmin.vncTargets.deleteAria')"
                     class="inline-flex items-center rounded border border-rose-500/30 bg-rose-500/10 p-1 text-rose-300 transition hover:bg-rose-500/20"
-                    @click="removeTarget(t)"
+                    @click="removeTarget(item)"
                   >
                     <Trash2 class="h-3.5 w-3.5" />
                   </button>
@@ -402,7 +406,7 @@ function formatBytes(n: number): string {
               </td>
             </tr>
             <tr v-if="targets.length === 0">
-              <td colspan="6" class="px-4 py-8 text-center text-slate-500">No VNC edge points configured yet.</td>
+              <td colspan="6" class="px-4 py-8 text-center text-slate-500">{{ t('siteAdmin.vncTargets.emptyTargets') }}</td>
             </tr>
           </tbody>
         </table>
@@ -417,7 +421,7 @@ function formatBytes(n: number): string {
     <!-- Session Visibility Table & Mobile Cards -->
     <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
       <div class="px-4 pt-4 pb-3 sm:px-5 sm:pt-5">
-        <h2 class="text-sm font-semibold text-white">Recent VNC Sessions</h2>
+        <h2 class="text-sm font-semibold text-white">{{ t('siteAdmin.vncTargets.sessions.title') }}</h2>
       </div>
 
       <!-- Mobile Cards -->
@@ -427,12 +431,22 @@ function formatBytes(n: number): string {
             <p class="truncate font-medium text-white">{{ s.targetName || s.targetId }}</p>
             <span class="shrink-0 font-mono text-[11px] text-slate-300">{{ formatBytes(s.bytesIn) }} / {{ formatBytes(s.bytesOut) }}</span>
           </div>
-          <p class="font-mono text-[11px] text-slate-400">Started: {{ new Date(s.startedAt).toLocaleString() }}</p>
-          <p class="font-mono text-[11px] text-slate-400">Ended: {{ s.endedAt ? new Date(s.endedAt).toLocaleString() : 'OPEN' }}</p>
-          <p v-if="s.closeReason" class="font-mono text-[11px] text-slate-500">Reason: {{ s.closeReason }}</p>
+          <p class="font-mono text-[11px] text-slate-400">
+            {{ t('siteAdmin.vncTargets.sessions.startedPrefix', { time: new Date(s.startedAt).toLocaleString(localeStore.intlLocale) }) }}
+          </p>
+          <p class="font-mono text-[11px] text-slate-400">
+            {{
+              t('siteAdmin.vncTargets.sessions.endedPrefix', {
+                time: s.endedAt ? new Date(s.endedAt).toLocaleString(localeStore.intlLocale) : t('siteAdmin.vncTargets.sessions.open'),
+              })
+            }}
+          </p>
+          <p v-if="s.closeReason" class="font-mono text-[11px] text-slate-500">
+            {{ t('siteAdmin.vncTargets.sessions.reasonPrefix', { reason: s.closeReason }) }}
+          </p>
         </div>
         <div v-if="sessions.length === 0" class="px-4 py-6 text-center text-xs text-slate-500">
-          No sessions recorded yet.
+          {{ t('siteAdmin.vncTargets.sessions.empty') }}
         </div>
       </div>
 
@@ -441,23 +455,27 @@ function formatBytes(n: number): string {
         <table class="w-full text-left text-xs">
           <thead class="border-b border-slate-800 text-slate-400">
             <tr>
-              <th class="px-5 py-2.5">Target</th>
-              <th class="px-4 py-2.5">Started</th>
-              <th class="px-4 py-2.5">Ended</th>
-              <th class="px-4 py-2.5">Traffic (In / Out)</th>
-              <th class="px-5 py-2.5">Close Reason</th>
+              <th class="px-5 py-2.5">{{ t('siteAdmin.vncTargets.sessions.target') }}</th>
+              <th class="px-4 py-2.5">{{ t('siteAdmin.vncTargets.sessions.started') }}</th>
+              <th class="px-4 py-2.5">{{ t('siteAdmin.vncTargets.sessions.ended') }}</th>
+              <th class="px-4 py-2.5">{{ t('siteAdmin.vncTargets.sessions.traffic') }}</th>
+              <th class="px-5 py-2.5">{{ t('siteAdmin.vncTargets.sessions.closeReason') }}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-800/70">
             <tr v-for="s in sessionPag.paginatedItems.value" :key="s.id" class="hover:bg-slate-800/30">
               <td class="px-5 py-2.5 text-slate-200">{{ s.targetName || s.targetId }}</td>
-              <td class="whitespace-nowrap px-4 py-2.5 font-mono tabular-nums text-slate-400">{{ new Date(s.startedAt).toLocaleString() }}</td>
-              <td class="whitespace-nowrap px-4 py-2.5 font-mono tabular-nums text-slate-400">{{ s.endedAt ? new Date(s.endedAt).toLocaleString() : 'OPEN' }}</td>
+              <td class="whitespace-nowrap px-4 py-2.5 font-mono tabular-nums text-slate-400">
+                {{ new Date(s.startedAt).toLocaleString(localeStore.intlLocale) }}
+              </td>
+              <td class="whitespace-nowrap px-4 py-2.5 font-mono tabular-nums text-slate-400">
+                {{ s.endedAt ? new Date(s.endedAt).toLocaleString(localeStore.intlLocale) : t('siteAdmin.vncTargets.sessions.open') }}
+              </td>
               <td class="whitespace-nowrap px-4 py-2.5 font-mono tabular-nums text-slate-300">{{ formatBytes(s.bytesIn) }} / {{ formatBytes(s.bytesOut) }}</td>
               <td class="px-5 py-2.5 font-mono text-slate-400">{{ s.closeReason || '-' }}</td>
             </tr>
             <tr v-if="sessions.length === 0">
-              <td colspan="5" class="px-5 py-6 text-center text-slate-500">No sessions recorded yet.</td>
+              <td colspan="5" class="px-5 py-6 text-center text-slate-500">{{ t('siteAdmin.vncTargets.sessions.empty') }}</td>
             </tr>
           </tbody>
         </table>
@@ -479,11 +497,11 @@ function formatBytes(n: number): string {
         <div class="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl sm:p-6">
           <div class="flex items-center justify-between gap-2">
             <h3 class="text-base font-semibold text-white">
-              {{ editingId ? 'Edit VNC Edge Point' : 'Add VNC Edge Point' }}
+              {{ editingId ? t('siteAdmin.vncTargets.modal.editTitle') : t('siteAdmin.vncTargets.modal.addTitle') }}
             </h3>
             <button
               type="button"
-              aria-label="Close modal"
+              :aria-label="t('common.actions.closeModal')"
               class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
               @click="showModal = false"
             >
@@ -492,10 +510,10 @@ function formatBytes(n: number): string {
           </div>
           <form novalidate class="mt-4 space-y-4" @submit.prevent="saveTarget">
             <div>
-              <label class="mb-1 block text-xs text-slate-400">Display Name</label>
+              <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.vncTargets.modal.displayName') }}</label>
               <input
                 v-model="formName"
-                placeholder="HMI Panel 1"
+                :placeholder="t('siteAdmin.vncTargets.modal.displayNamePlaceholder')"
                 class="w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none"
                 :class="showFormErr('name') ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-amber-500'"
                 @blur="formTouched.name = true"
@@ -504,7 +522,7 @@ function formatBytes(n: number): string {
             </div>
             <div class="grid gap-3 sm:grid-cols-3">
               <div class="sm:col-span-2">
-                <label class="mb-1 block text-xs text-slate-400">Host IP (inside site LAN)</label>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.vncTargets.modal.hostIpLabel') }}</label>
                 <HostIpInput
                   v-model="formHost"
                   :site-id="siteId"
@@ -515,7 +533,7 @@ function formatBytes(n: number): string {
                 <p v-if="showFormErr('host')" class="mt-1 text-[11px] text-rose-400">{{ showFormErr('host') }}</p>
               </div>
               <div>
-                <label class="mb-1 block text-xs text-slate-400">Port</label>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.vncTargets.modal.port') }}</label>
                 <NumericTextInput
                   v-model="formPort"
                   :min="1"
@@ -529,30 +547,36 @@ function formatBytes(n: number): string {
             </div>
             <div>
               <label class="mb-1 block text-xs text-slate-400">
-                VNC Password (write-only{{ editingId ? ', leave blank to keep current' : ', optional' }})
+                {{
+                  editingId
+                    ? t('siteAdmin.vncTargets.modal.passwordEditLabel')
+                    : t('siteAdmin.vncTargets.modal.passwordAddLabel')
+                }}
               </label>
               <input v-model="formPassword" type="password" autocomplete="new-password" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-amber-500 focus:outline-none" />
             </div>
             <div class="flex flex-wrap gap-x-4 gap-y-2 text-xs text-slate-300">
               <label class="inline-flex items-center gap-1.5">
                 <input v-model="formReadOnly" type="checkbox" class="rounded border-slate-600 accent-amber-500" />
-                Read-only
+                {{ t('siteAdmin.vncTargets.modal.readOnly') }}
               </label>
               <template v-if="editingId">
                 <label class="inline-flex items-center gap-1.5">
                   <input v-model="formActive" type="checkbox" class="rounded border-slate-600 accent-amber-500" />
-                  Active
+                  {{ t('siteAdmin.vncTargets.modal.active') }}
                 </label>
                 <label class="inline-flex items-center gap-1.5">
                   <input v-model="formClearPassword" type="checkbox" class="rounded border-slate-600 accent-amber-500" />
-                  Remove stored password
+                  {{ t('siteAdmin.vncTargets.modal.removeStoredPassword') }}
                 </label>
               </template>
             </div>
             <div class="flex items-center justify-end gap-2 pt-2">
-              <button type="button" class="inline-flex h-9 items-center justify-center rounded-lg border border-slate-700 px-3.5 text-xs font-medium leading-none text-slate-300 hover:bg-slate-800" @click="showModal = false">Cancel</button>
+              <button type="button" class="inline-flex h-9 items-center justify-center rounded-lg border border-slate-700 px-3.5 text-xs font-medium leading-none text-slate-300 hover:bg-slate-800" @click="showModal = false">
+                {{ t('common.actions.cancel') }}
+              </button>
               <button type="submit" :disabled="saving" class="inline-flex h-9 items-center justify-center rounded-lg bg-amber-500 px-4 text-xs font-semibold leading-none text-slate-950 hover:bg-amber-400 disabled:opacity-50">
-                {{ saving ? 'Saving...' : 'Save Edge Point' }}
+                {{ saving ? t('common.actions.saving') : t('siteAdmin.vncTargets.modal.saveButton') }}
               </button>
             </div>
           </form>
@@ -562,9 +586,9 @@ function formatBytes(n: number): string {
 
     <DeleteConfirmModal
       :open="Boolean(deleteTarget)"
-      title="Delete VNC Edge Point"
+      :title="t('siteAdmin.vncTargets.deleteModal.title')"
       :item-name="deleteTarget?.name || ''"
-      description="This VNC endpoint will be removed from the site."
+      :description="t('siteAdmin.vncTargets.deleteModal.description')"
       @close="deleteTarget = null"
       @confirm="confirmRemoveTarget"
     />

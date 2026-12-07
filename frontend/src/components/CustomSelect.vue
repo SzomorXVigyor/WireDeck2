@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Check, ChevronDown } from 'lucide-vue-next'
+
+const { t } = useI18n()
 
 // Replaces native <select> so dropdown menus stay consistently themed and escape overflow-hidden parents via Teleport.
 export interface SelectOption<T extends string | number = string> {
@@ -23,7 +26,7 @@ const props = withDefaults(
     menuMinWidth?: number
   }>(),
   {
-    placeholder: 'Select...',
+    placeholder: '',
     disabled: false,
     invalid: false,
     ariaLabel: undefined,
@@ -200,7 +203,7 @@ onUnmounted(() => {
       @keydown="onTriggerKeydown"
     >
       <span class="min-w-0 truncate" :class="selectedOption ? 'text-white' : 'text-slate-500'">
-        {{ selectedOption ? selectedOption.label : placeholder }}
+        {{ selectedOption ? selectedOption.label : placeholder || t('common.actions.select') }}
       </span>
       <ChevronDown
         class="h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-150"
@@ -242,7 +245,7 @@ onUnmounted(() => {
         </button>
 
         <p v-if="options.length === 0" class="px-3 py-3 text-center text-xs text-slate-500">
-          No options available
+          {{ t('common.actions.noOptions') }}
         </p>
       </div>
     </Teleport>

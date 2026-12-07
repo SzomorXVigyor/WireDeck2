@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { RefreshCw, Server, Snowflake, Trash2 } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
@@ -8,6 +9,7 @@ import { formatDateTime } from '../../utils/format'
 import DeleteConfirmModal from '../../components/DeleteConfirmModal.vue'
 
 const toast = useToastStore()
+const { t } = useI18n()
 const nodes = ref<VpnNode[]>([])
 const loading = ref(false)
 const togglingId = ref<string | null>(null)
@@ -21,9 +23,9 @@ function canRemove(n: VpnNode): boolean {
 }
 
 function removeTooltip(n: VpnNode): string {
-  if (n.online) return 'Stop this orchestrator before removing'
-  if (n.usedPorts > 0 || n.activeTunnelCount > 0) return 'Reassign or delete sites using this orchestrator first'
-  return 'Remove orchestrator'
+  if (n.online) return t('platformAdmin.nodes.removeTooltipOnline')
+  if (n.usedPorts > 0 || n.activeTunnelCount > 0) return t('platformAdmin.nodes.removeTooltipInUse')
+  return t('platformAdmin.nodes.removeTooltipReady')
 }
 
 async function loadNodes(silent = false) {
@@ -32,7 +34,7 @@ async function loadNodes(silent = false) {
     const res = await apiRequest<{ nodes: VpnNode[] }>('/api/v1/iam/admin/vpn-nodes')
     nodes.value = res.nodes || []
   } catch (err) {
-    if (!silent) toast.error(err, 'Failed to load orchestrators')
+    if (!silent) toast.error(err, t('platformAdmin.nodes.toasts.loadFailed'))
   } finally {
     loading.value = false
   }
@@ -47,10 +49,14 @@ async function toggleActive(n: VpnNode) {
       method: 'PATCH',
       body: JSON.stringify({ isActive: next }),
     })
-    toast.success(`Orchestrator "${n.name}" ${next ? 'unfrozen' : 'frozen'}.`)
+    toast.success(
+      next
+        ? t('platformAdmin.nodes.toasts.unfrozen', { name: n.name })
+        : t('platformAdmin.nodes.toasts.frozen', { name: n.name }),
+    )
     await loadNodes(true)
   } catch (err) {
-    toast.error(err, 'Failed to update orchestrator')
+    toast.error(err, t('platformAdmin.nodes.toasts.updateFailed'))
   } finally {
     togglingId.value = null
   }
@@ -63,10 +69,10 @@ async function confirmRemoveNode() {
   try {
     await apiRequest(`/api/v1/iam/admin/vpn-nodes/${target.id}`, { method: 'DELETE' })
     nodeToRemove.value = null
-    toast.success(`Removed orchestrator "${target.name}".`)
+    toast.success(t('platformAdmin.nodes.toasts.removed', { name: target.name }))
     await loadNodes(true)
   } catch (err) {
-    toast.error(err, 'Failed to remove orchestrator')
+    toast.error(err, t('platformAdmin.nodes.toasts.removeFailed'))
   } finally {
     removing.value = false
   }
@@ -91,8 +97,10 @@ onUnmounted(() => {
   <div class="w-full space-y-5 sm:space-y-6">
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">Orchestrators</h1>
-        <p class="mt-0.5 text-xs text-slate-400">Local and remote orchestrators.</p>
+        <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">
+          {{ t('platformAdmin.nodes.title') }}
+        </h1>
+        <p class="mt-0.5 text-xs text-slate-400">{{ t('platformAdmin.nodes.subtitle') }}</p>
       </div>
       <button
         type="button"
@@ -100,7 +108,7 @@ onUnmounted(() => {
         @click="loadNodes(false)"
       >
         <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-        Refresh
+        {{ t('common.actions.refresh') }}
       </button>
     </div>
 
@@ -124,13 +132,13 @@ onUnmounted(() => {
                 class="rounded-full px-2 py-0.5 font-mono text-[10px] font-medium"
                 :class="n.online ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'"
               >
-                {{ n.online ? 'ONLINE' : 'OFFLINE' }}
+                {{ n.online ? t('common.status.ONLINE') : t('common.status.OFFLINE') }}
               </span>
               <span
                 v-if="!n.isActive"
                 class="rounded-full bg-sky-500/15 px-2 py-0.5 font-mono text-[10px] font-medium text-sky-300"
               >
-                FROZEN
+                {{ t('platformAdmin.nodes.frozenBadge') }}
               </span>
             </div>
           </div>
@@ -140,17 +148,17 @@ onUnmounted(() => {
                 v-if="n.enableVpnServers"
                 class="rounded border border-indigo-500/30 bg-indigo-500/15 px-1.5 py-0.5 font-mono text-[10px] text-indigo-200"
               >
-                VPN Server
+                {{ t('platformAdmin.nodes.featureVpnServer') }}
               </span>
               <span
                 v-if="n.enableTunnels"
                 class="rounded border border-sky-500/30 bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] text-sky-200"
               >
-                Tunnel
+                {{ t('platformAdmin.nodes.featureTunnel') }}
               </span>
             </div>
             <span class="font-mono text-[11px] tabular-nums text-slate-300">
-              {{ n.activeVpnCount }} VPN / {{ n.activeTunnelCount }} Tunnel
+              {{ t('platformAdmin.nodes.countSummary', { vpn: n.activeVpnCount, tunnel: n.activeTunnelCount }) }}
             </span>
           </div>
           <div class="flex items-center gap-2 pt-0.5">
@@ -166,7 +174,7 @@ onUnmounted(() => {
               @click="toggleActive(n)"
             >
               <Snowflake class="h-3.5 w-3.5" />
-              {{ n.isActive ? 'Freeze' : 'Unfreeze' }}
+              {{ n.isActive ? t('platformAdmin.nodes.freezeButton') : t('platformAdmin.nodes.unfreezeButton') }}
             </button>
             <button
               type="button"
@@ -176,12 +184,12 @@ onUnmounted(() => {
               @click="nodeToRemove = n"
             >
               <Trash2 class="h-3.5 w-3.5" />
-              Remove
+              {{ t('platformAdmin.nodes.removeButton') }}
             </button>
           </div>
         </div>
         <div v-if="!loading && nodes.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
-          No orchestrators registered yet.
+          {{ t('platformAdmin.nodes.empty') }}
         </div>
       </div>
 
@@ -190,14 +198,14 @@ onUnmounted(() => {
         <table class="w-full text-left text-xs">
           <thead class="border-b border-slate-800 text-slate-400">
             <tr>
-              <th class="px-4 py-3">Orchestrator</th>
-              <th class="px-4 py-3">Features</th>
-              <th class="px-4 py-3">Status</th>
-              <th class="px-4 py-3">Access IP & Public Host</th>
-              <th class="px-4 py-3">VPN Ports</th>
-              <th class="px-4 py-3 text-right">VPNs / Tunnels</th>
-              <th class="px-4 py-3 text-right">Last Heartbeat</th>
-              <th class="px-4 py-3 text-right">Actions</th>
+              <th class="px-4 py-3">{{ t('platformAdmin.nodes.table.orchestrator') }}</th>
+              <th class="px-4 py-3">{{ t('platformAdmin.nodes.table.features') }}</th>
+              <th class="px-4 py-3">{{ t('platformAdmin.nodes.table.status') }}</th>
+              <th class="px-4 py-3">{{ t('platformAdmin.nodes.table.accessHost') }}</th>
+              <th class="px-4 py-3">{{ t('platformAdmin.nodes.table.vpnPorts') }}</th>
+              <th class="px-4 py-3 text-right">{{ t('platformAdmin.nodes.table.vpnsTunnels') }}</th>
+              <th class="px-4 py-3 text-right">{{ t('platformAdmin.nodes.table.lastHeartbeat') }}</th>
+              <th class="px-4 py-3 text-right">{{ t('platformAdmin.nodes.table.actions') }}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-800/70">
@@ -221,13 +229,13 @@ onUnmounted(() => {
                     v-if="n.enableVpnServers"
                     class="rounded border border-indigo-500/30 bg-indigo-500/15 px-1.5 py-0.5 font-mono text-[10px] text-indigo-200"
                   >
-                    VPN Server
+                    {{ t('platformAdmin.nodes.featureVpnServer') }}
                   </span>
                   <span
                     v-if="n.enableTunnels"
                     class="rounded border border-sky-500/30 bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] text-sky-200"
                   >
-                    Tunnel
+                    {{ t('platformAdmin.nodes.featureTunnel') }}
                   </span>
                 </div>
               </td>
@@ -235,21 +243,23 @@ onUnmounted(() => {
                 <div class="flex items-center gap-1.5">
                   <span class="inline-block h-2 w-2 rounded-full" :class="n.online ? 'bg-emerald-400' : 'bg-rose-500'" />
                   <span class="font-mono text-[11px]" :class="n.online ? 'text-emerald-300' : 'text-rose-300'">
-                    {{ n.online ? 'ONLINE' : 'OFFLINE' }}
+                    {{ n.online ? t('common.status.ONLINE') : t('common.status.OFFLINE') }}
                   </span>
                 </div>
-                <p v-if="!n.isActive" class="font-mono text-[10px] text-sky-400">FROZEN</p>
+                <p v-if="!n.isActive" class="font-mono text-[10px] text-sky-400">{{ t('platformAdmin.nodes.frozenBadge') }}</p>
               </td>
               <td class="px-4 py-3 font-mono text-[11px] text-slate-200">
                 <p>{{ n.accessHost }}</p>
                 <p v-if="n.publicHost && n.publicHost !== n.accessHost" class="text-[10px] text-slate-500">
-                  Public: {{ n.publicHost }}
+                  {{ t('platformAdmin.nodes.publicPrefix', { host: n.publicHost }) }}
                 </p>
               </td>
               <td class="px-4 py-3 font-mono text-[11px] tabular-nums text-slate-300">
                 <template v-if="n.enableVpnServers">
                   <p>{{ n.portMin }}-{{ n.portMax }}</p>
-                  <p class="text-[10px] text-slate-500">{{ n.usedPorts }} used / {{ n.availablePorts }} free</p>
+                  <p class="text-[10px] text-slate-500">
+                    {{ t('platformAdmin.nodes.portsSummary', { used: n.usedPorts, free: n.availablePorts }) }}
+                  </p>
                 </template>
                 <span v-else class="text-slate-500">-</span>
               </td>
@@ -257,7 +267,7 @@ onUnmounted(() => {
                 {{ n.activeVpnCount }} <span class="text-slate-500">/</span> {{ n.activeTunnelCount }}
               </td>
               <td class="whitespace-nowrap px-4 py-3 text-right font-mono text-[11px] tabular-nums text-slate-400">
-                {{ n.lastSeenAt ? formatDateTime(n.lastSeenAt) : 'Never' }}
+                {{ n.lastSeenAt ? formatDateTime(n.lastSeenAt) : t('platformAdmin.nodes.never') }}
               </td>
               <td class="px-4 py-3 text-right">
                 <div class="inline-flex items-center justify-end gap-1.5">
@@ -273,7 +283,7 @@ onUnmounted(() => {
                     @click="toggleActive(n)"
                   >
                     <Snowflake class="h-3.5 w-3.5" />
-                    {{ n.isActive ? 'Freeze' : 'Unfreeze' }}
+                    {{ n.isActive ? t('platformAdmin.nodes.freezeButton') : t('platformAdmin.nodes.unfreezeButton') }}
                   </button>
                   <button
                     type="button"
@@ -288,7 +298,7 @@ onUnmounted(() => {
               </td>
             </tr>
             <tr v-if="!loading && nodes.length === 0">
-              <td colspan="8" class="px-4 py-8 text-center text-slate-500">No orchestrators registered yet.</td>
+              <td colspan="8" class="px-4 py-8 text-center text-slate-500">{{ t('platformAdmin.nodes.empty') }}</td>
             </tr>
           </tbody>
         </table>
@@ -297,10 +307,10 @@ onUnmounted(() => {
 
     <DeleteConfirmModal
       :open="Boolean(nodeToRemove)"
-      title="Remove Orchestrator"
+      :title="t('platformAdmin.nodes.removeModal.title')"
       :item-name="nodeToRemove?.name || ''"
-      description="Removes this offline orchestrator entry from the registry. If the agent starts again later, it will re-register automatically."
-      confirm-label="Remove Orchestrator"
+      :description="t('platformAdmin.nodes.removeModal.description')"
+      :confirm-label="t('platformAdmin.nodes.removeModal.confirmLabel')"
       @close="nodeToRemove = null"
       @confirm="confirmRemoveNode"
     />

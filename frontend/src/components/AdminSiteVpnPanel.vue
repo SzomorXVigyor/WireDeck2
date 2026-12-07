@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import {
   Check,
   Copy,
@@ -46,6 +47,7 @@ const props = defineProps<{
   siteId: string
 }>()
 
+const { t } = useI18n()
 const toast = useToastStore()
 
 const details = ref<SiteVpnDetails | null>(null)
@@ -176,7 +178,7 @@ async function loadVPN(silent = false) {
   try {
     details.value = await apiRequest<SiteVpnDetails>(`/api/v1/iam/admin/sites/${props.siteId}/vpn`)
   } catch (err) {
-    if (!silent) toast.error(err, 'Failed to load managed VPN details')
+    if (!silent) toast.error(err, t('platformAdmin.vpnPanel.toast.loadFailed'))
   } finally {
     loading.value = false
   }
@@ -188,13 +190,13 @@ async function loadTemplates(notifyError = false) {
     const res = await apiRequest<{ templates: MikrotikTemplateSummary[] }>('/api/v1/iam/admin/mikrotik-templates')
     templates.value = res.templates || []
     templatesLoadFailed.value = false
-    if (templates.value.length > 0 && !templates.value.some((t) => t.key === formDeviceTemplate.value)) {
+    if (templates.value.length > 0 && !templates.value.some((tpl) => tpl.key === formDeviceTemplate.value)) {
       formDeviceTemplate.value = templates.value[0].key
     }
   } catch (err) {
     templatesLoadFailed.value = true
     if (notifyError) {
-      toast.error(err, 'Failed to load MikroTik device templates')
+      toast.error(err, t('platformAdmin.vpnPanel.toast.loadTemplatesFailed'))
     }
   } finally {
     templatesLoading.value = false
@@ -225,7 +227,7 @@ watch(
 
 async function copyText(val: string) {
   if (!(await copyToClipboard(val))) {
-    toast.error('Could not copy to clipboard.')
+    toast.error(t('platformAdmin.vpnPanel.toast.copyFailed'))
     return
   }
   copiedKey.value = val
@@ -351,46 +353,55 @@ function childInterfaceCount(routerId: string): number {
 
 function downloadTooltip(p: VpnPeer): string {
   if (isMikrotikRouterRoot(p)) {
-    return 'Download full MikroTik router .rsc'
+    return t('platformAdmin.vpnPanel.tooltips.downloadFullRsc')
   }
   if (p.parentPeerId) {
-    return `Download ${p.wgInterfaceName || 'WireGuard'} snippet .rsc`
+    return t('platformAdmin.vpnPanel.tooltips.downloadSnippetRsc', { iface: p.wgInterfaceName || 'WireGuard' })
   }
   if (isMikrotikRscPeer(p)) {
-    return 'Download MikroTik .rsc'
+    return t('platformAdmin.vpnPanel.tooltips.downloadMikrotikRsc')
   }
-  return 'Download WireGuard .conf'
+  return t('platformAdmin.vpnPanel.tooltips.downloadWgConf')
 }
 
 const deleteConfirmDescription = computed(() => {
   if (!peerToDelete.value) return ''
   const children = childInterfaceCount(peerToDelete.value.id)
   if (children > 0) {
-    return `This router and its ${children} extra WireGuard interface endpoint(s) will be immediately removed from the live WireGuard server and their IPs will return to the site pool.`
+    return t('platformAdmin.vpnPanel.confirm.deleteWithChildrenDesc', { count: children })
   }
-  return 'This peer will be immediately removed from the live WireGuard server and its IP will return to the site pool.'
+  return t('platformAdmin.vpnPanel.confirm.deleteSingleDesc')
 })
 
 async function submitPeerForm() {
   if (!formName.value.trim() || formName.value.trim().length < 2) {
-    toast.error('Endpoint name must be at least 2 characters.', 'Validation Error')
+    toast.error(t('platformAdmin.vpnPanel.toast.nameMinLength'), t('siteAdmin.members.validationErrorTitle'))
     return
   }
 
   // Validate extra interface list entries before sending requests
   if (isRouterTypeForm.value && !editingChildInterface.value && formConfigFormat.value === 'MIKROTIK') {
     if (totalPlannedInterfaces.value > MAX_WG_INTERFACES) {
-      toast.error(`A MikroTik router can have at most ${MAX_WG_INTERFACES} WireGuard interfaces.`, 'Validation Error')
+      toast.error(
+        t('platformAdmin.vpnPanel.toast.maxInterfaces', { max: MAX_WG_INTERFACES }),
+        t('siteAdmin.members.validationErrorTitle'),
+      )
       return
     }
     for (const d of activeExtraDrafts.value) {
       const trimmed = d.name.trim()
       if (d.peerId && trimmed.length < 2) {
-        toast.error(`Interface ${d.wgLabel} name must be at least 2 characters.`, 'Validation Error')
+        toast.error(
+          t('platformAdmin.vpnPanel.toast.ifaceNameMin', { iface: d.wgLabel }),
+          t('siteAdmin.members.validationErrorTitle'),
+        )
         return
       }
       if (!d.peerId && trimmed.length > 0 && trimmed.length < 2) {
-        toast.error(`Interface ${d.wgLabel} name must be at least 2 characters (or leave blank for default).`, 'Validation Error')
+        toast.error(
+          t('platformAdmin.vpnPanel.toast.ifaceNameMinOrBlank', { iface: d.wgLabel }),
+          t('siteAdmin.members.validationErrorTitle'),
+        )
         return
       }
     }
@@ -439,8 +450,15 @@ async function submitPeerForm() {
       const extraCount = res.extraPeers?.length || 0
       toast.success(
         extraCount > 0
-          ? `Added ${res.peer.name} (${res.peer.assignedIp}) with ${extraCount + 1} WireGuard interfaces.`
-          : `Added ${res.peer.name} (${res.peer.assignedIp}).`,
+          ? t('platformAdmin.vpnPanel.toast.addedWithExtra', {
+              name: res.peer.name,
+              ip: res.peer.assignedIp,
+              count: extraCount + 1,
+            })
+          : t('platformAdmin.vpnPanel.toast.addedSingle', {
+              name: res.peer.name,
+              ip: res.peer.assignedIp,
+            }),
       )
       if (res.warnings?.length) {
         toast.warning(res.warnings.join(' '))
@@ -529,8 +547,11 @@ async function submitPeerForm() {
       showPeerModal.value = false
       toast.success(
         addedCount > 0
-          ? `Updated ${formName.value.trim()} and added ${addedCount} WireGuard interface(s).`
-          : `Updated ${formName.value.trim()}.`,
+          ? t('platformAdmin.vpnPanel.toast.updatedWithAdded', {
+              name: formName.value.trim(),
+              count: addedCount,
+            })
+          : t('platformAdmin.vpnPanel.toast.updatedSingle', { name: formName.value.trim() }),
       )
       if (warnings.length > 0) {
         toast.warning(warnings.join(' '))
@@ -549,7 +570,7 @@ async function submitPeerForm() {
       await loadVPN(true)
     }
   } catch (err) {
-    toast.error(err, 'Failed to save VPN endpoint')
+    toast.error(err, t('platformAdmin.vpnPanel.toast.saveFailed'))
   } finally {
     savingPeer.value = false
   }
@@ -564,11 +585,15 @@ async function togglePeerEnabled(p: VpnPeer) {
         body: JSON.stringify({ isEnabled: !p.isEnabled }),
       },
     )
-    toast.success(`${res.peer.name} ${res.peer.isEnabled ? 'enabled' : 'disabled'} live.`)
+    toast.success(
+      res.peer.isEnabled
+        ? t('platformAdmin.vpnPanel.toast.peerEnabled', { name: res.peer.name })
+        : t('platformAdmin.vpnPanel.toast.peerDisabled', { name: res.peer.name }),
+    )
     if (res.warnings?.length) toast.warning(res.warnings.join(' '))
     await loadVPN(true)
   } catch (err) {
-    toast.error(err, 'Failed to update peer state')
+    toast.error(err, t('platformAdmin.vpnPanel.toast.peerStateFailed'))
   }
 }
 
@@ -578,7 +603,7 @@ async function downloadPeerConfig(p: VpnPeer) {
       `/api/v1/iam/admin/sites/${props.siteId}/vpn/peers/${p.id}/config`,
     )
   } catch (err) {
-    toast.error(err, 'Failed to fetch endpoint config')
+    toast.error(err, t('platformAdmin.vpnPanel.toast.fetchConfigFailed'))
   }
 }
 
@@ -595,14 +620,14 @@ async function confirmRotatePeer() {
       method: 'POST',
     })
     peerToRotate.value = null
-    toast.success(`Rotated WireGuard keys for ${target.name}.`)
+    toast.success(t('platformAdmin.vpnPanel.toast.keysRotated', { name: target.name }))
     if (res.warnings?.length) toast.warning(res.warnings.join(' '))
     if (res.config) {
       activeConfig.value = res.config
     }
     await loadVPN(true)
   } catch (err) {
-    toast.error(err, 'Failed to rotate keys')
+    toast.error(err, t('platformAdmin.vpnPanel.toast.rotateFailed'))
   } finally {
     rotating.value = false
   }
@@ -619,11 +644,11 @@ async function confirmDeletePeer() {
     if (res?.warnings && res.warnings.length > 0) {
       toast.info(res.warnings[0])
     } else {
-      toast.success(`Removed ${target.name} (${target.assignedIp}).`)
+      toast.success(t('platformAdmin.vpnPanel.toast.peerRemoved', { name: target.name, ip: target.assignedIp }))
     }
     await loadVPN(true)
   } catch (err) {
-    toast.error(err, 'Failed to delete endpoint')
+    toast.error(err, t('platformAdmin.vpnPanel.toast.deleteFailed'))
   }
 }
 
@@ -637,9 +662,13 @@ async function confirmToggleServerActive() {
       body: JSON.stringify({ active: nextActive }),
     })
     confirmToggleVpn.value = false
-    toast.success(`Managed VPN server ${nextActive ? 'started' : 'stopped'}.`)
+    toast.success(
+      nextActive
+        ? t('platformAdmin.vpnPanel.toast.serverStarted')
+        : t('platformAdmin.vpnPanel.toast.serverStopped'),
+    )
   } catch (err) {
-    toast.error(err, 'Failed to toggle VPN server')
+    toast.error(err, t('platformAdmin.vpnPanel.toast.serverToggleFailed'))
   } finally {
     togglingServer.value = false
   }
@@ -650,29 +679,29 @@ async function restartVpnServer() {
   restartingServer.value = true
   try {
     await apiRequest(`/api/v1/iam/admin/sites/${props.siteId}/vpn/restart`, { method: 'POST' })
-    toast.success('Managed VPN server restarted.')
+    toast.success(t('platformAdmin.vpnPanel.toast.serverRestarted'))
     await loadVPN(true)
   } catch (err) {
-    toast.error(err, 'Failed to restart VPN server')
+    toast.error(err, t('platformAdmin.vpnPanel.toast.serverRestartFailed'))
   } finally {
     restartingServer.value = false
   }
 }
 
-function peerTypeBadge(t: VpnPeerType) {
-  switch (t) {
+function peerTypeBadge(peerType: VpnPeerType) {
+  switch (peerType) {
     case 'USER':
-      return { label: 'User', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30' }
+      return { label: t('platformAdmin.vpnPanel.peerTypes.USER'), cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30' }
     case 'MANAGEMENT':
-      return { label: 'Management', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30' }
+      return { label: t('platformAdmin.vpnPanel.peerTypes.MANAGEMENT'), cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30' }
     case 'SITE':
-      return { label: 'Site', cls: 'bg-violet-500/15 text-violet-300 border-violet-500/30' }
+      return { label: t('platformAdmin.vpnPanel.peerTypes.SITE'), cls: 'bg-violet-500/15 text-violet-300 border-violet-500/30' }
     case 'SYSTEM_RELAY':
-      return { label: 'System Relay', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' }
+      return { label: t('platformAdmin.vpnPanel.peerTypes.SYSTEM_RELAY'), cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' }
     case 'SYSTEM_ADMIN':
-      return { label: 'Platform Admin', cls: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30' }
+      return { label: t('platformAdmin.vpnPanel.peerTypes.SYSTEM_ADMIN'), cls: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30' }
     default:
-      return { label: t, cls: 'bg-slate-800 text-slate-300 border-slate-700' }
+      return { label: peerType, cls: 'bg-slate-800 text-slate-300 border-slate-700' }
   }
 }
 </script>
@@ -680,7 +709,7 @@ function peerTypeBadge(t: VpnPeerType) {
 <template>
   <div class="space-y-5">
     <div v-if="loading && !details" class="rounded-xl border border-slate-800 bg-slate-900/60 p-8 text-center text-xs text-slate-400">
-      Loading managed VPN server...
+      {{ t('platformAdmin.vpnPanel.loadingServer') }}
     </div>
 
     <template v-else-if="details">
@@ -690,14 +719,14 @@ function peerTypeBadge(t: VpnPeerType) {
           <div>
             <div class="flex flex-wrap items-center gap-2">
               <ShieldCheck class="h-4 w-4 text-indigo-400" />
-              <h2 class="text-sm font-semibold text-white">Managed WireGuard VPN Server</h2>
+              <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.vpnPanel.serverTitle') }}</h2>
               <StatusBadge :status="(details.server.status as any) || 'UNKNOWN'" size="sm" />
               <span class="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-slate-300">
                 {{ details.server.nodeName }}
               </span>
             </div>
             <p class="mt-1 hidden text-xs text-slate-400 md:block">
-              Independent of WebView/VNC runner pause. Stopping this server disconnects all VPN clients and routers.
+              {{ t('platformAdmin.vpnPanel.serverSubtitle') }}
             </p>
           </div>
           <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
@@ -707,7 +736,7 @@ function peerTypeBadge(t: VpnPeerType) {
               @click="loadVPN(false)"
             >
               <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-              Refresh
+              {{ t('common.actions.refresh') }}
             </button>
             <button
               type="button"
@@ -716,7 +745,7 @@ function peerTypeBadge(t: VpnPeerType) {
               @click="restartVpnServer"
             >
               <RotateCw class="h-3.5 w-3.5" :class="{ 'animate-spin': restartingServer }" />
-              Restart
+              {{ t('platformAdmin.vpnPanel.restart') }}
             </button>
             <button
               type="button"
@@ -730,35 +759,40 @@ function peerTypeBadge(t: VpnPeerType) {
               @click="confirmToggleVpn = true"
             >
               <Power class="h-3.5 w-3.5" />
-              {{ details.server.isActive ? 'Stop VPN' : 'Start VPN' }}
+              {{ details.server.isActive ? t('platformAdmin.vpnPanel.stopVpn') : t('platformAdmin.vpnPanel.startVpn') }}
             </button>
           </div>
         </div>
 
         <dl class="mt-4 grid grid-cols-2 gap-2.5 text-xs sm:gap-4 lg:grid-cols-4">
           <div class="min-w-0 rounded-lg border border-slate-800/80 bg-slate-950/60 p-3">
-            <dt class="text-[11px] text-slate-500 sm:text-xs">Public Endpoint</dt>
+            <dt class="text-[11px] text-slate-500 sm:text-xs">{{ t('platformAdmin.vpnPanel.publicEndpoint') }}</dt>
             <dd class="mt-1 truncate font-mono text-[11px] text-slate-100 sm:break-all sm:whitespace-normal sm:text-xs">
               {{ details.server.publicHost }}:{{ details.server.listenPort }}
             </dd>
           </div>
           <div class="hidden min-w-0 rounded-lg border border-slate-800/80 bg-slate-950/60 p-3 md:block">
-            <dt class="text-slate-500">VPN Subnet / Server IP</dt>
+            <dt class="text-slate-500">{{ t('platformAdmin.vpnPanel.vpnSubnetServerIp') }}</dt>
             <dd class="mt-1 font-mono text-slate-100">
               {{ details.server.subnetCidr }} <span class="text-slate-500">({{ details.server.serverIp }})</span>
             </dd>
           </div>
           <div class="min-w-0 rounded-lg border border-slate-800/80 bg-slate-950/60 p-3">
-            <dt class="text-[11px] text-slate-500 sm:text-xs">Online Peers</dt>
+            <dt class="text-[11px] text-slate-500 sm:text-xs">{{ t('platformAdmin.vpnPanel.onlinePeers') }}</dt>
             <dd class="mt-1 font-mono text-[11px] tabular-nums text-slate-100 sm:text-xs">
-              {{ details.server.connectedPeers }} / {{ details.server.totalPeers }} online
+              {{
+                t('platformAdmin.vpnPanel.onlinePeersCount', {
+                  connected: details.server.connectedPeers,
+                  total: details.server.totalPeers,
+                })
+              }}
               <span class="hidden text-[11px] text-slate-400 md:block">
                 RX {{ formatBytes(details.server.rxBytes) }} | TX {{ formatBytes(details.server.txBytes) }}
               </span>
             </dd>
           </div>
           <div class="hidden min-w-0 rounded-lg border border-slate-800/80 bg-slate-950/60 p-3 md:block">
-            <dt class="text-slate-500">Server Public Key (MTU {{ details.server.mtu }})</dt>
+            <dt class="text-slate-500">{{ t('platformAdmin.vpnPanel.serverPublicKey', { mtu: details.server.mtu }) }}</dt>
             <dd class="mt-1 flex items-center gap-1.5 font-mono text-slate-200">
               <span class="truncate" :title="details.server.publicKey">{{ details.server.publicKey }}</span>
               <button
@@ -785,9 +819,9 @@ function peerTypeBadge(t: VpnPeerType) {
       <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
         <div class="flex flex-col gap-3 border-b border-slate-800 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div>
-            <h3 class="text-sm font-semibold text-white">VPN Endpoints</h3>
+            <h3 class="text-sm font-semibold text-white">{{ t('platformAdmin.vpnPanel.endpointsTitle') }}</h3>
             <p class="mt-0.5 hidden text-[11px] text-slate-400 sm:block">
-              Changes apply live to the WireGuard server with zero downtime.
+              {{ t('platformAdmin.vpnPanel.endpointsSubtitle') }}
             </p>
           </div>
           <button
@@ -796,7 +830,7 @@ function peerTypeBadge(t: VpnPeerType) {
             @click="openCreatePeerModal"
           >
             <Plus class="h-4 w-4" />
-            Add Endpoint
+            {{ t('platformAdmin.vpnPanel.addEndpoint') }}
           </button>
         </div>
 
@@ -805,11 +839,11 @@ function peerTypeBadge(t: VpnPeerType) {
           <div class="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
             <button
               v-for="tab in ([
-                { id: 'ALL', label: `All (${allPeers.length})` },
-                { id: 'SYSTEM', label: 'System' },
-                { id: 'USER', label: 'User' },
-                { id: 'MANAGEMENT', label: 'Management' },
-                { id: 'SITE', label: 'Site' },
+                { id: 'ALL', label: t('platformAdmin.vpnPanel.filters.all', { count: allPeers.length }) },
+                { id: 'SYSTEM', label: t('platformAdmin.vpnPanel.filters.system') },
+                { id: 'USER', label: t('platformAdmin.vpnPanel.filters.user') },
+                { id: 'MANAGEMENT', label: t('platformAdmin.vpnPanel.filters.management') },
+                { id: 'SITE', label: t('platformAdmin.vpnPanel.filters.site') },
               ] as const)"
               :key="tab.id"
               type="button"
@@ -828,7 +862,7 @@ function peerTypeBadge(t: VpnPeerType) {
             <Search class="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
             <input
               v-model="searchQuery"
-              placeholder="Filter by name, IP, or note..."
+              :placeholder="t('platformAdmin.vpnPanel.searchPlaceholder')"
               class="h-8 w-full rounded-lg border border-slate-800 bg-slate-950 pr-3 pl-8 text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
             />
           </div>
@@ -855,7 +889,12 @@ function peerTypeBadge(t: VpnPeerType) {
                   </span>
                 </div>
                 <p v-if="p.parentPeerId" class="mt-0.5 text-[11px] text-slate-400">
-                  Interface {{ p.wgInterfaceName || 'wg' }} on {{ p.parentPeerName || 'router' }}
+                  {{
+                    t('platformAdmin.vpnPanel.interfaceOnRouter', {
+                      iface: p.wgInterfaceName || 'wg',
+                      router: p.parentPeerName || t('platformAdmin.vpnPanel.routerFallback'),
+                    })
+                  }}
                 </p>
                 <p v-if="p.notes" class="mt-0.5 break-words text-[11px] text-slate-400">{{ p.notes }}</p>
               </div>
@@ -877,12 +916,16 @@ function peerTypeBadge(t: VpnPeerType) {
 
             <div class="flex items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-slate-950/60 px-3 py-2 font-mono text-[11px]">
               <span class="text-slate-200">{{ p.assignedIp }}</span>
-              <span v-if="!p.isEnabled" class="text-rose-400">Disabled</span>
+              <span v-if="!p.isEnabled" class="text-rose-400">{{ t('platformAdmin.vpnPanel.disabled') }}</span>
               <span v-else-if="p.connected" class="text-emerald-300">
-                Online ({{ formatDurationSeconds(p.handshakeAgeSeconds || 0) }})
+                {{ t('platformAdmin.vpnPanel.onlineDuration', { duration: formatDurationSeconds(p.handshakeAgeSeconds || 0) }) }}
               </span>
               <span v-else class="text-slate-400">
-                {{ p.handshakeAgeSeconds !== undefined ? `${formatDurationSeconds(p.handshakeAgeSeconds)} ago` : 'Offline' }}
+                {{
+                  p.handshakeAgeSeconds !== undefined
+                    ? t('platformAdmin.vpnPanel.agoDuration', { duration: formatDurationSeconds(p.handshakeAgeSeconds) })
+                    : t('platformAdmin.vpnPanel.offline')
+                }}
               </span>
             </div>
 
@@ -908,14 +951,14 @@ function peerTypeBadge(t: VpnPeerType) {
                 "
                 @click="togglePeerEnabled(p)"
               >
-                {{ p.isEnabled ? 'Disable' : 'Enable' }}
+                {{ p.isEnabled ? t('platformAdmin.vpnPanel.disable') : t('platformAdmin.vpnPanel.enable') }}
               </button>
               <div class="ml-auto flex items-center gap-1.5">
                 <button
                   v-if="isMikrotikRouterRoot(p)"
                   type="button"
-                  title="Router version and updates"
-                  aria-label="Router version and updates"
+                  :title="t('platformAdmin.vpnPanel.tooltips.routerVersion')"
+                  :aria-label="t('platformAdmin.vpnPanel.tooltips.routerVersion')"
                   class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-indigo-300"
                   @click="routerPeer = p"
                 >
@@ -924,8 +967,8 @@ function peerTypeBadge(t: VpnPeerType) {
                 <button
                   v-if="!p.isSystem"
                   type="button"
-                  title="Edit endpoint"
-                  aria-label="Edit endpoint"
+                  :title="t('platformAdmin.vpnPanel.tooltips.editEndpoint')"
+                  :aria-label="t('platformAdmin.vpnPanel.tooltips.editEndpoint')"
                   class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white"
                   @click="openEditPeerModal(p)"
                 >
@@ -933,8 +976,8 @@ function peerTypeBadge(t: VpnPeerType) {
                 </button>
                 <button
                   type="button"
-                  title="Rotate WireGuard keys"
-                  aria-label="Rotate WireGuard keys"
+                  :title="t('platformAdmin.vpnPanel.tooltips.rotateKeys')"
+                  :aria-label="t('platformAdmin.vpnPanel.tooltips.rotateKeys')"
                   class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-amber-300"
                   @click="peerToRotate = p"
                 >
@@ -943,8 +986,8 @@ function peerTypeBadge(t: VpnPeerType) {
                 <button
                   v-if="!p.isSystem"
                   type="button"
-                  title="Delete endpoint"
-                  aria-label="Delete endpoint"
+                  :title="t('platformAdmin.vpnPanel.tooltips.deleteEndpoint')"
+                  :aria-label="t('platformAdmin.vpnPanel.tooltips.deleteEndpoint')"
                   class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
                   @click="peerToDelete = p"
                 >
@@ -954,7 +997,7 @@ function peerTypeBadge(t: VpnPeerType) {
             </div>
           </div>
           <div v-if="filteredPeers.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
-            No VPN endpoints match this filter.
+            {{ t('platformAdmin.vpnPanel.emptyFiltered') }}
           </div>
         </div>
 
@@ -963,12 +1006,12 @@ function peerTypeBadge(t: VpnPeerType) {
           <table class="w-full text-left text-xs">
             <thead class="border-b border-slate-800 text-slate-400">
               <tr>
-                <th class="px-4 py-2.5 sm:px-5">Endpoint</th>
-                <th class="px-4 py-2.5">Type</th>
-                <th class="px-4 py-2.5">VPN IP</th>
-                <th class="px-4 py-2.5">Live Status</th>
-                <th class="px-4 py-2.5 text-right">RX / TX</th>
-                <th class="px-4 py-2.5 text-right sm:px-5">Actions</th>
+                <th class="px-4 py-2.5 sm:px-5">{{ t('platformAdmin.vpnPanel.table.endpoint') }}</th>
+                <th class="px-4 py-2.5">{{ t('platformAdmin.vpnPanel.table.type') }}</th>
+                <th class="px-4 py-2.5">{{ t('platformAdmin.vpnPanel.table.vpnIp') }}</th>
+                <th class="px-4 py-2.5">{{ t('platformAdmin.vpnPanel.table.liveStatus') }}</th>
+                <th class="px-4 py-2.5 text-right">{{ t('platformAdmin.vpnPanel.table.rxTx') }}</th>
+                <th class="px-4 py-2.5 text-right sm:px-5">{{ t('platformAdmin.sites.table.actions') }}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-800/70">
@@ -992,11 +1035,16 @@ function peerTypeBadge(t: VpnPeerType) {
                       v-if="p.isSystem"
                       class="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[9px] uppercase text-slate-400"
                     >
-                      System
+                      {{ t('platformAdmin.vpnPanel.systemBadge') }}
                     </span>
                   </div>
                   <p v-if="p.parentPeerId" class="mt-0.5 text-[11px] text-slate-400">
-                    Extra interface {{ p.wgInterfaceName || 'wg' }} on {{ p.parentPeerName || 'router' }}
+                    {{
+                      t('platformAdmin.vpnPanel.extraInterfaceOnRouter', {
+                        iface: p.wgInterfaceName || 'wg',
+                        router: p.parentPeerName || t('platformAdmin.vpnPanel.routerFallback'),
+                      })
+                    }}
                   </p>
                   <p v-if="p.notes" class="mt-0.5 text-[11px] text-slate-500">{{ p.notes }}</p>
                 </td>
@@ -1024,12 +1072,16 @@ function peerTypeBadge(t: VpnPeerType) {
                 </td>
                 <td class="whitespace-nowrap px-4 py-3 font-mono text-slate-200">{{ p.assignedIp }}</td>
                 <td class="px-4 py-3 font-mono text-[11px]">
-                  <span v-if="!p.isEnabled" class="text-rose-400">Disabled</span>
+                  <span v-if="!p.isEnabled" class="text-rose-400">{{ t('platformAdmin.vpnPanel.disabled') }}</span>
                   <span v-else-if="p.connected" class="text-emerald-300">
-                    Online ({{ formatDurationSeconds(p.handshakeAgeSeconds || 0) }})
+                    {{ t('platformAdmin.vpnPanel.onlineDuration', { duration: formatDurationSeconds(p.handshakeAgeSeconds || 0) }) }}
                   </span>
                   <span v-else class="text-slate-400">
-                    {{ p.handshakeAgeSeconds !== undefined ? `${formatDurationSeconds(p.handshakeAgeSeconds)} ago` : 'Never connected' }}
+                    {{
+                      p.handshakeAgeSeconds !== undefined
+                        ? t('platformAdmin.vpnPanel.agoDuration', { duration: formatDurationSeconds(p.handshakeAgeSeconds) })
+                        : t('platformAdmin.vpnPanel.neverConnected')
+                    }}
                   </span>
                   <p v-if="p.endpoint" class="text-[10px] text-slate-500">{{ p.endpoint }}</p>
                 </td>
@@ -1060,13 +1112,13 @@ function peerTypeBadge(t: VpnPeerType) {
                       "
                       @click="togglePeerEnabled(p)"
                     >
-                      {{ p.isEnabled ? 'Disable' : 'Enable' }}
+                      {{ p.isEnabled ? t('platformAdmin.vpnPanel.disable') : t('platformAdmin.vpnPanel.enable') }}
                     </button>
                     <button
                       v-if="isMikrotikRouterRoot(p)"
                       type="button"
-                      title="Router version and updates"
-                      aria-label="Router version and updates"
+                      :title="t('platformAdmin.vpnPanel.tooltips.routerVersion')"
+                      :aria-label="t('platformAdmin.vpnPanel.tooltips.routerVersion')"
                       class="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-indigo-300"
                       @click="routerPeer = p"
                     >
@@ -1075,7 +1127,8 @@ function peerTypeBadge(t: VpnPeerType) {
                     <button
                       v-if="!p.isSystem"
                       type="button"
-                      title="Edit endpoint"
+                      :title="t('platformAdmin.vpnPanel.tooltips.editEndpoint')"
+                      :aria-label="t('platformAdmin.vpnPanel.tooltips.editEndpoint')"
                       class="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white"
                       @click="openEditPeerModal(p)"
                     >
@@ -1083,7 +1136,8 @@ function peerTypeBadge(t: VpnPeerType) {
                     </button>
                     <button
                       type="button"
-                      title="Rotate WireGuard keys"
+                      :title="t('platformAdmin.vpnPanel.tooltips.rotateKeys')"
+                      :aria-label="t('platformAdmin.vpnPanel.tooltips.rotateKeys')"
                       class="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-amber-300"
                       @click="peerToRotate = p"
                     >
@@ -1092,7 +1146,8 @@ function peerTypeBadge(t: VpnPeerType) {
                     <button
                       v-if="!p.isSystem"
                       type="button"
-                      title="Delete endpoint"
+                      :title="t('platformAdmin.vpnPanel.tooltips.deleteEndpoint')"
+                      :aria-label="t('platformAdmin.vpnPanel.tooltips.deleteEndpoint')"
                       class="inline-flex h-7 w-7 items-center justify-center rounded border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
                       @click="peerToDelete = p"
                     >
@@ -1103,7 +1158,7 @@ function peerTypeBadge(t: VpnPeerType) {
               </tr>
               <tr v-if="filteredPeers.length === 0">
                 <td colspan="6" class="px-4 py-8 text-center text-slate-500">
-                  No VPN endpoints match this filter.
+                  {{ t('platformAdmin.vpnPanel.emptyFiltered') }}
                 </td>
               </tr>
             </tbody>
@@ -1127,10 +1182,11 @@ function peerTypeBadge(t: VpnPeerType) {
         <div class="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl sm:p-6">
           <div class="flex items-center justify-between gap-2">
             <h2 class="text-base font-semibold text-white">
-              {{ editingPeer ? `Edit ${editingPeer.name}` : 'Add VPN Endpoint' }}
+              {{ editingPeer ? t('platformAdmin.vpnPanel.modal.editTitle', { name: editingPeer.name }) : t('platformAdmin.vpnPanel.modal.addTitle') }}
             </h2>
             <button
               type="button"
+              :aria-label="t('common.actions.closeModal')"
               class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
               @click="showPeerModal = false"
             >
@@ -1140,13 +1196,13 @@ function peerTypeBadge(t: VpnPeerType) {
 
           <form class="mt-4 space-y-4" @submit.prevent="submitPeerForm">
             <div v-if="!editingPeer">
-              <label class="mb-1.5 block text-xs text-slate-400">Endpoint Type</label>
+              <label class="mb-1.5 block text-xs text-slate-400">{{ t('platformAdmin.vpnPanel.modal.endpointType') }}</label>
               <div class="grid grid-cols-3 gap-2">
                 <button
                   v-for="opt in ([
-                    { value: 'USER', label: 'User' },
-                    { value: 'MANAGEMENT', label: 'Management' },
-                    { value: 'SITE', label: 'Site' },
+                    { value: 'USER', label: t('platformAdmin.vpnPanel.filters.user') },
+                    { value: 'MANAGEMENT', label: t('platformAdmin.vpnPanel.filters.management') },
+                    { value: 'SITE', label: t('platformAdmin.vpnPanel.filters.site') },
                   ] as const)"
                   :key="opt.value"
                   type="button"
@@ -1163,34 +1219,34 @@ function peerTypeBadge(t: VpnPeerType) {
               </div>
               <p class="mt-1.5 text-[11px] text-slate-400">
                 <template v-if="formType === 'USER'">
-                  User pool (.0.10 - .0.254) - standard WireGuard .conf client.
+                  {{ t('platformAdmin.vpnPanel.modal.poolUserDesc') }}
                 </template>
                 <template v-else-if="formType === 'MANAGEMENT'">
-                  Management pool (.1.1 - .1.254) - MikroTik router (.rsc) or standard WireGuard (.conf).
+                  {{ t('platformAdmin.vpnPanel.modal.poolManagementDesc') }}
                 </template>
                 <template v-else>
-                  Site pool (.2.1+) - MikroTik router (.rsc) or standard WireGuard (.conf).
+                  {{ t('platformAdmin.vpnPanel.modal.poolSiteDesc') }}
                 </template>
               </p>
             </div>
 
             <div class="grid gap-3 sm:grid-cols-2">
               <div>
-                <label class="mb-1 block text-xs text-slate-400">Endpoint Name</label>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.vpnPanel.modal.endpointName') }}</label>
                 <input
                   v-model="formName"
-                  placeholder="e.g. Operator Laptop / Pump Router"
+                  :placeholder="t('platformAdmin.vpnPanel.modal.endpointNamePlaceholder')"
                   class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
                 />
               </div>
               <div>
                 <label class="mb-1 block text-xs text-slate-400">
-                  VPN IP {{ editingPeer ? '(fixed)' : '(optional - auto)' }}
+                  {{ editingPeer ? t('platformAdmin.vpnPanel.modal.vpnIpFixed') : t('platformAdmin.vpnPanel.modal.vpnIpOptional') }}
                 </label>
                 <input
                   v-model="formAssignedIp"
                   :disabled="Boolean(editingPeer)"
-                  placeholder="Auto-assign"
+                  :placeholder="t('platformAdmin.vpnPanel.modal.autoAssignPlaceholder')"
                   class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-indigo-500 focus:outline-none disabled:opacity-60"
                 />
               </div>
@@ -1201,11 +1257,14 @@ function peerTypeBadge(t: VpnPeerType) {
               v-if="editingChildInterface"
               class="rounded-xl border border-violet-500/25 bg-violet-950/15 p-3.5 text-xs text-slate-300"
             >
-              Extra WireGuard interface
-              <span class="font-mono font-semibold text-violet-300">{{ editingPeer?.wgInterfaceName || 'wg' }}</span>
-              on router
-              <span class="font-semibold text-white">{{ editingPeer?.parentPeerName || 'parent router' }}</span>.
-              Device type and admin password are managed on the parent router.
+              <i18n-t keypath="platformAdmin.vpnPanel.modal.childBanner" tag="span">
+                <template #iface>
+                  <span class="font-mono font-semibold text-violet-300">{{ editingPeer?.wgInterfaceName || 'wg' }}</span>
+                </template>
+                <template #router>
+                  <span class="font-semibold text-white">{{ editingPeer?.parentPeerName || t('platformAdmin.vpnPanel.parentRouterFallback') }}</span>
+                </template>
+              </i18n-t>
             </div>
 
             <!-- Config Format & MikroTik Router Settings (identical for MANAGEMENT and SITE) -->
@@ -1214,7 +1273,7 @@ function peerTypeBadge(t: VpnPeerType) {
               class="space-y-3 rounded-xl border border-violet-500/25 bg-violet-950/15 p-3.5"
             >
               <div>
-                <label class="mb-1.5 block text-xs font-medium text-violet-200">Configuration Format</label>
+                <label class="mb-1.5 block text-xs font-medium text-violet-200">{{ t('platformAdmin.vpnPanel.modal.configFormat') }}</label>
                 <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <button
                     type="button"
@@ -1226,7 +1285,7 @@ function peerTypeBadge(t: VpnPeerType) {
                     "
                     @click="formConfigFormat = 'MIKROTIK'"
                   >
-                    MikroTik Router (.rsc)
+                    {{ t('platformAdmin.vpnPanel.modal.formatMikrotik') }}
                   </button>
                   <button
                     type="button"
@@ -1239,23 +1298,23 @@ function peerTypeBadge(t: VpnPeerType) {
                     "
                     @click="formConfigFormat = 'WIREGUARD'"
                   >
-                    Standard WireGuard (.conf)
+                    {{ t('platformAdmin.vpnPanel.modal.formatWireguard') }}
                   </button>
                 </div>
                 <p v-if="remainingExistingChildCount > 0" class="mt-1.5 text-[11px] text-amber-300">
-                  Remove the {{ remainingExistingChildCount }} extra WireGuard interface(s) before switching to Standard WireGuard.
+                  {{ t('platformAdmin.vpnPanel.modal.removeExtraBeforeSwitch', { count: remainingExistingChildCount }) }}
                 </p>
               </div>
 
               <template v-if="formConfigFormat === 'MIKROTIK'">
                 <div>
-                  <label class="mb-1 block text-xs text-slate-300">Device Type</label>
+                  <label class="mb-1 block text-xs text-slate-300">{{ t('platformAdmin.vpnPanel.modal.deviceType') }}</label>
                   <CustomSelect
                     v-model="formDeviceTemplate"
                     :options="templateOptions"
                     :disabled="templatesLoading || templateOptions.length === 0"
-                    :placeholder="templatesLoading ? 'Loading MikroTik boards...' : 'Select MikroTik board'"
-                    aria-label="Device Type"
+                    :placeholder="templatesLoading ? t('platformAdmin.vpnPanel.modal.loadingBoards') : t('platformAdmin.vpnPanel.modal.selectBoard')"
+                    :aria-label="t('platformAdmin.vpnPanel.modal.deviceType')"
                   />
                 </div>
 
@@ -1266,8 +1325,8 @@ function peerTypeBadge(t: VpnPeerType) {
                   <span>
                     {{
                       templatesLoading
-                        ? 'Loading MikroTik device templates...'
-                        : 'Could not load MikroTik device templates. Saved LAN/WAN settings will be preserved unchanged.'
+                        ? t('platformAdmin.vpnPanel.modal.loadingTemplates')
+                        : t('platformAdmin.vpnPanel.modal.templatesLoadFailedMsg')
                     }}
                   </span>
                   <button
@@ -1276,16 +1335,16 @@ function peerTypeBadge(t: VpnPeerType) {
                     class="shrink-0 rounded border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 font-medium text-amber-100 hover:bg-amber-500/25"
                     @click="loadTemplates(true)"
                   >
-                    Retry
+                    {{ t('common.actions.retry') }}
                   </button>
                 </div>
 
                 <template v-else>
                 <!-- Setup group: LAN (every MikroTik device type) -->
                 <div class="space-y-2 border-t border-violet-500/20 pt-3">
-                  <p class="text-xs font-medium text-slate-200">Local Network (LAN)</p>
+                  <p class="text-xs font-medium text-slate-200">{{ t('platformAdmin.vpnPanel.modal.localNetworkLan') }}</p>
                   <div>
-                    <label class="mb-1 block text-xs text-slate-300">LAN Subnet</label>
+                    <label class="mb-1 block text-xs text-slate-300">{{ t('platformAdmin.vpnPanel.modal.lanSubnet') }}</label>
                     <input
                       v-model="formLanSubnet"
                       :placeholder="selectedTemplate.defaultLanSubnet || '192.168.42.0/24'"
@@ -1294,9 +1353,11 @@ function peerTypeBadge(t: VpnPeerType) {
                       class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-violet-400 focus:outline-none"
                     />
                     <p class="mt-1 text-[11px] text-slate-400">
-                      Inside 192.168.0.0/16 or 10.200.0.0/16, from /16 to /28. Leave blank for
-                      <span class="font-mono">{{ selectedTemplate.defaultLanSubnet || '192.168.42.0/24' }}</span>.
-                      The router takes the first address and DHCP hands out the rest.
+                      <i18n-t keypath="platformAdmin.vpnPanel.modal.lanSubnetHint" tag="span">
+                        <template #defaultSubnet>
+                          <span class="font-mono">{{ selectedTemplate.defaultLanSubnet || '192.168.42.0/24' }}</span>
+                        </template>
+                      </i18n-t>
                     </p>
                   </div>
                 </div>
@@ -1304,7 +1365,11 @@ function peerTypeBadge(t: VpnPeerType) {
                 <!-- Setup group: wired WAN port (only device types that have one) -->
                 <div v-if="selectedTemplate.wanInterface" class="space-y-2 border-t border-violet-500/20 pt-3">
                   <p class="text-xs font-medium text-slate-200">
-                    WAN Port (<span class="font-mono">{{ selectedTemplate.wanInterface }}</span>)
+                    <i18n-t keypath="platformAdmin.vpnPanel.modal.wanPort" tag="span">
+                      <template #iface>
+                        <span class="font-mono">{{ selectedTemplate.wanInterface }}</span>
+                      </template>
+                    </i18n-t>
                   </p>
                   <div class="grid grid-cols-2 gap-2">
                     <button
@@ -1319,12 +1384,12 @@ function peerTypeBadge(t: VpnPeerType) {
                       "
                       @click="formWanMode = mode"
                     >
-                      {{ mode === 'DHCP' ? 'DHCP Client' : 'Static IP' }}
+                      {{ mode === 'DHCP' ? t('platformAdmin.vpnPanel.modal.dhcpClient') : t('platformAdmin.vpnPanel.modal.staticIp') }}
                     </button>
                   </div>
                   <div v-if="formWanMode === 'STATIC'" class="grid gap-2 sm:grid-cols-2">
                     <div>
-                      <label class="mb-1 block text-xs text-slate-300">WAN Address / Prefix</label>
+                      <label class="mb-1 block text-xs text-slate-300">{{ t('platformAdmin.vpnPanel.modal.wanAddressPrefix') }}</label>
                       <input
                         v-model="formWanAddress"
                         placeholder="203.0.113.10/24"
@@ -1334,7 +1399,7 @@ function peerTypeBadge(t: VpnPeerType) {
                       />
                     </div>
                     <div>
-                      <label class="mb-1 block text-xs text-slate-300">Gateway</label>
+                      <label class="mb-1 block text-xs text-slate-300">{{ t('platformAdmin.vpnPanel.modal.gateway') }}</label>
                       <input
                         v-model="formWanGateway"
                         placeholder="203.0.113.1"
@@ -1344,7 +1409,7 @@ function peerTypeBadge(t: VpnPeerType) {
                       />
                     </div>
                     <div class="sm:col-span-2">
-                      <label class="mb-1 block text-xs text-slate-300">DNS Servers (up to 3)</label>
+                      <label class="mb-1 block text-xs text-slate-300">{{ t('platformAdmin.vpnPanel.modal.dnsServers') }}</label>
                       <input
                         v-model="formWanDns"
                         placeholder="1.1.1.1, 8.8.8.8"
@@ -1352,7 +1417,7 @@ function peerTypeBadge(t: VpnPeerType) {
                         spellcheck="false"
                         class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-violet-400 focus:outline-none"
                       />
-                      <p class="mt-1 text-[11px] text-slate-400">The WAN subnet must not overlap the LAN subnet.</p>
+                      <p class="mt-1 text-[11px] text-slate-400">{{ t('platformAdmin.vpnPanel.modal.wanNoOverlapHint') }}</p>
                     </div>
                   </div>
                 </div>
@@ -1360,21 +1425,21 @@ function peerTypeBadge(t: VpnPeerType) {
                 <div>
                   <div class="mb-1 flex items-center justify-between">
                     <label class="text-xs text-slate-300">
-                      RouterOS Admin Password {{ editingPeer ? '(leave blank to keep existing)' : '' }}
+                      {{ editingPeer ? t('platformAdmin.vpnPanel.modal.adminPasswordEdit') : t('platformAdmin.vpnPanel.modal.adminPassword') }}
                     </label>
                     <button
                       type="button"
                       class="inline-flex items-center gap-1 text-[11px] font-medium text-violet-300 hover:text-violet-200"
                       @click="generatePassword"
                     >
-                      <Sparkles class="h-3 w-3" /> Generate Strong
+                      <Sparkles class="h-3 w-3" /> {{ t('platformAdmin.vpnPanel.modal.generateStrong') }}
                     </button>
                   </div>
                   <div class="relative">
                     <input
                       v-model="formAdminPass"
                       :type="showAdminPass ? 'text' : 'password'"
-                      placeholder="Set admin password"
+                      :placeholder="t('platformAdmin.vpnPanel.modal.adminPasswordPlaceholder')"
                       class="w-full rounded-lg border border-slate-700 bg-slate-950 py-2 pr-9 pl-3 font-mono text-xs text-white focus:border-violet-400 focus:outline-none"
                     />
                     <button
@@ -1393,10 +1458,15 @@ function peerTypeBadge(t: VpnPeerType) {
                   <div class="flex items-center justify-between gap-2">
                     <div>
                       <p class="text-xs font-medium text-slate-200">
-                        Extra WireGuard Interfaces ({{ totalPlannedInterfaces }} / {{ MAX_WG_INTERFACES }})
+                        {{
+                          t('platformAdmin.vpnPanel.modal.extraInterfacesTitle', {
+                            current: totalPlannedInterfaces,
+                            max: MAX_WG_INTERFACES,
+                          })
+                        }}
                       </p>
                       <p class="text-[11px] text-slate-400">
-                        Primary wg1 is always included. Port-forward NAT rules are set manually in the router.
+                        {{ t('platformAdmin.vpnPanel.modal.extraInterfacesHint') }}
                       </p>
                     </div>
                     <button
@@ -1406,7 +1476,7 @@ function peerTypeBadge(t: VpnPeerType) {
                       @click="addExtraInterfaceDraft"
                     >
                       <Plus class="h-3.5 w-3.5" />
-                      Add Interface
+                      {{ t('platformAdmin.vpnPanel.modal.addInterface') }}
                     </button>
                   </div>
 
@@ -1426,9 +1496,11 @@ function peerTypeBadge(t: VpnPeerType) {
                           <span class="rounded bg-violet-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-violet-300">
                             {{ draft.wgLabel }}
                           </span>
-                          <span v-if="!draft.peerId" class="font-mono text-[10px] text-emerald-300">New</span>
+                          <span v-if="!draft.peerId" class="font-mono text-[10px] text-emerald-300">
+                            {{ t('platformAdmin.vpnPanel.modal.newBadge') }}
+                          </span>
                           <span v-else-if="draft.markedForDelete" class="font-mono text-[10px] text-rose-300">
-                            Will remove on save
+                            {{ t('platformAdmin.vpnPanel.modal.willRemoveOnSave') }}
                           </span>
                         </div>
                         <button
@@ -1441,10 +1513,10 @@ function peerTypeBadge(t: VpnPeerType) {
                           "
                           @click="removeExtraInterfaceDraft(draft)"
                         >
-                          <template v-if="draft.markedForDelete">Undo</template>
+                          <template v-if="draft.markedForDelete">{{ t('platformAdmin.vpnPanel.modal.undo') }}</template>
                           <template v-else>
                             <Trash2 class="h-3 w-3" />
-                            Remove
+                            {{ t('platformAdmin.sites.createSiteModal.remove') }}
                           </template>
                         </button>
                       </div>
@@ -1453,20 +1525,20 @@ function peerTypeBadge(t: VpnPeerType) {
                         <input
                           v-model="draft.name"
                           :disabled="Boolean(draft.markedForDelete)"
-                          :placeholder="`${formName.trim() || 'Router'} - ${draft.wgLabel}`"
+                          :placeholder="`${formName.trim() || t('platformAdmin.vpnPanel.modal.routerPlaceholderFallback')} - ${draft.wgLabel}`"
                           class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-violet-400 focus:outline-none disabled:opacity-50"
                         />
                         <input
                           v-model="draft.assignedIp"
                           :disabled="Boolean(draft.peerId) || Boolean(draft.markedForDelete)"
-                          :placeholder="draft.peerId ? draft.assignedIp : 'VPN IP (auto)'"
+                          :placeholder="draft.peerId ? draft.assignedIp : t('platformAdmin.vpnPanel.modal.vpnIpAutoPlaceholder')"
                           class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white placeholder:text-slate-500 focus:border-violet-400 focus:outline-none disabled:opacity-50"
                         />
                       </div>
                       <input
                         v-model="draft.notes"
                         :disabled="Boolean(draft.markedForDelete)"
-                        placeholder="Notes (optional)"
+                        :placeholder="t('platformAdmin.vpnPanel.modal.notesOptional')"
                         class="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-violet-400 focus:outline-none disabled:opacity-50"
                       />
                     </div>
@@ -1476,10 +1548,10 @@ function peerTypeBadge(t: VpnPeerType) {
             </div>
 
             <div>
-              <label class="mb-1 block text-xs text-slate-400">Notes (optional)</label>
+              <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.vpnPanel.modal.notesOptional') }}</label>
               <input
                 v-model="formNotes"
-                placeholder="Location, router serial, or operator note"
+                :placeholder="t('platformAdmin.vpnPanel.modal.notesPlaceholder')"
                 class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
               />
             </div>
@@ -1490,14 +1562,20 @@ function peerTypeBadge(t: VpnPeerType) {
                 class="inline-flex h-9 items-center rounded-lg border border-slate-700 px-3.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
                 @click="showPeerModal = false"
               >
-                Cancel
+                {{ t('common.actions.cancel') }}
               </button>
               <button
                 type="submit"
                 :disabled="savingPeer"
                 class="inline-flex h-9 items-center rounded-lg bg-indigo-500 px-4 text-xs font-semibold text-white hover:bg-indigo-400 disabled:opacity-50"
               >
-                {{ savingPeer ? 'Applying Live...' : editingPeer ? 'Save Changes' : 'Create Endpoint' }}
+                {{
+                  savingPeer
+                    ? t('platformAdmin.vpnPanel.modal.applyingLive')
+                    : editingPeer
+                      ? t('platformAdmin.vpnPanel.modal.saveChanges')
+                      : t('platformAdmin.vpnPanel.modal.createEndpoint')
+                }}
               </button>
             </div>
           </form>
@@ -1514,14 +1592,14 @@ function peerTypeBadge(t: VpnPeerType) {
     <!-- Confirm Start/Stop Managed VPN Server -->
     <ConfirmActionModal
       :open="confirmToggleVpn"
-      :title="details?.server.isActive ? 'Stop Managed VPN Server' : 'Start Managed VPN Server'"
+      :title="details?.server.isActive ? t('platformAdmin.vpnPanel.confirm.stopServerTitle') : t('platformAdmin.vpnPanel.confirm.startServerTitle')"
       :item-name="details ? `${details.server.publicHost}:${details.server.listenPort}` : ''"
       :description="
         details?.server.isActive
-          ? 'Stopping the managed VPN server will immediately disconnect all users, management and site routers, and the site runner.'
-          : 'Starting the managed VPN server will restore WireGuard connectivity for all enabled endpoints on this site.'
+          ? t('platformAdmin.vpnPanel.confirm.stopServerDesc')
+          : t('platformAdmin.vpnPanel.confirm.startServerDesc')
       "
-      :confirm-label="details?.server.isActive ? 'Stop VPN Server' : 'Start VPN Server'"
+      :confirm-label="details?.server.isActive ? t('platformAdmin.vpnPanel.confirm.stopServerAction') : t('platformAdmin.vpnPanel.confirm.startServerAction')"
       :tone="details?.server.isActive ? 'danger' : 'success'"
       :busy="togglingServer"
       @close="confirmToggleVpn = false"
@@ -1531,10 +1609,10 @@ function peerTypeBadge(t: VpnPeerType) {
     <!-- Confirm Key Rotation -->
     <ConfirmActionModal
       :open="Boolean(peerToRotate)"
-      title="Rotate WireGuard Keys"
+      :title="t('platformAdmin.vpnPanel.confirm.rotateTitle')"
       :item-name="peerToRotate ? `${peerToRotate.name} (${peerToRotate.assignedIp})` : ''"
-      description="Generating new keys immediately replaces the peer public key on the live WireGuard server. The device or user must import the newly downloaded config to reconnect."
-      confirm-label="Rotate Keys"
+      :description="t('platformAdmin.vpnPanel.confirm.rotateDesc')"
+      :confirm-label="t('platformAdmin.vpnPanel.confirm.rotateAction')"
       tone="warning"
       :busy="rotating"
       @close="peerToRotate = null"
@@ -1544,7 +1622,7 @@ function peerTypeBadge(t: VpnPeerType) {
     <!-- Confirm Delete Endpoint -->
     <DeleteConfirmModal
       :open="Boolean(peerToDelete)"
-      title="Delete VPN Endpoint"
+      :title="t('platformAdmin.vpnPanel.confirm.deleteTitle')"
       :item-name="peerToDelete ? `${peerToDelete.name} (${peerToDelete.assignedIp})` : ''"
       :description="deleteConfirmDescription"
       @close="peerToDelete = null"

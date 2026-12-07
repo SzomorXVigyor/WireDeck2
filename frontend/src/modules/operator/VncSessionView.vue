@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import RFB from '@novnc/novnc'
 import {
@@ -23,16 +24,21 @@ import CustomSelect, { type SelectOption } from '../../components/CustomSelect.v
 
 type QualityPresetKey = 'high' | 'balanced' | 'low' | 'performance'
 
-const QUALITY_PRESETS: Record<QualityPresetKey, { label: string; quality: number; compression: number }> = {
-  high: { label: 'High', quality: 9, compression: 1 },
-  balanced: { label: 'Balanced', quality: 6, compression: 2 },
-  low: { label: 'Low', quality: 2, compression: 6 },
-  performance: { label: 'Performance', quality: 0, compression: 0 },
+const QUALITY_PRESETS: Record<QualityPresetKey, { quality: number; compression: number }> = {
+  high: { quality: 9, compression: 1 },
+  balanced: { quality: 6, compression: 2 },
+  low: { quality: 2, compression: 6 },
+  performance: { quality: 0, compression: 0 },
 }
 
-const QUALITY_PRESET_OPTIONS: SelectOption<QualityPresetKey>[] = (
-  Object.entries(QUALITY_PRESETS) as [QualityPresetKey, { label: string }][]
-).map(([value, preset]) => ({ value, label: preset.label }))
+const { t } = useI18n()
+
+const qualityPresetOptions = computed<SelectOption<QualityPresetKey>[]>(() => [
+  { value: 'high', label: t('operator.vncSession.quality.high') },
+  { value: 'balanced', label: t('operator.vncSession.quality.balanced') },
+  { value: 'low', label: t('operator.vncSession.quality.low') },
+  { value: 'performance', label: t('operator.vncSession.quality.performance') },
+])
 
 const route = useRoute()
 const siteId = computed(() => String(route.params.siteId || ''))
@@ -40,7 +46,7 @@ const targetId = computed(() => String(route.params.targetId || ''))
 
 const target = ref<VncTarget | null>(null)
 const status = ref<'idle' | 'connecting' | 'connected' | 'disconnected' | 'error'>('idle')
-const statusMsg = ref<string>('Loading endpoint...')
+const statusMsg = ref<string>(t('operator.vncSession.status.loadingEndpoint'))
 const scaleViewport = ref(true)
 const viewOnly = ref(false)
 const viewOnlyLocked = computed(() => Boolean(target.value?.viewOnly))
@@ -197,19 +203,19 @@ function disconnect() {
   }
   if (status.value === 'connected' || status.value === 'connecting') {
     status.value = 'disconnected'
-    statusMsg.value = 'Disconnected.'
+    statusMsg.value = t('operator.vncSession.status.disconnected')
   }
 }
 
 async function initAndConnect() {
   status.value = 'connecting'
-  statusMsg.value = 'Loading VNC endpoint...'
+  statusMsg.value = t('operator.vncSession.status.loadingVncEndpoint')
   try {
     const res = await apiRequest<{ targets: VncTarget[] }>(`/api/v1/vnc/sites/${siteId.value}/targets`)
-    const found = (res.targets || []).find((t) => t.id === targetId.value) ?? null
+    const found = (res.targets || []).find((entry) => entry.id === targetId.value) ?? null
     if (!found) {
       status.value = 'error'
-      statusMsg.value = 'VNC endpoint not found or disabled on this site.'
+      statusMsg.value = t('operator.vncSession.status.endpointNotFound')
       return
     }
     target.value = found
@@ -220,7 +226,7 @@ async function initAndConnect() {
     await connect()
   } catch (err) {
     status.value = 'error'
-    statusMsg.value = err instanceof Error ? err.message : 'Failed to load VNC endpoint'
+    statusMsg.value = err instanceof Error ? err.message : t('operator.vncSession.status.loadEndpointFailed')
   }
 }
 
@@ -229,7 +235,7 @@ async function connect() {
   disconnect()
   lastSecurityError = ''
   status.value = 'connecting'
-  statusMsg.value = 'Requesting single-use session ticket...'
+  statusMsg.value = t('operator.vncSession.status.requestingTicket')
   try {
     const ticketRes = await apiRequest<{ ticket: string; expiresAt: string }>(
       `/api/v1/vnc/sites/${siteId.value}/ws-ticket`,
@@ -241,7 +247,7 @@ async function connect() {
 
     await nextTick()
     if (!screenHost.value) {
-      throw new Error('VNC display container not mounted')
+      throw new Error(t('operator.vncSession.status.containerNotMounted'))
     }
     screenHost.value.innerHTML = ''
 
@@ -263,7 +269,9 @@ async function connect() {
     rfb.addEventListener('connect', () => {
       clearAuthPrompt()
       status.value = 'connected'
-      statusMsg.value = hasSavedPassword ? 'Connected (server-side auth)' : 'Connected'
+      statusMsg.value = hasSavedPassword
+        ? t('operator.vncSession.status.connectedServerAuth')
+        : t('operator.vncSession.status.connected')
       rfb?.focus()
     })
 
@@ -273,13 +281,13 @@ async function connect() {
       authUsername.value = ''
       authPassword.value = ''
       authPromptVisible.value = true
-      statusMsg.value = 'Password required'
+      statusMsg.value = t('operator.vncSession.status.passwordRequired')
       void nextTick(() => authPasswordInput.value?.focus())
     })
 
     rfb.addEventListener('securityfailure', (e) => {
       clearAuthPrompt()
-      const reason = String(e.detail?.reason || 'Authentication failed')
+      const reason = String(e.detail?.reason || t('operator.vncSession.status.authFailed'))
       lastSecurityError = reason
       status.value = 'error'
       statusMsg.value = reason
@@ -293,13 +301,15 @@ async function connect() {
         statusMsg.value = lastSecurityError
       } else {
         status.value = clean ? 'disconnected' : 'error'
-        statusMsg.value = clean ? 'Session closed.' : 'Disconnected unexpectedly from VNC host.'
+        statusMsg.value = clean
+          ? t('operator.vncSession.status.sessionClosed')
+          : t('operator.vncSession.status.disconnectedUnexpectedly')
       }
       rfb = null
     })
   } catch (err) {
     status.value = 'error'
-    statusMsg.value = err instanceof Error ? err.message : 'Failed to start VNC session'
+    statusMsg.value = err instanceof Error ? err.message : t('operator.vncSession.status.startFailed')
   }
 }
 
@@ -312,13 +322,13 @@ function submitCredentials() {
   rfb.sendCredentials(creds)
   authPromptVisible.value = false
   authPassword.value = ''
-  statusMsg.value = 'Authenticating...'
+  statusMsg.value = t('operator.vncSession.status.authenticating')
 }
 
 function cancelCredentials() {
   disconnect()
   status.value = 'disconnected'
-  statusMsg.value = 'Connection cancelled.'
+  statusMsg.value = t('operator.vncSession.status.connectionCancelled')
 }
 
 function sendCtrlAltDel() {
@@ -378,18 +388,18 @@ onUnmounted(() => {
         <div class="flex min-w-0 items-center gap-2 sm:gap-3">
           <button
             type="button"
-            title="Hide top bar"
-            aria-label="Hide top bar"
+            :title="t('operator.vncSession.controls.hideTopBar')"
+            :aria-label="t('operator.vncSession.controls.hideTopBar')"
             class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-700 bg-slate-800 text-slate-300 transition hover:bg-slate-700 hover:text-white"
             @click="barHidden = true; mobileMenuOpen = false"
           >
             <ChevronUp class="h-4 w-4" />
           </button>
           <Monitor class="h-4 w-4 shrink-0 text-emerald-400" />
-          <span class="h-2 w-2 shrink-0 rounded-full" :class="statusDotClass" :title="status" />
+          <span class="h-2 w-2 shrink-0 rounded-full" :class="statusDotClass" :title="statusMsg" />
           <div class="flex min-w-0 items-baseline gap-2">
             <span class="truncate text-sm font-semibold leading-none text-white">
-              {{ target?.name || 'WebVNC Session' }}
+              {{ target?.name || t('operator.vncSession.defaultTitle') }}
             </span>
             <span v-if="target?.host" class="hidden font-mono text-xs text-slate-400 sm:inline">
               {{ target.host }}:{{ target.port }}
@@ -416,9 +426,9 @@ onUnmounted(() => {
           <div class="hidden items-center gap-2 lg:flex">
             <CustomSelect
               v-model="qualityPreset"
-              :options="QUALITY_PRESET_OPTIONS"
+              :options="qualityPresetOptions"
               size="sm"
-              aria-label="VNC quality preset"
+              :aria-label="t('operator.vncSession.quality.aria')"
               class="w-32"
             />
 
@@ -430,20 +440,20 @@ onUnmounted(() => {
                   ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
                   : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
               "
-              title="Toggle fit to window vs 1:1 native resolution"
+              :title="t('operator.vncSession.controls.scalingTooltip')"
               @click="scaleViewport = !scaleViewport"
             >
               <Scan class="h-3.5 w-3.5" />
-              {{ scaleViewport ? 'Fit' : '1:1' }}
+              {{ scaleViewport ? t('operator.vncSession.controls.fit') : t('operator.vncSession.controls.native') }}
             </button>
 
             <span
               v-if="viewOnlyLocked"
               class="inline-flex h-8 items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-2.5 text-xs leading-none text-amber-200"
-              title="This VNC endpoint is configured as read-only"
+              :title="t('operator.vncSession.controls.readOnlyLockedTooltip')"
             >
               <Eye class="h-3.5 w-3.5" />
-              Read-only
+              {{ t('operator.vncSession.controls.readOnly') }}
             </span>
 
             <button
@@ -455,12 +465,12 @@ onUnmounted(() => {
                   ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
                   : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
               "
-              title="Toggle read-only view mode (blocks mouse and keyboard input)"
+              :title="t('operator.vncSession.controls.viewOnlyTooltip')"
               @click="viewOnly = !viewOnly"
             >
               <Eye v-if="viewOnly" class="h-3.5 w-3.5" />
               <EyeOff v-else class="h-3.5 w-3.5" />
-              {{ viewOnly ? 'View only' : 'Interactive' }}
+              {{ viewOnly ? t('operator.vncSession.controls.viewOnly') : t('operator.vncSession.controls.interactive') }}
             </button>
 
             <button
@@ -468,7 +478,7 @@ onUnmounted(() => {
               type="button"
               :disabled="status !== 'connected' || viewOnly"
               class="inline-flex h-8 items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2.5 leading-none text-slate-200 hover:bg-slate-700 disabled:opacity-40"
-              title="Send Ctrl+Alt+Del to remote host"
+              :title="t('operator.vncSession.controls.sendCtrlAltDelTooltip')"
               @click="sendCtrlAltDel"
             >
               <Terminal class="h-3.5 w-3.5" />
@@ -482,7 +492,7 @@ onUnmounted(() => {
             >
               <Minimize2 v-if="isFullscreen" class="h-3.5 w-3.5" />
               <Maximize2 v-else class="h-3.5 w-3.5" />
-              {{ isFullscreen ? 'Exit' : 'Fullscreen' }}
+              {{ isFullscreen ? t('operator.vncSession.controls.exit') : t('operator.vncSession.controls.fullscreen') }}
             </button>
           </div>
 
@@ -496,7 +506,7 @@ onUnmounted(() => {
               @click.stop="mobileMenuOpen = !mobileMenuOpen"
             >
               <SlidersHorizontal class="h-3.5 w-3.5" />
-              Options
+              {{ t('operator.vncSession.controls.options') }}
             </button>
 
             <div
@@ -504,12 +514,14 @@ onUnmounted(() => {
               class="absolute right-0 top-full z-40 mt-1.5 w-56 rounded-xl border border-slate-700 bg-slate-900 p-2.5 shadow-2xl space-y-2"
             >
               <div>
-                <label class="block px-1 pb-1 text-[11px] font-medium text-slate-400">Quality</label>
+                <label class="block px-1 pb-1 text-[11px] font-medium text-slate-400">
+                  {{ t('operator.vncSession.quality.label') }}
+                </label>
                 <CustomSelect
                   v-model="qualityPreset"
-                  :options="QUALITY_PRESET_OPTIONS"
+                  :options="qualityPresetOptions"
                   size="sm"
-                  aria-label="VNC quality preset"
+                  :aria-label="t('operator.vncSession.quality.aria')"
                 />
               </div>
 
@@ -521,9 +533,11 @@ onUnmounted(() => {
                 >
                   <span class="inline-flex items-center gap-2">
                     <Scan class="h-3.5 w-3.5 text-slate-400" />
-                    Scaling
+                    {{ t('operator.vncSession.controls.scaling') }}
                   </span>
-                  <span class="font-medium text-emerald-300">{{ scaleViewport ? 'Fit' : '1:1' }}</span>
+                  <span class="font-medium text-emerald-300">
+                    {{ scaleViewport ? t('operator.vncSession.controls.fit') : t('operator.vncSession.controls.native') }}
+                  </span>
                 </button>
 
                 <div
@@ -532,9 +546,9 @@ onUnmounted(() => {
                 >
                   <span class="inline-flex items-center gap-2">
                     <Eye class="h-3.5 w-3.5 text-amber-400" />
-                    Input mode
+                    {{ t('operator.vncSession.controls.inputMode') }}
                   </span>
-                  <span class="font-medium">Read-only</span>
+                  <span class="font-medium">{{ t('operator.vncSession.controls.readOnly') }}</span>
                 </div>
 
                 <button
@@ -546,10 +560,10 @@ onUnmounted(() => {
                   <span class="inline-flex items-center gap-2">
                     <Eye v-if="viewOnly" class="h-3.5 w-3.5 text-amber-400" />
                     <EyeOff v-else class="h-3.5 w-3.5 text-slate-400" />
-                    Input mode
+                    {{ t('operator.vncSession.controls.inputMode') }}
                   </span>
                   <span class="font-medium" :class="viewOnly ? 'text-amber-300' : 'text-slate-300'">
-                    {{ viewOnly ? 'View only' : 'Interactive' }}
+                    {{ viewOnly ? t('operator.vncSession.controls.viewOnly') : t('operator.vncSession.controls.interactive') }}
                   </span>
                 </button>
 
@@ -561,7 +575,7 @@ onUnmounted(() => {
                   @click="sendCtrlAltDel(); mobileMenuOpen = false"
                 >
                   <Terminal class="h-3.5 w-3.5 text-slate-400" />
-                  Send Ctrl+Alt+Del
+                  {{ t('operator.vncSession.controls.sendCtrlAltDel') }}
                 </button>
 
                 <button
@@ -571,7 +585,7 @@ onUnmounted(() => {
                 >
                   <Minimize2 v-if="isFullscreen" class="h-3.5 w-3.5 text-slate-400" />
                   <Maximize2 v-else class="h-3.5 w-3.5 text-slate-400" />
-                  {{ isFullscreen ? 'Exit Fullscreen' : 'Fullscreen' }}
+                  {{ isFullscreen ? t('operator.vncSession.controls.exitFullscreen') : t('operator.vncSession.controls.fullscreen') }}
                 </button>
               </div>
             </div>
@@ -584,7 +598,7 @@ onUnmounted(() => {
             @click="disconnect"
           >
             <PowerOff class="h-3.5 w-3.5" />
-            <span class="hidden sm:inline">Disconnect</span>
+            <span class="hidden sm:inline">{{ t('operator.vncSession.controls.disconnect') }}</span>
           </button>
 
           <button
@@ -594,7 +608,7 @@ onUnmounted(() => {
             @click="connect"
           >
             <Plug class="h-3.5 w-3.5" />
-            <span class="hidden sm:inline">Reconnect</span>
+            <span class="hidden sm:inline">{{ t('operator.vncSession.controls.reconnect') }}</span>
           </button>
         </div>
       </div>
@@ -604,8 +618,8 @@ onUnmounted(() => {
     <div v-if="barHidden" class="fixed left-2 top-0 z-30 flex items-center gap-1.5">
       <button
         type="button"
-        title="Show toolbar"
-        aria-label="Show toolbar"
+        :title="t('operator.vncSession.controls.showToolbar')"
+        :aria-label="t('operator.vncSession.controls.showToolbar')"
         class="inline-flex h-8 items-center gap-1.5 rounded-b-xl border border-t-0 border-slate-700/80 bg-slate-900/80 px-3 text-[11px] font-medium leading-none text-slate-200 opacity-60 shadow-lg backdrop-blur-xs transition hover:opacity-100 active:opacity-100"
         @click="barHidden = false"
       >
@@ -616,12 +630,12 @@ onUnmounted(() => {
       <button
         v-if="isMobileLandscape && !isFullscreen"
         type="button"
-        title="Enter fullscreen"
+        :title="t('operator.vncSession.controls.enterFullscreen')"
         class="inline-flex h-8 items-center gap-1.5 rounded-b-xl border border-t-0 border-emerald-500/40 bg-slate-900/85 px-3 text-[11px] font-medium leading-none text-emerald-300 opacity-80 shadow-lg backdrop-blur-xs transition hover:opacity-100 active:opacity-100"
         @click="toggleFullscreen"
       >
         <Maximize2 class="h-3.5 w-3.5" />
-        Fullscreen
+        {{ t('operator.vncSession.controls.fullscreen') }}
       </button>
     </div>
 
@@ -633,7 +647,7 @@ onUnmounted(() => {
       >
         <Monitor class="h-10 w-10" :class="status === 'error' ? 'text-rose-400' : 'text-slate-600'" />
         <p class="mt-3 text-sm font-semibold text-white">
-          {{ status === 'error' ? 'Connection Failed' : 'Session Disconnected' }}
+          {{ status === 'error' ? t('operator.vncSession.overlay.connectionFailed') : t('operator.vncSession.overlay.sessionDisconnected') }}
         </p>
         <p class="mt-1 max-w-md text-xs text-slate-400">{{ statusMsg }}</p>
         <button
@@ -642,7 +656,7 @@ onUnmounted(() => {
           @click="connect"
         >
           <Plug class="h-3.5 w-3.5" />
-          Reconnect
+          {{ t('operator.vncSession.controls.reconnect') }}
         </button>
       </div>
 
@@ -657,15 +671,15 @@ onUnmounted(() => {
         >
           <div class="flex items-center gap-2 text-sm font-semibold text-white">
             <KeyRound class="h-4 w-4 text-emerald-400" />
-            VNC Password Required
+            {{ t('operator.vncSession.authModal.title') }}
           </div>
           <p class="mt-1 text-xs text-slate-400">
-            Enter the password for {{ target?.name || 'this VNC host' }}. It is used only for this session and is not saved.
+            {{ t('operator.vncSession.authModal.subtitle', { target: target?.name || t('operator.vncSession.authModal.fallbackTarget') }) }}
           </p>
 
           <div class="mt-4 space-y-3">
             <div v-if="authNeedUsername">
-              <label class="block text-xs font-medium text-slate-300">Username</label>
+              <label class="block text-xs font-medium text-slate-300">{{ t('operator.vncSession.authModal.username') }}</label>
               <input
                 v-model="authUsername"
                 type="text"
@@ -676,7 +690,7 @@ onUnmounted(() => {
             </div>
 
             <div>
-              <label class="block text-xs font-medium text-slate-300">VNC Password</label>
+              <label class="block text-xs font-medium text-slate-300">{{ t('operator.vncSession.authModal.password') }}</label>
               <input
                 ref="authPasswordInput"
                 v-model="authPassword"
@@ -694,13 +708,13 @@ onUnmounted(() => {
               class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
               @click="cancelCredentials"
             >
-              Cancel
+              {{ t('common.actions.cancel') }}
             </button>
             <button
               type="submit"
               class="rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
             >
-              Authenticate
+              {{ t('operator.vncSession.authModal.authenticate') }}
             </button>
           </div>
         </form>

@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { AlertTriangle, Power, X } from 'lucide-vue-next'
+
+const { t } = useI18n()
 
 type ActionTone = 'warning' | 'danger' | 'success' | 'primary'
 
@@ -80,7 +83,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           </div>
           <button
             type="button"
-            aria-label="Close modal"
+            :aria-label="t('common.actions.closeModal')"
             :disabled="busy"
             class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white disabled:opacity-40"
             @click="emit('close')"
@@ -106,7 +109,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
             class="inline-flex h-9 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 px-4 text-xs font-medium leading-none text-slate-200 transition hover:bg-slate-700 disabled:opacity-40"
             @click="emit('close')"
           >
-            Cancel
+            {{ t('common.actions.cancel') }}
           </button>
           <button
             type="button"
@@ -115,7 +118,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
             :class="toneConfig.button"
             @click="emit('confirm')"
           >
-            {{ busy ? 'Working...' : confirmLabel || 'Confirm' }}
+            {{ busy ? t('common.actions.working') : confirmLabel || t('common.actions.confirm') }}
           </button>
         </div>
       </div>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Pencil, Plus, Trash2, X } from 'lucide-vue-next'
 import type {
   ColorOption,
@@ -70,33 +71,44 @@ const emit = defineEmits<{
 }>()
 
 const toast = useToastStore()
+const { t } = useI18n()
 
-const TILE_TYPE_OPTIONS: SelectOption<WidgetType>[] = [
-  { value: 'display', label: 'Display' },
-  { value: 'lamp', label: 'Lamp' },
-  { value: 'switch', label: 'Switch' },
-  { value: 'button', label: 'Button' },
-  { value: 'number_input', label: 'Number Input' },
-  { value: 'graph', label: 'Graph' },
-]
+const TILE_TYPE_OPTIONS = computed<SelectOption<WidgetType>[]>(() => [
+  { value: 'display', label: t('siteAdmin.widgetEditor.types.display') },
+  { value: 'lamp', label: t('siteAdmin.widgetEditor.types.lamp') },
+  { value: 'switch', label: t('siteAdmin.widgetEditor.types.switch') },
+  { value: 'button', label: t('siteAdmin.widgetEditor.types.button') },
+  { value: 'number_input', label: t('siteAdmin.widgetEditor.types.number_input') },
+  { value: 'graph', label: t('siteAdmin.widgetEditor.types.graph') },
+])
 
-const GRAPH_RANGE_OPTIONS: SelectOption<GraphTimeRange>[] = GRAPH_TIME_RANGES.map((r) => ({
-  value: r.value,
-  label: r.label,
-}))
+const GRAPH_RANGE_OPTIONS = computed<SelectOption<GraphTimeRange>[]>(() =>
+  GRAPH_TIME_RANGES.map((r) => ({
+    value: r.value,
+    label: t(`siteAdmin.widgetEditor.graph.timeRanges.${r.value}`),
+  })),
+)
 
-const FONT_SIZE_OPTIONS: SelectOption<FontSizeOption>[] = [
-  { value: 'sm', label: 'Small' },
-  { value: 'md', label: 'Medium' },
-  { value: 'lg', label: 'Large' },
-  { value: 'xl', label: 'Extra Large' },
-]
+const FONT_SIZE_OPTIONS = computed<SelectOption<FontSizeOption>[]>(() => [
+  { value: 'sm', label: t('siteAdmin.widgetEditor.fontSizes.sm') },
+  { value: 'md', label: t('siteAdmin.widgetEditor.fontSizes.md') },
+  { value: 'lg', label: t('siteAdmin.widgetEditor.fontSizes.lg') },
+  { value: 'xl', label: t('siteAdmin.widgetEditor.fontSizes.xl') },
+])
 
-const LAMP_MODE_OPTIONS: SelectOption<LampMode>[] = [
-  { value: 'on', label: 'On' },
-  { value: 'blink', label: 'Blink' },
-  { value: 'off', label: 'Off' },
-]
+const LAMP_MODE_OPTIONS = computed<SelectOption<LampMode>[]>(() => [
+  { value: 'on', label: t('siteAdmin.widgetEditor.lamp.modes.on') },
+  { value: 'blink', label: t('siteAdmin.widgetEditor.lamp.modes.blink') },
+  { value: 'off', label: t('siteAdmin.widgetEditor.lamp.modes.off') },
+])
+
+const localizedTileSizes = computed(() =>
+  TILE_SIZES.map((sz) => ({
+    ...sz,
+    label: t(`siteAdmin.widgetEditor.sizes.${sz.value}Label`),
+    description: t(`siteAdmin.widgetEditor.sizes.${sz.value}Desc`),
+  })),
+)
 
 const widName = ref('')
 const widType = ref<WidgetType>('display')
@@ -162,20 +174,30 @@ const seriesDraftMapping = computed(() =>
 const seriesDraftErrors = computed(() => {
   let mappingErr: string | null = null
   if (!seriesDraftMappingId.value) {
-    mappingErr = 'Please select a register.'
+    mappingErr = t('siteAdmin.widgetEditor.graph.seriesModal.selectRegisterError')
   } else {
     const dup = widGraphSeries.value.some(
       (s) => s.uid !== editingSeriesUid.value && s.registerMappingId === seriesDraftMappingId.value,
     )
     if (dup) {
-      mappingErr = 'This register is already added to the graph.'
+      mappingErr = t('siteAdmin.widgetEditor.graph.seriesModal.alreadyAddedError')
     }
   }
   return {
     mappingId: mappingErr,
-    label: validateOptionalText(seriesDraftLabel.value, 'Legend label', 64),
-    unit: validateOptionalText(seriesDraftUnit.value, 'Unit', 32),
-    precision: validateIntegerRange(seriesDraftPrecision.value, 'Decimal places', -5, 5, { required: false }),
+    label: validateOptionalText(
+      seriesDraftLabel.value,
+      t('siteAdmin.widgetEditor.graph.seriesModal.legendLabelField'),
+      64,
+    ),
+    unit: validateOptionalText(seriesDraftUnit.value, t('siteAdmin.widgetEditor.unitField'), 32),
+    precision: validateIntegerRange(
+      seriesDraftPrecision.value,
+      t('siteAdmin.widgetEditor.decimalPlacesField'),
+      -5,
+      5,
+      { required: false },
+    ),
   }
 })
 
@@ -214,7 +236,7 @@ function saveGraphSeriesModal() {
   seriesDraftSubmitted.value = true
   const err = firstError(seriesDraftErrors.value)
   if (err) {
-    toast.error(err, 'Validation Error')
+    toast.error(err, t('siteAdmin.members.validationErrorTitle'))
     return
   }
   const normalizedPrecision =
@@ -284,7 +306,7 @@ const boundTypeBounds = computed(() => {
 // Runtime and on-save validation
 const fieldErrors = computed<Record<string, string | null>>(() => {
   const errs: Record<string, string | null> = {
-    name: validateRequiredText(widName.value, 'Tile title', { min: 1, max: 100 }),
+    name: validateRequiredText(widName.value, t('siteAdmin.widgetEditor.tileTitleField'), { min: 1, max: 100 }),
     precision: null,
     prefix: null,
     unit: null,
@@ -297,53 +319,89 @@ const fieldErrors = computed<Record<string, string | null>>(() => {
   }
 
   if (widType.value === 'display' || widType.value === 'number_input') {
-    errs.precision = validateIntegerRange(widPrecision.value, 'Decimal places', -5, 5, { required: false })
-    errs.prefix = validateOptionalText(widPrefix.value, 'Prefix', 32)
-    errs.unit = validateOptionalText(widUnit.value, 'Unit', 32)
+    errs.precision = validateIntegerRange(
+      widPrecision.value,
+      t('siteAdmin.widgetEditor.decimalPlacesField'),
+      -5,
+      5,
+      { required: false },
+    )
+    errs.prefix = validateOptionalText(widPrefix.value, t('siteAdmin.widgetEditor.prefixLabel'), 32)
+    errs.unit = validateOptionalText(widUnit.value, t('siteAdmin.widgetEditor.unitField'), 32)
   }
 
   if (widType.value === 'number_input') {
     const bounds = boundTypeBounds.value
-    errs.min = validateNumberRange(widMin.value, 'Min value', bounds.typeMin, bounds.typeMax, { required: false })
-    errs.max = validateNumberRange(widMax.value, 'Max value', bounds.typeMin, bounds.typeMax, { required: false })
+    errs.min = validateNumberRange(
+      widMin.value,
+      t('siteAdmin.widgetEditor.minValueField'),
+      bounds.typeMin,
+      bounds.typeMax,
+      { required: false },
+    )
+    errs.max = validateNumberRange(
+      widMax.value,
+      t('siteAdmin.widgetEditor.maxValueField'),
+      bounds.typeMin,
+      bounds.typeMax,
+      { required: false },
+    )
     if (!errs.min && !errs.max && widMin.value.trim() !== '' && widMax.value.trim() !== '') {
       if (Number(widMin.value) > Number(widMax.value)) {
-        errs.min = 'Min value cannot exceed max value.'
+        errs.min = t('siteAdmin.widgetEditor.minExceedsMax')
       }
     }
   }
 
   if (widType.value === 'button') {
-    errs.triggerMs = validateIntegerRange(widBtnTriggerMs.value, 'Trigger time', 100, 60000, { required: true })
+    errs.triggerMs = validateIntegerRange(
+      widBtnTriggerMs.value,
+      t('siteAdmin.widgetEditor.button.triggerTimeField'),
+      100,
+      60000,
+      { required: true },
+    )
   }
 
   if (widType.value === 'graph') {
     if (widGraphSeries.value.length === 0 || widGraphSeries.value.length > MAX_GRAPH_SERIES) {
-      errs.graphSeries = `Select between 1 and ${MAX_GRAPH_SERIES} registers.`
+      errs.graphSeries = t('siteAdmin.widgetEditor.graph.errors.selectCount', { max: MAX_GRAPH_SERIES })
     } else {
       const seen = new Set<string>()
       for (let i = 0; i < widGraphSeries.value.length; i++) {
         const row = widGraphSeries.value[i]
         if (!row.registerMappingId) {
-          errs.graphSeries = `Select a register for variable #${i + 1}.`
+          errs.graphSeries = t('siteAdmin.widgetEditor.graph.errors.selectForVariable', { num: i + 1 })
           break
         }
         if (seen.has(row.registerMappingId)) {
-          errs.graphSeries = 'Each variable in the graph must use a different register.'
+          errs.graphSeries = t('siteAdmin.widgetEditor.graph.errors.duplicateRegister')
           break
         }
         seen.add(row.registerMappingId)
         if (row.label.trim().length > 64) {
-          errs.graphSeries = `Variable #${i + 1} label must be 64 characters or fewer.`
+          errs.graphSeries = t('siteAdmin.widgetEditor.graph.errors.labelTooLong', { num: i + 1 })
           break
         }
       }
     }
-    errs.graphYMin = validateNumberRange(widGraphYMin.value, 'Y-axis min', undefined, undefined, { required: false })
-    errs.graphYMax = validateNumberRange(widGraphYMax.value, 'Y-axis max', undefined, undefined, { required: false })
+    errs.graphYMin = validateNumberRange(
+      widGraphYMin.value,
+      t('siteAdmin.widgetEditor.graph.yMinField'),
+      undefined,
+      undefined,
+      { required: false },
+    )
+    errs.graphYMax = validateNumberRange(
+      widGraphYMax.value,
+      t('siteAdmin.widgetEditor.graph.yMaxField'),
+      undefined,
+      undefined,
+      { required: false },
+    )
     if (!errs.graphYMin && !errs.graphYMax && widGraphYMin.value.trim() !== '' && widGraphYMax.value.trim() !== '') {
       if (Number(widGraphYMin.value) >= Number(widGraphYMax.value)) {
-        errs.graphYMin = 'Y-axis min must be less than max.'
+        errs.graphYMin = t('siteAdmin.widgetEditor.graph.yMinMustBeLess')
       }
     }
   }
@@ -442,20 +500,20 @@ const previewWidget = computed<WebviewWidget>(() => {
   }
 })
 
-function defaultPlaceholderName(t: WidgetType): string {
-  switch (t) {
+function defaultPlaceholderName(widgetType: WidgetType): string {
+  switch (widgetType) {
     case 'lamp':
-      return 'Pump Status'
+      return t('siteAdmin.widgetEditor.placeholders.lamp')
     case 'switch':
-      return 'Main Valve'
+      return t('siteAdmin.widgetEditor.placeholders.switch')
     case 'button':
-      return 'Reset Alarm'
+      return t('siteAdmin.widgetEditor.placeholders.button')
     case 'number_input':
-      return 'Target Setpoint'
+      return t('siteAdmin.widgetEditor.placeholders.number_input')
     case 'graph':
-      return 'Process Trend'
+      return t('siteAdmin.widgetEditor.placeholders.graph')
     default:
-      return 'Water Temperature'
+      return t('siteAdmin.widgetEditor.placeholders.display')
   }
 }
 
@@ -492,15 +550,15 @@ function hydrateFromProps() {
     widPrecision.value = ''
     widMin.value = ''
     widMax.value = ''
-    widLampOn.value = { mode: 'on', color: 'tile_accent', text: 'ON' }
-    widLampOff.value = { mode: 'off', color: 'tile_accent', text: 'OFF' }
+    widLampOn.value = { mode: 'on', color: 'tile_accent', text: t('operator.widgets.lamp.on') }
+    widLampOff.value = { mode: 'off', color: 'tile_accent', text: t('operator.widgets.lamp.off') }
     widSwitchColor.value = 'tile_accent'
     widSwitchOffColor.value = 'tile_accent'
-    widSwitchOnLabel.value = 'ON'
-    widSwitchOffLabel.value = 'OFF'
+    widSwitchOnLabel.value = t('operator.widgets.switch.on')
+    widSwitchOffLabel.value = t('operator.widgets.switch.off')
     widBtnColor.value = 'tile_accent'
-    widBtnLabel.value = 'Trigger'
-    widBtnTriggeredLabel.value = 'Triggered...'
+    widBtnLabel.value = t('operator.widgets.button.defaultLabel')
+    widBtnTriggeredLabel.value = t('operator.widgets.button.triggered')
     widBtnTriggerMs.value = '1000'
     widGraphSeries.value = props.mappings[0]
       ? [
@@ -625,7 +683,7 @@ function handleSubmit() {
   submitted.value = true
   const err = firstError(fieldErrors.value)
   if (err) {
-    toast.error(err, 'Validation Error')
+    toast.error(err, t('siteAdmin.members.validationErrorTitle'))
     return
   }
   const { style, extra } = buildStyleAndExtra()
@@ -673,15 +731,15 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
         <div class="flex shrink-0 items-center justify-between border-b border-slate-800 px-5 py-4">
           <div class="min-w-0">
             <h3 class="text-sm font-semibold text-white">
-              {{ isEditing ? 'Edit Tile' : 'Add Tile' }}
+              {{ isEditing ? t('siteAdmin.widgetEditor.editTitle') : t('siteAdmin.widgetEditor.addTitle') }}
             </h3>
             <p class="mt-0.5 text-[11px] text-slate-400">
-              Configure parameters on the left and inspect the end-result tile live on the right.
+              {{ t('siteAdmin.widgetEditor.subtitle') }}
             </p>
           </div>
           <button
             type="button"
-            aria-label="Close modal"
+            :aria-label="t('common.actions.closeModal')"
             class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
             @click="emit('close')"
           >
@@ -696,7 +754,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
             <!-- BASIC IDENTITY -->
             <div class="grid gap-3 sm:grid-cols-2">
               <div>
-                <label class="mb-1 block text-xs text-slate-400">Tile Title</label>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.tileTitleLabel') }}</label>
                 <input
                   v-model="widName"
                   :placeholder="defaultPlaceholderName(widType)"
@@ -707,11 +765,11 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                 <p v-if="showErr('name')" class="mt-1 text-[11px] text-rose-400">{{ showErr('name') }}</p>
               </div>
               <div>
-                <label class="mb-1 block text-xs text-slate-400">Tile Type</label>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.tileTypeLabel') }}</label>
                 <CustomSelect
                   v-model="widType"
                   :options="TILE_TYPE_OPTIONS"
-                  aria-label="Tile type"
+                  :aria-label="t('siteAdmin.widgetEditor.tileTypeAria')"
                 />
               </div>
             </div>
@@ -720,11 +778,11 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
             <div class="grid gap-4 rounded-xl border border-slate-800 bg-slate-950/60 p-4 sm:grid-cols-2">
               <div>
                 <label class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Tile Size
+                  {{ t('siteAdmin.widgetEditor.tileSizeLabel') }}
                 </label>
                 <div class="grid grid-cols-5 gap-1.5">
                   <button
-                    v-for="sz in TILE_SIZES"
+                    v-for="sz in localizedTileSizes"
                     :key="sz.value"
                     type="button"
                     :title="`${sz.label} (${sz.shortLabel}) - ${sz.description}`"
@@ -790,7 +848,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 
               <div>
                 <label class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Tile Accent
+                  {{ t('siteAdmin.widgetEditor.tileAccentLabel') }}
                 </label>
                 <ColorMatrixPicker v-model="widTileColor" mode="accent" />
               </div>
@@ -802,43 +860,47 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
               v-model="widMappingId"
               :devices="devices"
               :mappings="mappings"
-              register-label="Bound Register"
-              placeholder="Search by register name, address, or type..."
+              :register-label="t('siteAdmin.widgetEditor.boundRegisterLabel')"
+              :placeholder="t('siteAdmin.widgetEditor.boundRegisterPlaceholder')"
             />
 
             <!-- DISPLAY & NUMBER INPUT EXTRA PARAMS -->
             <div v-if="widType === 'display' || widType === 'number_input'" class="space-y-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
               <p class="text-[11px] font-semibold uppercase tracking-wider text-sky-300">
-                {{ widType === 'display' ? 'Display Options' : 'Number Input Options' }}
+                {{
+                  widType === 'display'
+                    ? t('siteAdmin.widgetEditor.displayOptionsTitle')
+                    : t('siteAdmin.widgetEditor.numberInputOptionsTitle')
+                }}
               </p>
               <div class="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label class="mb-1 block text-xs text-slate-400">Value Text Scale</label>
+                  <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.valueTextScale') }}</label>
                   <CustomSelect
                     v-model="widFontSize"
                     :options="FONT_SIZE_OPTIONS"
-                    aria-label="Value text scale"
+                    :aria-label="t('siteAdmin.widgetEditor.valueTextScaleAria')"
                     trigger-class="bg-slate-900"
                   />
                 </div>
                 <div>
-                  <label class="mb-1 block text-xs text-slate-400">Decimal Places (10^-x)</label>
+                  <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.decimalPlacesLabel') }}</label>
                   <NumericTextInput
                     v-model="widPrecision"
                     :min="-5"
                     :max="5"
                     allow-negative
-                    :placeholder="`Default: ${boundMapping?.protocolAttributes?.precision ?? 0}`"
+                    :placeholder="t('siteAdmin.widgetEditor.defaultValuePlaceholder', { value: boundMapping?.protocolAttributes?.precision ?? 0 })"
                     input-class="bg-slate-900"
                     :external-error="showErr('precision')"
                     @blur="markTouched('precision')"
                   />
                 </div>
                 <div>
-                  <label class="mb-1 block text-xs text-slate-400">Prefix</label>
+                  <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.prefixLabel') }}</label>
                   <input
                     v-model="widPrefix"
-                    placeholder="e.g. ~"
+                    :placeholder="t('siteAdmin.widgetEditor.prefixPlaceholder')"
                     class="w-full rounded-lg border bg-slate-900 px-3 py-2 text-xs text-white focus:outline-none"
                     :class="showErr('prefix') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500'"
                     @blur="markTouched('prefix')"
@@ -846,10 +908,14 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                   <p v-if="showErr('prefix')" class="mt-1 text-[11px] text-rose-400">{{ showErr('prefix') }}</p>
                 </div>
                 <div>
-                  <label class="mb-1 block text-xs text-slate-400">Unit (Postfix)</label>
+                  <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.unitPostfixLabel') }}</label>
                   <input
                     v-model="widUnit"
-                    :placeholder="boundMapping?.protocolAttributes?.unit ? `Default: ${boundMapping.protocolAttributes.unit}` : 'e.g. C, bar, %'"
+                    :placeholder="
+                      boundMapping?.protocolAttributes?.unit
+                        ? t('siteAdmin.widgetEditor.defaultValuePlaceholder', { value: boundMapping.protocolAttributes.unit })
+                        : t('siteAdmin.widgetEditor.unitPlaceholder')
+                    "
                     class="w-full rounded-lg border bg-slate-900 px-3 py-2 text-xs text-white focus:outline-none"
                     :class="showErr('unit') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500'"
                     @blur="markTouched('unit')"
@@ -858,13 +924,18 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                 </div>
               </div>
               <p class="text-[11px] text-slate-500">
-                Leave Unit or Decimal Places empty to inherit from the bound register (unit: {{ boundMapping?.protocolAttributes?.unit || 'none' }}, precision: {{ boundMapping?.protocolAttributes?.precision ?? 0 }}).
+                {{
+                  t('siteAdmin.widgetEditor.inheritHint', {
+                    unit: boundMapping?.protocolAttributes?.unit || t('siteAdmin.widgetEditor.none'),
+                    precision: boundMapping?.protocolAttributes?.precision ?? 0,
+                  })
+                }}
               </p>
 
               <div v-if="widType === 'number_input'" class="space-y-2 border-t border-slate-800 pt-3">
                 <div class="grid gap-3 sm:grid-cols-2">
                   <div>
-                    <label class="mb-1 block text-xs text-slate-400">Min Value (optional)</label>
+                    <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.minValueOptional') }}</label>
                     <NumericTextInput
                       v-model="widMin"
                       allow-decimal
@@ -878,7 +949,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                     />
                   </div>
                   <div>
-                    <label class="mb-1 block text-xs text-slate-400">Max Value (optional)</label>
+                    <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.maxValueOptional') }}</label>
                     <NumericTextInput
                       v-model="widMax"
                       allow-decimal
@@ -893,8 +964,13 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                   </div>
                 </div>
                 <p class="text-[11px] text-slate-500">
-                  Register type limit ({{ boundMapping?.protocolAttributes?.dataType || 'UINT16' }}):
-                  {{ boundTypeBounds.typeMin }} to {{ boundTypeBounds.typeMax }}
+                  {{
+                    t('siteAdmin.widgetEditor.registerTypeLimit', {
+                      dataType: boundMapping?.protocolAttributes?.dataType || 'UINT16',
+                      min: boundTypeBounds.typeMin,
+                      max: boundTypeBounds.typeMax,
+                    })
+                  }}
                 </p>
               </div>
             </div>
@@ -902,47 +978,51 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
             <!-- LAMP EXTRA PARAMS (ON & OFF states override tile accent) -->
             <div v-else-if="widType === 'lamp'" class="space-y-4 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
               <div class="space-y-3">
-                <p class="text-[11px] font-semibold uppercase tracking-wider text-emerald-300">ON State (value != 0)</p>
+                <p class="text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+                  {{ t('siteAdmin.widgetEditor.lamp.onStateTitle') }}
+                </p>
                 <div class="grid gap-3 sm:grid-cols-2">
                   <div>
-                    <label class="mb-1 block text-xs text-slate-400">Mode</label>
+                    <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.lamp.modeLabel') }}</label>
                     <CustomSelect
                       v-model="widLampOn.mode"
                       :options="LAMP_MODE_OPTIONS"
-                      aria-label="Lamp ON mode"
+                      :aria-label="t('siteAdmin.widgetEditor.lamp.onModeAria')"
                       trigger-class="bg-slate-900"
                     />
                   </div>
                   <div>
-                    <label class="mb-1 block text-xs text-slate-400">Shown Text</label>
-                    <input v-model="widLampOn.text" placeholder="RUNNING" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white focus:border-amber-500 focus:outline-none" />
+                    <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.lamp.shownText') }}</label>
+                    <input v-model="widLampOn.text" :placeholder="t('siteAdmin.widgetEditor.lamp.onPlaceholder')" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white focus:border-amber-500 focus:outline-none" />
                   </div>
                 </div>
                 <div>
-                  <label class="mb-1.5 block text-xs text-slate-400">ON State Color (overrides tile accent)</label>
+                  <label class="mb-1.5 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.lamp.onStateColor') }}</label>
                   <ColorMatrixPicker v-model="widLampOn.color" mode="state" :tile-accent="widTileColor" />
                 </div>
               </div>
 
               <div class="space-y-3 border-t border-slate-800 pt-3">
-                <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">OFF State (value = 0)</p>
+                <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  {{ t('siteAdmin.widgetEditor.lamp.offStateTitle') }}
+                </p>
                 <div class="grid gap-3 sm:grid-cols-2">
                   <div>
-                    <label class="mb-1 block text-xs text-slate-400">Mode</label>
+                    <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.lamp.modeLabel') }}</label>
                     <CustomSelect
                       v-model="widLampOff.mode"
                       :options="LAMP_MODE_OPTIONS"
-                      aria-label="Lamp OFF mode"
+                      :aria-label="t('siteAdmin.widgetEditor.lamp.offModeAria')"
                       trigger-class="bg-slate-900"
                     />
                   </div>
                   <div>
-                    <label class="mb-1 block text-xs text-slate-400">Shown Text</label>
-                    <input v-model="widLampOff.text" placeholder="STOPPED" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white focus:border-amber-500 focus:outline-none" />
+                    <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.lamp.shownText') }}</label>
+                    <input v-model="widLampOff.text" :placeholder="t('siteAdmin.widgetEditor.lamp.offPlaceholder')" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white focus:border-amber-500 focus:outline-none" />
                   </div>
                 </div>
                 <div>
-                  <label class="mb-1.5 block text-xs text-slate-400">OFF State Color (overrides tile accent)</label>
+                  <label class="mb-1.5 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.lamp.offStateColor') }}</label>
                   <ColorMatrixPicker v-model="widLampOff.color" mode="state" :tile-accent="widTileColor" />
                 </div>
               </div>
@@ -950,41 +1030,45 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 
             <!-- SWITCH EXTRA PARAMS (ON & OFF color overrides) -->
             <div v-else-if="widType === 'switch'" class="space-y-4 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-              <p class="text-[11px] font-semibold uppercase tracking-wider text-emerald-300">Switch Options</p>
+              <p class="text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+                {{ t('siteAdmin.widgetEditor.switch.optionsTitle') }}
+              </p>
               <div class="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label class="mb-1 block text-xs text-slate-400">ON Label</label>
-                  <input v-model="widSwitchOnLabel" placeholder="ON" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white focus:border-amber-500 focus:outline-none" />
+                  <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.switch.onLabel') }}</label>
+                  <input v-model="widSwitchOnLabel" :placeholder="t('siteAdmin.widgetEditor.switch.onPlaceholder')" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white focus:border-amber-500 focus:outline-none" />
                 </div>
                 <div>
-                  <label class="mb-1 block text-xs text-slate-400">OFF Label</label>
-                  <input v-model="widSwitchOffLabel" placeholder="OFF" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white focus:border-amber-500 focus:outline-none" />
+                  <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.switch.offLabel') }}</label>
+                  <input v-model="widSwitchOffLabel" :placeholder="t('siteAdmin.widgetEditor.switch.offPlaceholder')" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white focus:border-amber-500 focus:outline-none" />
                 </div>
               </div>
               <div>
-                <label class="mb-1.5 block text-xs text-slate-400">ON State Color (overrides tile accent)</label>
+                <label class="mb-1.5 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.lamp.onStateColor') }}</label>
                 <ColorMatrixPicker v-model="widSwitchColor" mode="state" :tile-accent="widTileColor" />
               </div>
               <div class="border-t border-slate-800 pt-3">
-                <label class="mb-1.5 block text-xs text-slate-400">OFF State Color (overrides tile accent)</label>
+                <label class="mb-1.5 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.lamp.offStateColor') }}</label>
                 <ColorMatrixPicker v-model="widSwitchOffColor" mode="state" :tile-accent="widTileColor" />
               </div>
             </div>
 
             <!-- BUTTON EXTRA PARAMS (Idle + Triggered Labels + Color Matrix) -->
             <div v-else-if="widType === 'button'" class="space-y-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-              <p class="text-[11px] font-semibold uppercase tracking-wider text-sky-300">Button Options</p>
+              <p class="text-[11px] font-semibold uppercase tracking-wider text-sky-300">
+                {{ t('siteAdmin.widgetEditor.button.optionsTitle') }}
+              </p>
               <div class="grid gap-3 sm:grid-cols-3">
                 <div>
-                  <label class="mb-1 block text-xs text-slate-400">Button Label</label>
-                  <input v-model="widBtnLabel" placeholder="Start Pump" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white focus:border-amber-500 focus:outline-none" />
+                  <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.button.buttonLabel') }}</label>
+                  <input v-model="widBtnLabel" :placeholder="t('siteAdmin.widgetEditor.button.buttonPlaceholder')" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white focus:border-amber-500 focus:outline-none" />
                 </div>
                 <div>
-                  <label class="mb-1 block text-xs text-slate-400">Triggered Label</label>
-                  <input v-model="widBtnTriggeredLabel" placeholder="Triggered..." class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white focus:border-amber-500 focus:outline-none" />
+                  <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.button.triggeredLabel') }}</label>
+                  <input v-model="widBtnTriggeredLabel" :placeholder="t('siteAdmin.widgetEditor.button.triggeredPlaceholder')" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white focus:border-amber-500 focus:outline-none" />
                 </div>
                 <div>
-                  <label class="mb-1 block text-xs text-slate-400">Trigger Time (ms)</label>
+                  <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.button.triggerTimeLabel') }}</label>
                   <NumericTextInput
                     v-model="widBtnTriggerMs"
                     :min="100"
@@ -998,11 +1082,11 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                 </div>
               </div>
               <div>
-                <label class="mb-1.5 block text-xs text-slate-400">Button Color</label>
+                <label class="mb-1.5 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.button.buttonColor') }}</label>
                 <ColorMatrixPicker v-model="widBtnColor" mode="state" :tile-accent="widTileColor" />
               </div>
               <p class="text-[11px] text-slate-500">
-                Sends 1 immediately, then automatically resets and sends 0 after the trigger time.
+                {{ t('siteAdmin.widgetEditor.button.pulseHint') }}
               </p>
             </div>
 
@@ -1010,36 +1094,38 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
             <div v-else-if="widType === 'graph'" class="space-y-4">
               <!-- Graph Scale & Axes -->
               <div class="space-y-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-                <p class="text-[11px] font-semibold uppercase tracking-wider text-sky-300">Graph Scale & Window</p>
+                <p class="text-[11px] font-semibold uppercase tracking-wider text-sky-300">
+                  {{ t('siteAdmin.widgetEditor.graph.scaleWindowTitle') }}
+                </p>
                 <div class="grid gap-3 sm:grid-cols-3">
                   <div>
-                    <label class="mb-1 block text-xs text-slate-400">Time Scale</label>
+                    <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.graph.timeScaleLabel') }}</label>
                     <CustomSelect
                       v-model="widGraphTimeRange"
                       :options="GRAPH_RANGE_OPTIONS"
-                      aria-label="Graph time window"
+                      :aria-label="t('siteAdmin.widgetEditor.graph.timeScaleAria')"
                       trigger-class="bg-slate-900"
                     />
                   </div>
                   <div>
-                    <label class="mb-1 block text-xs text-slate-400">Y-Axis Min (optional)</label>
+                    <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.graph.yMinOptional') }}</label>
                     <NumericTextInput
                       v-model="widGraphYMin"
                       allow-decimal
                       allow-negative
-                      placeholder="Auto"
+                      :placeholder="t('siteAdmin.widgetEditor.graph.autoPlaceholder')"
                       input-class="bg-slate-900"
                       :external-error="showErr('graphYMin')"
                       @blur="markTouched('graphYMin')"
                     />
                   </div>
                   <div>
-                    <label class="mb-1 block text-xs text-slate-400">Y-Axis Max (optional)</label>
+                    <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.graph.yMaxOptional') }}</label>
                     <NumericTextInput
                       v-model="widGraphYMax"
                       allow-decimal
                       allow-negative
-                      placeholder="Auto"
+                      :placeholder="t('siteAdmin.widgetEditor.graph.autoPlaceholder')"
                       input-class="bg-slate-900"
                       :external-error="showErr('graphYMax')"
                       @blur="markTouched('graphYMax')"
@@ -1049,7 +1135,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 
                 <label class="inline-flex items-center gap-2 pt-0.5 text-xs text-slate-300">
                   <input v-model="widGraphSmooth" type="checkbox" />
-                  Smooth trend lines
+                  {{ t('siteAdmin.widgetEditor.graph.smoothTrendLines') }}
                 </label>
               </div>
 
@@ -1057,7 +1143,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
               <div class="space-y-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
                 <div class="flex items-center justify-between gap-2">
                   <p class="text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
-                    Registers ({{ widGraphSeries.length }} / {{ MAX_GRAPH_SERIES }})
+                    {{ t('siteAdmin.widgetEditor.graph.registersCount', { count: widGraphSeries.length, max: MAX_GRAPH_SERIES }) }}
                   </p>
                   <button
                     v-if="widGraphSeries.length < MAX_GRAPH_SERIES"
@@ -1066,7 +1152,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                     @click="openAddGraphSeriesModal"
                   >
                     <Plus class="h-3.5 w-3.5" />
-                    Add Register
+                    {{ t('siteAdmin.widgetEditor.graph.addRegister') }}
                   </button>
                 </div>
 
@@ -1087,11 +1173,15 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                       />
                       <div class="min-w-0">
                         <p class="truncate text-xs font-medium text-white">
-                          {{ row.label || mappingsById[row.registerMappingId]?.name || `Variable #${idx + 1}` }}
+                          {{
+                            row.label ||
+                            mappingsById[row.registerMappingId]?.name ||
+                            t('siteAdmin.widgetEditor.graph.variableNumber', { num: idx + 1 })
+                          }}
                         </p>
                         <div class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-400">
                           <span class="truncate font-mono">
-                            {{ mappingsById[row.registerMappingId]?.name || 'Unbound register' }}
+                            {{ mappingsById[row.registerMappingId]?.name || t('siteAdmin.widgetEditor.graph.unboundRegister') }}
                           </span>
                           <span
                             v-if="row.unit || mappingsById[row.registerMappingId]?.protocolAttributes?.unit"
@@ -1109,19 +1199,19 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                     <div class="flex shrink-0 items-center gap-1">
                       <button
                         type="button"
-                        title="Edit register"
-                        aria-label="Edit register"
+                        :title="t('siteAdmin.widgetEditor.graph.editRegister')"
+                        :aria-label="t('siteAdmin.widgetEditor.graph.editRegister')"
                         class="inline-flex h-7 items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 text-[11px] font-medium text-slate-200 transition hover:bg-slate-700"
                         @click="openEditGraphSeriesModal(row)"
                       >
                         <Pencil class="h-3 w-3" />
-                        Edit
+                        {{ t('siteAdmin.widgetEditor.graph.editShort') }}
                       </button>
                       <button
                         v-if="widGraphSeries.length > 1"
                         type="button"
-                        title="Remove register"
-                        aria-label="Remove register"
+                        :title="t('siteAdmin.widgetEditor.graph.removeRegister')"
+                        :aria-label="t('siteAdmin.widgetEditor.graph.removeRegister')"
                         class="inline-flex h-7 w-7 items-center justify-center rounded-md border border-rose-500/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20"
                         @click="removeGraphSeriesRow(row.uid)"
                       >
@@ -1131,7 +1221,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                   </div>
                 </div>
                 <p v-else class="rounded-lg border border-dashed border-slate-800 px-3 py-4 text-center text-xs text-slate-500">
-                  No registers added yet. Click Add Register to bind up to {{ MAX_GRAPH_SERIES }} variables.
+                  {{ t('siteAdmin.widgetEditor.graph.emptySeries', { max: MAX_GRAPH_SERIES }) }}
                 </p>
               </div>
             </div>
@@ -1145,7 +1235,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-2">
                 <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Live Preview
+                  {{ t('siteAdmin.widgetEditor.preview.title') }}
                 </span>
                 <span class="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
                   {{ tileSizeShortLabel(widTileSize) }}
@@ -1159,7 +1249,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                   :class="previewBoolState ? 'bg-sky-500/20 text-sky-200' : 'text-slate-400 hover:text-white'"
                   @click="previewBoolState = true"
                 >
-                  ON
+                  {{ t('siteAdmin.widgetEditor.preview.on') }}
                 </button>
                 <button
                   type="button"
@@ -1167,7 +1257,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                   :class="!previewBoolState ? 'bg-sky-500/20 text-sky-200' : 'text-slate-400 hover:text-white'"
                   @click="previewBoolState = false"
                 >
-                  OFF
+                  {{ t('siteAdmin.widgetEditor.preview.off') }}
                 </button>
               </div>
 
@@ -1178,7 +1268,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                   :class="!previewBtnTriggered ? 'bg-sky-500/20 text-sky-200' : 'text-slate-400 hover:text-white'"
                   @click="previewBtnTriggered = false"
                 >
-                  Idle
+                  {{ t('siteAdmin.widgetEditor.preview.idle') }}
                 </button>
                 <button
                   type="button"
@@ -1186,7 +1276,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                   :class="previewBtnTriggered ? 'bg-sky-500/20 text-sky-200' : 'text-slate-400 hover:text-white'"
                   @click="previewBtnTriggered = true"
                 >
-                  Triggered
+                  {{ t('siteAdmin.widgetEditor.preview.triggered') }}
                 </button>
               </div>
             </div>
@@ -1214,23 +1304,32 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
             <!-- Live Spec Summary -->
             <div class="space-y-1.5 rounded-lg border border-slate-800/80 bg-slate-900/55 px-3 py-2.5 text-[11px]">
               <div class="flex items-center justify-between gap-2">
-                <span class="text-slate-500">{{ widType === 'graph' ? 'Registers' : 'Register' }}</span>
+                <span class="text-slate-500">
+                  {{
+                    widType === 'graph'
+                      ? t('siteAdmin.widgetEditor.preview.registersLabel')
+                      : t('siteAdmin.widgetEditor.preview.registerLabel')
+                  }}
+                </span>
                 <span class="truncate font-mono text-slate-300">
                   {{
                     widType === 'graph'
-                      ? `${widGraphSeries.filter((s) => s.registerMappingId).length} bound (${widGraphTimeRange})`
-                      : boundMapping?.name || 'Unbound'
+                      ? t('siteAdmin.widgetEditor.preview.boundSummary', {
+                          count: widGraphSeries.filter((s) => s.registerMappingId).length,
+                          range: widGraphTimeRange,
+                        })
+                      : boundMapping?.name || t('siteAdmin.widgetEditor.preview.unbound')
                   }}
                 </span>
               </div>
               <div class="flex items-center justify-between gap-2">
-                <span class="text-slate-500">Tile Accent</span>
+                <span class="text-slate-500">{{ t('siteAdmin.widgetEditor.tileAccentLabel') }}</span>
                 <span class="inline-flex items-center gap-1.5 font-mono text-slate-300">
                   <span
                     class="h-2.5 w-2.5 rounded-xs border border-white/20"
                     :style="{ backgroundColor: colorPickerHex }"
                   />
-                  {{ widTileColor === 'default' ? 'Neutral' : widTileColor }}
+                  {{ widTileColor === 'default' ? t('siteAdmin.widgetEditor.preview.neutral') : widTileColor }}
                 </span>
               </div>
             </div>
@@ -1247,7 +1346,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
               @click="emit('delete', widget)"
             >
               <Trash2 class="h-3.5 w-3.5" />
-              Remove
+              {{ t('siteAdmin.widgetEditor.footer.remove') }}
             </button>
           </div>
           <div class="flex items-center gap-2">
@@ -1256,13 +1355,16 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
               class="h-9 rounded-lg border border-slate-700 px-3.5 text-xs font-medium text-slate-300 transition hover:bg-slate-800"
               @click="emit('close')"
             >
-              Cancel
+              {{ t('common.actions.cancel') }}
             </button>
             <button
               type="submit"
               class="h-9 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400"
             >
-              {{ submitLabel || (isEditing ? 'Save Tile' : 'Add Tile') }}
+              {{
+                submitLabel ||
+                (isEditing ? t('siteAdmin.widgetEditor.footer.saveTile') : t('siteAdmin.widgetEditor.footer.addTile'))
+              }}
             </button>
           </div>
         </div>
@@ -1282,11 +1384,15 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
       >
         <div class="flex items-center justify-between gap-2">
           <h3 class="text-sm font-semibold text-white">
-            {{ editingSeriesUid !== null ? 'Edit Graph Register' : 'Add Graph Register' }}
+            {{
+              editingSeriesUid !== null
+                ? t('siteAdmin.widgetEditor.graph.seriesModal.editTitle')
+                : t('siteAdmin.widgetEditor.graph.seriesModal.addTitle')
+            }}
           </h3>
           <button
             type="button"
-            aria-label="Close modal"
+            :aria-label="t('common.actions.closeModal')"
             class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
             @click="seriesModalOpen = false"
           >
@@ -1299,8 +1405,6 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
             v-model="seriesDraftMappingId"
             :devices="devices"
             :mappings="mappings"
-            register-label="Register"
-            placeholder="Search register..."
           />
           <p v-if="showSeriesDraftErr('mappingId')" class="mt-1 text-[11px] text-rose-400">
             {{ showSeriesDraftErr('mappingId') }}
@@ -1308,11 +1412,13 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
         </div>
 
         <div>
-          <label class="mb-1 block text-xs text-slate-400">Legend Label (optional)</label>
+          <label class="mb-1 block text-xs text-slate-400">
+            {{ t('siteAdmin.widgetEditor.graph.seriesModal.legendLabelOptional') }}
+          </label>
           <input
             v-model="seriesDraftLabel"
             maxlength="64"
-            :placeholder="seriesDraftMapping?.name || 'Defaults to register name'"
+            :placeholder="seriesDraftMapping?.name || t('siteAdmin.widgetEditor.graph.seriesModal.legendPlaceholder')"
             class="w-full rounded-lg border bg-slate-950 px-3 py-2 text-xs text-white focus:outline-none"
             :class="showSeriesDraftErr('label') ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-amber-500'"
             @blur="seriesDraftTouched.label = true"
@@ -1323,17 +1429,25 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
         </div>
 
         <div>
-          <label class="mb-1.5 block text-xs text-slate-400">Line Color</label>
+          <label class="mb-1.5 block text-xs text-slate-400">
+            {{ t('siteAdmin.widgetEditor.graph.seriesModal.lineColor') }}
+          </label>
           <ColorMatrixPicker v-model="seriesDraftColor" mode="state" :tile-accent="widTileColor" />
         </div>
 
         <div class="grid gap-3 sm:grid-cols-2">
           <div>
-            <label class="mb-1 block text-xs text-slate-400">Unit Override (optional)</label>
+            <label class="mb-1 block text-xs text-slate-400">
+              {{ t('siteAdmin.widgetEditor.graph.seriesModal.unitOverrideOptional') }}
+            </label>
             <input
               v-model="seriesDraftUnit"
               maxlength="32"
-              :placeholder="seriesDraftMapping?.protocolAttributes?.unit ? `Default: ${seriesDraftMapping.protocolAttributes.unit}` : 'e.g. C, bar, %'"
+              :placeholder="
+                seriesDraftMapping?.protocolAttributes?.unit
+                  ? t('siteAdmin.widgetEditor.defaultValuePlaceholder', { value: seriesDraftMapping.protocolAttributes.unit })
+                  : t('siteAdmin.widgetEditor.unitPlaceholder')
+              "
               class="w-full rounded-lg border bg-slate-950 px-3 py-2 text-xs text-white focus:outline-none"
               :class="showSeriesDraftErr('unit') ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-amber-500'"
               @blur="seriesDraftTouched.unit = true"
@@ -1343,13 +1457,17 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
             </p>
           </div>
           <div>
-            <label class="mb-1 block text-xs text-slate-400">Decimal Places (10^-x)</label>
+            <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.decimalPlacesLabel') }}</label>
             <NumericTextInput
               v-model="seriesDraftPrecision"
               :min="-5"
               :max="5"
               allow-negative
-              :placeholder="`Default: ${seriesDraftMapping?.protocolAttributes?.precision ?? 0}`"
+              :placeholder="
+                t('siteAdmin.widgetEditor.defaultValuePlaceholder', {
+                  value: seriesDraftMapping?.protocolAttributes?.precision ?? 0,
+                })
+              "
               input-class="bg-slate-950"
               :external-error="showSeriesDraftErr('precision')"
               @blur="seriesDraftTouched.precision = true"
@@ -1363,13 +1481,17 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
             class="h-9 rounded-lg border border-slate-700 px-3.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
             @click="seriesModalOpen = false"
           >
-            Cancel
+            {{ t('common.actions.cancel') }}
           </button>
           <button
             type="submit"
             class="h-9 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 hover:bg-amber-400"
           >
-            {{ editingSeriesUid !== null ? 'Save Register' : 'Add Register' }}
+            {{
+              editingSeriesUid !== null
+                ? t('siteAdmin.widgetEditor.graph.seriesModal.saveRegister')
+                : t('siteAdmin.widgetEditor.graph.addRegister')
+            }}
           </button>
         </div>
       </form>

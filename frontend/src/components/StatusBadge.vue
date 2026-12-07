@@ -1,10 +1,18 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+const { t, te } = useI18n()
 
 const props = defineProps<{
   status: string
   size?: 'sm' | 'md'
 }>()
+
+const label = computed(() => {
+  const key = `common.status.${props.status}`
+  return te(key) ? t(key) : props.status
+})
 
 const style = computed(() => {
   switch (props.status) {
@@ -43,6 +51,6 @@ const style = computed(() => {
     :class="[style.bg, size === 'sm' ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-0.5 text-xs']"
   >
     <span class="h-1.5 w-1.5 rounded-full" :class="style.dot" />
-    {{ status }}
+    {{ label }}
   </span>
 </template>

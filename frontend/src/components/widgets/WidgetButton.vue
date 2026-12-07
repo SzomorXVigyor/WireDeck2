@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Lock, Zap } from 'lucide-vue-next'
+
+const { t } = useI18n()
 import type { ColorOption, RegisterMapping, TelemetrySample, WebviewWidget } from '../../types/webview'
 import {
   getTileAccentVisual,
@@ -30,10 +33,10 @@ const tileSize = computed(() => resolveTileSize(props.widget))
 const accent = computed(() => resolveTileAccent(props.widget))
 const accentVisual = computed(() => getTileAccentVisual(accent.value))
 
-const label = computed(() => String(props.widget.extra?.label || props.widget.name || 'Trigger'))
+const label = computed(() => String(props.widget.extra?.label || props.widget.name || t('operator.widgets.button.defaultLabel')))
 const triggeredLabel = computed(() => {
   const custom = typeof props.widget.extra?.triggeredLabel === 'string' ? props.widget.extra.triggeredLabel.trim() : ''
-  return custom || 'Triggered...'
+  return custom || t('operator.widgets.button.triggered')
 })
 const triggerTimeMs = computed(() => {
   const v = Number(props.widget.extra?.triggerTimeMs)
@@ -82,10 +85,10 @@ onUnmounted(() => {
         class="font-semibold leading-snug tracking-tight text-slate-200"
         :class="tileSize === 'sm' ? 'line-clamp-2 text-[11px] sm:text-xs' : 'truncate text-xs sm:text-[13px]'"
       >
-        {{ widget.name || 'Untitled Button' }}
+        {{ widget.name || t('operator.widgets.button.untitled') }}
       </p>
       <div class="flex shrink-0 items-center gap-1">
-        <Lock v-if="!preview && !writable" class="h-3.5 w-3.5 text-slate-500" title="Read only" />
+        <Lock v-if="!preview && !writable" class="h-3.5 w-3.5 text-slate-500" :title="t('operator.widgets.readOnly')" />
         <span class="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
           {{ triggerTimeMs }}ms
         </span>

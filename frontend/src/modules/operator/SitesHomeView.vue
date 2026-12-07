@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import {
   AlertCircle,
   Bell,
@@ -14,6 +15,7 @@ import { useAuthStore } from '../../stores/auth'
 import { useSiteStore } from '../../stores/sites'
 import type { Site, SiteStatus } from '../../types/iam'
 
+const { t } = useI18n()
 const siteStore = useSiteStore()
 const alarmStore = useAlarmStore()
 const auth = useAuthStore()
@@ -47,9 +49,9 @@ function siteIconTint(status: SiteStatus): string {
     <!-- Page Header -->
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">Sites</h1>
+        <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('operator.sitesHome.title') }}</h1>
         <p class="mt-0.5 text-xs text-slate-400">
-          Select a site to open its overview, browser VNC consoles, live WebView dashboards, and alarms.
+          {{ t('operator.sitesHome.subtitle') }}
         </p>
       </div>
 
@@ -58,14 +60,14 @@ function siteIconTint(status: SiteStatus): string {
         <input
           v-model="searchQuery"
           type="text"
-          aria-label="Search sites"
-          placeholder="Search sites..."
+          :aria-label="t('operator.sitesHome.searchAria')"
+          :placeholder="t('operator.sitesHome.searchPlaceholder')"
           class="h-10 w-full rounded-lg border border-slate-800 bg-slate-900/80 pl-8 pr-9 text-xs text-white placeholder-slate-500 focus:border-sky-500 sm:h-9"
         />
         <button
           v-if="searchQuery"
           type="button"
-          aria-label="Clear search"
+          :aria-label="t('common.actions.clearSearch')"
           class="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:text-white"
           @click="searchQuery = ''"
         >
@@ -89,7 +91,7 @@ function siteIconTint(status: SiteStatus): string {
         class="inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 font-medium text-rose-200 transition hover:bg-rose-500/25"
         @click="siteStore.fetchSites()"
       >
-        Retry
+        {{ t('common.actions.retry') }}
       </button>
     </div>
 
@@ -97,10 +99,10 @@ function siteIconTint(status: SiteStatus): string {
     <div
       v-if="showSkeleton"
       aria-busy="true"
-      aria-label="Loading sites"
+      :aria-label="t('operator.sitesHome.loadingAria')"
       class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3 sm:gap-4"
     >
-      <span class="sr-only">Loading sites...</span>
+      <span class="sr-only">{{ t('operator.sitesHome.loadingSr') }}</span>
       <div
         v-for="idx in 3"
         :key="idx"
@@ -121,9 +123,9 @@ function siteIconTint(status: SiteStatus): string {
       class="mx-auto mt-6 max-w-md rounded-2xl border border-slate-800 bg-slate-900/60 p-6 text-center sm:mt-14 sm:p-8"
     >
       <Server class="mx-auto h-10 w-10 text-slate-600" />
-      <h2 class="mt-4 text-lg font-semibold text-white">No Sites Available</h2>
+      <h2 class="mt-4 text-lg font-semibold text-white">{{ t('operator.sitesHome.emptyTitle') }}</h2>
       <p class="mt-2 text-sm text-slate-400">
-        You do not have access to any sites yet. Contact a platform administrator to assign site membership.
+        {{ t('operator.sitesHome.emptyMessage') }}
       </p>
       <RouterLink
         v-if="auth.isPlatformAdmin"
@@ -131,7 +133,7 @@ function siteIconTint(status: SiteStatus): string {
         class="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-500 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-400 sm:w-auto sm:py-2"
       >
         <Shield class="h-4 w-4" />
-        Onboard First Site in Admin Console
+        {{ t('operator.sitesHome.onboardFirst') }}
       </RouterLink>
     </div>
 
@@ -142,9 +144,9 @@ function siteIconTint(status: SiteStatus): string {
       class="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-14 text-center"
     >
       <Search class="h-8 w-8 text-slate-600" aria-hidden="true" />
-      <h2 class="mt-3 text-sm font-semibold text-white">No matching sites</h2>
+      <h2 class="mt-3 text-sm font-semibold text-white">{{ t('operator.sitesHome.noMatchesTitle') }}</h2>
       <p class="mt-1 text-xs text-slate-400">
-        Try a different search term.
+        {{ t('operator.sitesHome.noMatchesMessage') }}
       </p>
       <button
         v-if="searchQuery.trim().length > 0"
@@ -152,7 +154,7 @@ function siteIconTint(status: SiteStatus): string {
         class="mt-4 inline-flex h-8 items-center rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
         @click="searchQuery = ''"
       >
-        Clear search
+        {{ t('common.actions.clearSearch') }}
       </button>
     </div>
 
@@ -185,7 +187,7 @@ function siteIconTint(status: SiteStatus): string {
               v-if="!site.isActive"
               class="shrink-0 rounded-full border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium uppercase text-slate-400"
             >
-              Inactive
+              {{ t('operator.sitesHome.inactiveBadge') }}
             </span>
           </div>
         </div>
@@ -193,7 +195,7 @@ function siteIconTint(status: SiteStatus): string {
         <div class="flex shrink-0 items-center gap-2">
           <span
             v-if="siteStore.canViewAlarms(site) && alarmStore.siteActiveCount(site.id) > 0"
-            :title="`${alarmStore.siteActiveCount(site.id)} active alarm${alarmStore.siteActiveCount(site.id) === 1 ? '' : 's'}`"
+            :title="t('operator.sitesHome.activeAlarmTooltip', alarmStore.siteActiveCount(site.id))"
             class="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/15 px-2 py-0.5 text-[11px] font-semibold leading-none tabular-nums text-rose-300"
           >
             <Bell class="h-3 w-3 shrink-0" />

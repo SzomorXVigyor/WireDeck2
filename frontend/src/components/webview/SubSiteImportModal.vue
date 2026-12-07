@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { AlertTriangle, CheckSquare, Download, Search, Square, X } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
@@ -19,6 +20,7 @@ const emit = defineEmits<{
 }>()
 
 const toast = useToastStore()
+const { t } = useI18n()
 
 const loading = ref(false)
 const submitting = ref(false)
@@ -35,33 +37,18 @@ interface DisplayRow {
   searchText: string
 }
 
-const META_BY_TYPE: Record<
-  ImportEntityType,
-  { title: string; nounPlural: string; dependencyHint: string }
-> = {
-  devices: {
-    title: 'Import Devices from Parent',
-    nounPlural: 'devices',
-    dependencyHint: 'Only parent devices on this sub-site\'s attached VPN endpoints are shown.',
-  },
-  mappings: {
-    title: 'Import Registers from Parent',
-    nounPlural: 'registers',
-    dependencyHint: 'Importing registers automatically includes their parent device on this sub-site.',
-  },
-  history: {
-    title: 'Import History Keys from Parent',
-    nounPlural: 'history keys',
-    dependencyHint: 'Importing history keys automatically includes their register and device on this sub-site.',
-  },
-  alarms: {
-    title: 'Import Alarm Rules from Parent',
-    nounPlural: 'alarm rules',
-    dependencyHint: 'Importing alarm rules automatically includes their register and device on this sub-site.',
-  },
-}
-
-const meta = computed(() => META_BY_TYPE[props.entityType])
+const meta = computed(() => {
+  const key = `siteAdmin.subSiteImport.types.${props.entityType}`
+  return {
+    title: t(`${key}.title`),
+    dependencyHint: t(`${key}.dependencyHint`),
+    searchPlaceholder: t(`${key}.searchPlaceholder`),
+    searchAria: t(`${key}.searchAria`),
+    emptyEligible: t(`${key}.emptyEligible`),
+    emptyMatches: t(`${key}.emptyMatches`),
+    importedToastKey: `${key}.importedToast`,
+  }
+})
 
 function conditionSymbol(c: string): string {
   switch (c) {
@@ -83,9 +70,9 @@ function conditionSymbol(c: string): string {
 }
 
 function formatPoll(sec: number): string {
-  if (sec < 60) return `${sec}s`
-  if (sec < 3600) return `${Math.round(sec / 60)}m`
-  return `${Math.round(sec / 3600)}h`
+  if (sec < 60) return t('siteAdmin.subSiteImport.pollSec', { n: sec })
+  if (sec < 3600) return t('siteAdmin.subSiteImport.pollMin', { n: Math.round(sec / 60) })
+  return t('siteAdmin.subSiteImport.pollHour', { n: Math.round(sec / 3600) })
 }
 
 const allRows = computed<DisplayRow[]>(() => {
@@ -117,18 +104,22 @@ const allRows = computed<DisplayRow[]>(() => {
         id: h.id,
         title: h.registerName || h.registerMappingId,
         subtitle: `${h.deviceName} (${h.deviceHost})`,
-        meta: `poll ${formatPoll(h.pollIntervalSeconds)} | keep ${h.retentionDays}d`,
+        meta: t('siteAdmin.subSiteImport.pollMeta', {
+          poll: formatPoll(h.pollIntervalSeconds),
+          days: h.retentionDays,
+        }),
         searchText: `${h.registerName} ${h.deviceName} ${h.deviceHost}`.toLowerCase(),
       }))
     case 'alarms':
       return (d.alarmRules || []).map((r) => {
         const cond = `${conditionSymbol(r.condition)} ${r.threshold}${r.unit ? ` ${r.unit}` : ''}`
+        const sevLabel = t(`operator.alarms.severity.${r.severity}`)
         return {
           id: r.id,
           title: r.name,
           subtitle: `${r.registerName} (${r.deviceName})`,
-          meta: `${cond} | ${r.severity}`,
-          searchText: `${r.name} ${r.registerName} ${r.deviceName} ${r.severity} ${cond}`.toLowerCase(),
+          meta: `${cond} | ${sevLabel}`,
+          searchText: `${r.name} ${r.registerName} ${r.deviceName} ${r.severity} ${sevLabel} ${cond}`.toLowerCase(),
         }
       })
   }
@@ -175,7 +166,7 @@ async function loadImportable() {
       `/api/v1/webview/sites/${props.siteId}/operator/importable`,
     )
   } catch (err) {
-    loadError.value = err instanceof Error ? err.message : 'Failed to load importable items'
+    loadError.value = err instanceof Error ? err.message : t('siteAdmin.subSiteImport.loadFailed')
   } finally {
     loading.value = false
   }
@@ -216,11 +207,11 @@ async function submitImport() {
           : props.entityType === 'history'
             ? res.importedHistoryEntries
             : res.importedAlarmRules
-    toast.success(`Imported ${count} ${meta.value.nounPlural} into this sub-site.`)
+    toast.success(t(meta.value.importedToastKey, { count }))
     emit('imported')
     emit('close')
   } catch (err) {
-    toast.error(err, 'Import failed')
+    toast.error(err, t('siteAdmin.subSiteImport.importFailed'))
   } finally {
     submitting.value = false
   }
@@ -271,7 +262,7 @@ onUnmounted(() => {
           </div>
           <button
             type="button"
-            aria-label="Close modal"
+            :aria-label="t('common.actions.closeModal')"
             class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white"
             @click="emit('close')"
           >
@@ -286,14 +277,14 @@ onUnmounted(() => {
             <input
               v-model="searchQuery"
               type="text"
-              :placeholder="`Search ${meta.nounPlural}...`"
-              :aria-label="`Search ${meta.nounPlural}`"
+              :placeholder="meta.searchPlaceholder"
+              :aria-label="meta.searchAria"
               class="h-9 w-full rounded-lg border border-slate-700 bg-slate-950 pl-8 pr-8 text-xs text-white placeholder-slate-500 focus:border-amber-500 focus:outline-none"
             />
             <button
               v-if="searchQuery"
               type="button"
-              aria-label="Clear search"
+              :aria-label="t('common.actions.clearSearch')"
               class="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:text-white"
               @click="searchQuery = ''"
             >
@@ -309,7 +300,11 @@ onUnmounted(() => {
           >
             <CheckSquare v-if="allVisibleSelected" class="h-3.5 w-3.5 text-amber-400" />
             <Square v-else class="h-3.5 w-3.5 text-slate-400" />
-            {{ allVisibleSelected ? 'Deselect All' : `Select All (${filteredRows.length})` }}
+            {{
+              allVisibleSelected
+                ? t('siteAdmin.subSiteImport.deselectAll')
+                : t('siteAdmin.subSiteImport.selectAllCount', { count: filteredRows.length })
+            }}
           </button>
         </div>
 
@@ -332,25 +327,25 @@ onUnmounted(() => {
               class="inline-flex h-8 shrink-0 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3 text-xs font-medium text-rose-100 hover:bg-rose-500/30"
               @click="loadImportable"
             >
-              Retry
+              {{ t('common.actions.retry') }}
             </button>
           </div>
 
           <div v-else-if="allRows.length === 0" class="py-10 text-center text-xs text-slate-400">
-            <p class="font-medium text-slate-300">No eligible {{ meta.nounPlural }} available to import.</p>
+            <p class="font-medium text-slate-300">{{ meta.emptyEligible }}</p>
             <p class="mt-1 text-slate-500">
-              Only parent site items on this sub-site's attached VPN endpoints that are not yet added appear here.
+              {{ t('siteAdmin.subSiteImport.emptyEligibleHint') }}
             </p>
           </div>
 
           <div v-else-if="filteredRows.length === 0" class="py-10 text-center text-xs text-slate-400">
-            <p class="font-medium text-slate-300">No matching {{ meta.nounPlural }}.</p>
+            <p class="font-medium text-slate-300">{{ meta.emptyMatches }}</p>
             <button
               type="button"
               class="mt-3 inline-flex h-8 items-center rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 hover:bg-slate-700"
               @click="searchQuery = ''"
             >
-              Clear search
+              {{ t('common.actions.clearSearch') }}
             </button>
           </div>
 
@@ -385,7 +380,7 @@ onUnmounted(() => {
         <!-- Footer -->
         <div class="flex items-center justify-between gap-3 border-t border-slate-800 px-5 py-3.5">
           <span class="font-mono text-[11px] tabular-nums text-slate-400">
-            {{ selectedCount }} selected
+            {{ t('siteAdmin.subSiteImport.selectedCount', { count: selectedCount }) }}
           </span>
           <div class="flex items-center gap-2">
             <button
@@ -393,7 +388,7 @@ onUnmounted(() => {
               class="inline-flex h-9 items-center justify-center rounded-lg border border-slate-700 px-3.5 text-xs font-medium text-slate-300 transition hover:bg-slate-800"
               @click="emit('close')"
             >
-              Cancel
+              {{ t('common.actions.cancel') }}
             </button>
             <button
               type="button"
@@ -402,7 +397,11 @@ onUnmounted(() => {
               @click="submitImport"
             >
               <Download class="h-3.5 w-3.5" />
-              {{ submitting ? 'Importing...' : `Import Selected (${selectedCount})` }}
+              {{
+                submitting
+                  ? t('siteAdmin.subSiteImport.importing')
+                  : t('siteAdmin.subSiteImport.importSelected', { count: selectedCount })
+              }}
             </button>
           </div>
         </div>

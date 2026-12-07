@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ChevronRight, Minus, Plus, Server, Share2, ShieldCheck, X } from 'lucide-vue-next'
 import { ApiError, apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
 import { useSiteStore } from '../../stores/sites'
+import { formatHandshakeState } from '../../utils/format'
 import { firstError, validateCidrList, validateOptionalText, validateRequiredText, validateSlug } from '../../utils/validation'
 import type { PortalDetail, PortalSummary, Site, VpnMode, VpnNode } from '../../types/iam'
 import StatusBadge from '../../components/StatusBadge.vue'
@@ -12,6 +14,8 @@ import CustomSelect, { type SelectOption } from '../../components/CustomSelect.v
 import WireguardConfEditor from '../../components/WireguardConfEditor.vue'
 import TablePagination from '../../components/TablePagination.vue'
 import { usePagination } from '../../composables/usePagination'
+
+const { t } = useI18n()
 
 type ServiceKey = 'webviewEnabled' | 'vncEnabled'
 
@@ -23,20 +27,20 @@ interface PlatformServiceDef {
 }
 
 // Dynamic registry of attachable site services - add future platform services here.
-const PLATFORM_SERVICES: PlatformServiceDef[] = [
+const platformServices = computed<PlatformServiceDef[]>(() => [
   {
     key: 'vncEnabled',
     name: 'WebVNC',
-    description: 'Browser remote VNC access with server-side authentication',
+    description: t('platformAdmin.sites.services.vncDesc'),
     badgeClass: 'bg-emerald-500/15 text-emerald-300',
   },
   {
     key: 'webviewEnabled',
     name: 'WebView',
-    description: 'Modbus dashboards, controls, TimescaleDB history, and alarms',
+    description: t('platformAdmin.sites.services.webviewDesc'),
     badgeClass: 'bg-sky-500/15 text-sky-300',
   },
-]
+])
 
 const router = useRouter()
 const toast = useToastStore()
@@ -65,7 +69,7 @@ const createSubSiteSubmitted = ref(false)
 const parentSiteOptions = computed<SelectOption<string>[]>(() =>
   sites.value.map((s) => ({
     value: s.id,
-    label: `${s.name} (${s.vpnMode === 'MANAGED' ? 'Managed VPN' : 'External WG'})`,
+    label: `${s.name} (${s.vpnMode === 'MANAGED' ? t('platformAdmin.sites.mode.managed') : t('platformAdmin.sites.mode.external')})`,
   })),
 )
 
@@ -82,9 +86,9 @@ watch(selectedParentSite, (parent) => {
 })
 
 const createSubSiteErrors = computed(() => ({
-  parent: !newSubSiteParentId.value ? 'Select a parent site.' : null,
-  name: validateRequiredText(newSubSiteName.value, 'Sub-site name', { min: 1, max: 120 }),
-  desc: validateOptionalText(newSubSiteDesc.value, 'Description', 500),
+  parent: !newSubSiteParentId.value ? t('platformAdmin.sites.validation.selectParentSite') : null,
+  name: validateRequiredText(newSubSiteName.value, t('platformAdmin.sites.validation.subSiteNameField'), { min: 1, max: 120 }),
+  desc: validateOptionalText(newSubSiteDesc.value, t('platformAdmin.sites.validation.descriptionField'), 500),
 }))
 
 function openCreateSubSiteModal() {
@@ -116,7 +120,7 @@ async function createSubSite() {
   createSubSiteSubmitted.value = true
   const err = firstError(createSubSiteErrors.value)
   if (err) {
-    toast.error(err, 'Validation Error')
+    toast.error(err, t('siteAdmin.members.validationErrorTitle'))
     return
   }
   const parent = selectedParentSite.value
@@ -134,11 +138,11 @@ async function createSubSite() {
       }),
     })
     showCreateSubSite.value = false
-    toast.success(`Created sub-site "${created.name}".`)
+    toast.success(t('platformAdmin.sites.toast.createdSubSite', { name: created.name }))
     void siteStore.fetchSites()
     await router.push(`/admin/sites/${parent.id}/sub-sites/${created.id}?tab=endpoints`)
   } catch (e) {
-    toast.error(e, 'Failed to create sub-site')
+    toast.error(e, t('platformAdmin.sites.toast.createSubSiteFailed'))
   } finally {
     creatingSubSite.value = false
   }
@@ -195,18 +199,18 @@ const createTouched = ref<Record<string, boolean>>({})
 const createErrors = computed(() => {
   const isManaged = newVpnMode.value === 'MANAGED'
   return {
-    name: validateRequiredText(newName.value, 'Site name', { min: 2, max: 100 }),
-    slug: newSlug.value.trim() ? validateSlug(newSlug.value, 'Slug') : null,
+    name: validateRequiredText(newName.value, t('platformAdmin.sites.validation.siteNameField'), { min: 2, max: 100 }),
+    slug: newSlug.value.trim() ? validateSlug(newSlug.value, t('platformAdmin.sites.validation.slugField')) : null,
     subnet: isManaged
       ? /^\d{1,3}\.\d{1,3}\.0\.0\/16$/.test(newVpnSubnet.value.trim())
         ? null
-        : 'Enter a valid IPv4 /16 subnet (e.g. 172.22.0.0/16).'
+        : t('platformAdmin.sites.validation.invalidSubnet16')
       : null,
-    conf: !isManaged && !newConf.value.trim() ? 'WireGuard configuration is required.' : null,
+    conf: !isManaged && !newConf.value.trim() ? t('platformAdmin.sites.validation.confRequired') : null,
     subnets: !isManaged
       ? needsNarrowing.value && !newOverrideSubnets.value.trim()
-        ? 'Enter the site LAN subnets to narrow 0.0.0.0/0.'
-        : validateCidrList(newOverrideSubnets.value, 'LAN Subnets')
+        ? t('platformAdmin.sites.validation.narrowingRequired')
+        : validateCidrList(newOverrideSubnets.value, t('platformAdmin.sites.validation.lanSubnetsField'))
       : null,
   }
 })
@@ -262,8 +266,8 @@ async function loadSites() {
     sites.value = sRes.sites || []
     portals.value = pRes.portals || []
   } catch (err) {
-    loadError.value = err instanceof Error ? err.message : 'Failed to load sites'
-    toast.error(err, 'Failed to load sites')
+    loadError.value = err instanceof Error ? err.message : t('platformAdmin.sites.toast.loadFailed')
+    toast.error(err, t('platformAdmin.sites.toast.loadFailed'))
   } finally {
     loading.value = false
   }
@@ -296,7 +300,7 @@ async function createSite() {
   createSubmitted.value = true
   const vErr = firstError(createErrors.value)
   if (vErr) {
-    toast.error(vErr, 'Validation Error')
+    toast.error(vErr, t('siteAdmin.members.validationErrorTitle'))
     return
   }
   createWarnings.value = []
@@ -338,7 +342,7 @@ async function createSite() {
     newConf.value = ''
     newOverrideSubnets.value = ''
     needsNarrowing.value = false
-    toast.success(`Created site "${res.site.name}".`)
+    toast.success(t('platformAdmin.sites.toast.createdSite', { name: res.site.name }))
     if (res.warnings?.length) {
       toast.warning(res.warnings.join(' '))
     }
@@ -347,11 +351,11 @@ async function createSite() {
     if (err instanceof ApiError && err.isCatchAllAllowedIPs()) {
       needsNarrowing.value = true
       toast.warning(
-        'Config uses 0.0.0.0/0. Enter the site LAN subnets to narrow AllowedIPs and submit again.',
-        'Subnet Narrowing Required',
+        t('platformAdmin.sites.toast.narrowingMsg'),
+        t('platformAdmin.sites.toast.narrowingTitle'),
       )
     } else {
-      toast.error(err, 'Failed to create site')
+      toast.error(err, t('platformAdmin.sites.toast.createSiteFailed'))
     }
   } finally {
     creating.value = false
@@ -363,9 +367,9 @@ async function createSite() {
   <div class="w-full space-y-5 sm:space-y-6">
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">Sites & Onboarding</h1>
+        <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('platformAdmin.sites.title') }}</h1>
         <p class="mt-0.5 text-xs text-slate-400">
-          Onboard sites with a Managed WireGuard VPN server or an External WireGuard config, then manage endpoints, services, and metrics.
+          {{ t('platformAdmin.sites.subtitle') }}
         </p>
       </div>
       <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -376,7 +380,7 @@ async function createSite() {
           @click="openCreateSubSiteModal"
         >
           <Share2 class="h-3.5 w-3.5" />
-          Create Sub-Site
+          {{ t('platformAdmin.sites.createSubSite') }}
         </button>
         <button
           type="button"
@@ -384,7 +388,7 @@ async function createSite() {
           @click="openCreateModal"
         >
           <Plus class="h-4 w-4" />
-          Onboard Site
+          {{ t('platformAdmin.sites.onboardSite') }}
         </button>
       </div>
     </div>
@@ -399,7 +403,7 @@ async function createSite() {
         class="inline-flex h-8 shrink-0 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3 text-xs font-medium text-rose-100 hover:bg-rose-500/30"
         @click="loadSites"
       >
-        Retry
+        {{ t('common.actions.retry') }}
       </button>
     </div>
 
@@ -420,7 +424,7 @@ async function createSite() {
                   class="rounded px-1.5 py-0.5 font-mono text-[10px]"
                   :class="s.vpnMode === 'MANAGED' ? 'bg-indigo-500/20 text-indigo-300' : 'bg-slate-800 text-slate-400'"
                 >
-                  {{ s.vpnMode === 'MANAGED' ? 'Managed VPN' : 'External WG' }}
+                  {{ s.vpnMode === 'MANAGED' ? t('platformAdmin.sites.mode.managed') : t('platformAdmin.sites.mode.external') }}
                 </span>
               </div>
               <p v-if="s.wireguard" class="mt-0.5 truncate font-mono text-[11px] text-slate-400">
@@ -432,24 +436,26 @@ async function createSite() {
 
           <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
             <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-              <template v-for="svc in PLATFORM_SERVICES" :key="svc.key">
+              <template v-for="svc in platformServices" :key="svc.key">
                 <span v-if="s[svc.key]" class="rounded px-2 py-0.5 font-medium" :class="svc.badgeClass">
                   {{ svc.name }}
                 </span>
               </template>
-              <span v-if="!PLATFORM_SERVICES.some((svc) => s[svc.key])" class="text-slate-500">No services</span>
+              <span v-if="!platformServices.some((svc) => s[svc.key])" class="text-slate-500">
+                {{ t('platformAdmin.sites.noServices') }}
+              </span>
             </div>
             <RouterLink
               :to="`/admin/sites/${s.id}`"
               class="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/25"
             >
-              Manage
+              {{ t('platformAdmin.sites.manage') }}
               <ChevronRight class="h-3.5 w-3.5" />
             </RouterLink>
           </div>
         </div>
         <div v-if="!loading && sites.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
-          No sites onboarded yet.
+          {{ t('platformAdmin.sites.emptySites') }}
         </div>
       </div>
 
@@ -458,11 +464,11 @@ async function createSite() {
         <table class="w-full text-left text-xs">
           <thead class="border-b border-slate-800 text-slate-400">
             <tr>
-              <th class="px-4 py-3">Site</th>
-              <th class="px-4 py-3">VPN Mode & Endpoint</th>
-              <th class="px-4 py-3">Status</th>
-              <th class="px-4 py-3">Attached Services</th>
-              <th class="px-4 py-3 text-right">Actions</th>
+              <th class="px-4 py-3">{{ t('platformAdmin.sites.table.site') }}</th>
+              <th class="px-4 py-3">{{ t('platformAdmin.sites.table.vpnModeEndpoint') }}</th>
+              <th class="px-4 py-3">{{ t('platformAdmin.sites.table.status') }}</th>
+              <th class="px-4 py-3">{{ t('platformAdmin.sites.table.attachedServices') }}</th>
+              <th class="px-4 py-3 text-right">{{ t('platformAdmin.sites.table.actions') }}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-800/70">
@@ -482,23 +488,27 @@ async function createSite() {
                     class="rounded px-1.5 py-0.5 text-[10px]"
                     :class="s.vpnMode === 'MANAGED' ? 'bg-indigo-500/20 text-indigo-300' : 'bg-slate-800 text-slate-400'"
                   >
-                    {{ s.vpnMode === 'MANAGED' ? 'Managed VPN' : 'External WG' }}
+                    {{ s.vpnMode === 'MANAGED' ? t('platformAdmin.sites.mode.managed') : t('platformAdmin.sites.mode.external') }}
                   </span>
                   <span v-if="s.wireguard">{{ s.wireguard.endpointHost }}:{{ s.wireguard.endpointPort }}</span>
                 </div>
               </td>
               <td class="space-y-1 px-4 py-3">
                 <StatusBadge :status="s.status" size="sm" />
-                <p class="font-mono text-[10px] text-slate-500">{{ s.isActive ? 'ACTIVE' : 'STOPPED' }} | {{ s.handshakeState }}</p>
+                <p class="font-mono text-[10px] text-slate-500">
+                  {{ s.isActive ? t('common.status.ACTIVE') : t('common.status.STOPPED') }} | {{ formatHandshakeState(s.handshakeState) }}
+                </p>
               </td>
               <td class="px-4 py-3 text-[11px]">
                 <div class="flex flex-wrap gap-1.5">
-                  <template v-for="svc in PLATFORM_SERVICES" :key="svc.key">
+                  <template v-for="svc in platformServices" :key="svc.key">
                     <span v-if="s[svc.key]" class="rounded px-1.5 py-0.5 font-medium" :class="svc.badgeClass">
                       {{ svc.name }}
                     </span>
                   </template>
-                  <span v-if="!PLATFORM_SERVICES.some((svc) => s[svc.key])" class="text-slate-500">None</span>
+                  <span v-if="!platformServices.some((svc) => s[svc.key])" class="text-slate-500">
+                    {{ t('platformAdmin.sites.none') }}
+                  </span>
                 </div>
               </td>
               <td class="px-4 py-3 text-right">
@@ -506,13 +516,13 @@ async function createSite() {
                   :to="`/admin/sites/${s.id}`"
                   class="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 py-1.5 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/25"
                 >
-                  Manage
+                  {{ t('platformAdmin.sites.manage') }}
                   <ChevronRight class="h-3.5 w-3.5" />
                 </RouterLink>
               </td>
             </tr>
             <tr v-if="!loading && sites.length === 0">
-              <td colspan="5" class="px-4 py-8 text-center text-slate-500">No sites onboarded yet.</td>
+              <td colspan="5" class="px-4 py-8 text-center text-slate-500">{{ t('platformAdmin.sites.emptySites') }}</td>
             </tr>
           </tbody>
         </table>
@@ -529,9 +539,11 @@ async function createSite() {
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3 sm:px-5">
         <div class="flex items-center gap-2">
           <Share2 class="h-4 w-4 text-indigo-400" />
-          <h2 class="text-sm font-semibold text-white">Sub-Sites</h2>
+          <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.sites.subSitesTitle') }}</h2>
         </div>
-        <span class="font-mono text-[11px] tabular-nums text-slate-500">{{ portals.length }} total</span>
+        <span class="font-mono text-[11px] tabular-nums text-slate-500">
+          {{ t('platformAdmin.sites.totalCount', { count: portals.length }) }}
+        </span>
       </div>
 
       <!-- Mobile Cards -->
@@ -548,7 +560,7 @@ async function createSite() {
                 </RouterLink>
               </div>
               <p class="mt-0.5 truncate text-[11px] text-slate-400">
-                Parent:
+                {{ t('platformAdmin.sites.parentLabel') }}
                 <RouterLink
                   :to="`/admin/sites/${p.siteId}`"
                   class="text-slate-300 transition hover:text-indigo-300 hover:underline"
@@ -562,24 +574,26 @@ async function createSite() {
 
           <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
             <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-              <template v-for="svc in PLATFORM_SERVICES" :key="svc.key">
+              <template v-for="svc in platformServices" :key="svc.key">
                 <span v-if="p[svc.key]" class="rounded px-2 py-0.5 font-medium" :class="svc.badgeClass">
                   {{ svc.name }}
                 </span>
               </template>
-              <span v-if="!PLATFORM_SERVICES.some((svc) => p[svc.key])" class="text-slate-500">No services</span>
+              <span v-if="!platformServices.some((svc) => p[svc.key])" class="text-slate-500">
+                {{ t('platformAdmin.sites.noServices') }}
+              </span>
             </div>
             <RouterLink
               :to="`/admin/sites/${p.siteId}/sub-sites/${p.id}`"
               class="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/25"
             >
-              Manage
+              {{ t('platformAdmin.sites.manage') }}
               <ChevronRight class="h-3.5 w-3.5" />
             </RouterLink>
           </div>
         </div>
         <div v-if="!loading && portals.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
-          No sub-sites created yet.
+          {{ t('platformAdmin.sites.emptySubSites') }}
         </div>
       </div>
 
@@ -588,11 +602,11 @@ async function createSite() {
         <table class="w-full text-left text-xs">
           <thead class="border-b border-slate-800 text-slate-400">
             <tr>
-              <th class="px-4 py-3">Site</th>
-              <th class="px-4 py-3">Parent Site</th>
-              <th class="px-4 py-3">Status</th>
-              <th class="px-4 py-3">Attached Services</th>
-              <th class="px-4 py-3 text-right">Actions</th>
+              <th class="px-4 py-3">{{ t('platformAdmin.sites.table.site') }}</th>
+              <th class="px-4 py-3">{{ t('platformAdmin.sites.table.parentSite') }}</th>
+              <th class="px-4 py-3">{{ t('platformAdmin.sites.table.status') }}</th>
+              <th class="px-4 py-3">{{ t('platformAdmin.sites.table.attachedServices') }}</th>
+              <th class="px-4 py-3 text-right">{{ t('platformAdmin.sites.table.actions') }}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-800/70">
@@ -616,16 +630,20 @@ async function createSite() {
               </td>
               <td class="space-y-1 px-4 py-3">
                 <StatusBadge :status="p.status" size="sm" />
-                <p class="font-mono text-[10px] text-slate-500">{{ p.isActive ? 'ACTIVE' : 'STOPPED' }}</p>
+                <p class="font-mono text-[10px] text-slate-500">
+                  {{ p.isActive ? t('common.status.ACTIVE') : t('common.status.STOPPED') }}
+                </p>
               </td>
               <td class="px-4 py-3 text-[11px]">
                 <div class="flex flex-wrap gap-1.5">
-                  <template v-for="svc in PLATFORM_SERVICES" :key="svc.key">
+                  <template v-for="svc in platformServices" :key="svc.key">
                     <span v-if="p[svc.key]" class="rounded px-1.5 py-0.5 font-medium" :class="svc.badgeClass">
                       {{ svc.name }}
                     </span>
                   </template>
-                  <span v-if="!PLATFORM_SERVICES.some((svc) => p[svc.key])" class="text-slate-500">None</span>
+                  <span v-if="!platformServices.some((svc) => p[svc.key])" class="text-slate-500">
+                    {{ t('platformAdmin.sites.none') }}
+                  </span>
                 </div>
               </td>
               <td class="px-4 py-3 text-right">
@@ -633,13 +651,13 @@ async function createSite() {
                   :to="`/admin/sites/${p.siteId}/sub-sites/${p.id}`"
                   class="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 py-1.5 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/25"
                 >
-                  Manage
+                  {{ t('platformAdmin.sites.manage') }}
                   <ChevronRight class="h-3.5 w-3.5" />
                 </RouterLink>
               </td>
             </tr>
             <tr v-if="!loading && portals.length === 0">
-              <td colspan="5" class="px-4 py-8 text-center text-slate-500">No sub-sites created yet.</td>
+              <td colspan="5" class="px-4 py-8 text-center text-slate-500">{{ t('platformAdmin.sites.emptySubSites') }}</td>
             </tr>
           </tbody>
         </table>
@@ -660,10 +678,10 @@ async function createSite() {
       >
         <div class="max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl sm:p-6">
           <div class="flex items-center justify-between gap-2">
-            <h2 class="text-base font-semibold text-white">Onboard New Site</h2>
+            <h2 class="text-base font-semibold text-white">{{ t('platformAdmin.sites.createSiteModal.title') }}</h2>
             <button
               type="button"
-              aria-label="Close modal"
+              :aria-label="t('common.actions.closeModal')"
               class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
               @click="showCreate = false"
             >
@@ -673,10 +691,10 @@ async function createSite() {
           <form novalidate class="mt-4 space-y-4" @submit.prevent="createSite">
             <div class="grid gap-3 sm:grid-cols-2">
               <div>
-                <label class="mb-1 block text-xs text-slate-400">Site Name</label>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.sites.createSiteModal.siteName') }}</label>
                 <input
                   v-model="newName"
-                  placeholder="Plant Alpha"
+                  :placeholder="t('platformAdmin.sites.createSiteModal.siteNamePlaceholder')"
                   class="w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none"
                   :class="showCreateErr('name') ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-indigo-500'"
                   @blur="createTouched.name = true"
@@ -684,10 +702,10 @@ async function createSite() {
                 <p v-if="showCreateErr('name')" class="mt-1 text-[11px] text-rose-400">{{ showCreateErr('name') }}</p>
               </div>
               <div>
-                <label class="mb-1 block text-xs text-slate-400">Slug (optional)</label>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.sites.createSiteModal.slugOptional') }}</label>
                 <input
                   v-model="newSlug"
-                  placeholder="auto-generated"
+                  :placeholder="t('platformAdmin.sites.createSiteModal.slugPlaceholder')"
                   class="w-full rounded-lg border bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:outline-none"
                   :class="showCreateErr('slug') ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-indigo-500'"
                   @blur="createTouched.slug = true"
@@ -698,7 +716,7 @@ async function createSite() {
 
             <!-- VPN Provisioning Mode Switcher -->
             <div>
-              <label class="mb-1.5 block text-xs text-slate-400">WireGuard Provisioning Mode</label>
+              <label class="mb-1.5 block text-xs text-slate-400">{{ t('platformAdmin.sites.createSiteModal.provisioningMode') }}</label>
               <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <button
                   type="button"
@@ -712,8 +730,8 @@ async function createSite() {
                 >
                   <Server class="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
                   <div>
-                    <p class="text-xs font-semibold">Managed VPN Server</p>
-                    <p class="mt-0.5 text-[11px] text-slate-400">Auto-deploy WireGate VPN server + WireRelay config</p>
+                    <p class="text-xs font-semibold">{{ t('platformAdmin.sites.createSiteModal.managedTitle') }}</p>
+                    <p class="mt-0.5 text-[11px] text-slate-400">{{ t('platformAdmin.sites.createSiteModal.managedDesc') }}</p>
                   </div>
                 </button>
                 <button
@@ -728,8 +746,8 @@ async function createSite() {
                 >
                   <ShieldCheck class="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
                   <div>
-                    <p class="text-xs font-semibold">External WireGuard</p>
-                    <p class="mt-0.5 text-[11px] text-slate-400">Upload existing client .conf file</p>
+                    <p class="text-xs font-semibold">{{ t('platformAdmin.sites.createSiteModal.externalTitle') }}</p>
+                    <p class="mt-0.5 text-[11px] text-slate-400">{{ t('platformAdmin.sites.createSiteModal.externalDesc') }}</p>
                   </div>
                 </button>
               </div>
@@ -738,21 +756,21 @@ async function createSite() {
             <!-- Orchestrator Placement (separate VPN server & tunnel selection) -->
             <div class="grid gap-3" :class="newVpnMode === 'MANAGED' ? 'sm:grid-cols-2' : 'grid-cols-1'">
               <div v-if="newVpnMode === 'MANAGED'">
-                <label class="mb-1 block text-xs text-slate-300">VPN Server Orchestrator</label>
+                <label class="mb-1 block text-xs text-slate-300">{{ t('platformAdmin.sites.createSiteModal.vpnOrchestrator') }}</label>
                 <CustomSelect
                   v-model="newVpnNodeId"
                   :options="vpnNodeOptions"
-                  placeholder="Select VPN orchestrator"
-                  aria-label="VPN Server Orchestrator"
+                  :placeholder="t('platformAdmin.sites.createSiteModal.vpnOrchestratorPlaceholder')"
+                  :aria-label="t('platformAdmin.sites.createSiteModal.vpnOrchestrator')"
                 />
               </div>
               <div>
-                <label class="mb-1 block text-xs text-slate-300">Tunnel Orchestrator</label>
+                <label class="mb-1 block text-xs text-slate-300">{{ t('platformAdmin.sites.createSiteModal.tunnelOrchestrator') }}</label>
                 <CustomSelect
                   v-model="newTunnelNodeId"
                   :options="tunnelNodeOptions"
-                  placeholder="Select tunnel orchestrator"
-                  aria-label="Tunnel Orchestrator"
+                  :placeholder="t('platformAdmin.sites.createSiteModal.tunnelOrchestratorPlaceholder')"
+                  :aria-label="t('platformAdmin.sites.createSiteModal.tunnelOrchestrator')"
                 />
               </div>
             </div>
@@ -761,22 +779,22 @@ async function createSite() {
             <div v-if="newVpnMode === 'MANAGED'" class="space-y-3 rounded-xl border border-indigo-500/25 bg-indigo-950/15 p-3.5">
               <div class="grid gap-3 sm:grid-cols-3">
                 <div class="sm:col-span-2">
-                  <label class="mb-1 block text-xs text-slate-300">VPN Subnet (/16)</label>
+                  <label class="mb-1 block text-xs text-slate-300">{{ t('platformAdmin.sites.createSiteModal.vpnSubnet') }}</label>
                   <CustomSelect
                     v-model="newVpnSubnet"
                     :options="VPN_SUBNET_OPTIONS"
                     :invalid="Boolean(showCreateErr('subnet'))"
-                    placeholder="Select VPN subnet"
-                    aria-label="VPN Subnet"
+                    :placeholder="t('platformAdmin.sites.createSiteModal.vpnSubnetPlaceholder')"
+                    :aria-label="t('platformAdmin.sites.createSiteModal.vpnSubnetAria')"
                   />
                   <p v-if="showCreateErr('subnet')" class="mt-1 text-[11px] text-rose-400">{{ showCreateErr('subnet') }}</p>
                 </div>
                 <div>
-                  <label class="mb-1 block text-xs text-slate-300">UDP Port (auto)</label>
+                  <label class="mb-1 block text-xs text-slate-300">{{ t('platformAdmin.sites.createSiteModal.udpPortAuto') }}</label>
                   <input
                     v-model="newVpnPort"
                     type="number"
-                    placeholder="Auto"
+                    :placeholder="t('platformAdmin.sites.createSiteModal.autoPlaceholder')"
                     class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
@@ -797,10 +815,12 @@ async function createSite() {
 
             <!-- Dynamic Service List -->
             <div class="space-y-2">
-              <p class="text-xs font-medium uppercase tracking-wider text-slate-400">Site Services</p>
+              <p class="text-xs font-medium uppercase tracking-wider text-slate-400">
+                {{ t('platformAdmin.sites.createSiteModal.siteServices') }}
+              </p>
               <div class="divide-y divide-slate-800 rounded-xl border border-slate-800 bg-slate-950/70">
                 <div
-                  v-for="svc in PLATFORM_SERVICES"
+                  v-for="svc in platformServices"
                   :key="svc.key"
                   class="flex items-center justify-between gap-3 px-3.5 py-2.5"
                 >
@@ -820,7 +840,7 @@ async function createSite() {
                   >
                     <Minus v-if="newServices[svc.key]" class="h-3 w-3" />
                     <Plus v-else class="h-3 w-3" />
-                    {{ newServices[svc.key] ? 'Remove' : 'Add' }}
+                    {{ newServices[svc.key] ? t('platformAdmin.sites.createSiteModal.remove') : t('platformAdmin.sites.createSiteModal.add') }}
                   </button>
                 </div>
               </div>
@@ -828,7 +848,7 @@ async function createSite() {
 
             <label class="inline-flex items-center gap-2 text-xs text-slate-200">
               <input v-model="newActivate" type="checkbox" />
-              Activate WireRelay runner immediately
+              {{ t('platformAdmin.sites.createSiteModal.activateRunner') }}
             </label>
 
             <div class="flex items-center justify-end gap-2 pt-2">
@@ -837,14 +857,14 @@ async function createSite() {
                 class="inline-flex h-9 items-center justify-center rounded-lg border border-slate-700 px-3.5 text-xs font-medium leading-none text-slate-300 hover:bg-slate-800"
                 @click="showCreate = false"
               >
-                Cancel
+                {{ t('common.actions.cancel') }}
               </button>
               <button
                 type="submit"
                 :disabled="creating"
                 class="inline-flex h-9 items-center justify-center rounded-lg bg-indigo-500 px-4 text-xs font-semibold leading-none text-white hover:bg-indigo-400 disabled:opacity-50"
               >
-                {{ creating ? 'Provisioning...' : 'Create Site' }}
+                {{ creating ? t('platformAdmin.sites.createSiteModal.provisioning') : t('platformAdmin.sites.createSiteModal.createSite') }}
               </button>
             </div>
           </form>
@@ -861,10 +881,10 @@ async function createSite() {
       >
         <div class="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl sm:p-6">
           <div class="flex items-center justify-between gap-2">
-            <h2 class="text-base font-semibold text-white">Create Sub-Site</h2>
+            <h2 class="text-base font-semibold text-white">{{ t('platformAdmin.sites.createSubSiteModal.title') }}</h2>
             <button
               type="button"
-              aria-label="Close modal"
+              :aria-label="t('common.actions.closeModal')"
               class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
               @click="showCreateSubSite = false"
             >
@@ -874,13 +894,13 @@ async function createSite() {
 
           <form novalidate class="mt-4 space-y-4" @submit.prevent="createSubSite">
             <div>
-              <label class="mb-1 block text-xs text-slate-400">Parent Site</label>
+              <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.sites.createSubSiteModal.parentSite') }}</label>
               <CustomSelect
                 v-model="newSubSiteParentId"
                 :options="parentSiteOptions"
                 :invalid="Boolean(createSubSiteSubmitted && createSubSiteErrors.parent)"
-                placeholder="Select parent site..."
-                aria-label="Parent Site"
+                :placeholder="t('platformAdmin.sites.createSubSiteModal.parentSitePlaceholder')"
+                :aria-label="t('platformAdmin.sites.createSubSiteModal.parentSite')"
               />
               <p v-if="createSubSiteSubmitted && createSubSiteErrors.parent" class="mt-1 text-[11px] text-rose-400">
                 {{ createSubSiteErrors.parent }}
@@ -888,10 +908,10 @@ async function createSite() {
             </div>
 
             <div>
-              <label class="mb-1 block text-xs text-slate-400">Sub-Site Name</label>
+              <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.sites.createSubSiteModal.subSiteName') }}</label>
               <input
                 v-model="newSubSiteName"
-                placeholder="Partner Line A"
+                :placeholder="t('platformAdmin.sites.createSubSiteModal.subSiteNamePlaceholder')"
                 class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white focus:outline-none"
                 :class="
                   createSubSiteSubmitted && createSubSiteErrors.name
@@ -905,10 +925,10 @@ async function createSite() {
             </div>
 
             <div>
-              <label class="mb-1 block text-xs text-slate-400">Description (optional)</label>
+              <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.sites.createSubSiteModal.descriptionOptional') }}</label>
               <input
                 v-model="newSubSiteDesc"
-                placeholder="External partner access"
+                :placeholder="t('platformAdmin.sites.createSubSiteModal.descriptionPlaceholder')"
                 class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white focus:outline-none"
                 :class="
                   createSubSiteSubmitted && createSubSiteErrors.desc
@@ -922,10 +942,12 @@ async function createSite() {
             </div>
 
             <div class="space-y-2">
-              <p class="text-xs font-medium uppercase tracking-wider text-slate-400">Sub-Site Services</p>
+              <p class="text-xs font-medium uppercase tracking-wider text-slate-400">
+                {{ t('platformAdmin.sites.createSubSiteModal.subSiteServices') }}
+              </p>
               <div class="divide-y divide-slate-800 rounded-xl border border-slate-800 bg-slate-950/70">
                 <div
-                  v-for="svc in PLATFORM_SERVICES"
+                  v-for="svc in platformServices"
                   :key="svc.key"
                   class="flex items-center justify-between gap-3 px-3.5 py-2.5"
                 >
@@ -936,7 +958,7 @@ async function createSite() {
                         v-if="selectedParentSite && !selectedParentSite[svc.key]"
                         class="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-300"
                       >
-                        Disabled on parent
+                        {{ t('platformAdmin.sites.createSubSiteModal.disabledOnParent') }}
                       </span>
                     </div>
                     <p class="text-[11px] text-slate-400">{{ svc.description }}</p>
@@ -954,7 +976,7 @@ async function createSite() {
                   >
                     <Minus v-if="selectedParentSite?.[svc.key] && newSubSiteServices[svc.key]" class="h-3 w-3" />
                     <Plus v-else class="h-3 w-3" />
-                    {{ selectedParentSite?.[svc.key] && newSubSiteServices[svc.key] ? 'Remove' : 'Add' }}
+                    {{ selectedParentSite?.[svc.key] && newSubSiteServices[svc.key] ? t('platformAdmin.sites.createSiteModal.remove') : t('platformAdmin.sites.createSiteModal.add') }}
                   </button>
                 </div>
               </div>
@@ -962,7 +984,7 @@ async function createSite() {
 
             <label class="inline-flex items-center gap-2 text-xs text-slate-200">
               <input v-model="newSubSiteActive" type="checkbox" />
-              Activate sub-site immediately
+              {{ t('platformAdmin.sites.createSubSiteModal.activateImmediately') }}
             </label>
 
             <div class="flex items-center justify-end gap-2 pt-2">
@@ -971,14 +993,14 @@ async function createSite() {
                 class="inline-flex h-9 items-center justify-center rounded-lg border border-slate-700 px-3.5 text-xs font-medium leading-none text-slate-300 hover:bg-slate-800"
                 @click="showCreateSubSite = false"
               >
-                Cancel
+                {{ t('common.actions.cancel') }}
               </button>
               <button
                 type="submit"
                 :disabled="creatingSubSite"
                 class="inline-flex h-9 items-center justify-center rounded-lg bg-indigo-500 px-4 text-xs font-semibold leading-none text-white hover:bg-indigo-400 disabled:opacity-50"
               >
-                {{ creatingSubSite ? 'Creating...' : 'Create Sub-Site' }}
+                {{ creatingSubSite ? t('platformAdmin.sites.createSubSiteModal.creating') : t('platformAdmin.sites.createSubSite') }}
               </button>
             </div>
           </form>

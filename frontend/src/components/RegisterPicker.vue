@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ChevronDown, Search, X } from 'lucide-vue-next'
 import type { RegisterMapping, WebviewDevice } from '../types/webview'
 import CustomSelect, { type SelectOption } from './CustomSelect.vue'
@@ -16,9 +17,9 @@ const props = withDefaults(
     invalid?: boolean
   }>(),
   {
-    registerLabel: 'Register',
+    registerLabel: '',
     allowClear: true,
-    placeholder: 'Search register...',
+    placeholder: '',
     invalid: false,
   },
 )
@@ -26,6 +27,14 @@ const props = withDefaults(
 const emit = defineEmits<{
   'update:modelValue': [value: string]
 }>()
+
+const { t } = useI18n()
+const effectiveRegisterLabel = computed(
+  () => props.registerLabel || t('siteAdmin.registerPicker.defaultRegisterLabel'),
+)
+const effectivePlaceholder = computed(
+  () => props.placeholder || t('siteAdmin.registerPicker.searchPlaceholder'),
+)
 
 const selectedDeviceId = ref<string>('')
 const searchQuery = ref('')
@@ -60,7 +69,7 @@ const deviceSelectOptions = computed<SelectOption<string>[]>(() => {
   const ids = new Set(props.mappings.map((m) => m.deviceId))
   const list = props.devices.filter((d) => ids.has(d.id))
   return [
-    { value: '', label: 'All devices' },
+    { value: '', label: t('siteAdmin.registerPicker.allDevices') },
     ...list.map((d) => ({ value: d.id, label: d.name })),
   ]
 })
@@ -187,18 +196,18 @@ onUnmounted(() => {
   <div class="grid grid-cols-1 gap-3 sm:grid-cols-[4fr_6fr]">
     <!-- Separate Device filter (Unified CustomSelect) -->
     <div>
-      <label class="mb-1 block text-xs text-slate-400">Device</label>
+      <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.registerPicker.deviceLabel') }}</label>
       <CustomSelect
         v-model="selectedDeviceId"
         :options="deviceSelectOptions"
-        aria-label="Filter by device"
+        :aria-label="t('siteAdmin.registerPicker.filterByDeviceAria')"
         @change="onDeviceChange"
       />
     </div>
 
     <!-- Searchable Register dropdown (Teleported above modal footers) -->
     <div class="relative">
-      <label class="mb-1 block text-xs text-slate-400">{{ registerLabel }}</label>
+      <label class="mb-1 block text-xs text-slate-400">{{ effectiveRegisterLabel }}</label>
       <button
         ref="triggerBtnRef"
         type="button"
@@ -213,13 +222,13 @@ onUnmounted(() => {
         @click="toggleDropdown"
       >
         <span class="truncate" :class="selectedMapping ? 'text-white' : 'text-slate-500'">
-          {{ selectedMapping ? selectedMapping.name : 'Select register...' }}
+          {{ selectedMapping ? selectedMapping.name : t('siteAdmin.registerPicker.selectPlaceholder') }}
         </span>
         <span class="flex shrink-0 items-center gap-1">
           <span
             v-if="allowClear && selectedMapping"
             class="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
-            title="Clear register"
+            :title="t('siteAdmin.registerPicker.clearTitle')"
             @click.stop="clearSelection"
           >
             <X class="h-3 w-3" />
@@ -244,7 +253,7 @@ onUnmounted(() => {
               ref="searchInputRef"
               v-model="searchQuery"
               type="text"
-              :placeholder="placeholder"
+              :placeholder="effectivePlaceholder"
               class="w-full bg-transparent text-xs text-white placeholder-slate-500 focus:outline-none"
               @click.stop
             />
@@ -262,7 +271,7 @@ onUnmounted(() => {
               <span class="truncate font-mono text-[10px] text-slate-400">{{ metaText(m) }}</span>
             </button>
             <p v-if="filteredMappings.length === 0" class="px-3 py-4 text-center text-xs text-slate-500">
-              No matching registers
+              {{ t('siteAdmin.registerPicker.noMatches') }}
             </p>
           </div>
         </div>
