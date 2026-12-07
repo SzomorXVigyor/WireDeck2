@@ -34,6 +34,7 @@ Frontend (pnpm 10, Node 24; there is no lint script and there are no frontend te
 cd frontend
 pnpm install --frozen-lockfile
 pnpm dev          # Vite on :5173, proxies /api (incl. WebSockets) to VITE_API_TARGET, default http://127.0.0.1:8080
+pnpm i18n:check   # verifies 1:1 key & placeholder parity across all locales in src/locales/
 pnpm type-check   # vue-tsc --noEmit (the CI gate)
 pnpm build        # type-check + vite build
 ```
@@ -98,10 +99,14 @@ Three route trees in `src/router/index.ts`, each with its own layout and module 
 3. **Network & Key Boundaries:** Site runners and site VPN servers live ONLY on the runners network. `WG_CONF_ENCRYPTION_KEY` is exclusive to `core-iam`; `VNC_PASSWORD_ENCRYPTION_KEY` is exclusive to `webvnc-proxy`.
 4. **Database Boundaries:** Each OLTP service connects as its own Postgres role owning only its own schema. Cross-domain data goes via `:8081` internal HTTP APIs. Time-series history always goes through `HistoryStore` on the dedicated TimescaleDB instance.
 5. **K8s Seams:** Never leak Docker container IDs, host paths, or localhost URLs across service boundaries. Runners are named `site-runner-<site_id>` and listen on `:9000`; consumers obtain the dial address and per-runner token from `core-iam` (`/internal/sites/{id}/runner-auth`) rather than constructing it.
-6. **UI Guidelines:**
+6. **UI Guidelines & Localization (`vue-i18n`):**
    - Never use em-dash, en-dash, or other unicode line characters in UI copy (only ASCII `-` and `_` are allowed).
    - Platform Admin site service enable/disable controls must use a dynamic list-based view (not hardcoded checkboxes) so new services can be added cleanly.
    - No native `<select>` elements; use `components/CustomSelect.vue`.
+   - **Always use i18n dictionary resources:** Never hardcode user-facing UI text in `.vue` templates or frontend `.ts` modules. Add every new or updated text resource to **all** supported language dictionaries under `frontend/src/locales/<lang>/<namespace>.json` (currently `en` and `hu`, across `common`, `auth`, `nav`, `operator`, `siteAdmin`, `platformAdmin`), register new namespaces in `frontend/src/locales/index.ts` (eager EN, lazy chunk for non-EN), and run `pnpm --dir frontend run i18n:check`.
+   - Never put raw `@` in `vue-i18n` JSON values (escape as `{'@'}` or keep email placeholders literal in templates), and never translate technical/industrial terms (`WireDeck`, `WireGuard`, `Modbus`, `WebVNC`, `WebView`, `Runner`, `RouterOS`, `MikroTik`, `CIDR`, `MTU`, `SITE_MEMBER`, `SITE_OPERATOR`, etc.).
+   - In Hungarian (`hu`), use idiomatic sentence structure, polite `Ön` register, and `Adatpanel` / `adatpanel` (never `Műszerfal`).
+   - Never mention Platform Admins, the Platform Admin console, or internal service names (`MailGopher`, `Valkey`, `WireRelay`, `WireGate`, etc.) in copy visible to Site Members or Site Operators.
 
 ## Gotchas
 
