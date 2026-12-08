@@ -222,10 +222,20 @@ docker compose -f deploy/docker-compose.local.yml --env-file deploy/.env.local u
 
 ---
 
-## 7. Database Backups (Prod & Staging)
+## 7. Database Backups (Prod, Staging & Orchestrator Nodes)
+
+Automated local dumps are configured via `prodrigestivill/postgres-backup-local:18-alpine` (`pg_dump -Fc` custom format, `.dump` suffix) and stored in Docker named volumes (`postgres_oltp_backups`, `postgres_tsdb_backups`, and `postgres_node_backups` on remote orchestrator nodes) using hard-linked `last/`, `daily/`, `weekly/`, and `monthly/` rotation. Tune schedule and retention with `BACKUP_TZ`, `BACKUP_SCHEDULE` (default `@daily`), `BACKUP_ON_START`, `BACKUP_KEEP_MINS`, `BACKUP_KEEP_DAYS`, `BACKUP_KEEP_WEEKS`, and `BACKUP_KEEP_MONTHS` in `.env`.
 
 ```bash
-# Replace container name prefix with wiredeck-staging-* for staging
-docker exec wiredeck-postgres-oltp pg_dump -U postgres -Fc wiredeck_oltp > wiredeck_oltp_$(date +%F).dump
-docker exec wiredeck-postgres-tsdb pg_dump -U postgres -Fc wiredeck_history > wiredeck_history_$(date +%F).dump
+# Trigger an immediate backup (replace wiredeck-* with wiredeck-staging-* for staging, or wiredeck-node-postgres-backup on a node)
+docker exec wiredeck-postgres-oltp-backup /backup.sh
+docker exec wiredeck-postgres-tsdb-backup /backup.sh
+
+# List stored backups
+docker exec wiredeck-postgres-oltp-backup ls -lh /backups/daily /backups/last
+docker exec wiredeck-postgres-tsdb-backup ls -lh /backups/daily /backups/last
+
+# Copy the latest dump out of the backup volume to the host (-L follows the -latest symlink)
+docker cp -L wiredeck-postgres-oltp-backup:/backups/daily/wiredeck_oltp-latest.dump ./wiredeck_oltp.dump
+docker cp -L wiredeck-postgres-tsdb-backup:/backups/daily/wiredeck_history-latest.dump ./wiredeck_history.dump
 ```
