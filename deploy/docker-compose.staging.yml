@@ -39,6 +39,36 @@ services:
       retries: 10
     restart: unless-stopped
 
+  postgres-oltp-backup:
+    image: prodrigestivill/postgres-backup-local:18-alpine
+    container_name: wiredeck-staging-postgres-oltp-backup
+    networks: [wiredeck-control]
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TZ: ${BACKUP_TZ:-UTC}
+      POSTGRES_HOST: postgres-oltp
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: wiredeck_oltp
+      POSTGRES_USER: ${OLTP_ADMIN_USER}
+      POSTGRES_PASSWORD: ${OLTP_ADMIN_PASSWORD}
+      POSTGRES_EXTRA_OPTS: "-Fc"
+      BACKUP_SUFFIX: ".dump"
+      SCHEDULE: ${BACKUP_SCHEDULE:-@daily}
+      BACKUP_ON_START: ${BACKUP_ON_START:-FALSE}
+      BACKUP_KEEP_MINS: ${BACKUP_KEEP_MINS:-1440}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-7}
+      BACKUP_KEEP_WEEKS: ${BACKUP_KEEP_WEEKS:-4}
+      BACKUP_KEEP_MONTHS: ${BACKUP_KEEP_MONTHS:-6}
+      HEALTHCHECK_PORT: "8080"
+    volumes:
+      - postgres_oltp_backups:/backups
+    depends_on:
+      postgres-oltp:
+        condition: service_healthy
+    restart: unless-stopped
+
   oltp-migrator:
     image: ${WIREDECK_REGISTRY:-ghcr.io/szomorxvigyor/wiredeck2}/oltp-migrator:${WIREDECK_VERSION}
     container_name: wiredeck-staging-oltp-migrator
@@ -78,6 +108,36 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+    restart: unless-stopped
+
+  postgres-tsdb-backup:
+    image: prodrigestivill/postgres-backup-local:18-alpine
+    container_name: wiredeck-staging-postgres-tsdb-backup
+    networks: [wiredeck-control]
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TZ: ${BACKUP_TZ:-UTC}
+      POSTGRES_HOST: postgres-tsdb
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: wiredeck_history
+      POSTGRES_USER: ${TSDB_ADMIN_USER}
+      POSTGRES_PASSWORD: ${TSDB_ADMIN_PASSWORD}
+      POSTGRES_EXTRA_OPTS: "-Fc"
+      BACKUP_SUFFIX: ".dump"
+      SCHEDULE: ${BACKUP_SCHEDULE:-@daily}
+      BACKUP_ON_START: ${BACKUP_ON_START:-FALSE}
+      BACKUP_KEEP_MINS: ${BACKUP_KEEP_MINS:-1440}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-7}
+      BACKUP_KEEP_WEEKS: ${BACKUP_KEEP_WEEKS:-4}
+      BACKUP_KEEP_MONTHS: ${BACKUP_KEEP_MONTHS:-6}
+      HEALTHCHECK_PORT: "8080"
+    volumes:
+      - postgres_tsdb_backups:/backups
+    depends_on:
+      postgres-tsdb:
+        condition: service_healthy
     restart: unless-stopped
 
   tsdb-migrator:
@@ -444,4 +504,6 @@ networks:
 
 volumes:
   postgres_oltp_data:
+  postgres_oltp_backups:
   postgres_tsdb_data:
+  postgres_tsdb_backups:
