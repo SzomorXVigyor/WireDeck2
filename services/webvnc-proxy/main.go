@@ -118,8 +118,11 @@ func main() {
 	// 15s runtime-state poll from core-iam:8081 + active session authz/target revalidation
 	go func() {
 		cache.SyncRuntimeStates(ctx)
+		vncSvc.PurgeOldSessions(ctx)
 		ticker := time.NewTicker(15 * time.Second)
 		defer ticker.Stop()
+		purgeTicker := time.NewTicker(time.Hour)
+		defer purgeTicker.Stop()
 		for {
 			select {
 			case <-ctx.Done():
@@ -127,6 +130,8 @@ func main() {
 			case <-ticker.C:
 				cache.SyncRuntimeStates(ctx)
 				vncSvc.RevalidateActiveSessions(ctx)
+			case <-purgeTicker.C:
+				vncSvc.PurgeOldSessions(ctx)
 			}
 		}
 	}()

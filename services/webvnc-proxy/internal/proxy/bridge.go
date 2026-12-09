@@ -522,6 +522,26 @@ func (s *Service) consumeTicket(ctx context.Context, raw string) (Ticket, error)
 
 // Startup reaper, periodic revalidation, drain, and site deletion
 
+// vncSessionRetention is how long ended VNC session audit rows are kept.
+const vncSessionRetention = 365 * 24 * time.Hour
+
+// PurgeOldSessions deletes ended VNC session rows that started more than vncSessionRetention ago.
+func (s *Service) PurgeOldSessions(ctx context.Context) {
+	if s.db == nil {
+		return
+	}
+	res, err := s.db.NewDelete().Model((*models.VncSession)(nil)).
+		Where("ended_at IS NOT NULL AND started_at < ?", time.Now().UTC().Add(-vncSessionRetention)).
+		Exec(ctx)
+	if err != nil {
+		slog.Warn("vnc_session_retention_purge_failed", "error", err)
+		return
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		slog.Info("vnc_session_retention_purged", "deleted", n)
+	}
+}
+
 // ReapStaleSessions closes any vnc_sessions rows left with ended_at IS NULL by a prior crash or restart.
 func (s *Service) ReapStaleSessions(ctx context.Context) (int64, error) {
 	if s.db == nil {

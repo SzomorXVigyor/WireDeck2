@@ -220,6 +220,7 @@ func main() {
 				return
 			case <-maintTick.C:
 				svc.PruneExpiredHistory(ctx)
+				svc.PurgeOldAlarmEvents(ctx)
 				svc.SweepOrphanedSites(ctx)
 			}
 		}

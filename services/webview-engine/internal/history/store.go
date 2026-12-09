@@ -46,11 +46,17 @@ type Store interface {
 	WriteBatch(ctx context.Context, rows []SampleRecord) error
 	Query(ctx context.Context, siteID uuid.UUID, mappingIDs []uuid.UUID, from, to time.Time) (*QueryResult, error)
 	DeleteSiteHistory(ctx context.Context, siteID uuid.UUID) error
-	PruneBefore(ctx context.Context, mappingID uuid.UUID, cutoff time.Time) error
+	PruneMappingsBefore(ctx context.Context, mappingIDs []uuid.UUID, cutoff time.Time, includeRaw bool) error
 	GetUsageReport(ctx context.Context) (*internalclient.TSDBUsageReport, error)
 	Ping(ctx context.Context) error
 	Close()
 }
+
+// Global TimescaleDB retention policies (db/tsdb/sql/002 and 003). Per-entry retention can only shorten them.
+const (
+	RawRetention       = 30 * 24 * time.Hour
+	AggregateRetention = 365 * 24 * time.Hour
+)
 
 // ChooseResolution picks the optimal hypertable or continuous aggregate based on time range:
 //   - <= 6h  : raw data_value_histories
@@ -58,8 +64,13 @@ type Store interface {
 //   - <= 7d  : data_value_1m (5-minute gapfill + LOCF)
 //   - <= 90d : data_value_1h (1-hour gapfill + LOCF)
 //   - > 90d  : data_value_1h (6-hour gapfill + LOCF)
-func ChooseResolution(span time.Duration) (resolution string, tableName string, bucketInterval string) {
+//
+// age is how long ago the window starts. Raw rows only exist for RawRetention, so a short window starting before
+// that reads data_value_1m at 1-minute buckets instead of returning nothing.
+func ChooseResolution(span, age time.Duration) (resolution string, tableName string, bucketInterval string) {
 	switch {
+	case span <= 6*time.Hour && age > RawRetention:
+		return "1m", "platform_webview_history.data_value_1m", "1 minute"
 	case span <= 6*time.Hour:
 		return "raw", "platform_webview_history.data_value_histories", ""
 	case span <= 24*time.Hour:
@@ -139,7 +150,7 @@ func (s *TimescaleStore) Query(ctx context.Context, siteID uuid.UUID, mappingIDs
 	if !to.After(from) {
 		to = from.Add(time.Minute)
 	}
-	resName, viewName, bucketInterval := ChooseResolution(to.Sub(from))
+	resName, viewName, bucketInterval := ChooseResolution(to.Sub(from), time.Since(from))
 	series := make(map[uuid.UUID][]HistoryPoint, len(mappingIDs))
 	for _, id := range mappingIDs {
 		series[id] = []HistoryPoint{}
@@ -274,20 +285,30 @@ func (s *TimescaleStore) DeleteSiteHistory(ctx context.Context, siteID uuid.UUID
 	return nil
 }
 
-func (s *TimescaleStore) PruneBefore(ctx context.Context, mappingID uuid.UUID, cutoff time.Time) error {
-	utcCutoff := cutoff.UTC()
-	if _, err := s.pool.Exec(ctx, `
-		DELETE FROM platform_webview_history.data_value_histories
-		WHERE register_mapping_id = $1 AND time < $2
-	`, mappingID, utcCutoff); err != nil {
+// PruneMappingsBefore deletes history older than cutoff for all mappingIDs in one statement per table: both
+// rollups, plus raw when includeRaw is set. Each statement has its own deadline so one slow (compressed) table
+// cannot starve the others.
+func (s *TimescaleStore) PruneMappingsBefore(ctx context.Context, mappingIDs []uuid.UUID, cutoff time.Time, includeRaw bool) error {
+	if len(mappingIDs) == 0 {
+		return nil
+	}
+	exec := func(q string) error {
+		qctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		_, err := s.pool.Exec(qctx, q, mappingIDs, cutoff.UTC())
 		return err
+	}
+	if includeRaw {
+		if err := exec(`DELETE FROM platform_webview_history.data_value_histories WHERE register_mapping_id = ANY($1) AND time < $2`); err != nil {
+			return fmt.Errorf("prune raw history: %w", err)
+		}
 	}
 	tables, err := s.materializationHypertables(ctx)
 	if err != nil {
 		return err
 	}
 	for _, tbl := range tables {
-		if _, err := s.pool.Exec(ctx, fmt.Sprintf(`DELETE FROM %s WHERE register_mapping_id = $1 AND bucket < $2`, tbl), mappingID, utcCutoff); err != nil {
+		if err := exec(fmt.Sprintf(`DELETE FROM %s WHERE register_mapping_id = ANY($1) AND bucket < $2`, tbl)); err != nil {
 			return fmt.Errorf("prune aggregate history (%s): %w", tbl, err)
 		}
 	}

@@ -24,7 +24,7 @@ WireDeck2 is a greenfield rewrite of WireDeck. It replaces the *discrete site ru
 | D10 | Alarms **latch and re-arm**: fire once, silent clear (or opt-in email), re-arm on return beyond `clear_deadband`. Ack is cosmetic. | Prevents alert storms; persisted `alarm_pending_states` preserves holds across restarts. |
 | D11 | **No MFA in v1.** | Email + argon2id password, rotating refresh cookie, admin email invites, anytime password change/reset. |
 | D12 | On site `OFFLINE`: **freeze active alarms (`is_stale = true`), cancel pending timers**. | Never raise an alarm from unread/stale data. Driven by `core-iam` runtime-state sync (D28). |
-| D13 | Retention: **raw 30d, continuous aggregates (`1m`, `1h`) 1y**. History storage is **part of WebView** (not a separate site-level feature flag). | Configured inside `webview-engine` whenever `webview_enabled = true`. |
+| D13 | Retention: **raw 30d, continuous aggregates (`1m`, `1h`) up to 1y**; a history entry's `retention_days` trims its rows weekly in batches, with up to 2 weeks of slack. Cleared alarm events and ended VNC sessions are purged after 365d. History storage is **part of WebView** (not a separate site-level feature flag). | Configured inside `webview-engine` whenever `webview_enabled = true`. |
 | D14 | VNC: **no session locking** — target VNC server decides. Idle timeout (`15m`) & max session (`8h`) enforced. | Releases runner gRPC streams and sockets cleanly. |
 | D15 | Modbus writes go over **REST** (`POST /write`), not WebSocket. | Explicit request/response, RBAC check, and error feedback against physical outputs. |
 | D16 | **No audit log table in v1.** | Writes emit structured JSON audit logs (`user_id`, `site_id`, `mapping_id`, `value`, `result`). |
@@ -187,7 +187,7 @@ Every public HTTP service (`core-iam`, `webview-engine`, `webvnc-proxy`) uses **
   - `alarm_rules`, `alarm_events`, `alarm_pending_states`: latch/re-arm rules with `clear_deadband`, `hold_time_seconds`, `notify_email`, `notify_on_clear`, `recipient_emails`, persisted pending holds, `is_stale`, `acked_at`/`acked_by`, `notified_at`/`notify_failed`.
 - **`platform_webview_history` (Dedicated TimescaleDB):**
   - `data_value_histories(time TIMESTAMPTZ, register_mapping_id UUID, site_id UUID, value DOUBLE PRECISION)` — 1-day chunks, compressed after 7 days (segmented by `site_id, register_mapping_id`), retained 30 days.
-  - Continuous aggregates `data_value_1m` (`<= 7d`) and `data_value_1h` (`> 7d`) storing `avg`, `min`, `max`, `last(value, time)`, `count`, retained 1 year. Queried with `time_bucket_gapfill` + `locf()` for deadband continuity.
+  - Continuous aggregates `data_value_1m` (`<= 7d`) and `data_value_1h` (`> 7d`) storing `avg`, `min`, `max`, `last(value, time)`, `count`, retained up to 1 year (per-entry `retention_days`). Windows of 6h or less that start more than 30d ago read `1m`, since raw is gone. Queried with `time_bucket_gapfill` + `locf()` for deadband continuity.
 
 ---
 
