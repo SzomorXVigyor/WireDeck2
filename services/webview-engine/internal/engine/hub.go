@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -93,6 +94,10 @@ type TelemetryHub struct {
 	projectPortalAlarm   func(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, displayName string, hideOp bool, payload any) (any, bool)
 	recheckAuthz         func(ctx context.Context, scopeID, userID uuid.UUID) (AuthzRecheckResult, error)
 	vk                   *valkey.Client
+
+	// portalAlarmQ moves portal alarm projection (DB lookups) off the publisher's goroutine, which is the device
+	// poll path. One FIFO worker keeps per-client event order (raise before clear).
+	portalAlarmQ chan portalAlarmJob
 
 	ticketMu sync.Mutex
 	tickets  map[string]WSTicket
@@ -191,14 +196,19 @@ func NewTelemetryHub(ticketTTL time.Duration, onSubChange func(uuid.UUID, []uuid
 	if ticketTTL <= 0 {
 		ticketTTL = 30 * time.Second
 	}
-	return &TelemetryHub{
-		ticketTTL:   ticketTTL,
-		onSubChange: onSubChange,
-		tickets:     make(map[string]WSTicket),
-		clients:     make(map[uuid.UUID]*wsClient),
-		mappingSubs: make(map[uuid.UUID]map[uuid.UUID]*wsClient),
-		latest:      make(map[uuid.UUID]ValueSample),
+	h := &TelemetryHub{
+		ticketTTL:    ticketTTL,
+		onSubChange:  onSubChange,
+		tickets:      make(map[string]WSTicket),
+		clients:      make(map[uuid.UUID]*wsClient),
+		mappingSubs:  make(map[uuid.UUID]map[uuid.UUID]*wsClient),
+		latest:       make(map[uuid.UUID]ValueSample),
+		portalAlarmQ: make(chan portalAlarmJob, portalAlarmQueueSize),
 	}
+	// ponytail: process-lifetime worker with no stop; the hub is a process singleton. Add a Close if hubs
+	// ever get created and discarded at runtime.
+	go h.runPortalAlarmFanout()
+	return h
 }
 
 func (h *TelemetryHub) IssueTicket(siteID, userID uuid.UUID) (string, time.Time, error) {
@@ -363,51 +373,85 @@ func (h *TelemetryHub) MarkSiteStale(siteID uuid.UUID, reason string) {
 	}
 }
 
-// PublishAlarmEvent fans out a live alarm state change to WebSocket clients connected to siteID,
-// filtering and aliasing events for portal-scoped clients so ungranted alarms and operator PII never leak.
+const portalAlarmQueueSize = 256
+
+type portalAlarmJob struct {
+	siteID  uuid.UUID
+	payload any
+	clients []*wsClient
+}
+
+// PublishAlarmEvent fans out a live alarm state change to WebSocket clients connected to siteID.
+// Physical-site clients are sent inline; portal clients are queued for projection (filtering ungranted alarms
+// and operator PII), which needs DB lookups and must not block the caller.
 func (h *TelemetryHub) PublishAlarmEvent(siteID uuid.UUID, alarmPayload any) {
 	rawSite, err := json.Marshal(wsServerMsg{Type: "alarm_event", Alarm: alarmPayload})
 	if err != nil {
 		return
 	}
 	h.mu.RLock()
-	var targets []*wsClient
+	var portalClients []*wsClient
 	for _, c := range h.clients {
-		if c.siteID == siteID {
-			targets = append(targets, c)
+		if c.siteID != siteID {
+			continue
+		}
+		if c.portalID != nil {
+			portalClients = append(portalClients, c)
+			continue
+		}
+		select {
+		case c.sendCh <- rawSite:
+		default:
 		}
 	}
 	h.mu.RUnlock()
 
-	for _, c := range targets {
-		if c.portalID == nil {
-			select {
-			case c.sendCh <- rawSite:
-			default:
-			}
-			continue
-		}
-		if h.projectPortalAlarm == nil {
-			continue
-		}
+	if len(portalClients) == 0 || h.projectPortalAlarm == nil {
+		return
+	}
+	select {
+	case h.portalAlarmQ <- portalAlarmJob{siteID: siteID, payload: alarmPayload, clients: portalClients}:
+	default:
+		slog.Warn("portal_alarm_fanout_queue_full_dropped", "site_id", siteID, "clients", len(portalClients))
+	}
+}
+
+func (h *TelemetryHub) runPortalAlarmFanout() {
+	for job := range h.portalAlarmQ {
+		h.fanoutPortalAlarm(job)
+	}
+}
+
+// fanoutPortalAlarm projects the event once per distinct portal scope (not once per open tab) and sends it.
+func (h *TelemetryHub) fanoutPortalAlarm(job portalAlarmJob) {
+	type scopeKey struct {
+		portalID  uuid.UUID
+		endpoints string
+		name      string
+		hideOp    bool
+	}
+	frames := make(map[scopeKey][]byte) // nil frame: event not visible to that scope
+	for _, c := range job.clients {
 		h.mu.RLock()
 		eps := append([]string(nil), c.allowedEndpoints...)
-		dispName := c.displayName
-		hideOp := c.hideOperatorIdentity
+		k := scopeKey{portalID: *c.portalID, endpoints: strings.Join(eps, ","), name: c.displayName, hideOp: c.hideOperatorIdentity}
 		h.mu.RUnlock()
 
-		pctx, pcancel := context.WithTimeout(context.Background(), 2*time.Second)
-		projected, ok := h.projectPortalAlarm(pctx, siteID, *c.portalID, eps, dispName, hideOp, alarmPayload)
-		pcancel()
-		if !ok {
-			continue
+		raw, done := frames[k]
+		if !done {
+			pctx, pcancel := context.WithTimeout(context.Background(), 2*time.Second)
+			projected, ok := h.projectPortalAlarm(pctx, job.siteID, k.portalID, eps, k.name, k.hideOp, job.payload)
+			pcancel()
+			if ok {
+				raw, _ = json.Marshal(wsServerMsg{Type: "alarm_event", Alarm: projected})
+			}
+			frames[k] = raw
 		}
-		rawPortal, merr := json.Marshal(wsServerMsg{Type: "alarm_event", Alarm: projected})
-		if merr != nil {
+		if raw == nil {
 			continue
 		}
 		select {
-		case c.sendCh <- rawPortal:
+		case c.sendCh <- raw:
 		default:
 		}
 	}

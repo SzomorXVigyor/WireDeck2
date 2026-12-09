@@ -33,8 +33,7 @@ type VncCapability struct {
 }
 
 type WebviewCapability struct {
-	Enabled   bool   `json:"enabled"`
-	WriteMode string `json:"writeMode"` // NONE | ALLOWLIST
+	Enabled bool `json:"enabled"`
 }
 
 type HistoryCapability struct {
@@ -47,31 +46,6 @@ type AlarmsCapability struct {
 	Enabled              bool `json:"enabled"`
 	AllowAcknowledge     bool `json:"allowAcknowledge"`
 	HideOperatorIdentity bool `json:"hideOperatorIdentity"`
-}
-
-// DefaultPortalCapabilities returns safe fail-closed defaults for a newly created sub-site portal.
-func DefaultPortalCapabilities() PortalCapabilities {
-	return PortalCapabilities{
-		Vnc: VncCapability{
-			Enabled:               false,
-			MaxConcurrentSessions: 2,
-			MaxSessionMinutes:     0,
-		},
-		Webview: WebviewCapability{
-			Enabled:   false,
-			WriteMode: "NONE",
-		},
-		History: HistoryCapability{
-			Enabled:         false,
-			MaxLookbackDays: 7,
-			AllowCsvExport:  false,
-		},
-		Alarms: AlarmsCapability{
-			Enabled:              false,
-			AllowAcknowledge:     false,
-			HideOperatorIdentity: true,
-		},
-	}
 }
 
 // SiteAuthzResponse is returned by core-iam GET /internal/sites/{scopeId}/authz?user_id=.

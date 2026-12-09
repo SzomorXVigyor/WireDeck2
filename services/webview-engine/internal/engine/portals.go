@@ -19,20 +19,6 @@ import (
 	"wiredeck/services/webview-engine/internal/models"
 )
 
-type PortalHistoryGrantInput struct {
-	RegisterMappingID uuid.UUID `json:"registerMappingId" format:"uuid"`
-	DisplayName       string    `json:"displayName,omitempty" maxLength:"120"`
-	GroupLabel        string    `json:"groupLabel,omitempty" maxLength:"100"`
-	MaxDaysOverride   *int      `json:"maxDaysOverride,omitempty" minimum:"1" maximum:"365"`
-}
-
-type PortalAlarmGrantInput struct {
-	AlarmRuleID      uuid.UUID `json:"alarmRuleId" format:"uuid"`
-	DisplayName      string    `json:"displayName,omitempty" maxLength:"120"`
-	RegisterAlias    string    `json:"registerAlias,omitempty" maxLength:"120"`
-	AllowAckOverride *bool     `json:"allowAckOverride,omitempty"`
-}
-
 type PortalAvailableResources struct {
 	Devices        []models.Device
 	Mappings       []models.RegisterMapping
@@ -75,10 +61,7 @@ type PortalImportResult struct {
 }
 
 type PortalWebviewConfig struct {
-	Dashboards         []models.Dashboard
-	WritableMappingIDs []uuid.UUID
-	HistoryGrants      []models.PortalHistoryGrant
-	AlarmGrants        []models.PortalAlarmGrant
+	Dashboards []models.Dashboard
 }
 
 type portalLinkSets struct {
@@ -594,22 +577,6 @@ func unlinkPortalMappingsTx(ctx context.Context, tx bun.Tx, siteID, portalID uui
 		Exec(ctx); err != nil {
 		return err
 	}
-	if _, err := tx.NewDelete().Model((*models.PortalRegisterWrite)(nil)).
-		Where("portal_id = ? AND site_id = ? AND register_mapping_id IN (?)", portalID, siteID, bun.List(mappingIDs)).
-		Exec(ctx); err != nil {
-		return err
-	}
-	if _, err := tx.NewDelete().Model((*models.PortalHistoryGrant)(nil)).
-		Where("portal_id = ? AND site_id = ? AND register_mapping_id IN (?)", portalID, siteID, bun.List(mappingIDs)).
-		Exec(ctx); err != nil {
-		return err
-	}
-	if _, err := tx.NewDelete().Model((*models.PortalAlarmGrant)(nil)).
-		Where("portal_id = ? AND site_id = ? AND alarm_rule_id IN (SELECT id FROM alarm_rules WHERE site_id = ? AND register_mapping_id IN (?))",
-			portalID, siteID, siteID, bun.List(mappingIDs)).
-		Exec(ctx); err != nil {
-		return err
-	}
 	if _, err := tx.NewDelete().Model((*models.Widget)(nil)).
 		Where("dashboard_id IN (SELECT id FROM dashboards WHERE site_id = ? AND portal_id = ?) AND register_mapping_id IN (?)",
 			siteID, portalID, bun.List(mappingIDs)).
@@ -699,34 +666,7 @@ func (s *Service) GetPortalWebviewConfig(ctx context.Context, siteID, portalID u
 	if err != nil {
 		return nil, err
 	}
-	var writes []models.PortalRegisterWrite
-	if err := s.db.NewSelect().Model(&writes).Where("portal_id = ? AND site_id = ?", portalID, siteID).Scan(ctx); err != nil {
-		return nil, err
-	}
-	writeIDs := make([]uuid.UUID, len(writes))
-	for i, w := range writes {
-		writeIDs[i] = w.RegisterMappingID
-	}
-	var hist []models.PortalHistoryGrant
-	if err := s.db.NewSelect().Model(&hist).Where("portal_id = ? AND site_id = ?", portalID, siteID).Order("created_at ASC").Scan(ctx); err != nil {
-		return nil, err
-	}
-	if hist == nil {
-		hist = []models.PortalHistoryGrant{}
-	}
-	var alarms []models.PortalAlarmGrant
-	if err := s.db.NewSelect().Model(&alarms).Where("portal_id = ? AND site_id = ?", portalID, siteID).Order("created_at ASC").Scan(ctx); err != nil {
-		return nil, err
-	}
-	if alarms == nil {
-		alarms = []models.PortalAlarmGrant{}
-	}
-	return &PortalWebviewConfig{
-		Dashboards:         dashes,
-		WritableMappingIDs: writeIDs,
-		HistoryGrants:      hist,
-		AlarmGrants:        alarms,
-	}, nil
+	return &PortalWebviewConfig{Dashboards: dashes}, nil
 }
 
 func (s *Service) CreatePortalDashboard(ctx context.Context, siteID, portalID uuid.UUID, name string, isDefault bool, pollIntervalMs int, layout map[string]any) (*models.Dashboard, error) {
@@ -991,141 +931,6 @@ func (s *Service) DeletePortalWidget(ctx context.Context, siteID, portalID, widg
 	}
 	_, err = s.db.NewDelete().Model((*models.Widget)(nil)).Where("id = ?", widgetID).Exec(ctx)
 	return err
-}
-
-func (s *Service) SetPortalRegisterWrites(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, mappingIDs []uuid.UUID) ([]uuid.UUID, error) {
-	if err := s.verifyPortalMappingsLinked(ctx, siteID, portalID, allowedEndpoints, mappingIDs); err != nil {
-		return nil, err
-	}
-	seen := make(map[uuid.UUID]struct{}, len(mappingIDs))
-	rows := make([]models.PortalRegisterWrite, 0, len(mappingIDs))
-	out := make([]uuid.UUID, 0, len(mappingIDs))
-	for _, id := range mappingIDs {
-		if _, dup := seen[id]; dup {
-			continue
-		}
-		seen[id] = struct{}{}
-		rows = append(rows, models.PortalRegisterWrite{
-			PortalID:          portalID,
-			SiteID:            siteID,
-			RegisterMappingID: id,
-			CreatedAt:         time.Now().UTC(),
-		})
-		out = append(out, id)
-	}
-	if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		if _, err := tx.NewDelete().Model((*models.PortalRegisterWrite)(nil)).Where("portal_id = ? AND site_id = ?", portalID, siteID).Exec(ctx); err != nil {
-			return err
-		}
-		if len(rows) > 0 {
-			if _, err := tx.NewInsert().Model(&rows).Exec(ctx); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (s *Service) SetPortalHistoryGrants(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, grants []PortalHistoryGrantInput) ([]models.PortalHistoryGrant, error) {
-	ids := make([]uuid.UUID, len(grants))
-	for i, g := range grants {
-		ids[i] = g.RegisterMappingID
-	}
-	if err := s.verifyPortalMappingsLinked(ctx, siteID, portalID, allowedEndpoints, ids); err != nil {
-		return nil, err
-	}
-	seen := make(map[uuid.UUID]struct{}, len(grants))
-	rows := make([]models.PortalHistoryGrant, 0, len(grants))
-	for _, g := range grants {
-		if _, dup := seen[g.RegisterMappingID]; dup {
-			continue
-		}
-		seen[g.RegisterMappingID] = struct{}{}
-		rows = append(rows, models.PortalHistoryGrant{
-			PortalID:          portalID,
-			SiteID:            siteID,
-			RegisterMappingID: g.RegisterMappingID,
-			DisplayName:       strings.TrimSpace(g.DisplayName),
-			GroupLabel:        strings.TrimSpace(g.GroupLabel),
-			MaxDaysOverride:   g.MaxDaysOverride,
-			CreatedAt:         time.Now().UTC(),
-		})
-	}
-	if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		if _, err := tx.NewDelete().Model((*models.PortalHistoryGrant)(nil)).Where("portal_id = ? AND site_id = ?", portalID, siteID).Exec(ctx); err != nil {
-			return err
-		}
-		if len(rows) > 0 {
-			if _, err := tx.NewInsert().Model(&rows).Exec(ctx); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	return rows, nil
-}
-
-func (s *Service) SetPortalAlarmGrants(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, grants []PortalAlarmGrantInput) ([]models.PortalAlarmGrant, error) {
-	if len(grants) > 0 {
-		if len(allowedEndpoints) == 0 {
-			return nil, api.NewValidationError("attach at least one VPN endpoint before granting alarms")
-		}
-		ruleIDs := make([]uuid.UUID, len(grants))
-		for i, g := range grants {
-			ruleIDs[i] = g.AlarmRuleID
-		}
-		var rules []models.AlarmRule
-		if err := s.db.NewSelect().Model(&rules).Where("site_id = ? AND id IN (?)", siteID, bun.List(ruleIDs)).Scan(ctx); err != nil {
-			return nil, err
-		}
-		if len(rules) != len(uniqueUUIDs(ruleIDs)) {
-			return nil, api.NewValidationError("one or more alarm rules do not exist on this site")
-		}
-		mapIDs := make([]uuid.UUID, len(rules))
-		for i, r := range rules {
-			mapIDs[i] = r.RegisterMappingID
-		}
-		if err := s.verifyPortalMappingsAllowed(ctx, siteID, allowedEndpoints, mapIDs); err != nil {
-			return nil, err
-		}
-	}
-
-	seen := make(map[uuid.UUID]struct{}, len(grants))
-	rows := make([]models.PortalAlarmGrant, 0, len(grants))
-	for _, g := range grants {
-		if _, dup := seen[g.AlarmRuleID]; dup {
-			continue
-		}
-		seen[g.AlarmRuleID] = struct{}{}
-		rows = append(rows, models.PortalAlarmGrant{
-			PortalID:         portalID,
-			SiteID:           siteID,
-			AlarmRuleID:      g.AlarmRuleID,
-			DisplayName:      strings.TrimSpace(g.DisplayName),
-			RegisterAlias:    strings.TrimSpace(g.RegisterAlias),
-			AllowAckOverride: g.AllowAckOverride,
-			CreatedAt:        time.Now().UTC(),
-		})
-	}
-	if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		if _, err := tx.NewDelete().Model((*models.PortalAlarmGrant)(nil)).Where("portal_id = ? AND site_id = ?", portalID, siteID).Exec(ctx); err != nil {
-			return err
-		}
-		if len(rows) > 0 {
-			if _, err := tx.NewInsert().Model(&rows).Exec(ctx); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	return rows, nil
 }
 
 func uniqueUUIDs(in []uuid.UUID) []uuid.UUID {
@@ -1679,9 +1484,6 @@ func (s *Service) DeletePortalData(ctx context.Context, portalID uuid.UUID) erro
 			(*models.PortalHistoryLink)(nil),
 			(*models.PortalMappingLink)(nil),
 			(*models.PortalDeviceLink)(nil),
-			(*models.PortalAlarmGrant)(nil),
-			(*models.PortalHistoryGrant)(nil),
-			(*models.PortalRegisterWrite)(nil),
 			(*models.Dashboard)(nil),
 		} {
 			if _, err := tx.NewDelete().Model(m).Where("portal_id = ?", portalID).Exec(ctx); err != nil {

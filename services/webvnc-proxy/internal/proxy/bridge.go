@@ -1000,6 +1000,10 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 	if ticket.ViewOnly {
 		browserToTarget = rfb.NewViewOnlyWriter(targetRW, plainPass != "")
 	}
+	// Only human input resets the idle timer; noVNC's per-frame update requests do not.
+	browserToTarget = rfb.NewInputActivityWriter(browserToTarget, plainPass != "", func() {
+		lastInputActivity.Store(time.Now().UnixNano())
+	})
 	go func() {
 		defer wg.Done()
 		buf := make([]byte, 32*1024)
@@ -1007,7 +1011,6 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 			n, err := wsConn.Read(buf)
 			if n > 0 {
 				bytesIn.Add(int64(n))
-				lastInputActivity.Store(time.Now().UnixNano())
 				if _, werr := browserToTarget.Write(buf[:n]); werr != nil {
 					cancelWithReason("target_write_error")
 					return

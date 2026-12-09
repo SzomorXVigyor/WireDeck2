@@ -106,8 +106,7 @@ func capabilitiesFromFlags(vncEnabled, webviewEnabled bool, site *models.Site) i
 			Enabled: vncEnabled,
 		},
 		Webview: internalclient.WebviewCapability{
-			Enabled:   webviewEnabled,
-			WriteMode: "ALLOWLIST",
+			Enabled: webviewEnabled,
 		},
 		History: internalclient.HistoryCapability{
 			Enabled:         webviewEnabled,
