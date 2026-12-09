@@ -69,11 +69,10 @@ type Service struct {
 	connMu sync.Mutex
 	conns  map[uuid.UUID]*connEntry
 
-	cfgLockMu sync.Mutex
-	cfgLocks  map[uuid.UUID]*sync.Mutex
-
-	vpnLockMu sync.Mutex
-	vpnLocks  map[uuid.UUID]*sync.Mutex
+	// runnerLocks serializes all lifecycle work on a site's runner (container, token, Configure push).
+	runnerLocks siteLocks
+	// vpnLocks serializes all work on a site's VPN server and its local desired snapshot.
+	vpnLocks siteLocks
 
 	rtMu    sync.RWMutex
 	runtime map[uuid.UUID]valkey.RunnerRuntime
@@ -110,23 +109,9 @@ func NewService(
 		webvnc:      webvnc,
 		startedAt:   time.Now().UTC(),
 		conns:       make(map[uuid.UUID]*connEntry),
-		cfgLocks:    make(map[uuid.UUID]*sync.Mutex),
-		vpnLocks:    make(map[uuid.UUID]*sync.Mutex),
 		runtime:     make(map[uuid.UUID]valkey.RunnerRuntime),
 		vpnRuntime:  make(map[uuid.UUID]valkey.VPNServerRuntime),
 	}
-}
-
-func (s *Service) lockSiteConfig(siteID uuid.UUID) func() {
-	s.cfgLockMu.Lock()
-	mu, ok := s.cfgLocks[siteID]
-	if !ok {
-		mu = &sync.Mutex{}
-		s.cfgLocks[siteID] = mu
-	}
-	s.cfgLockMu.Unlock()
-	mu.Lock()
-	return mu.Unlock
 }
 
 func (s *Service) Close() {
@@ -225,6 +210,13 @@ func (s *Service) EnsureRunner(ctx context.Context, siteID uuid.UUID, req intern
 	if !s.cfg.EnableTunnels || s.backend == nil {
 		return nil, ErrTunnelsDisabled
 	}
+	sl := s.runnerLocks.lock(siteID)
+	defer sl.unlock()
+	return s.ensureRunnerLocked(ctx, siteID, req)
+}
+
+// ensureRunnerLocked is EnsureRunner's body; the caller holds s.runnerLocks for siteID.
+func (s *Service) ensureRunnerLocked(ctx context.Context, siteID uuid.UUID, req internalclient.EnsureRunnerRequest) (*internalclient.RunnerRecord, error) {
 	desired := req.DesiredState
 	if desired != "STOPPED" {
 		desired = "RUNNING"
@@ -397,6 +389,12 @@ func (s *Service) DeleteRunner(ctx context.Context, siteID uuid.UUID) error {
 	if !s.cfg.EnableTunnels || s.backend == nil {
 		return nil
 	}
+	sl := s.runnerLocks.lock(siteID)
+	defer sl.unlock()
+	return s.deleteRunnerLocked(ctx, siteID)
+}
+
+func (s *Service) deleteRunnerLocked(ctx context.Context, siteID uuid.UUID) error {
 	s.drainDownstream(ctx, siteID)
 	s.dropGRPCConn(siteID)
 	if err := s.backend.Remove(ctx, siteID.String()); err != nil {
@@ -411,6 +409,9 @@ func (s *Service) RestartRunner(ctx context.Context, siteID uuid.UUID) error {
 	if !s.cfg.EnableTunnels || s.backend == nil {
 		return ErrTunnelsDisabled
 	}
+	sl := s.runnerLocks.lock(siteID)
+	defer sl.unlock()
+	// Fetched under the lock so a concurrent push cannot land between this read and the apply below.
 	var confResp internalclient.RunnerConfResponse
 	if _, err := s.coreIAM.DoJSON(ctx, http.MethodGet, "/internal/sites/"+siteID.String()+"/runner-conf", nil, &confResp); err != nil {
 		return fmt.Errorf("fetch runner conf from main server: %w", err)
@@ -420,7 +421,7 @@ func (s *Service) RestartRunner(ctx context.Context, siteID uuid.UUID) error {
 	if err := s.backend.Stop(ctx, siteID.String()); err != nil {
 		slog.Warn("stop_before_restart_failed", "site_id", siteID, "error", err)
 	}
-	_, err := s.EnsureRunner(ctx, siteID, internalclient.EnsureRunnerRequest{
+	_, err := s.ensureRunnerLocked(ctx, siteID, internalclient.EnsureRunnerRequest{
 		Conf:              confResp.Conf,
 		ConfFingerprint:   confResp.ConfFingerprint,
 		TokensFingerprint: confResp.TokensFingerprint,
@@ -476,10 +477,13 @@ func (s *Service) GetRunnerAuth(ctx context.Context, siteID uuid.UUID) (*interna
 
 // ReconcileOnce diffs desired site runner state assigned to THIS node from Main Server against observed Docker state,
 // pushing WireGuard configs over authenticated gRPC after container restarts/reboots and healing drift.
+// Every per-site action runs under that site's runner lock and is skipped when a push touched the site after the
+// desired snapshot was fetched, so a slow loop can never apply (or garbage-collect from) stale desired state.
 func (s *Service) ReconcileOnce(ctx context.Context) {
 	if !s.cfg.EnableTunnels || s.backend == nil || s.coreIAM == nil || s.coreIAM.BaseURL == "" {
 		return
 	}
+	snapshotAt := time.Now()
 	var desiredList []internalclient.DesiredRunnerSpec
 	path := "/internal/nodes/" + s.cfg.NodeName + "/runners/desired"
 	code, err := s.coreIAM.DoJSON(ctx, http.MethodGet, path, nil, &desiredList)
@@ -491,92 +495,7 @@ func (s *Service) ReconcileOnce(ctx context.Context) {
 	desiredBySite := make(map[uuid.UUID]internalclient.DesiredRunnerSpec, len(desiredList))
 	for _, spec := range desiredList {
 		desiredBySite[spec.SiteID] = spec
-		obs, err := s.backend.Get(ctx, spec.SiteID.String())
-		if err != nil {
-			slog.Warn("reconcile_inspect_failed", "site_id", spec.SiteID, "error", err)
-			continue
-		}
-
-		if spec.DesiredState == "STOPPED" {
-			if obs.ObservedState == "running" {
-				slog.Info("reconcile_stopping_inactive_runner", "site_id", spec.SiteID)
-				s.drainDownstream(ctx, spec.SiteID)
-				s.dropGRPCConn(spec.SiteID)
-				_ = s.backend.Stop(ctx, spec.SiteID.String())
-			}
-			now := time.Now().UTC()
-			s.saveRuntime(ctx, valkey.RunnerRuntime{
-				SiteID:           spec.SiteID,
-				ContainerID:      obs.RuntimeID,
-				ObservedState:    obs.ObservedState,
-				Configured:       false,
-				Status:           "OFFLINE",
-				HandshakeState:   "UNSPECIFIED",
-				LastReconciledAt: &now,
-			})
-			continue
-		}
-
-		wantPort := 0
-		if s.cfg.TunnelPublishPorts && spec.GRPCPort > 0 {
-			wantPort = spec.GRPCPort
-		}
-		needsHeal := obs.ObservedState != "running" ||
-			obs.ConfFingerprint != spec.ConfFingerprint ||
-			obs.Image != s.cfg.RunnerImage ||
-			obs.ConfigMode != backend.ConfigModeGRPC ||
-			obs.GRPCPort != wantPort
-
-		configured := true
-		if !needsHeal {
-			var known bool
-			configured, known = s.isRunnerConfigured(ctx, spec.SiteID)
-			if !known || !configured {
-				needsHeal = true
-			}
-		}
-
-		if needsHeal {
-			slog.Info("reconcile_healing_runner",
-				"site_id", spec.SiteID,
-				"observed", obs.ObservedState,
-				"config_mode", obs.ConfigMode,
-				"configured", configured,
-			)
-			var confResp internalclient.RunnerConfResponse
-			if _, err := s.coreIAM.DoJSON(ctx, http.MethodGet, "/internal/sites/"+spec.SiteID.String()+"/runner-conf", nil, &confResp); err != nil {
-				slog.Warn("reconcile_fetch_conf_failed", "site_id", spec.SiteID, "error", err)
-				continue
-			}
-			port := spec.GRPCPort
-			if port <= 0 {
-				port = confResp.GRPCPort
-			}
-			if _, err := s.EnsureRunner(ctx, spec.SiteID, internalclient.EnsureRunnerRequest{
-				Conf:              confResp.Conf,
-				ConfFingerprint:   confResp.ConfFingerprint,
-				TokensFingerprint: confResp.TokensFingerprint,
-				Tokens:            confResp.Tokens,
-				DesiredState:      "RUNNING",
-				GRPCPort:          port,
-			}); err != nil {
-				slog.Warn("reconcile_ensure_failed", "site_id", spec.SiteID, "error", err)
-			}
-		} else if spec.TokensFingerprint != "" {
-			var curFP string
-			err := s.db.NewSelect().Model((*models.Runner)(nil)).
-				Column("tokens_fingerprint").
-				Where("site_id = ?", spec.SiteID).
-				Scan(ctx, &curFP)
-			if err == nil && curFP != spec.TokensFingerprint {
-				var confResp internalclient.RunnerConfResponse
-				if _, fetchErr := s.coreIAM.DoJSON(ctx, http.MethodGet, "/internal/sites/"+spec.SiteID.String()+"/runner-conf", nil, &confResp); fetchErr != nil {
-					slog.Warn("reconcile_fetch_tokens_failed", "site_id", spec.SiteID, "error", fetchErr)
-				} else if syncErr := s.syncSiteTokens(ctx, spec.SiteID, confResp.Tokens, confResp.TokensFingerprint); syncErr != nil {
-					slog.Warn("reconcile_sync_tokens_failed", "site_id", spec.SiteID, "error", syncErr)
-				}
-			}
-		}
+		s.reconcileRunner(ctx, spec, snapshotAt)
 	}
 
 	// Garbage-collect orphaned containers whose site is no longer assigned to this node
@@ -596,10 +515,127 @@ func (s *Service) ReconcileOnce(ctx context.Context) {
 		if err != nil {
 			continue
 		}
-		if _, ok := desiredBySite[sid]; !ok {
-			slog.Info("reconcile_removing_orphaned_runner", "site_id", sid)
-			_ = s.DeleteRunner(ctx, sid)
+		if _, ok := desiredBySite[sid]; ok {
+			continue
 		}
+		s.collectOrphanRunner(ctx, sid, snapshotAt)
+	}
+}
+
+func (s *Service) collectOrphanRunner(ctx context.Context, siteID uuid.UUID, snapshotAt time.Time) {
+	sl := s.runnerLocks.lock(siteID)
+	defer sl.unlock()
+	if sl.touchedSince(snapshotAt) {
+		slog.Info("reconcile_skip_gc_site_changed_after_snapshot", "site_id", siteID)
+		return
+	}
+	slog.Info("reconcile_removing_orphaned_runner", "site_id", siteID)
+	if err := s.deleteRunnerLocked(ctx, siteID); err != nil {
+		slog.Warn("reconcile_remove_orphan_failed", "site_id", siteID, "error", err)
+	}
+}
+
+// reconcileRunner converges one desired runner spec, holding the site's runner lock for the whole check-and-act.
+func (s *Service) reconcileRunner(ctx context.Context, spec internalclient.DesiredRunnerSpec, snapshotAt time.Time) {
+	sl := s.runnerLocks.lock(spec.SiteID)
+	defer sl.unlock()
+	if sl.touchedSince(snapshotAt) {
+		slog.Info("reconcile_skip_site_changed_after_snapshot", "site_id", spec.SiteID)
+		return
+	}
+
+	obs, err := s.backend.Get(ctx, spec.SiteID.String())
+	if err != nil {
+		slog.Warn("reconcile_inspect_failed", "site_id", spec.SiteID, "error", err)
+		return
+	}
+
+	if spec.DesiredState == "STOPPED" {
+		if obs.ObservedState == "running" {
+			slog.Info("reconcile_stopping_inactive_runner", "site_id", spec.SiteID)
+			s.drainDownstream(ctx, spec.SiteID)
+			s.dropGRPCConn(spec.SiteID)
+			if err := s.backend.Stop(ctx, spec.SiteID.String()); err != nil {
+				slog.Warn("reconcile_stop_failed", "site_id", spec.SiteID, "error", err)
+			}
+		}
+		now := time.Now().UTC()
+		s.saveRuntime(ctx, valkey.RunnerRuntime{
+			SiteID:           spec.SiteID,
+			ContainerID:      obs.RuntimeID,
+			ObservedState:    obs.ObservedState,
+			Configured:       false,
+			Status:           "OFFLINE",
+			HandshakeState:   "UNSPECIFIED",
+			LastReconciledAt: &now,
+		})
+		return
+	}
+
+	wantPort := 0
+	if s.cfg.TunnelPublishPorts && spec.GRPCPort > 0 {
+		wantPort = spec.GRPCPort
+	}
+	needsHeal := obs.ObservedState != "running" ||
+		obs.ConfFingerprint != spec.ConfFingerprint ||
+		obs.Image != s.cfg.RunnerImage ||
+		obs.ConfigMode != backend.ConfigModeGRPC ||
+		obs.GRPCPort != wantPort
+
+	configured := true
+	if !needsHeal {
+		var known bool
+		configured, known = s.isRunnerConfigured(ctx, spec.SiteID)
+		if !known || !configured {
+			needsHeal = true
+		}
+	}
+
+	if needsHeal {
+		slog.Info("reconcile_healing_runner",
+			"site_id", spec.SiteID,
+			"observed", obs.ObservedState,
+			"config_mode", obs.ConfigMode,
+			"configured", configured,
+		)
+		var confResp internalclient.RunnerConfResponse
+		if _, err := s.coreIAM.DoJSON(ctx, http.MethodGet, "/internal/sites/"+spec.SiteID.String()+"/runner-conf", nil, &confResp); err != nil {
+			slog.Warn("reconcile_fetch_conf_failed", "site_id", spec.SiteID, "error", err)
+			return
+		}
+		port := spec.GRPCPort
+		if port <= 0 {
+			port = confResp.GRPCPort
+		}
+		if _, err := s.ensureRunnerLocked(ctx, spec.SiteID, internalclient.EnsureRunnerRequest{
+			Conf:              confResp.Conf,
+			ConfFingerprint:   confResp.ConfFingerprint,
+			TokensFingerprint: confResp.TokensFingerprint,
+			Tokens:            confResp.Tokens,
+			DesiredState:      "RUNNING",
+			GRPCPort:          port,
+		}); err != nil {
+			slog.Warn("reconcile_ensure_failed", "site_id", spec.SiteID, "error", err)
+		}
+		return
+	}
+
+	if spec.TokensFingerprint == "" {
+		return
+	}
+	var curFP string
+	err = s.db.NewSelect().Model((*models.Runner)(nil)).
+		Column("tokens_fingerprint").
+		Where("site_id = ?", spec.SiteID).
+		Scan(ctx, &curFP)
+	if err != nil || curFP == spec.TokensFingerprint {
+		return
+	}
+	var confResp internalclient.RunnerConfResponse
+	if _, fetchErr := s.coreIAM.DoJSON(ctx, http.MethodGet, "/internal/sites/"+spec.SiteID.String()+"/runner-conf", nil, &confResp); fetchErr != nil {
+		slog.Warn("reconcile_fetch_tokens_failed", "site_id", spec.SiteID, "error", fetchErr)
+	} else if syncErr := s.syncSiteTokens(ctx, spec.SiteID, confResp.Tokens, confResp.TokensFingerprint); syncErr != nil {
+		slog.Warn("reconcile_sync_tokens_failed", "site_id", spec.SiteID, "error", syncErr)
 	}
 }
 
@@ -684,20 +720,24 @@ func (s *Service) checkOneRunner(ctx context.Context, r models.Runner) valkey.Ru
 
 		// Fast-path recovery: if the runner restarted on its own and lost its in-memory WG config,
 		// fetch from core-iam and push it over gRPC Configure immediately instead of waiting for reconcile.
+		// Skipped while a lifecycle operation holds the site lock: that operation configures the runner itself.
 		if callErr == nil && !resp.GetConfigured() && s.coreIAM != nil && s.coreIAM.BaseURL != "" {
-			slog.Info("health_detected_unconfigured_runner", "site_id", r.SiteID)
-			var confResp internalclient.RunnerConfResponse
-			if _, fetchErr := s.coreIAM.DoJSON(ctx, http.MethodGet, "/internal/sites/"+r.SiteID.String()+"/runner-conf", nil, &confResp); fetchErr != nil {
-				slog.Warn("health_reconfigure_fetch_failed", "site_id", r.SiteID, "error", fetchErr)
-			} else if cfgErr := s.ensureConfigured(ctx, r.SiteID, confResp.Conf, tok, true); cfgErr != nil {
-				slog.Warn("health_reconfigure_failed", "site_id", r.SiteID, "error", cfgErr)
-			} else {
-				if tokErr := s.syncSiteTokens(ctx, r.SiteID, confResp.Tokens, confResp.TokensFingerprint); tokErr != nil {
-					slog.Warn("health_reconfigure_sync_tokens_failed", "site_id", r.SiteID, "error", tokErr)
+			if sl, ok := s.runnerLocks.tryLock(r.SiteID); ok {
+				slog.Info("health_detected_unconfigured_runner", "site_id", r.SiteID)
+				var confResp internalclient.RunnerConfResponse
+				if _, fetchErr := s.coreIAM.DoJSON(ctx, http.MethodGet, "/internal/sites/"+r.SiteID.String()+"/runner-conf", nil, &confResp); fetchErr != nil {
+					slog.Warn("health_reconfigure_fetch_failed", "site_id", r.SiteID, "error", fetchErr)
+				} else if cfgErr := s.ensureConfigured(ctx, r.SiteID, confResp.Conf, tok, true); cfgErr != nil {
+					slog.Warn("health_reconfigure_failed", "site_id", r.SiteID, "error", cfgErr)
+				} else {
+					if tokErr := s.syncSiteTokens(ctx, r.SiteID, confResp.Tokens, confResp.TokensFingerprint); tokErr != nil {
+						slog.Warn("health_reconfigure_sync_tokens_failed", "site_id", r.SiteID, "error", tokErr)
+					}
+					reCtx, reCancel := context.WithTimeout(wirerelay.WithAuthToken(ctx, tok), 5*time.Second)
+					resp, callErr = client.GetHealth(reCtx, &pb.HealthRequest{})
+					reCancel()
 				}
-				reCtx, reCancel := context.WithTimeout(wirerelay.WithAuthToken(ctx, tok), 5*time.Second)
-				resp, callErr = client.GetHealth(reCtx, &pb.HealthRequest{})
-				reCancel()
+				sl.unlock()
 			}
 		}
 
@@ -847,10 +887,8 @@ func (s *Service) isRunnerConfigured(ctx context.Context, siteID uuid.UUID) (boo
 
 // ensureConfigured waits for the runner's gRPC server to accept connections and pushes
 // the WireGuard config via the authenticated Configure RPC if not already configured.
+// The caller holds s.runnerLocks for siteID.
 func (s *Service) ensureConfigured(ctx context.Context, siteID uuid.UUID, rawConf string, authToken string, disableIPv6 bool) error {
-	unlock := s.lockSiteConfig(siteID)
-	defer unlock()
-
 	deadline := time.Now().Add(20 * time.Second)
 	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
 		deadline = ctxDeadline

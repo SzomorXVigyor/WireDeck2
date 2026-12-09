@@ -24,18 +24,6 @@ import (
 
 var ErrVPNDisabled = errors.New("vpn server orchestration is disabled on this node")
 
-func (s *Service) lockVPNConfig(siteID uuid.UUID) func() {
-	s.vpnLockMu.Lock()
-	mu, ok := s.vpnLocks[siteID]
-	if !ok {
-		mu = &sync.Mutex{}
-		s.vpnLocks[siteID] = mu
-	}
-	s.vpnLockMu.Unlock()
-	mu.Lock()
-	return mu.Unlock
-}
-
 func (s *Service) saveVPNRuntime(ctx context.Context, rt valkey.VPNServerRuntime) {
 	rt.NodeName = s.cfg.NodeName
 	s.vpnRTMu.Lock()
@@ -135,8 +123,8 @@ func (s *Service) EnsureVPNServer(ctx context.Context, siteID uuid.UUID, payload
 	if !s.cfg.EnableVPNServers || s.vpnBackend == nil {
 		return nil, ErrVPNDisabled
 	}
-	unlock := s.lockVPNConfig(siteID)
-	defer unlock()
+	sl := s.vpnLocks.lock(siteID)
+	defer sl.unlock()
 
 	payload.SiteID = siteID
 	if err := s.saveNodeVPNDesired(ctx, payload); err != nil {
@@ -148,8 +136,8 @@ func (s *Service) EnsureVPNServer(ctx context.Context, siteID uuid.UUID, payload
 // applyVPNServerFromDB acquires the per-site VPN config lock, reloads the freshest desired snapshot
 // from local Postgres (preventing stale-snapshot overwrites), and applies it to the container/WireGate.
 func (s *Service) applyVPNServerFromDB(ctx context.Context, siteID uuid.UUID) (*internalclient.VPNServerRecord, error) {
-	unlock := s.lockVPNConfig(siteID)
-	defer unlock()
+	sl := s.vpnLocks.lock(siteID)
+	defer sl.unlock()
 
 	payload, err := s.loadNodeVPNDesired(ctx, siteID)
 	if err != nil {
@@ -363,8 +351,8 @@ func (s *Service) UpsertVPNPeer(ctx context.Context, siteID uuid.UUID, req inter
 	if !s.cfg.EnableVPNServers || s.vpnBackend == nil {
 		return ErrVPNDisabled
 	}
-	unlock := s.lockVPNConfig(siteID)
-	defer unlock()
+	sl := s.vpnLocks.lock(siteID)
+	defer sl.unlock()
 
 	req.UpdatedServer.SiteID = siteID
 	if err := s.saveNodeVPNDesired(ctx, req.UpdatedServer); err != nil {
@@ -409,8 +397,8 @@ func (s *Service) RemoveVPNPeer(ctx context.Context, siteID uuid.UUID, req inter
 	if !s.cfg.EnableVPNServers || s.vpnBackend == nil {
 		return ErrVPNDisabled
 	}
-	unlock := s.lockVPNConfig(siteID)
-	defer unlock()
+	sl := s.vpnLocks.lock(siteID)
+	defer sl.unlock()
 
 	req.UpdatedServer.SiteID = siteID
 	if err := s.saveNodeVPNDesired(ctx, req.UpdatedServer); err != nil {
@@ -441,8 +429,8 @@ func (s *Service) RestartVPNServer(ctx context.Context, siteID uuid.UUID) error 
 	if !s.cfg.EnableVPNServers || s.vpnBackend == nil {
 		return ErrVPNDisabled
 	}
-	unlock := s.lockVPNConfig(siteID)
-	defer unlock()
+	sl := s.vpnLocks.lock(siteID)
+	defer sl.unlock()
 
 	payload, err := s.loadNodeVPNDesired(ctx, siteID)
 	if err != nil {
@@ -461,9 +449,12 @@ func (s *Service) DeleteVPNServer(ctx context.Context, siteID uuid.UUID) error {
 	if !s.cfg.EnableVPNServers || s.vpnBackend == nil {
 		return nil
 	}
-	unlock := s.lockVPNConfig(siteID)
-	defer unlock()
+	sl := s.vpnLocks.lock(siteID)
+	defer sl.unlock()
+	return s.deleteVPNServerLocked(ctx, siteID)
+}
 
+func (s *Service) deleteVPNServerLocked(ctx context.Context, siteID uuid.UUID) error {
 	if err := s.vpnBackend.Remove(ctx, siteID.String()); err != nil {
 		slog.Warn("vpn_backend_remove_failed", "site_id", siteID, "error", err)
 	}
@@ -565,6 +556,7 @@ func (s *Service) SyncVPNFromMainOnce(ctx context.Context) {
 		return
 	}
 
+	snapshotAt := time.Now()
 	var desiredList []internalclient.DesiredVPNServerSpec
 	code, err := s.coreIAM.DoJSON(ctx, http.MethodGet, "/internal/vpn-nodes/"+s.cfg.NodeName+"/desired", nil, &desiredList)
 	if err != nil || code != http.StatusOK {
@@ -593,17 +585,7 @@ func (s *Service) SyncVPNFromMainOnce(ctx context.Context) {
 			}
 			slog.Warn("vpn_sync_local_decrypt_failed_refetching", "site_id", spec.SiteID)
 		}
-		var fullConf internalclient.VPNServerConfPayload
-		if _, err := s.coreIAM.DoJSON(ctx, http.MethodGet, "/internal/vpn-nodes/"+s.cfg.NodeName+"/sites/"+spec.SiteID.String()+"/vpn-conf", nil, &fullConf); err != nil {
-			slog.Warn("vpn_sync_fetch_conf_failed", "site_id", spec.SiteID, "error", err)
-			continue
-		}
-		unlock := s.lockVPNConfig(spec.SiteID)
-		saveErr := s.saveNodeVPNDesired(ctx, fullConf)
-		unlock()
-		if saveErr != nil {
-			slog.Warn("vpn_sync_save_local_failed", "site_id", spec.SiteID, "error", saveErr)
-		}
+		s.pullVPNDesired(ctx, spec.SiteID, snapshotAt)
 	}
 
 	// Refuse to wipe >1 local VPN servers on an empty Main response (protects against stale DB restores;
@@ -619,9 +601,40 @@ func (s *Service) SyncVPNFromMainOnce(ctx context.Context) {
 	// Only delete local sites explicitly absent from an authoritative HTTP 200 response from Main
 	for siteID := range localBySite {
 		if _, ok := desiredBySite[siteID]; !ok {
-			slog.Info("vpn_sync_removing_deleted_site", "site_id", siteID)
-			_ = s.DeleteVPNServer(ctx, siteID)
+			s.removeVPNAbsentFromMain(ctx, siteID, snapshotAt)
 		}
+	}
+}
+
+// pullVPNDesired refreshes one site's local snapshot from Main. The fetch runs under the site lock so a push
+// cannot land between fetch and save (which would let the older fetched snapshot overwrite it).
+func (s *Service) pullVPNDesired(ctx context.Context, siteID uuid.UUID, snapshotAt time.Time) {
+	sl := s.vpnLocks.lock(siteID)
+	defer sl.unlock()
+	if sl.touchedSince(snapshotAt) {
+		return // a push already stored a snapshot at least as new as the desired list we compared against
+	}
+	var fullConf internalclient.VPNServerConfPayload
+	if _, err := s.coreIAM.DoJSON(ctx, http.MethodGet, "/internal/vpn-nodes/"+s.cfg.NodeName+"/sites/"+siteID.String()+"/vpn-conf", nil, &fullConf); err != nil {
+		slog.Warn("vpn_sync_fetch_conf_failed", "site_id", siteID, "error", err)
+		return
+	}
+	fullConf.SiteID = siteID
+	if err := s.saveNodeVPNDesired(ctx, fullConf); err != nil {
+		slog.Warn("vpn_sync_save_local_failed", "site_id", siteID, "error", err)
+	}
+}
+
+func (s *Service) removeVPNAbsentFromMain(ctx context.Context, siteID uuid.UUID, snapshotAt time.Time) {
+	sl := s.vpnLocks.lock(siteID)
+	defer sl.unlock()
+	if sl.touchedSince(snapshotAt) {
+		slog.Info("vpn_sync_skip_delete_site_changed_after_snapshot", "site_id", siteID)
+		return
+	}
+	slog.Info("vpn_sync_removing_deleted_site", "site_id", siteID)
+	if err := s.deleteVPNServerLocked(ctx, siteID); err != nil {
+		slog.Warn("vpn_sync_remove_failed", "site_id", siteID, "error", err)
 	}
 }
 
@@ -631,6 +644,7 @@ func (s *Service) ReconcileVPNLocalOnce(ctx context.Context) {
 	if !s.cfg.EnableVPNServers || s.vpnBackend == nil {
 		return
 	}
+	snapshotAt := time.Now()
 	var localRows []models.NodeVPNServer
 	if err := s.db.NewSelect().Model(&localRows).Scan(ctx); err != nil {
 		slog.Warn("vpn_reconcile_read_local_failed", "error", err)
@@ -648,8 +662,7 @@ func (s *Service) ReconcileVPNLocalOnce(ctx context.Context) {
 
 		if row.DesiredState == "STOPPED" {
 			if obs.ObservedState == "running" {
-				slog.Info("vpn_reconcile_stopping", "site_id", row.SiteID)
-				_ = s.vpnBackend.Stop(ctx, row.SiteID.String())
+				s.stopVPNIfStillStopped(ctx, row.SiteID, snapshotAt)
 			}
 			now := time.Now().UTC()
 			s.saveVPNRuntime(ctx, valkey.VPNServerRuntime{
@@ -702,9 +715,33 @@ func (s *Service) ReconcileVPNLocalOnce(ctx context.Context) {
 			continue
 		}
 		if _, ok := desiredBySite[sid]; !ok {
-			slog.Info("vpn_reconcile_removing_orphan", "site_id", sid)
-			_ = s.vpnBackend.Remove(ctx, sid.String())
+			s.removeOrphanVPNContainer(ctx, sid, snapshotAt)
 		}
+	}
+}
+
+func (s *Service) stopVPNIfStillStopped(ctx context.Context, siteID uuid.UUID, snapshotAt time.Time) {
+	sl := s.vpnLocks.lock(siteID)
+	defer sl.unlock()
+	if sl.touchedSince(snapshotAt) {
+		return // a push changed desired state after our snapshot; next cycle re-evaluates
+	}
+	slog.Info("vpn_reconcile_stopping", "site_id", siteID)
+	if err := s.vpnBackend.Stop(ctx, siteID.String()); err != nil {
+		slog.Warn("vpn_reconcile_stop_failed", "site_id", siteID, "error", err)
+	}
+}
+
+func (s *Service) removeOrphanVPNContainer(ctx context.Context, siteID uuid.UUID, snapshotAt time.Time) {
+	sl := s.vpnLocks.lock(siteID)
+	defer sl.unlock()
+	if sl.touchedSince(snapshotAt) {
+		slog.Info("vpn_reconcile_skip_gc_site_changed_after_snapshot", "site_id", siteID)
+		return
+	}
+	slog.Info("vpn_reconcile_removing_orphan", "site_id", siteID)
+	if err := s.vpnBackend.Remove(ctx, siteID.String()); err != nil {
+		slog.Warn("vpn_reconcile_remove_orphan_failed", "site_id", siteID, "error", err)
 	}
 }
 
@@ -786,7 +823,7 @@ func (s *Service) checkOneVPNServer(ctx context.Context, vs models.VPNServer) va
 	// immediately restore from local Postgres under per-site lock (works even if Main is offline!).
 	if err == nil && !st.Configured {
 		slog.Info("vpn_health_detected_unconfigured_agent", "site_id", vs.SiteID)
-		unlock := s.lockVPNConfig(vs.SiteID)
+		sl := s.vpnLocks.lock(vs.SiteID)
 		if payload, loadErr := s.loadNodeVPNDesired(ctx, vs.SiteID); loadErr == nil {
 			if cfgErr := s.configureWGAgentWithRetry(ctx, vs.SiteID, *payload, string(decTok)); cfgErr == nil {
 				reCtx, reCancel := context.WithTimeout(ctx, 5*time.Second)
@@ -794,7 +831,7 @@ func (s *Service) checkOneVPNServer(ctx context.Context, vs models.VPNServer) va
 				reCancel()
 			}
 		}
-		unlock()
+		sl.unlock()
 	}
 
 	if err != nil {

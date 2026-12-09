@@ -325,6 +325,8 @@ func (s *Service) UpsertRunnerToken(ctx context.Context, siteID uuid.UUID, req i
 	if !s.cfg.EnableTunnels || s.backend == nil {
 		return ErrTunnelsDisabled
 	}
+	sl := s.runnerLocks.lock(siteID)
+	defer sl.unlock()
 	r := new(models.Runner)
 	if err := s.db.NewSelect().Model(r).Where("site_id = ?", siteID).Scan(ctx); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -380,6 +382,8 @@ func (s *Service) DeleteRunnerToken(ctx context.Context, siteID uuid.UUID, token
 	if tokenID == "" || tokenID == SiteDataTokenID {
 		return fmt.Errorf("invalid tokenId %q", tokenID)
 	}
+	sl := s.runnerLocks.lock(siteID)
+	defer sl.unlock()
 	r := new(models.Runner)
 	if err := s.db.NewSelect().Model(r).Where("site_id = ?", siteID).Scan(ctx); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
