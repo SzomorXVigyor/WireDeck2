@@ -130,6 +130,61 @@ func normalizePortalCapabilities(in internalclient.PortalCapabilities, site *mod
 }
 
 func (s *IAMService) buildSiteTokenPolicies(ctx context.Context, site *models.Site) ([]internalclient.RunnerTokenPolicySpec, string, error) {
+	bySite, err := s.activePortalCIDRsBySite(ctx, []uuid.UUID{site.ID})
+	if err != nil {
+		return nil, "", err
+	}
+	specs := siteTokenPolicies(site, bySite[site.ID])
+	return specs, internalclient.ComputeTokensFingerprint(specs), nil
+}
+
+// portalCIDRs is an active portal together with its endpoint CIDRs.
+type portalCIDRs struct {
+	portal models.SitePortal
+	cidrs  []string
+}
+
+// activePortalCIDRsBySite loads the active portals of siteIDs and their endpoints in two queries.
+func (s *IAMService) activePortalCIDRsBySite(ctx context.Context, siteIDs []uuid.UUID) (map[uuid.UUID][]portalCIDRs, error) {
+	out := make(map[uuid.UUID][]portalCIDRs)
+	if len(siteIDs) == 0 {
+		return out, nil
+	}
+	var portals []models.SitePortal
+	if err := s.db.NewSelect().Model(&portals).Where("site_id IN (?) AND is_active = TRUE", bun.List(siteIDs)).Scan(ctx); err != nil {
+		return nil, err
+	}
+	portalIDs := make([]uuid.UUID, len(portals))
+	for i, p := range portals {
+		portalIDs[i] = p.ID
+	}
+	cidrs, err := s.portalCIDRsByID(ctx, portalIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range portals {
+		out[p.SiteID] = append(out[p.SiteID], portalCIDRs{portal: p, cidrs: cidrs[p.ID]})
+	}
+	return out, nil
+}
+
+// portalCIDRsByID returns each portal's endpoint CIDRs (oldest first) in one query.
+func (s *IAMService) portalCIDRsByID(ctx context.Context, portalIDs []uuid.UUID) (map[uuid.UUID][]string, error) {
+	out := make(map[uuid.UUID][]string, len(portalIDs))
+	if len(portalIDs) == 0 {
+		return out, nil
+	}
+	var eps []models.SitePortalEndpoint
+	if err := s.db.NewSelect().Model(&eps).Where("portal_id IN (?)", bun.List(portalIDs)).Order("created_at ASC").Scan(ctx); err != nil {
+		return nil, err
+	}
+	for _, ep := range eps {
+		out[ep.PortalID] = append(out[ep.PortalID], ep.CIDR)
+	}
+	return out, nil
+}
+
+func siteTokenPolicies(site *models.Site, portals []portalCIDRs) []internalclient.RunnerTokenPolicySpec {
 	specs := []internalclient.RunnerTokenPolicySpec{
 		{
 			TokenID:              siteDataTokenID,
@@ -143,47 +198,28 @@ func (s *IAMService) buildSiteTokenPolicies(ctx context.Context, site *models.Si
 		},
 	}
 
-	var portals []models.SitePortal
-	if err := s.db.NewSelect().Model(&portals).Where("site_id = ? AND is_active = TRUE", site.ID).Scan(ctx); err != nil {
-		return nil, "", err
+	for _, pc := range portals {
+		p, cidrs := pc.portal, pc.cidrs
+		if len(cidrs) == 0 {
+			continue
+		}
+		maxStreams := p.MaxStreams
+		if maxStreams < 1 {
+			maxStreams = 16
+		}
+		specs = append(specs, internalclient.RunnerTokenPolicySpec{
+			TokenID:              p.ID.String(),
+			ScopeType:            "PORTAL",
+			AllowedCIDRs:         cidrs,
+			DeniedPorts:          append([]uint32(nil), defaultDeniedPorts...),
+			MaxConcurrentStreams: uint32(maxStreams),
+			MaxBps:               uint64(max(p.MaxBps, 0)),
+			AllowPing:            true,
+			AllowTunnel:          true,
+			IsReservedPool:       false,
+		})
 	}
-	if len(portals) > 0 {
-		portalIDs := make([]uuid.UUID, 0, len(portals))
-		for _, p := range portals {
-			portalIDs = append(portalIDs, p.ID)
-		}
-		var eps []models.SitePortalEndpoint
-		if err := s.db.NewSelect().Model(&eps).Where("portal_id IN (?)", bun.List(portalIDs)).Scan(ctx); err != nil {
-			return nil, "", err
-		}
-		byPortal := make(map[uuid.UUID][]string, len(portalIDs))
-		for _, ep := range eps {
-			byPortal[ep.PortalID] = append(byPortal[ep.PortalID], ep.CIDR)
-		}
-		for _, p := range portals {
-			cidrs := byPortal[p.ID]
-			if len(cidrs) == 0 {
-				continue
-			}
-			maxStreams := p.MaxStreams
-			if maxStreams < 1 {
-				maxStreams = 16
-			}
-			specs = append(specs, internalclient.RunnerTokenPolicySpec{
-				TokenID:              p.ID.String(),
-				ScopeType:            "PORTAL",
-				AllowedCIDRs:         cidrs,
-				DeniedPorts:          append([]uint32(nil), defaultDeniedPorts...),
-				MaxConcurrentStreams: uint32(maxStreams),
-				MaxBps:               uint64(max(p.MaxBps, 0)),
-				AllowPing:            true,
-				AllowTunnel:          true,
-				IsReservedPool:       false,
-			})
-		}
-	}
-
-	return specs, internalclient.ComputeTokensFingerprint(specs), nil
+	return specs
 }
 
 func (s *IAMService) pushPortalTokenPolicy(ctx context.Context, site *models.Site, portal *models.SitePortal, cidrs []string) string {
@@ -747,10 +783,18 @@ func (s *IAMService) syncAffectedPortals(ctx context.Context, siteID uuid.UUID, 
 		return nil
 	}
 
+	ids := make([]uuid.UUID, len(portals))
+	for i, p := range portals {
+		ids[i] = p.ID
+	}
+	cidrsByPortal, err := s.portalCIDRsByID(ctx, ids)
+	if err != nil {
+		return nil
+	}
 	var warnings []string
 	for i := range portals {
 		p := &portals[i]
-		_, cidrs, _ := s.loadPortalEndpoints(ctx, p.ID)
+		cidrs := cidrsByPortal[p.ID]
 		if pushRunnerTokens {
 			if w := s.pushPortalTokenPolicy(ctx, site, p, cidrs); w != "" {
 				warnings = append(warnings, w)

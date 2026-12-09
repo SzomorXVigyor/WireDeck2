@@ -1346,15 +1346,16 @@ type AccessibleSite struct {
 	LanSubnets     []string
 }
 
-func (s *IAMService) buildPortalAccessibleSite(ctx context.Context, p *models.SitePortal, parent *models.Site, role string) AccessibleSite {
+// buildPortalAccessibleSite builds a portal's entry; cidrs are its endpoints, shown to its operators only.
+func buildPortalAccessibleSite(p *models.SitePortal, parent *models.Site, role string, cidrs []string) AccessibleSite {
 	caps := normalizePortalCapabilities(p.Capabilities, parent)
 	parentID := parent.ID
-	var cidrs []string
 	var vpnMode string
 	var parentName string
 	var lastHS *time.Time
-	if role == models.RoleSiteOperator {
-		_, cidrs, _ = s.loadPortalEndpoints(ctx, p.ID)
+	if role != models.RoleSiteOperator {
+		cidrs = nil
+	} else {
 		vpnMode = parent.VPNMode
 		parentName = parent.Name
 		lastHS = parent.LastHandshakeAt
@@ -1399,6 +1400,14 @@ func (s *IAMService) ListAccessibleSites(ctx context.Context, userID uuid.UUID, 
 		if err := s.db.NewSelect().Model(&portals).Order("name ASC").Scan(ctx); err != nil {
 			return nil, err
 		}
+		ids := make([]uuid.UUID, len(portals))
+		for i, p := range portals {
+			ids[i] = p.ID
+		}
+		cidrsByPortal, err := s.portalCIDRsByID(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
 
 		out := make([]AccessibleSite, 0, len(sites)+len(portals))
 		for _, site := range sites {
@@ -1409,7 +1418,7 @@ func (s *IAMService) ListAccessibleSites(ctx context.Context, userID uuid.UUID, 
 			if parent == nil {
 				continue
 			}
-			out = append(out, s.buildPortalAccessibleSite(ctx, &portals[i], parent, models.RoleSiteOperator))
+			out = append(out, buildPortalAccessibleSite(&portals[i], parent, models.RoleSiteOperator, cidrsByPortal[portals[i].ID]))
 		}
 		return out, nil
 	}
@@ -1473,6 +1482,14 @@ func (s *IAMService) ListAccessibleSites(ctx context.Context, userID uuid.UUID, 
 		}
 	}
 
+	opPortalIDs := make([]uuid.UUID, len(opPortals))
+	for i, p := range opPortals {
+		opPortalIDs[i] = p.ID
+	}
+	cidrsByPortal, err := s.portalCIDRsByID(ctx, opPortalIDs)
+	if err != nil {
+		return nil, err
+	}
 	addedPortals := make(map[uuid.UUID]struct{}, len(opPortals)+len(portalMemberships))
 	for i := range opPortals {
 		p := &opPortals[i]
@@ -1481,7 +1498,7 @@ func (s *IAMService) ListAccessibleSites(ctx context.Context, userID uuid.UUID, 
 			continue
 		}
 		addedPortals[p.ID] = struct{}{}
-		out = append(out, s.buildPortalAccessibleSite(ctx, p, parent, models.RoleSiteOperator))
+		out = append(out, buildPortalAccessibleSite(p, parent, models.RoleSiteOperator, cidrsByPortal[p.ID]))
 	}
 
 	for _, pm := range portalMemberships {
@@ -1497,7 +1514,7 @@ func (s *IAMService) ListAccessibleSites(ctx context.Context, userID uuid.UUID, 
 			continue
 		}
 		addedPortals[p.ID] = struct{}{}
-		out = append(out, s.buildPortalAccessibleSite(ctx, p, parent, models.RoleSiteMember))
+		out = append(out, buildPortalAccessibleSite(p, parent, models.RoleSiteMember, nil))
 	}
 	return out, nil
 }
@@ -1543,7 +1560,11 @@ func (s *IAMService) GetSiteForUser(ctx context.Context, siteID, userID uuid.UUI
 			}
 			role = models.RoleSiteMember
 		}
-		acc := s.buildPortalAccessibleSite(ctx, portal, parent, role)
+		var cidrs []string
+		if role == models.RoleSiteOperator {
+			_, cidrs, _ = s.loadPortalEndpoints(ctx, portal.ID)
+		}
+		acc := buildPortalAccessibleSite(portal, parent, role, cidrs)
 		return &acc, nil
 	}
 	if isPlatformAdmin {
@@ -2668,14 +2689,21 @@ func (s *IAMService) InternalDesiredRunnersForNode(ctx context.Context, nodeName
 	if err := s.db.NewSelect().Model(&sites).Where("tunnel_node_id = ?", node.ID).Scan(ctx); err != nil {
 		return nil, err
 	}
+	siteIDs := make([]uuid.UUID, len(sites))
+	for i, site := range sites {
+		siteIDs[i] = site.ID
+	}
+	portalsBySite, err := s.activePortalCIDRsBySite(ctx, siteIDs)
+	if err != nil {
+		return nil, err // an empty fingerprint would make the node re-push every runner's tokens
+	}
 	out := make([]internalclient.DesiredRunnerSpec, len(sites))
 	for i, site := range sites {
 		desired := "STOPPED"
 		if site.IsActive {
 			desired = "RUNNING"
 		}
-		sCopy := site
-		_, tokensFP, _ := s.buildSiteTokenPolicies(ctx, &sCopy)
+		tokensFP := internalclient.ComputeTokensFingerprint(siteTokenPolicies(&sites[i], portalsBySite[site.ID]))
 		out[i] = internalclient.DesiredRunnerSpec{
 			SiteID:            site.ID,
 			DesiredState:      desired,

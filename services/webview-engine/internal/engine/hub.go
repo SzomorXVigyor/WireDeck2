@@ -72,6 +72,7 @@ type wsClient struct {
 	sendCh               chan []byte
 	cancel               context.CancelFunc
 	revoke               func(reason string)
+	slow                 func()                 // closes the connection with 1013 so the browser reconnects
 	subs                 map[uuid.UUID]struct{} // guarded by TelemetryHub.mu
 	pollIntervalMs       int                    // guarded by TelemetryHub.mu
 }
@@ -343,11 +344,7 @@ func (h *TelemetryHub) Publish(samples []ValueSample) {
 		if err != nil {
 			continue
 		}
-		select {
-		case c.sendCh <- raw:
-		default:
-			// Drop oldest burst if slow consumer rather than blocking poll loop
-		}
+		c.send(raw)
 	}
 }
 
@@ -399,10 +396,7 @@ func (h *TelemetryHub) PublishAlarmEvent(siteID uuid.UUID, alarmPayload any) {
 			portalClients = append(portalClients, c)
 			continue
 		}
-		select {
-		case c.sendCh <- rawSite:
-		default:
-		}
+		c.send(rawSite)
 	}
 	h.mu.RUnlock()
 
@@ -450,10 +444,7 @@ func (h *TelemetryHub) fanoutPortalAlarm(job portalAlarmJob) {
 		if raw == nil {
 			continue
 		}
-		select {
-		case c.sendCh <- raw:
-		default:
-		}
+		c.send(raw)
 	}
 }
 
@@ -477,16 +468,34 @@ func (h *TelemetryHub) DisconnectPortal(portalID uuid.UUID) {
 	}
 }
 
-// DisconnectSite drops all active WebSocket clients bound to siteID.
+// send queues raw for c without blocking the caller. A client whose buffer is full is too far behind to catch up:
+// it is closed with 1013, so the browser reconnects and gets a fresh snapshot instead of silently missing frames
+// (alarm frames included).
+func (c *wsClient) send(raw []byte) {
+	select {
+	case c.sendCh <- raw:
+	default:
+		if c.slow != nil {
+			c.slow()
+		}
+	}
+}
+
+// DisconnectSite drops all active WebSocket clients bound to siteID and forgets its cached latest samples.
 func (h *TelemetryHub) DisconnectSite(siteID uuid.UUID) {
-	h.mu.RLock()
+	h.mu.Lock()
 	var targets []*wsClient
 	for _, c := range h.clients {
 		if c.siteID == siteID {
 			targets = append(targets, c)
 		}
 	}
-	h.mu.RUnlock()
+	for id, s := range h.latest {
+		if s.SiteID == siteID {
+			delete(h.latest, id)
+		}
+	}
+	h.mu.Unlock()
 
 	for _, c := range targets {
 		c.cancel()
@@ -567,6 +576,10 @@ func (h *TelemetryHub) ServeConn(ctx context.Context, conn *websocket.Conn, tick
 		cancel:               cancel,
 		revoke: func(reason string) {
 			setCloseStatus(websocket.StatusPolicyViolation, reason)
+			cancel()
+		},
+		slow: func() {
+			setCloseStatus(websocket.StatusTryAgainLater, "client too slow")
 			cancel()
 		},
 		subs: make(map[uuid.UUID]struct{}),
@@ -650,10 +663,7 @@ func (h *TelemetryHub) ServeConn(ctx context.Context, conn *websocket.Conn, tick
 		switch msg.Type {
 		case "ping":
 			if raw, err := json.Marshal(wsServerMsg{Type: "pong"}); err == nil {
-				select {
-				case client.sendCh <- raw:
-				default:
-				}
+				client.send(raw)
 			}
 		case "subscribe":
 			h.subscribeClient(client, msg.MappingIDs, msg.PollIntervalMs)
@@ -787,10 +797,7 @@ func (h *TelemetryHub) subscribeClient(c *wsClient, ids []uuid.UUID, pollInterva
 
 	if capped {
 		if raw, err := json.Marshal(wsServerMsg{Type: "error", Message: "subscription limit reached"}); err == nil {
-			select {
-			case c.sendCh <- raw:
-			default:
-			}
+			c.send(raw)
 		}
 	}
 
@@ -817,10 +824,7 @@ func (h *TelemetryHub) subscribeClient(c *wsClient, ids []uuid.UUID, pollInterva
 	if len(snapshot) > 0 {
 		outSnap := sanitizeSamplesForClient(c.portalID, snapshot)
 		if raw, err := json.Marshal(wsServerMsg{Type: "snapshot", Samples: outSnap}); err == nil {
-			select {
-			case c.sendCh <- raw:
-			default:
-			}
+			c.send(raw)
 		}
 	}
 
