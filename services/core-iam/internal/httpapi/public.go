@@ -99,21 +99,21 @@ func toSiteMemberDTOs(members []models.SiteMembership) []SiteMemberDTO {
 }
 
 type SiteDTO struct {
-	ID              uuid.UUID       `json:"id"`
-	ScopeType       string          `json:"scopeType,omitempty"` // SITE | PORTAL
-	ParentSiteID    *uuid.UUID      `json:"parentSiteId,omitempty"`
-	ParentSiteName  string          `json:"parentSiteName,omitempty"`
-	Name            string          `json:"name"`
-	Slug            string          `json:"slug,omitempty"`
-	Description     string          `json:"description,omitempty"`
-	VPNMode         string          `json:"vpnMode,omitempty"`
-	Role            string          `json:"role,omitempty"`
-	VncEnabled      bool            `json:"vncEnabled"`
-	WebviewEnabled  bool            `json:"webviewEnabled"`
-	IsActive        bool            `json:"isActive"`
-	Status          string          `json:"status"`
-	HandshakeState  string          `json:"handshakeState"`
-	LastHandshakeAt *time.Time      `json:"lastHandshakeAt,omitempty"`
+	ID              uuid.UUID                  `json:"id"`
+	ScopeType       string                     `json:"scopeType,omitempty"` // SITE | PORTAL
+	ParentSiteID    *uuid.UUID                 `json:"parentSiteId,omitempty"`
+	ParentSiteName  string                     `json:"parentSiteName,omitempty"`
+	Name            string                     `json:"name"`
+	Slug            string                     `json:"slug,omitempty"`
+	Description     string                     `json:"description,omitempty"`
+	VPNMode         string                     `json:"vpnMode,omitempty"`
+	Role            string                     `json:"role,omitempty"`
+	VncEnabled      bool                       `json:"vncEnabled"`
+	WebviewEnabled  bool                       `json:"webviewEnabled"`
+	IsActive        bool                       `json:"isActive"`
+	Status          string                     `json:"status"`
+	HandshakeState  string                     `json:"handshakeState"`
+	LastHandshakeAt *time.Time                 `json:"lastHandshakeAt,omitempty"`
 	LanSubnets      []string                   `json:"lanSubnets,omitempty"`
 	Wireguard       *wireguard.Meta            `json:"wireguard,omitempty"`
 	Limits          *internalclient.SiteLimits `json:"limits,omitempty"`
@@ -1151,16 +1151,16 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 	}
 	type CreateSiteReq struct {
 		Body struct {
-			Name               string     `json:"name" minLength:"2" maxLength:"100" required:"true"`
-			Slug               string     `json:"slug,omitempty" maxLength:"80"`
-			VPNMode            string     `json:"vpnMode,omitempty" enum:"EXTERNAL,MANAGED"`
-			VPNNodeID          *uuid.UUID `json:"vpnNodeId,omitempty" format:"uuid"`
-			TunnelNodeID       *uuid.UUID `json:"tunnelNodeId,omitempty" format:"uuid"`
-			VPNSubnetCIDR      string     `json:"vpnSubnetCidr,omitempty" maxLength:"32"`
-			VPNListenPort      int        `json:"vpnListenPort,omitempty"`
-			VPNMTU             int        `json:"vpnMtu,omitempty"`
-			WireguardConf      string     `json:"wireguardConf,omitempty"`
-			OverrideAllowedIPs []string   `json:"overrideAllowedIPs,omitempty"`
+			Name               string                     `json:"name" minLength:"2" maxLength:"100" required:"true"`
+			Slug               string                     `json:"slug,omitempty" maxLength:"80"`
+			VPNMode            string                     `json:"vpnMode,omitempty" enum:"EXTERNAL,MANAGED"`
+			VPNNodeID          *uuid.UUID                 `json:"vpnNodeId,omitempty" format:"uuid"`
+			TunnelNodeID       *uuid.UUID                 `json:"tunnelNodeId,omitempty" format:"uuid"`
+			VPNSubnetCIDR      string                     `json:"vpnSubnetCidr,omitempty" maxLength:"32"`
+			VPNListenPort      int                        `json:"vpnListenPort,omitempty"`
+			VPNMTU             int                        `json:"vpnMtu,omitempty"`
+			WireguardConf      string                     `json:"wireguardConf,omitempty"`
+			OverrideAllowedIPs []string                   `json:"overrideAllowedIPs,omitempty"`
 			VncEnabled         bool                       `json:"vncEnabled,omitempty"`
 			WebviewEnabled     bool                       `json:"webviewEnabled,omitempty"`
 			Activate           bool                       `json:"activate,omitempty"`

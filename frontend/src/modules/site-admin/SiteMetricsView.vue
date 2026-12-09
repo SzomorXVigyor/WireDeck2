@@ -27,6 +27,7 @@ const portals = ref<PortalSummary[]>([])
 const loading = ref(true)
 const refreshing = ref(false)
 const loadError = ref<string | null>(null)
+let loadSeq = 0
 
 const storageScaleBytes = computed(() => {
   const m = storageMetrics.value
@@ -208,7 +209,11 @@ function formatNumber(n: number): string {
 }
 
 async function loadMetrics(silent = false) {
-  if (!siteId.value) return
+  const targetSiteId = siteId.value
+  if (!targetSiteId) return
+  const seq = ++loadSeq
+  const isStale = () => seq !== loadSeq || targetSiteId !== siteId.value
+
   if (silent) {
     refreshing.value = true
   } else {
@@ -216,22 +221,23 @@ async function loadMetrics(silent = false) {
   }
   loadError.value = null
 
-  if (!site.value) {
-    await siteStore.fetchSingleSite(siteId.value)
+  if (!site.value || site.value.id !== targetSiteId) {
+    await siteStore.fetchSingleSite(targetSiteId)
+    if (isStale()) return
   }
 
-  const s = site.value
+  const s = siteStore.byId(targetSiteId)
   const tasks: Promise<void>[] = []
   let firstErr: unknown = null
 
   if (s?.webviewEnabled) {
     tasks.push(
-      apiRequest<SiteStorageMetrics>(`/api/v1/webview/sites/${siteId.value}/operator/storage-metrics`)
+      apiRequest<SiteStorageMetrics>(`/api/v1/webview/sites/${targetSiteId}/operator/storage-metrics`)
         .then((res) => {
-          storageMetrics.value = res
+          if (!isStale()) storageMetrics.value = res
         })
         .catch((err) => {
-          firstErr = firstErr ?? err
+          if (!isStale()) firstErr = firstErr ?? err
         }),
     )
   } else {
@@ -240,12 +246,12 @@ async function loadMetrics(silent = false) {
 
   if (s?.vpnMode === 'MANAGED') {
     tasks.push(
-      apiRequest<SiteVpnDetails>(`/api/v1/iam/sites/${siteId.value}/operator/vpn/peers`)
+      apiRequest<SiteVpnDetails>(`/api/v1/iam/sites/${targetSiteId}/operator/vpn/peers`)
         .then((res) => {
-          vpnDetails.value = res
+          if (!isStale()) vpnDetails.value = res
         })
         .catch(() => {
-          vpnDetails.value = null
+          if (!isStale()) vpnDetails.value = null
         }),
     )
   } else {
@@ -253,16 +259,17 @@ async function loadMetrics(silent = false) {
   }
 
   tasks.push(
-    apiRequest<{ portals: PortalSummary[] }>(`/api/v1/iam/sites/${siteId.value}/operator/portals`)
+    apiRequest<{ portals: PortalSummary[] }>(`/api/v1/iam/sites/${targetSiteId}/operator/portals`)
       .then((res) => {
-        portals.value = res.portals || []
+        if (!isStale()) portals.value = res.portals || []
       })
       .catch(() => {
-        portals.value = []
+        if (!isStale()) portals.value = []
       }),
   )
 
   await Promise.all(tasks)
+  if (isStale()) return
 
   if (firstErr && !storageMetrics.value && s?.webviewEnabled) {
     loadError.value = firstErr instanceof Error ? firstErr.message : t('siteAdmin.metrics.loadFailed')

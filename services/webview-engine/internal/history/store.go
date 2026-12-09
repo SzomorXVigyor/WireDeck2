@@ -276,11 +276,14 @@ func (s *TimescaleStore) DeleteSiteHistory(ctx context.Context, siteID uuid.UUID
 
 func (s *TimescaleStore) PruneBefore(ctx context.Context, mappingID uuid.UUID, cutoff time.Time) error {
 	utcCutoff := cutoff.UTC()
-	if _, err := s.pool.Exec(ctx, `
-		DELETE FROM platform_webview_history.data_value_histories
-		WHERE register_mapping_id = $1 AND time < $2
-	`, mappingID, utcCutoff); err != nil {
-		return err
+	// Raw hypertable chunks older than 30 days are already dropped by TimescaleDB's retention policy.
+	if time.Since(utcCutoff) < 30*24*time.Hour {
+		if _, err := s.pool.Exec(ctx, `
+			DELETE FROM platform_webview_history.data_value_histories
+			WHERE register_mapping_id = $1 AND time < $2
+		`, mappingID, utcCutoff); err != nil {
+			return err
+		}
 	}
 	tables, err := s.materializationHypertables(ctx)
 	if err != nil {

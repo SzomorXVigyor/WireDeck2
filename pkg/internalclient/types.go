@@ -74,14 +74,14 @@ func DefaultPortalCapabilities() PortalCapabilities {
 	}
 }
 
-// SiteLimits defines optional tier-agnostic per-site resource limits (nil = unlimited unless noted).
+// SiteLimits defines optional tier-agnostic per-site resource limits (nil = platform default/ceiling unless noted).
 type SiteLimits struct {
-	MaxRouters              *int   `json:"maxRouters,omitempty"`              // Primary SITE (<=500) & MANAGEMENT (<=250) routers (nil = platform ceiling, 0 = none)
+	MaxRouters              *int   `json:"maxRouters,omitempty"`              // Per-type cap applied separately to primary SITE (<=500) and MANAGEMENT (<=250) routers (nil = platform ceiling, 0 = none)
 	MaxChildPeersPerRouter  *int   `json:"maxChildPeersPerRouter,omitempty"`  // Child wgN peers per router (<=5; nil = 5, 0 = none)
 	MaxVpnUsers             *int   `json:"maxVpnUsers,omitempty"`             // USER VPN client configs (<=200; nil = platform ceiling, 0 = none)
 	MaxSubSites             *int   `json:"maxSubSites,omitempty"`             // Sub-site portals (nil = unlimited, 0 = disabled)
 	MaxDevices              *int   `json:"maxDevices,omitempty"`              // Modbus devices per site (nil = default 100, 0 = none)
-	MaxRegisters            *int   `json:"maxRegisters,omitempty"`            // Pooled register mappings (nil = unlimited, 0 = none)
+	MaxRegisters            *int   `json:"maxRegisters,omitempty"`            // Pooled register mappings & history entries (nil = default 2000, 0 = none)
 	MinHistoryPollSeconds   *int   `json:"minHistoryPollSeconds,omitempty"`   // Minimum history poll interval in seconds (nil = 1s)
 	MaxHistoryRetentionDays *int   `json:"maxHistoryRetentionDays,omitempty"` // Maximum history retention & lookback days (nil = 365d)
 	MaxStorageMB            *int64 `json:"maxStorageMb,omitempty"`            // Soft TSDB storage budget in MB (nil = unlimited)
@@ -137,7 +137,7 @@ type SiteAuthzResponse struct {
 	LanSubnets       []string            `json:"lanSubnets"`
 	AllowedEndpoints []string            `json:"allowedEndpoints,omitempty"` // Attached VPN Endpoint CIDRs for PORTAL scope
 	Capabilities     *PortalCapabilities `json:"capabilities,omitempty"`
-	Limits           SiteLimits          `json:"limits,omitempty"`
+	Limits           SiteLimits          `json:"limits,omitzero"`
 	ExpiresAt        *time.Time          `json:"expiresAt,omitempty"`
 }
 
@@ -150,7 +150,7 @@ type SiteRuntimeState struct {
 	VncEnabled     bool       `json:"vncEnabled"`
 	WebviewEnabled bool       `json:"webviewEnabled"`
 	LanSubnets     []string   `json:"lanSubnets"`
-	Limits         SiteLimits `json:"limits,omitempty"`
+	Limits         SiteLimits `json:"limits,omitzero"`
 }
 
 // UserPortalScope describes one active sub-site portal accessible to a user for cross-service listing (e.g. Global Alarms).

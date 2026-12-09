@@ -1035,7 +1035,10 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		Tags:        []string{"Site Operator - WebView"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *SiteIDInput) (*SiteStorageMetricsOutput, error) {
-		physSiteID, _, _ := resolveOpScope(ctx, in.SiteID)
+		physSiteID, portalID, _ := resolveOpScope(ctx, in.SiteID)
+		if portalID != nil {
+			return nil, mapError(engine.ErrForbidden)
+		}
 		metrics, err := svc.GetSiteStorageMetrics(ctx, physSiteID)
 		if err != nil {
 			return nil, mapError(err)
@@ -2379,7 +2382,7 @@ func parseHistoryQueryParams(rawIDs, rawFrom, rawTo string) ([]uuid.UUID, time.T
 
 func mapError(err error) error {
 	switch {
-	case errors.Is(err, history.ErrHistoryUnavailable):
+	case errors.Is(err, history.ErrHistoryUnavailable), errors.Is(err, engine.ErrLimitsUnavailable):
 		return huma.Error503ServiceUnavailable(err.Error())
 	case errors.Is(err, engine.ErrDeviceCommunication):
 		return huma.Error502BadGateway("failed to communicate with device")

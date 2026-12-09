@@ -1,6 +1,10 @@
 package internalclient
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
 
 func intPtr(v int) *int       { return &v }
 func int64Ptr(v int64) *int64 { return &v }
@@ -91,5 +95,26 @@ func TestSiteLimitsValidate(t *testing.T) {
 				t.Fatalf("Validate() err = %v, wantErr = %v", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestSiteLimitsOmitZeroJSON(t *testing.T) {
+	b, err := json.Marshal(SiteAuthzResponse{Allowed: true})
+	if err != nil {
+		t.Fatalf("marshal authz: %v", err)
+	}
+	if strings.Contains(string(b), `"limits"`) {
+		t.Fatalf("expected empty limits to be omitted via omitzero, got %s", string(b))
+	}
+
+	b2, err := json.Marshal(SiteRuntimeState{
+		IsActive: true,
+		Limits:   SiteLimits{MaxRegisters: intPtr(100)},
+	})
+	if err != nil {
+		t.Fatalf("marshal runtime state: %v", err)
+	}
+	if !strings.Contains(string(b2), `"maxRegisters":100`) {
+		t.Fatalf("expected populated limits in JSON, got %s", string(b2))
 	}
 }

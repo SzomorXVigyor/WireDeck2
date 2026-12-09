@@ -38,8 +38,8 @@ var (
 	ErrInvalidToken            = errors.New("invalid or expired token")
 	ErrForbidden               = errors.New("forbidden")
 	ErrUserDisabled            = errors.New("account is disabled or not activated")
-	ErrTooManyRequests = errors.New("too many concurrent authentication requests, please retry")
-	ErrLimitExceeded   = errors.New("site resource limit exceeded")
+	ErrTooManyRequests         = errors.New("too many concurrent authentication requests, please retry")
+	ErrLimitExceeded           = errors.New("site resource limit exceeded")
 	// ErrRouterUnavailable: a site router could not be reached over the VPN (tunnel down, node
 	// unreachable, router not answering). Always wrapped with a message that is safe to show.
 	ErrRouterUnavailable = errors.New("router unavailable")
@@ -48,18 +48,18 @@ var (
 var slugRe = regexp.MustCompile(`[^a-z0-9]+`)
 
 type Config struct {
-	PublicBaseURL                 string
-	RefreshTTL                    time.Duration
-	InviteTTL                     time.Duration
-	InviteRetentionTTL            time.Duration
-	ResetTTL                      time.Duration
-	ReservedCIDRs                 []netip.Prefix
-	SkipDNSCheck                  bool
-	InitAdminEmail                string
-	InitAdminPass                 string
-	PrivacyPolicyURL              string
-	TermsOfServiceURL             string
-	LegalDocsInlineView           bool
+	PublicBaseURL       string
+	RefreshTTL          time.Duration
+	InviteTTL           time.Duration
+	InviteRetentionTTL  time.Duration
+	ResetTTL            time.Duration
+	ReservedCIDRs       []netip.Prefix
+	SkipDNSCheck        bool
+	InitAdminEmail      string
+	InitAdminPass       string
+	PrivacyPolicyURL    string
+	TermsOfServiceURL   string
+	LegalDocsInlineView bool
 	SupportEmail        string
 	InternalAPIToken    string
 }

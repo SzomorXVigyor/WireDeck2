@@ -34,7 +34,7 @@ const (
 	maxDashboardsPerSite     = 50
 	maxWidgetsPerDashboard   = 100
 	maxAlarmRulesPerSite     = 200
-	maxHistoryEntriesPerSite = 500
+	maxHistoryEntriesPerSite = maxMappingsPerSite
 	maxJSONFieldBytes        = 16 * 1024 // 16 KiB per JSONB layout/style/extra field
 )
 
@@ -47,6 +47,7 @@ var (
 	ErrInvalidTicket       = errors.New("invalid or expired WebSocket ticket")
 	ErrForbidden           = errors.New("site WebView access denied")
 	ErrQuotaExceeded       = errors.New("site quota exceeded")
+	ErrLimitsUnavailable   = errors.New("site limits are temporarily unavailable, please retry")
 	ErrDeviceCommunication = errors.New("failed to communicate with device")
 )
 
@@ -203,6 +204,18 @@ func (s *Service) siteLimits(siteID uuid.UUID) internalclient.SiteLimits {
 	return s.cache.GetSiteLimits(siteID)
 }
 
+// requireSiteLimits fails closed on mutating quota-enforced calls if limits have not yet been synced from core-iam.
+func (s *Service) requireSiteLimits(siteID uuid.UUID) (internalclient.SiteLimits, error) {
+	if s.cache == nil || s.devDirectDial {
+		return internalclient.SiteLimits{}, nil
+	}
+	lim, ok := s.cache.GetSiteLimitsChecked(siteID)
+	if !ok {
+		return internalclient.SiteLimits{}, ErrLimitsUnavailable
+	}
+	return lim, nil
+}
+
 func (s *Service) CreateHistoryEntry(ctx context.Context, siteID, mappingID uuid.UUID, pollSec, retentionDays int) (*models.HistoryEntry, error) {
 	exists, err := s.db.NewSelect().Model((*models.RegisterMapping)(nil)).
 		Where("id = ? AND site_id = ?", mappingID, siteID).Exists(ctx)
@@ -212,7 +225,10 @@ func (s *Service) CreateHistoryEntry(ctx context.Context, siteID, mappingID uuid
 	if !exists {
 		return nil, ErrNotFound
 	}
-	lim := s.siteLimits(siteID)
+	lim, err := s.requireSiteLimits(siteID)
+	if err != nil {
+		return nil, err
+	}
 	maxEntries := maxHistoryEntriesPerSite
 	if lim.MaxRegisters != nil {
 		maxEntries = *lim.MaxRegisters
@@ -271,15 +287,20 @@ func (s *Service) UpdateHistoryEntry(ctx context.Context, siteID, entryID uuid.U
 		}
 		return nil, err
 	}
-	lim := s.siteLimits(siteID)
+	lim, err := s.requireSiteLimits(siteID)
+	if err != nil {
+		return nil, err
+	}
 	if pollSec != nil {
-		if lim.MinHistoryPollSeconds != nil && *pollSec < *lim.MinHistoryPollSeconds {
+		// Allow preserving an unchanged legacy interval (e.g. when pausing an older entry);
+		// runtime clamping in the scheduler/ingester still enforces MinHistoryPollSeconds.
+		if lim.MinHistoryPollSeconds != nil && *pollSec < *lim.MinHistoryPollSeconds && *pollSec != he.PollIntervalSeconds {
 			return nil, fmt.Errorf("%w: minimum history poll interval for this site is %d seconds", ErrQuotaExceeded, *lim.MinHistoryPollSeconds)
 		}
 		he.PollIntervalSeconds = *pollSec
 	}
 	if retentionDays != nil {
-		if lim.MaxHistoryRetentionDays != nil && *retentionDays > *lim.MaxHistoryRetentionDays {
+		if lim.MaxHistoryRetentionDays != nil && *retentionDays > *lim.MaxHistoryRetentionDays && *retentionDays != he.RetentionDays {
 			return nil, fmt.Errorf("%w: maximum history retention for this site is %d days", ErrQuotaExceeded, *lim.MaxHistoryRetentionDays)
 		}
 		he.RetentionDays = *retentionDays
@@ -399,12 +420,16 @@ func (s *Service) CreateDevice(ctx context.Context, in CreateDeviceInput) (*mode
 	if port < 1 || port > 65535 {
 		return nil, api.NewValidationError("port must be between 1 and 65535")
 	}
+	lim, err := s.requireSiteLimits(in.SiteID)
+	if err != nil {
+		return nil, err
+	}
 	devCount, err := s.db.NewSelect().Model((*models.Device)(nil)).Where("site_id = ?", in.SiteID).Count(ctx)
 	if err != nil {
 		return nil, err
 	}
 	maxDevs := maxDevicesPerSite
-	if lim := s.siteLimits(in.SiteID); lim.MaxDevices != nil {
+	if lim.MaxDevices != nil {
 		maxDevs = *lim.MaxDevices
 	}
 	if int(devCount) >= maxDevs {
@@ -539,12 +564,16 @@ func (s *Service) CreateMapping(ctx context.Context, siteID, deviceID uuid.UUID,
 	if err != nil {
 		return nil, api.WrapValidationError(err)
 	}
+	lim, err := s.requireSiteLimits(siteID)
+	if err != nil {
+		return nil, err
+	}
 	mapCount, err := s.db.NewSelect().Model((*models.RegisterMapping)(nil)).Where("site_id = ?", siteID).Count(ctx)
 	if err != nil {
 		return nil, err
 	}
 	maxRegs := maxMappingsPerSite
-	if lim := s.siteLimits(siteID); lim.MaxRegisters != nil {
+	if lim.MaxRegisters != nil {
 		maxRegs = *lim.MaxRegisters
 	}
 	if int(mapCount) >= maxRegs {
@@ -1861,7 +1890,7 @@ func (s *Service) PruneExpiredHistory(ctx context.Context) {
 		if lim := s.siteLimits(he.SiteID); lim.MaxHistoryRetentionDays != nil && *lim.MaxHistoryRetentionDays > 0 && *lim.MaxHistoryRetentionDays < effRetention {
 			effRetention = *lim.MaxHistoryRetentionDays
 		}
-		if effRetention >= 30 || effRetention < 1 {
+		if effRetention >= 365 || effRetention < 1 {
 			continue
 		}
 		cutoff := now.Add(-time.Duration(effRetention) * 24 * time.Hour)
