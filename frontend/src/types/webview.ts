@@ -258,6 +258,52 @@ export interface PortalImportableResponse {
   alarmRules: AlarmRule[]
 }
 
+export interface HistoryEntryStorageEstimate {
+  entryId: string
+  registerMappingId: string
+  deviceName: string
+  registerName: string
+  pollIntervalSeconds: number
+  effectivePollSeconds: number
+  retentionDays: number
+  effectiveRetentionDays: number
+  isActive: boolean
+  estimatedRawBytes: number
+  estimatedAggBytes: number
+  estimatedTotalBytes: number
+}
+
+export interface SiteStorageMetrics {
+  historyAvailable: boolean
+  usedBytes: number
+  usedRawBytes: number
+  usedAgg1mBytes: number
+  usedAgg1hBytes: number
+  rawSamples: number
+  agg1mBuckets: number
+  agg1hBuckets: number
+  oldestSampleAt?: string
+  newestSampleAt?: string
+  allocatedBytes: number
+  maxStorageBytes?: number
+  totalRegisters: number
+  maxRegisters?: number
+  effectiveMaxRegisters: number
+  totalDevices: number
+  maxDevices: number
+  totalDashboards: number
+  maxDashboards: number
+  totalAlarmRules: number
+  maxAlarmRules: number
+  activeHistoryEntries: number
+  totalHistoryEntries: number
+  effectiveMaxHistory: number
+  minHistoryPollSeconds?: number
+  maxHistoryRetentionDays?: number
+  entries: HistoryEntryStorageEstimate[]
+  collectedAt: string
+}
+
 export interface PortalImportResult {
   importedDevices: number
   importedMappings: number

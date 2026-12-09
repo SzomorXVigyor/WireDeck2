@@ -97,9 +97,13 @@ type UpdatePortalInput struct {
 // capabilitiesFromFlags maps normal-site module flags (vncEnabled, webviewEnabled) to
 // standard portal capabilities bounded by the parent physical site's enabled modules.
 func capabilitiesFromFlags(vncEnabled, webviewEnabled bool, site *models.Site) internalclient.PortalCapabilities {
+	maxLookbackDays := 365
 	if site != nil {
 		vncEnabled = vncEnabled && site.VncEnabled
 		webviewEnabled = webviewEnabled && site.WebviewEnabled
+		if site.Limits.MaxHistoryRetentionDays != nil && *site.Limits.MaxHistoryRetentionDays < maxLookbackDays {
+			maxLookbackDays = *site.Limits.MaxHistoryRetentionDays
+		}
 	}
 	return internalclient.PortalCapabilities{
 		Vnc: internalclient.VncCapability{
@@ -111,7 +115,7 @@ func capabilitiesFromFlags(vncEnabled, webviewEnabled bool, site *models.Site) i
 		},
 		History: internalclient.HistoryCapability{
 			Enabled:         webviewEnabled,
-			MaxLookbackDays: 365,
+			MaxLookbackDays: maxLookbackDays,
 			AllowCsvExport:  true,
 		},
 		Alarms: internalclient.AlarmsCapability{
@@ -495,49 +499,69 @@ func (s *IAMService) GetSitePortal(ctx context.Context, siteID, portalID uuid.UU
 }
 
 func (s *IAMService) CreateSitePortal(ctx context.Context, siteID uuid.UUID, in CreatePortalInput) (*PortalDetail, error) {
-	site := new(models.Site)
-	if err := s.db.NewSelect().Model(site).Where("id = ?", siteID).Scan(ctx); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrNotFound
-		}
-		return nil, err
-	}
 	name := strings.TrimSpace(in.Name)
 	if name == "" || len(name) > 120 {
 		return nil, api.NewValidationError("sub-site name must be between 1 and 120 characters")
 	}
 
-	caps := capabilitiesFromFlags(in.VncEnabled, in.WebviewEnabled, site)
-	isActive := true
-	if in.IsActive != nil {
-		isActive = *in.IsActive
-	}
-
-	id := uuid.New()
-	baseSlug := sanitizeSlug(name)
-	if baseSlug == "" {
-		baseSlug = "subsite"
-	}
-	slug := fmt.Sprintf("%s-%s", baseSlug, id.String()[:8])
-
-	now := time.Now().UTC()
-	portal := &models.SitePortal{
-		ID:           id,
-		SiteID:       site.ID,
-		Name:         name,
-		Slug:         slug,
-		Description:  strings.TrimSpace(in.Description),
-		IsActive:     isActive,
-		Capabilities: caps,
-		MaxStreams:   16,
-		MaxBps:       0,
-		CreatedAt:    now,
-		UpdatedAt:    now,
-	}
-	if _, err := s.db.NewInsert().Model(portal).Exec(ctx); err != nil {
-		if strings.Contains(err.Error(), "duplicate key") {
-			return nil, fmt.Errorf("%w: a sub-site with that name already exists on this site", ErrConflict)
+	var portal *models.SitePortal
+	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		site := new(models.Site)
+		if err := tx.NewSelect().Model(site).Where("id = ?", siteID).For("UPDATE").Scan(ctx); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
 		}
+		if site.Limits.MaxSubSites != nil {
+			portalCount, err := tx.NewSelect().Model((*models.SitePortal)(nil)).Where("site_id = ?", site.ID).Count(ctx)
+			if err != nil {
+				return err
+			}
+			if int(portalCount) >= *site.Limits.MaxSubSites {
+				if *site.Limits.MaxSubSites == 0 {
+					return fmt.Errorf("%w: sub-sites are disabled for this site", ErrLimitExceeded)
+				}
+				return fmt.Errorf("%w: sub-site limit reached (%d/%d)", ErrLimitExceeded, portalCount, *site.Limits.MaxSubSites)
+			}
+		}
+
+		caps := capabilitiesFromFlags(in.VncEnabled, in.WebviewEnabled, site)
+		isActive := true
+		if in.IsActive != nil {
+			isActive = *in.IsActive
+		}
+
+		id := uuid.New()
+		baseSlug := sanitizeSlug(name)
+		if baseSlug == "" {
+			baseSlug = "subsite"
+		}
+		slug := fmt.Sprintf("%s-%s", baseSlug, id.String()[:8])
+
+		now := time.Now().UTC()
+		portal = &models.SitePortal{
+			ID:           id,
+			SiteID:       site.ID,
+			Name:         name,
+			Slug:         slug,
+			Description:  strings.TrimSpace(in.Description),
+			IsActive:     isActive,
+			Capabilities: caps,
+			MaxStreams:   16,
+			MaxBps:       0,
+			CreatedAt:    now,
+			UpdatedAt:    now,
+		}
+		if _, err := tx.NewInsert().Model(portal).Exec(ctx); err != nil {
+			if strings.Contains(err.Error(), "duplicate key") {
+				return fmt.Errorf("%w: a sub-site with that name already exists on this site", ErrConflict)
+			}
+			return err
+		}
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 	s.invalidatePortalCache(ctx, portal.ID)
@@ -1176,5 +1200,6 @@ func (s *IAMService) portalAuthz(ctx context.Context, portalID uuid.UUID, u *mod
 		LanSubnets:       cidrs,
 		AllowedEndpoints: cidrs,
 		Capabilities:     &caps,
+		Limits:           site.Limits,
 	}, nil
 }

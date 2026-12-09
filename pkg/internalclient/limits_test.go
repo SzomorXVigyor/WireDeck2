@@ -1,0 +1,95 @@
+package internalclient
+
+import "testing"
+
+func intPtr(v int) *int       { return &v }
+func int64Ptr(v int64) *int64 { return &v }
+
+func TestSiteLimitsValidate(t *testing.T) {
+	tests := []struct {
+		name    string
+		limits  SiteLimits
+		wantErr bool
+	}{
+		{
+			name:    "empty (all unlimited)",
+			limits:  SiteLimits{},
+			wantErr: false,
+		},
+		{
+			name: "zero values explicitly allowed for caps",
+			limits: SiteLimits{
+				MaxRouters:             intPtr(0),
+				MaxChildPeersPerRouter: intPtr(0),
+				MaxVpnUsers:            intPtr(0),
+				MaxSubSites:            intPtr(0),
+				MaxRegisters:           intPtr(0),
+			},
+			wantErr: false,
+		},
+		{
+			name: "typical populated quotas",
+			limits: SiteLimits{
+				MaxRouters:              intPtr(25),
+				MaxChildPeersPerRouter:  intPtr(5),
+				MaxVpnUsers:             intPtr(200),
+				MaxSubSites:             intPtr(10),
+				MaxDevices:              intPtr(100),
+				MaxRegisters:            intPtr(500),
+				MinHistoryPollSeconds:   intPtr(15),
+				MaxHistoryRetentionDays: intPtr(365),
+				MaxStorageMB:            int64Ptr(10240),
+			},
+			wantErr: false,
+		},
+		{
+			name:    "negative maxRouters",
+			limits:  SiteLimits{MaxRouters: intPtr(-1)},
+			wantErr: true,
+		},
+		{
+			name:    "maxRouters exceeds hard ceiling of 500",
+			limits:  SiteLimits{MaxRouters: intPtr(501)},
+			wantErr: true,
+		},
+		{
+			name:    "maxChildPeersPerRouter exceeds hard ceiling of 5",
+			limits:  SiteLimits{MaxChildPeersPerRouter: intPtr(6)},
+			wantErr: true,
+		},
+		{
+			name:    "maxVpnUsers exceeds hard ceiling of 200",
+			limits:  SiteLimits{MaxVpnUsers: intPtr(201)},
+			wantErr: true,
+		},
+		{
+			name:    "maxDevices exceeds ceiling of 1000",
+			limits:  SiteLimits{MaxDevices: intPtr(1001)},
+			wantErr: true,
+		},
+		{
+			name:    "zero minHistoryPollSeconds",
+			limits:  SiteLimits{MinHistoryPollSeconds: intPtr(0)},
+			wantErr: true,
+		},
+		{
+			name:    "retention exceeds 365 days",
+			limits:  SiteLimits{MaxHistoryRetentionDays: intPtr(366)},
+			wantErr: true,
+		},
+		{
+			name:    "zero maxStorageMb",
+			limits:  SiteLimits{MaxStorageMB: int64Ptr(0)},
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.limits.Validate()
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("Validate() err = %v, wantErr = %v", err, tc.wantErr)
+			}
+		})
+	}
+}

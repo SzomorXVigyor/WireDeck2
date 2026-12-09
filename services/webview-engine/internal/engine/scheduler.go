@@ -411,7 +411,13 @@ func (s *Scheduler) pollDue(ctx context.Context) {
 			effInterval = requested
 		}
 		if he, hasHist := s.historyEntries[id]; hasHist {
-			arch := time.Duration(he.PollIntervalSeconds) * time.Second
+			pollSec := he.PollIntervalSeconds
+			if s.cache != nil {
+				if lim := s.cache.GetSiteLimits(m.SiteID); lim.MinHistoryPollSeconds != nil && pollSec < *lim.MinHistoryPollSeconds {
+					pollSec = *lim.MinHistoryPollSeconds
+				}
+			}
+			arch := time.Duration(pollSec) * time.Second
 			if arch < time.Second {
 				arch = time.Second
 			}

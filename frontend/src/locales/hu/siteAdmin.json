@@ -476,7 +476,9 @@
     "options": {
       "accessRead": "Csak olvasható (R)",
       "accessReadWrite": "Olvasható / írható (R/W)",
+      "poll5s": "5 mp",
       "poll10s": "10 mp",
+      "poll15s": "15 mp",
       "poll30s": "30 mp",
       "poll1m": "1 perc",
       "poll5m": "5 perc",
@@ -538,6 +540,7 @@
     },
     "registers": {
       "addButton": "Regiszter hozzáadása",
+      "limitBadge": "{used} / {max} regiszter",
       "deleteAria": "Regiszter törlése",
       "empty": "Még nincsenek beállított regiszterek.",
       "testPrefix": "Teszt: {value}",
@@ -772,6 +775,39 @@
     },
     "toasts": {
       "loadFailed": "A WebView konfiguráció betöltése sikertelen"
+    }
+  },
+  "metrics": {
+    "title": "Telephelyi metrikák",
+    "subtitle": "Előzmény-tárhely kihasználtság, várható állandósult foglalás és telephelyi erőforrás-kapacitás.",
+    "refresh": "Frissítés",
+    "loading": "Telephelyi metrikák betöltése...",
+    "loadErrorTitle": "A telephelyi metrikák betöltése sikertelen",
+    "loadFailed": "A telephelyi metrikák betöltése sikertelen",
+    "historyUnavailable": "Az előzmény-tárhely mérése jelenleg nem elérhető. Az alábbi várható foglalás a beállított előzmény-bejegyzések alapján került kiszámításra.",
+    "storage": {
+      "title": "Előzmény-tárhely",
+      "usedLabel": "Használt",
+      "allocatedLabel": "Lefoglalt (várható)",
+      "maxLabel": "Max.",
+      "unlimited": "Korlátlan",
+      "breakdown": "Nyers {raw} | 1p {agg1m} | 1ó {agg1h} | {samples} nyers minta",
+      "policySummary": "Min. lekérdezés: {poll} | Max. megőrzés: {retention}",
+      "warningUsedExceeded": "A jelenlegi előzmény-tárhely elérte vagy meghaladta a beállított telephelyi keretet.",
+      "warningAllocatedExceeded": "A várható állandósult tárhelyigény ({allocated}) meghaladja a beállított keretet ({max}). Érdemes ritkítani a lekérdezést, rövidíteni a megőrzési időt vagy szüneteltetni a nem használt bejegyzéseket."
+    },
+    "resources": {
+      "title": "Telephelyi kapacitás és erőforrások",
+      "subtitle": "Aktív erőforrások a beállított telephelyi korlátokhoz viszonyítva.",
+      "registers": "Modbus regiszterek",
+      "devices": "Modbus eszközök",
+      "siteRouters": "Telephelyi routerek",
+      "mgmtRouters": "Menedzsment routerek",
+      "vpnUsers": "VPN felhasználók",
+      "subSites": "Altelephelyek",
+      "subSitesDisabled": "Tiltva (0)",
+      "unlimited": "Korlátlan",
+      "ratio": "{used} / {max}"
     }
   }
 }

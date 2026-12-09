@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowLeft,
+  Database,
   KeyRound,
   LogOut,
   Menu,
@@ -165,6 +166,22 @@ async function handleLogout() {
             <span v-if="!desktopCollapsed" class="truncate">{{ t('nav.siteAdminShell.tunnelDetails') }}</span>
           </RouterLink>
         </div>
+
+        <div v-if="!isSubSite" class="mt-3 border-t border-slate-800/80 pt-3 space-y-1">
+          <p v-if="!desktopCollapsed" class="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            {{ t('nav.siteAdminShell.sectionMetrics') }}
+          </p>
+          <RouterLink
+            :to="`/sites/${siteId}/manage/metrics`"
+            :title="t('nav.siteAdminShell.siteMetrics')"
+            class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
+            :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
+            active-class="bg-amber-500/15 text-amber-200 font-medium"
+          >
+            <Database class="h-4 w-4 shrink-0" />
+            <span v-if="!desktopCollapsed" class="truncate">{{ t('nav.siteAdminShell.siteMetrics') }}</span>
+          </RouterLink>
+        </div>
       </nav>
 
       <div class="border-t border-slate-800 p-3 space-y-2">
@@ -299,6 +316,20 @@ async function handleLogout() {
               >
                 <ShieldCheck class="h-4 w-4" />
                 {{ t('nav.siteAdminShell.tunnelDetails') }}
+              </RouterLink>
+            </div>
+
+            <div v-if="!isSubSite" class="mt-3 border-t border-slate-800/80 pt-3 space-y-1">
+              <p class="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                {{ t('nav.siteAdminShell.sectionMetrics') }}
+              </p>
+              <RouterLink
+                :to="`/sites/${siteId}/manage/metrics`"
+                class="flex min-h-[42px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
+                active-class="bg-amber-500/15 text-amber-200 font-medium"
+              >
+                <Database class="h-4 w-4" />
+                {{ t('nav.siteAdminShell.siteMetrics') }}
               </RouterLink>
             </div>
           </nav>

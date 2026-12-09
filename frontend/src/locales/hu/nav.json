@@ -52,10 +52,12 @@
     "backToLiveView": "Vissza az élő nézethez",
     "liveShort": "Élő",
     "sectionConnectivity": "Kapcsolat",
+    "sectionMetrics": "Metrikák",
     "members": "Telephely tagjai és meghívók",
     "subSites": "Altelephelyek",
     "vncTargets": "VNC végpontok",
     "webviewAndHistory": "WebView és előzmények",
+    "siteMetrics": "Telephelyi metrikák",
     "vpnEndpoints": "VPN végpontok",
     "tunnelDetails": "Kapcsolat részletei"
   },

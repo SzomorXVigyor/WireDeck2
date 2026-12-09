@@ -114,13 +114,14 @@ type SiteDTO struct {
 	Status          string          `json:"status"`
 	HandshakeState  string          `json:"handshakeState"`
 	LastHandshakeAt *time.Time      `json:"lastHandshakeAt,omitempty"`
-	LanSubnets      []string        `json:"lanSubnets,omitempty"`
-	Wireguard       *wireguard.Meta `json:"wireguard,omitempty"`
-	CreatedAt       time.Time       `json:"createdAt"`
+	LanSubnets      []string                   `json:"lanSubnets,omitempty"`
+	Wireguard       *wireguard.Meta            `json:"wireguard,omitempty"`
+	Limits          *internalclient.SiteLimits `json:"limits,omitempty"`
+	CreatedAt       time.Time                  `json:"createdAt"`
 }
 
 // toSiteDTO maps Site to DTO. Full WireGuard metadata is Platform Admin only;
-// allowed LAN subnets are also exposed to Site Operators for target/device endpoint forms.
+// allowed LAN subnets and resource limits are also exposed to Site Operators.
 func toSiteDTO(s models.Site, role string, includeWG bool) SiteDTO {
 	dto := SiteDTO{
 		ID:              s.ID,
@@ -141,6 +142,8 @@ func toSiteDTO(s models.Site, role string, includeWG bool) SiteDTO {
 		if len(s.WireguardMeta.LanSubnets) > 0 {
 			dto.LanSubnets = s.WireguardMeta.LanSubnets
 		}
+		lim := s.Limits
+		dto.Limits = &lim
 	}
 	if includeWG {
 		m := s.WireguardMeta
@@ -174,6 +177,8 @@ func toAccessibleSiteDTO(item service.AccessibleSite, includeWG bool) SiteDTO {
 			if len(item.LanSubnets) > 0 {
 				dto.LanSubnets = item.LanSubnets
 			}
+			lim := item.Site.Limits
+			dto.Limits = &lim
 		}
 		return dto
 	}
@@ -1156,9 +1161,10 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 			VPNMTU             int        `json:"vpnMtu,omitempty"`
 			WireguardConf      string     `json:"wireguardConf,omitempty"`
 			OverrideAllowedIPs []string   `json:"overrideAllowedIPs,omitempty"`
-			VncEnabled         bool       `json:"vncEnabled,omitempty"`
-			WebviewEnabled     bool       `json:"webviewEnabled,omitempty"`
-			Activate           bool       `json:"activate,omitempty"`
+			VncEnabled         bool                       `json:"vncEnabled,omitempty"`
+			WebviewEnabled     bool                       `json:"webviewEnabled,omitempty"`
+			Activate           bool                       `json:"activate,omitempty"`
+			Limits             *internalclient.SiteLimits `json:"limits,omitempty"`
 		}
 	}
 	huma.Register(platformGroup, huma.Operation{
@@ -1170,6 +1176,10 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		Security:      []map[string][]string{{"BearerAuth": {}}},
 		DefaultStatus: http.StatusCreated,
 	}, func(ctx context.Context, in *CreateSiteReq) (*SiteWithWarningsOutput, error) {
+		var limits internalclient.SiteLimits
+		if in.Body.Limits != nil {
+			limits = *in.Body.Limits
+		}
 		site, warnings, err := svc.CreateSite(ctx, service.CreateSiteInput{
 			Name:               in.Body.Name,
 			Slug:               in.Body.Slug,
@@ -1184,6 +1194,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 			VncEnabled:         in.Body.VncEnabled,
 			WebviewEnabled:     in.Body.WebviewEnabled,
 			Activate:           in.Body.Activate,
+			Limits:             limits,
 		})
 		if err != nil {
 			return nil, mapError(err)
@@ -1197,20 +1208,21 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 	type AdminUpdateSiteInput struct {
 		SiteID uuid.UUID `path:"siteId" format:"uuid"`
 		Body   struct {
-			Name           *string `json:"name,omitempty" minLength:"2" maxLength:"100"`
-			VncEnabled     *bool   `json:"vncEnabled,omitempty"`
-			WebviewEnabled *bool   `json:"webviewEnabled,omitempty"`
+			Name           *string                    `json:"name,omitempty" minLength:"2" maxLength:"100"`
+			VncEnabled     *bool                      `json:"vncEnabled,omitempty"`
+			WebviewEnabled *bool                      `json:"webviewEnabled,omitempty"`
+			Limits         *internalclient.SiteLimits `json:"limits,omitempty"`
 		}
 	}
 	huma.Register(platformGroup, huma.Operation{
 		OperationID: "adminUpdateSite",
 		Method:      http.MethodPatch,
 		Path:        "/api/v1/iam/admin/sites/{siteId}",
-		Summary:     "Update site name and enabled features (WebView / WebVNC) (Platform Admin)",
+		Summary:     "Update site name, enabled features (WebView / WebVNC), and resource limits (Platform Admin)",
 		Tags:        []string{"Platform Admin"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *AdminUpdateSiteInput) (*SiteOutput, error) {
-		site, err := svc.UpdateSiteSettings(ctx, in.SiteID, in.Body.Name, in.Body.VncEnabled, in.Body.WebviewEnabled)
+		site, err := svc.UpdateSiteSettings(ctx, in.SiteID, in.Body.Name, in.Body.VncEnabled, in.Body.WebviewEnabled, in.Body.Limits)
 		if err != nil {
 			return nil, mapError(err)
 		}
@@ -1992,7 +2004,7 @@ func mapError(err error) error {
 		return huma.Error429TooManyRequests(err.Error())
 	case errors.Is(err, service.ErrRouterUnavailable):
 		return huma.Error502BadGateway(err.Error())
-	case api.IsValidationError(err):
+	case errors.Is(err, service.ErrLimitExceeded), api.IsValidationError(err):
 		return huma.Error422UnprocessableEntity(err.Error())
 	default:
 		slog.Error("core_iam_unclassified_error", "error", err)

@@ -30,6 +30,7 @@ type Cache struct {
 
 	mu        sync.RWMutex
 	states    map[uuid.UUID]internalclient.SiteRuntimeState
+	limits    map[uuid.UUID]internalclient.SiteLimits
 	authz     map[string]authzEntry
 	userSites map[uuid.UUID]userSitesEntry
 	authzTTL  time.Duration
@@ -40,6 +41,7 @@ func New(coreIAM *internalclient.HTTPClient, onChange func(uuid.UUID, internalcl
 	return &Cache{
 		coreIAM:   coreIAM,
 		states:    make(map[uuid.UUID]internalclient.SiteRuntimeState),
+		limits:    make(map[uuid.UUID]internalclient.SiteLimits),
 		authz:     make(map[string]authzEntry),
 		userSites: make(map[uuid.UUID]userSitesEntry),
 		authzTTL:  valkey.TTLAuthzCache,
@@ -96,13 +98,16 @@ func (c *Cache) SyncRuntimeStates(ctx context.Context) {
 	}
 
 	next := make(map[uuid.UUID]internalclient.SiteRuntimeState, len(list))
+	nextLimits := make(map[uuid.UUID]internalclient.SiteLimits, len(list))
 	for _, st := range list {
 		next[st.SiteID] = st
+		nextLimits[st.SiteID] = st.Limits
 	}
 
 	c.mu.Lock()
 	prevMap := c.states
 	c.states = next
+	c.limits = nextLimits
 	c.mu.Unlock()
 
 	if c.onChange != nil {
@@ -121,6 +126,35 @@ func (c *Cache) GetRuntimeState(siteID uuid.UUID) (internalclient.SiteRuntimeSta
 	defer c.mu.RUnlock()
 	st, ok := c.states[siteID]
 	return st, ok
+}
+
+// GetSiteLimits returns the most recent resource limits known for siteID.
+func (c *Cache) GetSiteLimits(siteID uuid.UUID) internalclient.SiteLimits {
+	if c == nil {
+		return internalclient.SiteLimits{}
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if lim, ok := c.limits[siteID]; ok {
+		return lim
+	}
+	if st, ok := c.states[siteID]; ok {
+		return st.Limits
+	}
+	return internalclient.SiteLimits{}
+}
+
+func (c *Cache) recordSiteLimits(siteID uuid.UUID, lim internalclient.SiteLimits) {
+	if siteID == uuid.Nil {
+		return
+	}
+	c.mu.Lock()
+	c.limits[siteID] = lim
+	if st, ok := c.states[siteID]; ok {
+		st.Limits = lim
+		c.states[siteID] = st
+	}
+	c.mu.Unlock()
 }
 
 // AllSiteIDs returns a snapshot set of all site IDs known to core-iam from the last successful sync.
@@ -181,6 +215,7 @@ func (c *Cache) GetUserSites(ctx context.Context, userID uuid.UUID) (*internalcl
 func (c *Cache) CheckAuthz(ctx context.Context, siteID, userID uuid.UUID) (*internalclient.SiteAuthzResponse, error) {
 	if c.vk != nil {
 		if resp, ok, err := valkey.GetJSON[internalclient.SiteAuthzResponse](ctx, c.vk, valkey.KeyAuthz(siteID, userID)); err == nil && ok {
+			c.recordSiteLimits(resp.SiteID, resp.Limits)
 			return &resp, nil
 		}
 	} else {
@@ -189,6 +224,7 @@ func (c *Cache) CheckAuthz(ctx context.Context, siteID, userID uuid.UUID) (*inte
 		if e, ok := c.authz[key]; ok && time.Since(e.fetchedAt) < c.authzTTL {
 			resp := e.resp
 			c.mu.RUnlock()
+			c.recordSiteLimits(resp.SiteID, resp.Limits)
 			return &resp, nil
 		}
 		c.mu.RUnlock()
@@ -199,6 +235,7 @@ func (c *Cache) CheckAuthz(ctx context.Context, siteID, userID uuid.UUID) (*inte
 	if _, err := c.coreIAM.DoJSON(ctx, http.MethodGet, path, nil, &resp); err != nil {
 		return nil, err
 	}
+	c.recordSiteLimits(resp.SiteID, resp.Limits)
 
 	ttl := c.authzTTL
 	if resp.ExpiresAt != nil {

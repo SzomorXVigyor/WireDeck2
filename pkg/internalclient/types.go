@@ -74,6 +74,51 @@ func DefaultPortalCapabilities() PortalCapabilities {
 	}
 }
 
+// SiteLimits defines optional tier-agnostic per-site resource limits (nil = unlimited unless noted).
+type SiteLimits struct {
+	MaxRouters              *int   `json:"maxRouters,omitempty"`              // Primary SITE (<=500) & MANAGEMENT (<=250) routers (nil = platform ceiling, 0 = none)
+	MaxChildPeersPerRouter  *int   `json:"maxChildPeersPerRouter,omitempty"`  // Child wgN peers per router (<=5; nil = 5, 0 = none)
+	MaxVpnUsers             *int   `json:"maxVpnUsers,omitempty"`             // USER VPN client configs (<=200; nil = platform ceiling, 0 = none)
+	MaxSubSites             *int   `json:"maxSubSites,omitempty"`             // Sub-site portals (nil = unlimited, 0 = disabled)
+	MaxDevices              *int   `json:"maxDevices,omitempty"`              // Modbus devices per site (nil = default 100, 0 = none)
+	MaxRegisters            *int   `json:"maxRegisters,omitempty"`            // Pooled register mappings (nil = unlimited, 0 = none)
+	MinHistoryPollSeconds   *int   `json:"minHistoryPollSeconds,omitempty"`   // Minimum history poll interval in seconds (nil = 1s)
+	MaxHistoryRetentionDays *int   `json:"maxHistoryRetentionDays,omitempty"` // Maximum history retention & lookback days (nil = 365d)
+	MaxStorageMB            *int64 `json:"maxStorageMb,omitempty"`            // Soft TSDB storage budget in MB (nil = unlimited)
+}
+
+// Validate checks that every configured limit falls within safe platform bounds.
+func (l SiteLimits) Validate() error {
+	if l.MaxRouters != nil && (*l.MaxRouters < 0 || *l.MaxRouters > 500) {
+		return fmt.Errorf("maxRouters must be between 0 and 500")
+	}
+	if l.MaxChildPeersPerRouter != nil && (*l.MaxChildPeersPerRouter < 0 || *l.MaxChildPeersPerRouter > 5) {
+		return fmt.Errorf("maxChildPeersPerRouter must be between 0 and 5")
+	}
+	if l.MaxVpnUsers != nil && (*l.MaxVpnUsers < 0 || *l.MaxVpnUsers > 200) {
+		return fmt.Errorf("maxVpnUsers must be between 0 and 200")
+	}
+	if l.MaxSubSites != nil && (*l.MaxSubSites < 0 || *l.MaxSubSites > 1000) {
+		return fmt.Errorf("maxSubSites must be between 0 and 1000")
+	}
+	if l.MaxDevices != nil && (*l.MaxDevices < 0 || *l.MaxDevices > 1000) {
+		return fmt.Errorf("maxDevices must be between 0 and 1000")
+	}
+	if l.MaxRegisters != nil && (*l.MaxRegisters < 0 || *l.MaxRegisters > 100000) {
+		return fmt.Errorf("maxRegisters must be between 0 and 100000")
+	}
+	if l.MinHistoryPollSeconds != nil && (*l.MinHistoryPollSeconds < 1 || *l.MinHistoryPollSeconds > 86400) {
+		return fmt.Errorf("minHistoryPollSeconds must be between 1 and 86400")
+	}
+	if l.MaxHistoryRetentionDays != nil && (*l.MaxHistoryRetentionDays < 1 || *l.MaxHistoryRetentionDays > 365) {
+		return fmt.Errorf("maxHistoryRetentionDays must be between 1 and 365")
+	}
+	if l.MaxStorageMB != nil && (*l.MaxStorageMB < 1 || *l.MaxStorageMB > 10485760) {
+		return fmt.Errorf("maxStorageMb must be between 1 and 10485760")
+	}
+	return nil
+}
+
 // SiteAuthzResponse is returned by core-iam GET /internal/sites/{scopeId}/authz?user_id=.
 // Resolves both physical sites (ScopeType="SITE") and sub-site portals (ScopeType="PORTAL").
 type SiteAuthzResponse struct {
@@ -92,18 +137,20 @@ type SiteAuthzResponse struct {
 	LanSubnets       []string            `json:"lanSubnets"`
 	AllowedEndpoints []string            `json:"allowedEndpoints,omitempty"` // Attached VPN Endpoint CIDRs for PORTAL scope
 	Capabilities     *PortalCapabilities `json:"capabilities,omitempty"`
+	Limits           SiteLimits          `json:"limits,omitempty"`
 	ExpiresAt        *time.Time          `json:"expiresAt,omitempty"`
 }
 
 // SiteRuntimeState is returned by core-iam GET /internal/sites/runtime-state.
 type SiteRuntimeState struct {
-	SiteID         uuid.UUID `json:"siteId"`
-	Name           string    `json:"name,omitempty"`
-	IsActive       bool      `json:"isActive"`
-	Status         string    `json:"status"`
-	VncEnabled     bool      `json:"vncEnabled"`
-	WebviewEnabled bool      `json:"webviewEnabled"`
-	LanSubnets     []string  `json:"lanSubnets"`
+	SiteID         uuid.UUID  `json:"siteId"`
+	Name           string     `json:"name,omitempty"`
+	IsActive       bool       `json:"isActive"`
+	Status         string     `json:"status"`
+	VncEnabled     bool       `json:"vncEnabled"`
+	WebviewEnabled bool       `json:"webviewEnabled"`
+	LanSubnets     []string   `json:"lanSubnets"`
+	Limits         SiteLimits `json:"limits,omitempty"`
 }
 
 // UserPortalScope describes one active sub-site portal accessible to a user for cross-service listing (e.g. Global Alarms).

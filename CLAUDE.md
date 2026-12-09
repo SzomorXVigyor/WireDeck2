@@ -107,6 +107,7 @@ Three route trees in `src/router/index.ts`, each with its own layout and module 
    - Never put raw `@` in `vue-i18n` JSON values (escape as `{'@'}` or keep email placeholders literal in templates), and never translate technical/industrial terms (`WireDeck`, `WireGuard`, `Modbus`, `WebVNC`, `WebView`, `Runner`, `RouterOS`, `MikroTik`, `CIDR`, `MTU`, `SITE_MEMBER`, `SITE_OPERATOR`, etc.).
    - In Hungarian (`hu`), use idiomatic sentence structure, polite `Ön` register, and `Adatpanel` / `adatpanel` (never `Műszerfal`).
    - Never mention Platform Admins, the Platform Admin console, or internal service names (`MailGopher`, `Valkey`, `WireRelay`, `WireGate`, etc.) in copy visible to Site Members or Site Operators.
+   - **Full-width main views & mobile hygiene:** Always use full horizontal width (`w-full space-y-5 sm:space-y-6`) in page roots (never `mx-auto max-w-*`), match standard header/card padding (`p-4 sm:p-5`), and never show manual Refresh buttons on mobile viewports (`hidden sm:inline-flex`).
 
 ## Gotchas
 

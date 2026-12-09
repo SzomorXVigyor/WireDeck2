@@ -1023,6 +1023,26 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		return &TestReadOutput{Body: *sample}, nil
 	})
 
+	// Site history storage metrics (used, projected steady-state allocation, configured limits)
+	type SiteStorageMetricsOutput struct {
+		Body engine.SiteStorageMetrics
+	}
+	huma.Register(opGroup, huma.Operation{
+		OperationID: "webviewOperatorGetStorageMetrics",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/webview/sites/{siteId}/operator/storage-metrics",
+		Summary:     "Get site history storage usage, projected allocation, and quota limits (Site Operator)",
+		Tags:        []string{"Site Operator - WebView"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *SiteIDInput) (*SiteStorageMetricsOutput, error) {
+		physSiteID, _, _ := resolveOpScope(ctx, in.SiteID)
+		metrics, err := svc.GetSiteStorageMetrics(ctx, physSiteID)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &SiteStorageMetricsOutput{Body: *metrics}, nil
+	})
+
 	// History entries (selected keys, poll interval, retention)
 	type ListHistoryEntriesOutput struct {
 		Body struct {
