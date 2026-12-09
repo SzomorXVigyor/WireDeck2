@@ -891,7 +891,9 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 		if sessCtx.Err() != nil {
 			_ = ws.CloseNow()
 		} else {
-			failMsg := fmt.Sprintf("Failed to reach VNC target (%s:%d): %v", target.Host, target.Port, err)
+			// The raw error names internal runners and RPCs; it stays in the log above. Host and port are the
+			// operator-configured target, already visible to physical-site members in the target list.
+			failMsg := fmt.Sprintf("Failed to reach VNC target (%s:%d)", target.Host, target.Port)
 			if ticket.PortalID != nil {
 				failMsg = "Failed to reach VNC display"
 			}

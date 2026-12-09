@@ -39,11 +39,14 @@ const (
 )
 
 var (
-	ErrNotFound            = errors.New("not found")
-	ErrConflict            = errors.New("entry already exists on this site")
-	ErrHostOutOfSubnets    = errors.New("device host IP is outside the site's allowed LAN subnets")
-	ErrReadOnlyMapping     = errors.New("register mapping is read-only")
-	ErrWriteForbidden      = errors.New("user does not have write permission on this site")
+	ErrNotFound         = errors.New("not found")
+	ErrConflict         = errors.New("entry already exists on this site")
+	ErrHostOutOfSubnets = errors.New("device host IP is outside the site's allowed LAN subnets")
+	ErrReadOnlyMapping  = errors.New("register mapping is read-only")
+	ErrWriteForbidden   = errors.New("user does not have write permission on this site")
+	// ErrSiteInactive maps to 409: an inactive site's runner is stopped, so writes are refused up front instead
+	// of failing with a 502 after a tunnel dial timeout.
+	ErrSiteInactive        = fmt.Errorf("%w: site is inactive, device writes are paused", ErrConflict)
 	ErrInvalidTicket       = errors.New("invalid or expired WebSocket ticket")
 	ErrForbidden           = errors.New("site WebView access denied")
 	ErrQuotaExceeded       = errors.New("site quota exceeded")
@@ -1024,6 +1027,10 @@ func (s *Service) WriteRegister(ctx context.Context, siteID, userID uuid.UUID, a
 	if !canWrite {
 		slog.Warn("register_write_audit", "user_id", userID, "site_id", siteID, "mapping_id", mappingID, "value", value, "result", "forbidden")
 		return ErrWriteForbidden
+	}
+	if !s.devDirectDial && !authz.IsActive {
+		slog.Warn("register_write_audit", "user_id", userID, "site_id", siteID, "mapping_id", mappingID, "value", value, "result", "site_inactive")
+		return ErrSiteInactive
 	}
 
 	m := new(models.RegisterMapping)

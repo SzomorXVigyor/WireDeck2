@@ -496,6 +496,20 @@ func (s *IAMService) Login(ctx context.Context, email, plainPassword string) (*A
 	return s.issueSession(ctx, *u)
 }
 
+var errRefreshAlreadyRotated = errors.New("refresh token already rotated")
+
+// revokeRefreshChainOnReuse revokes every live refresh token of the user after an already-rotated token was
+// presented again (replay or a concurrent duplicate), forcing a fresh login.
+func (s *IAMService) revokeRefreshChainOnReuse(ctx context.Context, rt *models.RefreshToken) {
+	slog.Warn("refresh_token_reuse_detected", "user_id", rt.UserID, "token_id", rt.ID)
+	if _, err := s.db.NewUpdate().Model((*models.RefreshToken)(nil)).
+		Set("revoked_at = ?", time.Now().UTC()).
+		Where("user_id = ? AND revoked_at IS NULL", rt.UserID).
+		Exec(ctx); err != nil {
+		slog.Error("refresh_token_reuse_revoke_failed", "user_id", rt.UserID, "error", err)
+	}
+}
+
 func (s *IAMService) Refresh(ctx context.Context, rawRefresh string) (*AuthResult, error) {
 	if rawRefresh == "" {
 		return nil, ErrInvalidToken
@@ -510,11 +524,7 @@ func (s *IAMService) Refresh(ctx context.Context, rawRefresh string) (*AuthResul
 	now := time.Now().UTC()
 	// Reuse of an already-rotated or revoked refresh token revokes the entire user chain.
 	if rt.RevokedAt != nil || rt.ReplacedByID != nil {
-		slog.Warn("refresh_token_reuse_detected", "user_id", rt.UserID, "token_id", rt.ID)
-		_, _ = s.db.NewUpdate().Model((*models.RefreshToken)(nil)).
-			Set("revoked_at = ?", now).
-			Where("user_id = ? AND revoked_at IS NULL", rt.UserID).
-			Exec(ctx)
+		s.revokeRefreshChainOnReuse(ctx, rt)
 		return nil, ErrInvalidToken
 	}
 	if now.After(rt.ExpiresAt) {
@@ -544,13 +554,28 @@ func (s *IAMService) Refresh(ctx context.Context, rawRefresh string) (*AuthResul
 		if _, err := tx.NewInsert().Model(newRT).Exec(ctx); err != nil {
 			return err
 		}
-		_, err := tx.NewUpdate().Model((*models.RefreshToken)(nil)).
+		// The guard makes rotation single-use: a concurrent refresh with the same token blocks on the row lock,
+		// re-evaluates the WHERE after the winner commits, matches nothing, and rolls back its own insert.
+		res, err := tx.NewUpdate().Model((*models.RefreshToken)(nil)).
 			Set("revoked_at = ?", now).
 			Set("replaced_by_id = ?", newRT.ID).
-			Where("id = ?", rt.ID).
+			Where("id = ? AND revoked_at IS NULL AND replaced_by_id IS NULL", rt.ID).
 			Exec(ctx)
-		return err
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n != 1 {
+			return errRefreshAlreadyRotated
+		}
+		return nil
 	})
+	if errors.Is(err, errRefreshAlreadyRotated) {
+		// The SPA serializes refreshes across tabs (Web Locks), so a concurrent duplicate is treated as reuse.
+		s.revokeRefreshChainOnReuse(ctx, rt)
+		return nil, ErrInvalidToken
+	}
 	if err != nil {
 		return nil, err
 	}
