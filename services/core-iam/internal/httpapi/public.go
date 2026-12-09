@@ -1242,6 +1242,13 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		return out, nil
 	})
 
+	// The site fields stay at the top level (unchanged shape for existing clients); warnings sit beside them.
+	type SiteStateOutput struct {
+		Body struct {
+			SiteDTO
+			Warnings []string `json:"warnings,omitempty"`
+		}
+	}
 	huma.Register(platformGroup, huma.Operation{
 		OperationID: "adminActivateSite",
 		Method:      http.MethodPost,
@@ -1249,12 +1256,15 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		Summary:     "Activate a site and ensure its WireRelay runner is running (Platform Admin)",
 		Tags:        []string{"Platform Admin"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
-	}, func(ctx context.Context, in *SiteIDInput) (*SiteOutput, error) {
-		site, err := svc.SetSiteActive(ctx, in.SiteID, true)
+	}, func(ctx context.Context, in *SiteIDInput) (*SiteStateOutput, error) {
+		site, warnings, err := svc.SetSiteActive(ctx, in.SiteID, true)
 		if err != nil {
 			return nil, mapError(err)
 		}
-		return &SiteOutput{Body: toSiteDTO(*site, models.RoleSiteOperator, true)}, nil
+		out := &SiteStateOutput{}
+		out.Body.SiteDTO = toSiteDTO(*site, models.RoleSiteOperator, true)
+		out.Body.Warnings = warnings
+		return out, nil
 	})
 
 	huma.Register(platformGroup, huma.Operation{
@@ -1264,12 +1274,15 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		Summary:     "Deactivate a site and stop its runner container (Platform Admin)",
 		Tags:        []string{"Platform Admin"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
-	}, func(ctx context.Context, in *SiteIDInput) (*SiteOutput, error) {
-		site, err := svc.SetSiteActive(ctx, in.SiteID, false)
+	}, func(ctx context.Context, in *SiteIDInput) (*SiteStateOutput, error) {
+		site, warnings, err := svc.SetSiteActive(ctx, in.SiteID, false)
 		if err != nil {
 			return nil, mapError(err)
 		}
-		return &SiteOutput{Body: toSiteDTO(*site, models.RoleSiteOperator, true)}, nil
+		out := &SiteStateOutput{}
+		out.Body.SiteDTO = toSiteDTO(*site, models.RoleSiteOperator, true)
+		out.Body.Warnings = warnings
+		return out, nil
 	})
 
 	huma.Register(platformGroup, huma.Operation{

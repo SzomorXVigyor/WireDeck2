@@ -371,7 +371,7 @@ func (s *Service) CreateDevice(ctx context.Context, in CreateDeviceInput) (*mode
 	if _, err := netip.ParseAddr(host); err != nil {
 		return nil, api.NewValidationError("host must be a valid IPv4 or IPv6 address")
 	}
-	if !s.devDirectDial && len(in.LanSubnets) > 0 && !wireguard.ContainsHost(host, in.LanSubnets) {
+	if !s.devDirectDial && !wireguard.ContainsHost(host, in.LanSubnets) {
 		return nil, ErrHostOutOfSubnets
 	}
 	proto := in.Protocol
@@ -446,7 +446,7 @@ func (s *Service) UpdateDevice(ctx context.Context, siteID, deviceID uuid.UUID, 
 		if _, err := netip.ParseAddr(h); err != nil {
 			return nil, api.NewValidationError("host must be a valid IPv4 or IPv6 address")
 		}
-		if !s.devDirectDial && len(in.LanSubnets) > 0 && !wireguard.ContainsHost(h, in.LanSubnets) {
+		if !s.devDirectDial && !wireguard.ContainsHost(h, in.LanSubnets) {
 			return nil, ErrHostOutOfSubnets
 		}
 		dev.Host = h

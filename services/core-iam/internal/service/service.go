@@ -761,7 +761,27 @@ func (s *IAMService) ChangePassword(ctx context.Context, userID uuid.UUID, curre
 	})
 }
 
+// passwordResetSlots caps concurrent background reset sends; requests beyond it are dropped (and logged).
+var passwordResetSlots = make(chan struct{}, 8)
+
+// RequestPasswordReset returns at once and does the lookup, token insert and mail on a detached goroutine, so the
+// response time is the same whether or not the email belongs to an active user (anti-enumeration).
 func (s *IAMService) RequestPasswordReset(ctx context.Context, email string) {
+	select {
+	case passwordResetSlots <- struct{}{}:
+	default:
+		slog.Warn("password_reset_dropped_busy")
+		return
+	}
+	go func() {
+		defer func() { <-passwordResetSlots }()
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		s.sendPasswordReset(ctx, email)
+	}()
+}
+
+func (s *IAMService) sendPasswordReset(ctx context.Context, email string) {
 	u := new(models.User)
 	err := s.db.NewSelect().Model(u).
 		Where("email = ? AND status = ?", strings.ToLower(strings.TrimSpace(email)), models.UserStatusActive).
@@ -1743,29 +1763,33 @@ func (s *IAMService) UpdateSiteConf(ctx context.Context, siteID uuid.UUID, rawCo
 	return site, warnings, nil
 }
 
-func (s *IAMService) SetSiteActive(ctx context.Context, siteID uuid.UUID, active bool) (*models.Site, error) {
+// SetSiteActive commits the flag first; a failed runner push after that is returned as a warning (the tunnel node
+// converges on its next desired-state pull) instead of an error that would hide the committed change.
+func (s *IAMService) SetSiteActive(ctx context.Context, siteID uuid.UUID, active bool) (*models.Site, []string, error) {
 	site := new(models.Site)
 	if err := s.db.NewSelect().Model(site).Where("id = ?", siteID).Scan(ctx); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrNotFound
+			return nil, nil, ErrNotFound
 		}
-		return nil, err
+		return nil, nil, err
 	}
 	plainConf, err := s.wgCipher.Decrypt(site.WireguardConfEncrypted)
 	if err != nil {
-		return nil, fmt.Errorf("decrypt site conf: %w", err)
+		return nil, nil, fmt.Errorf("decrypt site conf: %w", err)
 	}
 	site.IsActive = active
 	site.UpdatedAt = time.Now().UTC()
 	if _, err := s.db.NewUpdate().Model(site).Column("is_active", "updated_at").WherePK().Exec(ctx); err != nil {
-		return nil, err
-	}
-	if err := s.syncRunner(ctx, site, string(plainConf)); err != nil {
-		return nil, fmt.Errorf("sync runner state: %w", err)
+		return nil, nil, err
 	}
 	s.invalidateSiteCache(ctx, site.ID)
+	var warnings []string
+	if err := s.syncRunner(ctx, site, string(plainConf)); err != nil {
+		slog.Warn("runner_sync_on_site_active_failed", "site_id", site.ID, "active", active, "error", err)
+		warnings = append(warnings, "Site state saved, but its tunnel node could not be updated right now. It will apply the change on its next sync.")
+	}
 	s.hydrateSiteRuntime(ctx, site)
-	return site, nil
+	return site, warnings, nil
 }
 
 func (s *IAMService) DeleteSite(ctx context.Context, siteID uuid.UUID) error {

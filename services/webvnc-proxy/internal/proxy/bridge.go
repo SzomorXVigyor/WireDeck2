@@ -176,7 +176,7 @@ func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (*mode
 	if in.PortalID != nil && len(in.LanSubnets) == 0 {
 		return nil, api.NewValidationError("attach at least one VPN endpoint to this sub-site before adding VNC edge points")
 	}
-	if (!s.cfg.DevDirectDial || in.PortalID != nil) && len(in.LanSubnets) > 0 && !wireguard.ContainsHost(host, in.LanSubnets) {
+	if (!s.cfg.DevDirectDial || in.PortalID != nil) && !wireguard.ContainsHost(host, in.LanSubnets) {
 		return nil, ErrHostOutOfSubnets
 	}
 	port := in.Port
@@ -284,7 +284,7 @@ func (s *Service) UpdateTarget(ctx context.Context, in UpdateTargetInput) (*mode
 		if in.PortalID != nil && len(in.LanSubnets) == 0 {
 			return nil, ErrHostOutOfSubnets
 		}
-		if (!s.cfg.DevDirectDial || in.PortalID != nil) && len(in.LanSubnets) > 0 && !wireguard.ContainsHost(h, in.LanSubnets) {
+		if (!s.cfg.DevDirectDial || in.PortalID != nil) && !wireguard.ContainsHost(h, in.LanSubnets) {
 			return nil, ErrHostOutOfSubnets
 		}
 		if normalizeIPHost(t.Host) != normalizeIPHost(h) {
