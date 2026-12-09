@@ -1023,6 +1023,29 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		return &TestReadOutput{Body: *sample}, nil
 	})
 
+	// Site history storage metrics (used, projected steady-state allocation, configured limits)
+	type SiteStorageMetricsOutput struct {
+		Body engine.SiteStorageMetrics
+	}
+	huma.Register(opGroup, huma.Operation{
+		OperationID: "webviewOperatorGetStorageMetrics",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/webview/sites/{siteId}/operator/storage-metrics",
+		Summary:     "Get site history storage usage, projected allocation, and quota limits (Site Operator)",
+		Tags:        []string{"Site Operator - WebView"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *SiteIDInput) (*SiteStorageMetricsOutput, error) {
+		physSiteID, portalID, _ := resolveOpScope(ctx, in.SiteID)
+		if portalID != nil {
+			return nil, mapError(engine.ErrForbidden)
+		}
+		metrics, err := svc.GetSiteStorageMetrics(ctx, physSiteID)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &SiteStorageMetricsOutput{Body: *metrics}, nil
+	})
+
 	// History entries (selected keys, poll interval, retention)
 	type ListHistoryEntriesOutput struct {
 		Body struct {
@@ -2359,7 +2382,7 @@ func parseHistoryQueryParams(rawIDs, rawFrom, rawTo string) ([]uuid.UUID, time.T
 
 func mapError(err error) error {
 	switch {
-	case errors.Is(err, history.ErrHistoryUnavailable):
+	case errors.Is(err, history.ErrHistoryUnavailable), errors.Is(err, engine.ErrLimitsUnavailable):
 		return huma.Error503ServiceUnavailable(err.Error())
 	case errors.Is(err, engine.ErrDeviceCommunication):
 		return huma.Error502BadGateway("failed to communicate with device")

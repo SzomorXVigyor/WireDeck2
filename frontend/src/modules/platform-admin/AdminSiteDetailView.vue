@@ -33,7 +33,7 @@ import { useSiteStore } from '../../stores/sites'
 import { useLocaleStore } from '../../stores/locale'
 import { copyToClipboard } from '../../utils/clipboard'
 import { validateCidrList, validateOptionalText, validateRequiredText } from '../../utils/validation'
-import type { PortalDetail, PortalSummary, Site, SiteMember, SiteRole, SiteRuntimeMetricsResponse, User } from '../../types/iam'
+import type { PortalDetail, PortalSummary, Site, SiteLimits, SiteMember, SiteRole, SiteRuntimeMetricsResponse, User } from '../../types/iam'
 import type { AlarmSummary } from '../../types/webview'
 import {
   formatBytes,
@@ -169,6 +169,82 @@ const editNameTouched = ref(false)
 const savingSettings = ref(false)
 const togglingActive = ref(false)
 const showDeleteModal = ref(false)
+
+// Resource Limits edit state (empty string = platform ceiling / unlimited)
+const limitMaxRouters = ref('')
+const limitMaxChildPeers = ref('')
+const limitMaxVpnUsers = ref('')
+const limitMaxSubSites = ref('')
+const limitMaxDevices = ref('')
+const limitMaxRegisters = ref('')
+const limitMinPollSec = ref('1')
+const limitMaxRetentionDays = ref('365')
+const limitMaxStorageMb = ref('')
+const savingLimits = ref(false)
+
+const limitPollOptions = computed<SelectOption<string>[]>(() => {
+  const base: SelectOption<string>[] = [
+    { value: '1', label: t('platformAdmin.siteDetail.settings.pollOptions.s1') },
+    { value: '5', label: t('platformAdmin.siteDetail.settings.pollOptions.s5') },
+    { value: '10', label: t('platformAdmin.siteDetail.settings.pollOptions.s10') },
+    { value: '15', label: t('platformAdmin.siteDetail.settings.pollOptions.s15') },
+    { value: '30', label: t('platformAdmin.siteDetail.settings.pollOptions.s30') },
+    { value: '60', label: t('platformAdmin.siteDetail.settings.pollOptions.m1') },
+    { value: '300', label: t('platformAdmin.siteDetail.settings.pollOptions.m5') },
+    { value: '900', label: t('platformAdmin.siteDetail.settings.pollOptions.m15') },
+    { value: '3600', label: t('platformAdmin.siteDetail.settings.pollOptions.h1') },
+  ]
+  const cur = limitMinPollSec.value.trim()
+  if (cur && !base.some((o) => o.value === cur)) {
+    base.push({ value: cur, label: t('platformAdmin.siteDetail.settings.pollOptions.customSec', { sec: cur }) })
+  }
+  return base
+})
+
+const limitRetentionOptions = computed<SelectOption<string>[]>(() => {
+  const base: SelectOption<string>[] = [
+    { value: '1', label: t('platformAdmin.siteDetail.settings.retentionOptions.d1') },
+    { value: '7', label: t('platformAdmin.siteDetail.settings.retentionOptions.d7') },
+    { value: '30', label: t('platformAdmin.siteDetail.settings.retentionOptions.d30') },
+    { value: '90', label: t('platformAdmin.siteDetail.settings.retentionOptions.d90') },
+    { value: '365', label: t('platformAdmin.siteDetail.settings.retentionOptions.d365') },
+  ]
+  const cur = limitMaxRetentionDays.value.trim()
+  if (cur && !base.some((o) => o.value === cur)) {
+    base.push({ value: cur, label: t('platformAdmin.siteDetail.settings.retentionOptions.customDays', { days: cur }) })
+  }
+  return base
+})
+
+function populateLimitsForm(lim?: SiteLimits) {
+  limitMaxRouters.value = lim?.maxRouters !== undefined ? String(lim.maxRouters) : ''
+  limitMaxChildPeers.value = lim?.maxChildPeersPerRouter !== undefined ? String(lim.maxChildPeersPerRouter) : ''
+  limitMaxVpnUsers.value = lim?.maxVpnUsers !== undefined ? String(lim.maxVpnUsers) : ''
+  limitMaxSubSites.value = lim?.maxSubSites !== undefined ? String(lim.maxSubSites) : ''
+  limitMaxDevices.value = lim?.maxDevices !== undefined ? String(lim.maxDevices) : ''
+  limitMaxRegisters.value = lim?.maxRegisters !== undefined ? String(lim.maxRegisters) : ''
+  limitMinPollSec.value = lim?.minHistoryPollSeconds !== undefined ? String(lim.minHistoryPollSeconds) : '1'
+  limitMaxRetentionDays.value = lim?.maxHistoryRetentionDays !== undefined ? String(lim.maxHistoryRetentionDays) : '365'
+  limitMaxStorageMb.value = lim?.maxStorageMb !== undefined ? String(lim.maxStorageMb) : ''
+}
+
+function parseOptionalLimit(
+  raw: string,
+  fieldLabel: string,
+  min: number,
+  max: number,
+): { ok: true; value?: number } | { ok: false; error: string } {
+  const trimmed = raw.trim()
+  if (trimmed === '') return { ok: true, value: undefined }
+  if (!/^\d+$/.test(trimmed)) {
+    return { ok: false, error: t('platformAdmin.siteDetail.settings.limitsInvalidNumber', { field: fieldLabel }) }
+  }
+  const n = Number(trimmed)
+  if (!Number.isSafeInteger(n) || n < min || n > max) {
+    return { ok: false, error: t('platformAdmin.siteDetail.settings.limitsInvalidNumber', { field: fieldLabel }) }
+  }
+  return { ok: true, value: n }
+}
 
 interface PendingConfirmAction {
   title: string
@@ -341,6 +417,7 @@ async function loadSiteRecord() {
     if (!editNameTouched.value) {
       editName.value = s.name
     }
+    populateLimitsForm(s.limits)
   } catch (err) {
     if (!data.value) {
       loadError.value = err instanceof Error ? err.message : t('platformAdmin.siteDetail.toast.loadSiteFailed')
@@ -518,6 +595,56 @@ async function saveSiteName() {
     toast.error(err, t('platformAdmin.siteDetail.toast.renameFailed'))
   } finally {
     savingSettings.value = false
+  }
+}
+
+async function saveSiteLimits() {
+  if (!site.value || savingLimits.value) return
+  const fields: Array<{
+    key: keyof SiteLimits
+    raw: string
+    label: string
+    min: number
+    max: number
+  }> = [
+    { key: 'maxRouters', raw: limitMaxRouters.value, label: t('platformAdmin.siteDetail.settings.limitsMaxRouters'), min: 0, max: 500 },
+    { key: 'maxChildPeersPerRouter', raw: limitMaxChildPeers.value, label: t('platformAdmin.siteDetail.settings.limitsMaxChildPeers'), min: 0, max: 5 },
+    { key: 'maxVpnUsers', raw: limitMaxVpnUsers.value, label: t('platformAdmin.siteDetail.settings.limitsMaxVpnUsers'), min: 0, max: 200 },
+    { key: 'maxSubSites', raw: limitMaxSubSites.value, label: t('platformAdmin.siteDetail.settings.limitsMaxSubSites'), min: 0, max: 1000 },
+    { key: 'maxDevices', raw: limitMaxDevices.value, label: t('platformAdmin.siteDetail.settings.limitsMaxDevices'), min: 0, max: 1000 },
+    { key: 'maxRegisters', raw: limitMaxRegisters.value, label: t('platformAdmin.siteDetail.settings.limitsMaxRegisters'), min: 0, max: 100000 },
+    { key: 'minHistoryPollSeconds', raw: limitMinPollSec.value, label: t('platformAdmin.siteDetail.settings.limitsMinPollSec'), min: 1, max: 86400 },
+    { key: 'maxHistoryRetentionDays', raw: limitMaxRetentionDays.value, label: t('platformAdmin.siteDetail.settings.limitsMaxRetentionDays'), min: 1, max: 365 },
+    { key: 'maxStorageMb', raw: limitMaxStorageMb.value, label: t('platformAdmin.siteDetail.settings.limitsMaxStorageMb'), min: 1, max: 10485760 },
+  ]
+  const payload: SiteLimits = {}
+  for (const f of fields) {
+    const parsed = parseOptionalLimit(f.raw, f.label, f.min, f.max)
+    if (!parsed.ok) {
+      toast.error(parsed.error, t('siteAdmin.members.validationErrorTitle'))
+      return
+    }
+    if (parsed.value !== undefined) {
+      payload[f.key] = parsed.value
+    }
+  }
+  savingLimits.value = true
+  try {
+    const updated = await apiRequest<Site>(`/api/v1/iam/admin/sites/${site.value.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ limits: payload }),
+    })
+    siteFull.value = updated
+    populateLimitsForm(updated.limits)
+    if (data.value) {
+      data.value = { ...data.value, site: { ...data.value.site, ...updated } }
+    }
+    void siteStore.fetchSites()
+    toast.success(t('platformAdmin.siteDetail.toast.limitsUpdated'))
+  } catch (err) {
+    toast.error(err, t('platformAdmin.siteDetail.toast.limitsUpdateFailed'))
+  } finally {
+    savingLimits.value = false
   }
 }
 
@@ -1379,7 +1506,7 @@ onUnmounted(() => {
 
       <!-- WireGuard tab -->
       <div v-else-if="activeTab === 'wireguard'" class="space-y-5">
-        <AdminSiteVpnPanel v-if="site.vpnMode === 'MANAGED'" :site-id="site.id" />
+        <AdminSiteVpnPanel v-if="site.vpnMode === 'MANAGED'" :site-id="site.id" :site-limits="site.limits" />
 
         <template v-else>
           <section v-if="site.wireguard" class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
@@ -1483,14 +1610,32 @@ onUnmounted(() => {
         <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
           <div class="flex flex-col gap-3 border-b border-slate-800 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
             <div>
-              <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.sites.subSitesTitle') }}</h2>
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.sites.subSitesTitle') }}</h2>
+                <span
+                  v-if="site.limits?.maxSubSites !== undefined"
+                  class="rounded-md border px-2 py-0.5 font-mono text-[11px] tabular-nums"
+                  :class="
+                    subSites.length >= site.limits.maxSubSites
+                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
+                      : 'border-slate-700 bg-slate-950/70 text-slate-300'
+                  "
+                >
+                  {{ t('platformAdmin.siteDetail.subSites.limitBadge', { used: subSites.length, max: site.limits.maxSubSites }) }}
+                </span>
+              </div>
               <p class="mt-0.5 text-xs text-slate-400">
-                {{ t('platformAdmin.siteDetail.subSites.subtitle') }}
+                {{
+                  site.limits?.maxSubSites === 0
+                    ? t('platformAdmin.siteDetail.subSites.disabledNotice')
+                    : t('platformAdmin.siteDetail.subSites.subtitle')
+                }}
               </p>
             </div>
             <button
               type="button"
-              class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-indigo-500 px-3.5 text-xs font-semibold text-white transition hover:bg-indigo-400"
+              :disabled="site.limits?.maxSubSites !== undefined && subSites.length >= site.limits.maxSubSites"
+              class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-indigo-500 px-3.5 text-xs font-semibold text-white transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-40"
               @click="openCreateSubSiteModal"
             >
               <Plus class="h-4 w-4" />
@@ -1810,6 +1955,114 @@ onUnmounted(() => {
               <dd class="mt-1 font-mono tabular-nums text-slate-200">{{ formatDateTime(site.createdAt) }}</dd>
             </div>
           </dl>
+        </section>
+
+        <!-- Resource Limits -->
+        <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5 space-y-4">
+          <div>
+            <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.siteDetail.settings.limitsTitle') }}</h2>
+            <p class="mt-0.5 text-xs text-slate-400">{{ t('platformAdmin.siteDetail.settings.limitsDesc') }}</p>
+          </div>
+
+          <form novalidate class="space-y-4" @submit.prevent="saveSiteLimits">
+            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.siteDetail.settings.limitsMaxRouters') }}</label>
+                <input
+                  v-model="limitMaxRouters"
+                  type="text"
+                  inputmode="numeric"
+                  :placeholder="t('platformAdmin.siteDetail.settings.limitsDefaultRoutersPlaceholder')"
+                  class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 font-mono text-sm text-white placeholder:font-sans placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.siteDetail.settings.limitsMaxChildPeers') }}</label>
+                <input
+                  v-model="limitMaxChildPeers"
+                  type="text"
+                  inputmode="numeric"
+                  :placeholder="t('platformAdmin.siteDetail.settings.limitsDefaultChildPlaceholder')"
+                  class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 font-mono text-sm text-white placeholder:font-sans placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.siteDetail.settings.limitsMaxVpnUsers') }}</label>
+                <input
+                  v-model="limitMaxVpnUsers"
+                  type="text"
+                  inputmode="numeric"
+                  :placeholder="t('platformAdmin.siteDetail.settings.limitsDefaultVpnUsersPlaceholder')"
+                  class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 font-mono text-sm text-white placeholder:font-sans placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.siteDetail.settings.limitsMaxSubSites') }}</label>
+                <input
+                  v-model="limitMaxSubSites"
+                  type="text"
+                  inputmode="numeric"
+                  :placeholder="t('platformAdmin.siteDetail.settings.limitsUnlimitedPlaceholder')"
+                  class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 font-mono text-sm text-white placeholder:font-sans placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.siteDetail.settings.limitsMaxDevices') }}</label>
+                <input
+                  v-model="limitMaxDevices"
+                  type="text"
+                  inputmode="numeric"
+                  :placeholder="t('platformAdmin.siteDetail.settings.limitsDefaultDevicesPlaceholder')"
+                  class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 font-mono text-sm text-white placeholder:font-sans placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.siteDetail.settings.limitsMaxRegisters') }}</label>
+                <input
+                  v-model="limitMaxRegisters"
+                  type="text"
+                  inputmode="numeric"
+                  :placeholder="t('platformAdmin.siteDetail.settings.limitsDefaultRegistersPlaceholder')"
+                  class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 font-mono text-sm text-white placeholder:font-sans placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.siteDetail.settings.limitsMinPollSec') }}</label>
+                <CustomSelect
+                  v-model="limitMinPollSec"
+                  :options="limitPollOptions"
+                  :aria-label="t('platformAdmin.siteDetail.settings.limitsMinPollSec')"
+                />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.siteDetail.settings.limitsMaxRetentionDays') }}</label>
+                <CustomSelect
+                  v-model="limitMaxRetentionDays"
+                  :options="limitRetentionOptions"
+                  :aria-label="t('platformAdmin.siteDetail.settings.limitsMaxRetentionDays')"
+                />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.siteDetail.settings.limitsMaxStorageMb') }}</label>
+                <input
+                  v-model="limitMaxStorageMb"
+                  type="text"
+                  inputmode="numeric"
+                  :placeholder="t('platformAdmin.siteDetail.settings.limitsUnlimitedPlaceholder')"
+                  class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 font-mono text-sm text-white placeholder:font-sans placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+            </div>
+            <div class="flex justify-end">
+              <button
+                type="submit"
+                :disabled="savingLimits"
+                class="inline-flex h-9 items-center justify-center rounded-lg bg-indigo-500 px-4 text-xs font-semibold text-white transition hover:bg-indigo-400 disabled:opacity-50"
+              >
+                {{ savingLimits ? t('platformAdmin.siteDetail.settings.limitsSaving') : t('platformAdmin.siteDetail.settings.limitsSave') }}
+              </button>
+            </div>
+          </form>
         </section>
 
         <!-- Runner Activation / Deactivation -->

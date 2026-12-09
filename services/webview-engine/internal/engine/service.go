@@ -34,7 +34,7 @@ const (
 	maxDashboardsPerSite     = 50
 	maxWidgetsPerDashboard   = 100
 	maxAlarmRulesPerSite     = 200
-	maxHistoryEntriesPerSite = 500
+	maxHistoryEntriesPerSite = maxMappingsPerSite
 	maxJSONFieldBytes        = 16 * 1024 // 16 KiB per JSONB layout/style/extra field
 )
 
@@ -47,6 +47,7 @@ var (
 	ErrInvalidTicket       = errors.New("invalid or expired WebSocket ticket")
 	ErrForbidden           = errors.New("site WebView access denied")
 	ErrQuotaExceeded       = errors.New("site quota exceeded")
+	ErrLimitsUnavailable   = errors.New("site limits are temporarily unavailable, please retry")
 	ErrDeviceCommunication = errors.New("failed to communicate with device")
 )
 
@@ -196,6 +197,25 @@ func (s *Service) ListHistoryEntries(ctx context.Context, siteID uuid.UUID) ([]m
 	return list, err
 }
 
+func (s *Service) siteLimits(siteID uuid.UUID) internalclient.SiteLimits {
+	if s.cache == nil {
+		return internalclient.SiteLimits{}
+	}
+	return s.cache.GetSiteLimits(siteID)
+}
+
+// requireSiteLimits fails closed on mutating quota-enforced calls if limits have not yet been synced from core-iam.
+func (s *Service) requireSiteLimits(siteID uuid.UUID) (internalclient.SiteLimits, error) {
+	if s.cache == nil || s.devDirectDial {
+		return internalclient.SiteLimits{}, nil
+	}
+	lim, ok := s.cache.GetSiteLimitsChecked(siteID)
+	if !ok {
+		return internalclient.SiteLimits{}, ErrLimitsUnavailable
+	}
+	return lim, nil
+}
+
 func (s *Service) CreateHistoryEntry(ctx context.Context, siteID, mappingID uuid.UUID, pollSec, retentionDays int) (*models.HistoryEntry, error) {
 	exists, err := s.db.NewSelect().Model((*models.RegisterMapping)(nil)).
 		Where("id = ? AND site_id = ?", mappingID, siteID).Exists(ctx)
@@ -205,18 +225,38 @@ func (s *Service) CreateHistoryEntry(ctx context.Context, siteID, mappingID uuid
 	if !exists {
 		return nil, ErrNotFound
 	}
+	lim, err := s.requireSiteLimits(siteID)
+	if err != nil {
+		return nil, err
+	}
+	maxEntries := maxHistoryEntriesPerSite
+	if lim.MaxRegisters != nil {
+		maxEntries = *lim.MaxRegisters
+	}
 	entryCount, err := s.db.NewSelect().Model((*models.HistoryEntry)(nil)).Where("site_id = ?", siteID).Count(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if entryCount >= maxHistoryEntriesPerSite {
-		return nil, fmt.Errorf("%w: at most %d history entries per site", ErrQuotaExceeded, maxHistoryEntriesPerSite)
+	if int(entryCount) >= maxEntries {
+		return nil, fmt.Errorf("%w: at most %d history entries per site", ErrQuotaExceeded, maxEntries)
 	}
 	if pollSec < 1 {
 		pollSec = 60
+		if lim.MinHistoryPollSeconds != nil && pollSec < *lim.MinHistoryPollSeconds {
+			pollSec = *lim.MinHistoryPollSeconds
+		}
+	}
+	if lim.MinHistoryPollSeconds != nil && pollSec < *lim.MinHistoryPollSeconds {
+		return nil, fmt.Errorf("%w: minimum history poll interval for this site is %d seconds", ErrQuotaExceeded, *lim.MinHistoryPollSeconds)
 	}
 	if retentionDays < 1 {
 		retentionDays = 30
+		if lim.MaxHistoryRetentionDays != nil && retentionDays > *lim.MaxHistoryRetentionDays {
+			retentionDays = *lim.MaxHistoryRetentionDays
+		}
+	}
+	if lim.MaxHistoryRetentionDays != nil && retentionDays > *lim.MaxHistoryRetentionDays {
+		return nil, fmt.Errorf("%w: maximum history retention for this site is %d days", ErrQuotaExceeded, *lim.MaxHistoryRetentionDays)
 	}
 	now := time.Now().UTC()
 	he := &models.HistoryEntry{
@@ -247,10 +287,22 @@ func (s *Service) UpdateHistoryEntry(ctx context.Context, siteID, entryID uuid.U
 		}
 		return nil, err
 	}
+	lim, err := s.requireSiteLimits(siteID)
+	if err != nil {
+		return nil, err
+	}
 	if pollSec != nil {
+		// Allow preserving an unchanged legacy interval (e.g. when pausing an older entry);
+		// runtime clamping in the scheduler/ingester still enforces MinHistoryPollSeconds.
+		if lim.MinHistoryPollSeconds != nil && *pollSec < *lim.MinHistoryPollSeconds && *pollSec != he.PollIntervalSeconds {
+			return nil, fmt.Errorf("%w: minimum history poll interval for this site is %d seconds", ErrQuotaExceeded, *lim.MinHistoryPollSeconds)
+		}
 		he.PollIntervalSeconds = *pollSec
 	}
 	if retentionDays != nil {
+		if lim.MaxHistoryRetentionDays != nil && *retentionDays > *lim.MaxHistoryRetentionDays && *retentionDays != he.RetentionDays {
+			return nil, fmt.Errorf("%w: maximum history retention for this site is %d days", ErrQuotaExceeded, *lim.MaxHistoryRetentionDays)
+		}
 		he.RetentionDays = *retentionDays
 	}
 	if isActive != nil {
@@ -368,12 +420,20 @@ func (s *Service) CreateDevice(ctx context.Context, in CreateDeviceInput) (*mode
 	if port < 1 || port > 65535 {
 		return nil, api.NewValidationError("port must be between 1 and 65535")
 	}
+	lim, err := s.requireSiteLimits(in.SiteID)
+	if err != nil {
+		return nil, err
+	}
 	devCount, err := s.db.NewSelect().Model((*models.Device)(nil)).Where("site_id = ?", in.SiteID).Count(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if devCount >= maxDevicesPerSite {
-		return nil, fmt.Errorf("%w: at most %d devices per site", ErrQuotaExceeded, maxDevicesPerSite)
+	maxDevs := maxDevicesPerSite
+	if lim.MaxDevices != nil {
+		maxDevs = *lim.MaxDevices
+	}
+	if int(devCount) >= maxDevs {
+		return nil, fmt.Errorf("%w: device limit reached (%d/%d)", ErrQuotaExceeded, devCount, maxDevs)
 	}
 	now := time.Now().UTC()
 	dev := &models.Device{
@@ -504,12 +564,20 @@ func (s *Service) CreateMapping(ctx context.Context, siteID, deviceID uuid.UUID,
 	if err != nil {
 		return nil, api.WrapValidationError(err)
 	}
+	lim, err := s.requireSiteLimits(siteID)
+	if err != nil {
+		return nil, err
+	}
 	mapCount, err := s.db.NewSelect().Model((*models.RegisterMapping)(nil)).Where("site_id = ?", siteID).Count(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if mapCount >= maxMappingsPerSite {
-		return nil, fmt.Errorf("%w: at most %d register mappings per site", ErrQuotaExceeded, maxMappingsPerSite)
+	maxRegs := maxMappingsPerSite
+	if lim.MaxRegisters != nil {
+		maxRegs = *lim.MaxRegisters
+	}
+	if int(mapCount) >= maxRegs {
+		return nil, fmt.Errorf("%w: register limit reached (%d/%d)", ErrQuotaExceeded, mapCount, maxRegs)
 	}
 
 	now := time.Now().UTC()
@@ -1323,6 +1391,233 @@ func (s *Service) SweepOrphanedSites(ctx context.Context) {
 
 // GetTSDBUsage returns the TimescaleDB footprint and per-site sample/storage usage,
 // enriched with OLTP configured history_entries counts and cached in Valkey for 60s.
+// HistoryEntryStorageEstimate projects steady-state storage for a single archived register entry.
+type HistoryEntryStorageEstimate struct {
+	EntryID                uuid.UUID `json:"entryId"`
+	RegisterMappingID      uuid.UUID `json:"registerMappingId"`
+	DeviceName             string    `json:"deviceName"`
+	RegisterName           string    `json:"registerName"`
+	PollIntervalSeconds    int       `json:"pollIntervalSeconds"`
+	EffectivePollSeconds   int       `json:"effectivePollSeconds"`
+	RetentionDays          int       `json:"retentionDays"`
+	EffectiveRetentionDays int       `json:"effectiveRetentionDays"`
+	IsActive               bool      `json:"isActive"`
+	EstimatedRawBytes      int64     `json:"estimatedRawBytes"`
+	EstimatedAggBytes      int64     `json:"estimatedAggBytes"`
+	EstimatedTotalBytes    int64     `json:"estimatedTotalBytes"`
+}
+
+// SiteStorageMetrics reports a site's current history storage usage, projected steady-state allocation, and configured limits.
+type SiteStorageMetrics struct {
+	HistoryAvailable        bool                          `json:"historyAvailable"`
+	UsedBytes               int64                         `json:"usedBytes"`
+	UsedRawBytes            int64                         `json:"usedRawBytes"`
+	UsedAgg1mBytes          int64                         `json:"usedAgg1mBytes"`
+	UsedAgg1hBytes          int64                         `json:"usedAgg1hBytes"`
+	RawSamples              int64                         `json:"rawSamples"`
+	Agg1mBuckets            int64                         `json:"agg1mBuckets"`
+	Agg1hBuckets            int64                         `json:"agg1hBuckets"`
+	OldestSampleAt          *time.Time                    `json:"oldestSampleAt,omitempty"`
+	NewestSampleAt          *time.Time                    `json:"newestSampleAt,omitempty"`
+	AllocatedBytes          int64                         `json:"allocatedBytes"`
+	MaxStorageBytes         *int64                        `json:"maxStorageBytes,omitempty"`
+	TotalRegisters          int                           `json:"totalRegisters"`
+	MaxRegisters            *int                          `json:"maxRegisters,omitempty"`
+	EffectiveMaxRegisters   int                           `json:"effectiveMaxRegisters"`
+	TotalDevices            int                           `json:"totalDevices"`
+	MaxDevices              int                           `json:"maxDevices"`
+	TotalDashboards         int                           `json:"totalDashboards"`
+	MaxDashboards           int                           `json:"maxDashboards"`
+	TotalAlarmRules         int                           `json:"totalAlarmRules"`
+	MaxAlarmRules           int                           `json:"maxAlarmRules"`
+	ActiveHistoryEntries    int                           `json:"activeHistoryEntries"`
+	TotalHistoryEntries     int                           `json:"totalHistoryEntries"`
+	EffectiveMaxHistory     int                           `json:"effectiveMaxHistory"`
+	MinHistoryPollSeconds   *int                          `json:"minHistoryPollSeconds,omitempty"`
+	MaxHistoryRetentionDays *int                          `json:"maxHistoryRetentionDays,omitempty"`
+	Entries                 []HistoryEntryStorageEstimate `json:"entries"`
+	CollectedAt             time.Time                     `json:"collectedAt"`
+}
+
+// EstimateHistoryEntryBytes estimates steady-state TimescaleDB storage (raw + 1m/1h rollups,
+// compressed after 7 days, raw dropped after 30 days) for a single archived register.
+func EstimateHistoryEntryBytes(pollSec, retentionDays int) (rawBytes, aggBytes, totalBytes int64) {
+	if pollSec < 1 {
+		pollSec = 60
+	}
+	if retentionDays < 1 {
+		retentionDays = 30
+	}
+	const compressAfterDays = 7
+	rawDays := retentionDays
+	if rawDays > 30 {
+		rawDays = 30
+	}
+	rawSamplesPerDay := 86400.0 / float64(pollSec)
+	rawUncompDays := min(rawDays, compressAfterDays)
+	rawCompDays := max(0, rawDays-compressAfterDays)
+	rawBytes = int64(math.Round(rawSamplesPerDay * (float64(rawUncompDays)*170.0 + float64(rawCompDays)*14.0)))
+
+	agg1mPerDay := 86400.0 / float64(max(pollSec, 60))
+	agg1hPerDay := 86400.0 / float64(max(pollSec, 3600))
+	aggUncompDays := min(retentionDays, compressAfterDays)
+	aggCompDays := max(0, retentionDays-compressAfterDays)
+	aggBytes = int64(math.Round((agg1mPerDay + agg1hPerDay) * (float64(aggUncompDays)*240.0 + float64(aggCompDays)*22.0)))
+	return rawBytes, aggBytes, rawBytes + aggBytes
+}
+
+// GetSiteStorageMetrics returns history storage usage, projected steady-state allocation, and limits scoped to siteID.
+func (s *Service) GetSiteStorageMetrics(ctx context.Context, siteID uuid.UUID) (*SiteStorageMetrics, error) {
+	lim := s.siteLimits(siteID)
+	effMaxRegs := maxMappingsPerSite
+	effMaxHist := maxHistoryEntriesPerSite
+	effMaxDevs := maxDevicesPerSite
+	if lim.MaxRegisters != nil {
+		effMaxRegs = *lim.MaxRegisters
+		effMaxHist = *lim.MaxRegisters
+	}
+	if lim.MaxDevices != nil {
+		effMaxDevs = *lim.MaxDevices
+	}
+	out := &SiteStorageMetrics{
+		MaxRegisters:            lim.MaxRegisters,
+		EffectiveMaxRegisters:   effMaxRegs,
+		MaxDevices:              effMaxDevs,
+		MaxDashboards:           maxDashboardsPerSite,
+		MaxAlarmRules:           maxAlarmRulesPerSite,
+		EffectiveMaxHistory:     effMaxHist,
+		MinHistoryPollSeconds:   lim.MinHistoryPollSeconds,
+		MaxHistoryRetentionDays: lim.MaxHistoryRetentionDays,
+		Entries:                 []HistoryEntryStorageEstimate{},
+		CollectedAt:             time.Now().UTC(),
+	}
+	if lim.MaxStorageMB != nil {
+		b := *lim.MaxStorageMB * 1024 * 1024
+		out.MaxStorageBytes = &b
+	}
+
+	if report, err := s.GetTSDBUsage(ctx); err == nil && report != nil {
+		out.HistoryAvailable = report.Available
+		out.CollectedAt = report.CollectedAt
+		for _, su := range report.Sites {
+			if su.SiteID == siteID {
+				out.UsedBytes = su.EstimatedTotalBytes
+				out.UsedRawBytes = su.EstimatedRawBytes
+				out.UsedAgg1mBytes = su.EstimatedAgg1mBytes
+				out.UsedAgg1hBytes = su.EstimatedAgg1hBytes
+				out.RawSamples = su.RawSamples
+				out.Agg1mBuckets = su.Agg1mBuckets
+				out.Agg1hBuckets = su.Agg1hBuckets
+				out.OldestSampleAt = su.OldestSampleAt
+				out.NewestSampleAt = su.NewestSampleAt
+				break
+			}
+		}
+	}
+
+	regCount, err := s.db.NewSelect().Model((*models.RegisterMapping)(nil)).Where("site_id = ?", siteID).Count(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out.TotalRegisters = int(regCount)
+
+	devCount, err := s.db.NewSelect().Model((*models.Device)(nil)).Where("site_id = ?", siteID).Count(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out.TotalDevices = int(devCount)
+
+	dashCount, err := s.db.NewSelect().Model((*models.Dashboard)(nil)).Where("site_id = ? AND portal_id IS NULL", siteID).Count(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out.TotalDashboards = int(dashCount)
+
+	alarmCount, err := s.db.NewSelect().Model((*models.AlarmRule)(nil)).Where("site_id = ?", siteID).Count(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out.TotalAlarmRules = int(alarmCount)
+
+	var entries []models.HistoryEntry
+	if err := s.db.NewSelect().Model(&entries).Where("site_id = ?", siteID).Order("created_at ASC").Scan(ctx); err != nil {
+		return nil, err
+	}
+	out.TotalHistoryEntries = len(entries)
+	if len(entries) == 0 {
+		return out, nil
+	}
+
+	var mappings []models.RegisterMapping
+	if err := s.db.NewSelect().Model(&mappings).Where("site_id = ?", siteID).Scan(ctx); err != nil {
+		return nil, err
+	}
+	mapByID := make(map[uuid.UUID]models.RegisterMapping, len(mappings))
+	for _, m := range mappings {
+		mapByID[m.ID] = m
+	}
+
+	var devices []models.Device
+	if err := s.db.NewSelect().Model(&devices).Where("site_id = ?", siteID).Scan(ctx); err != nil {
+		return nil, err
+	}
+	devByID := make(map[uuid.UUID]models.Device, len(devices))
+	for _, d := range devices {
+		devByID[d.ID] = d
+	}
+
+	out.Entries = make([]HistoryEntryStorageEstimate, 0, len(entries))
+	for _, he := range entries {
+		m := mapByID[he.RegisterMappingID]
+		d := devByID[m.DeviceID]
+
+		effPoll := he.PollIntervalSeconds
+		if effPoll < 1 {
+			effPoll = 60
+		}
+		if lim.MinHistoryPollSeconds != nil && effPoll < *lim.MinHistoryPollSeconds {
+			effPoll = *lim.MinHistoryPollSeconds
+		}
+
+		effRet := he.RetentionDays
+		if effRet < 1 {
+			effRet = 30
+		}
+		if lim.MaxHistoryRetentionDays != nil && effRet > *lim.MaxHistoryRetentionDays {
+			effRet = *lim.MaxHistoryRetentionDays
+		}
+
+		rawB, aggB, totB := EstimateHistoryEntryBytes(effPoll, effRet)
+		if he.IsActive {
+			out.ActiveHistoryEntries++
+			out.AllocatedBytes += totB
+		}
+
+		out.Entries = append(out.Entries, HistoryEntryStorageEstimate{
+			EntryID:                he.ID,
+			RegisterMappingID:      he.RegisterMappingID,
+			DeviceName:             d.Name,
+			RegisterName:           m.Name,
+			PollIntervalSeconds:    he.PollIntervalSeconds,
+			EffectivePollSeconds:   effPoll,
+			RetentionDays:          he.RetentionDays,
+			EffectiveRetentionDays: effRet,
+			IsActive:               he.IsActive,
+			EstimatedRawBytes:      rawB,
+			EstimatedAggBytes:      aggB,
+			EstimatedTotalBytes:    totB,
+		})
+	}
+
+	sort.Slice(out.Entries, func(i, j int) bool {
+		if out.Entries[i].IsActive != out.Entries[j].IsActive {
+			return out.Entries[i].IsActive
+		}
+		return out.Entries[i].EstimatedTotalBytes > out.Entries[j].EstimatedTotalBytes
+	})
+	return out, nil
+}
+
 func (s *Service) GetTSDBUsage(ctx context.Context) (*internalclient.TSDBUsageReport, error) {
 	if s.vk != nil {
 		if cached, ok, err := valkey.GetJSON[internalclient.TSDBUsageReport](ctx, s.vk, valkey.KeyTSDBUsageCache()); err == nil && ok {
@@ -1498,6 +1793,14 @@ func (s *Service) QueryHistory(ctx context.Context, siteID uuid.UUID, mappingIDs
 	if histStore == nil {
 		return nil, history.ErrHistoryUnavailable
 	}
+	from = from.UTC()
+	to = to.UTC()
+	if lim := s.siteLimits(siteID); lim.MaxHistoryRetentionDays != nil && *lim.MaxHistoryRetentionDays > 0 {
+		earliest := time.Now().UTC().Add(-time.Duration(*lim.MaxHistoryRetentionDays) * 24 * time.Hour)
+		if from.Before(earliest) {
+			from = earliest
+		}
+	}
 	keys, err := s.ListHistoryKeys(ctx, siteID)
 	if err != nil {
 		return nil, err
@@ -1518,6 +1821,28 @@ func (s *Service) QueryHistory(ctx context.Context, siteID uuid.UUID, mappingIDs
 			seen[id] = struct{}{}
 			validIDs = append(validIDs, id)
 		}
+	}
+
+	if !to.After(from) {
+		series := make([]HistorySeries, 0, len(validIDs))
+		for _, id := range validIDs {
+			k := keyByMapping[id]
+			series = append(series, HistorySeries{
+				RegisterMappingID: id,
+				DeviceName:        k.DeviceName,
+				RegisterName:      k.RegisterName,
+				Unit:              k.Unit,
+				Precision:         k.Precision,
+				Points:            []history.HistoryPoint{},
+			})
+		}
+		resName, _, _ := history.ChooseResolution(0)
+		return &HistoryQueryResponse{
+			Resolution: resName,
+			From:       from,
+			To:         to,
+			Series:     series,
+		}, nil
 	}
 
 	res, err := histStore.Query(ctx, siteID, validIDs, from, to)
@@ -1555,13 +1880,20 @@ func (s *Service) PruneExpiredHistory(ctx context.Context) {
 		return
 	}
 	var entries []models.HistoryEntry
-	if err := s.db.NewSelect().Model(&entries).Where("retention_days < 30").Scan(ctx); err != nil {
+	if err := s.db.NewSelect().Model(&entries).Scan(ctx); err != nil {
 		slog.Warn("history_prune_list_failed", "error", err)
 		return
 	}
 	now := time.Now().UTC()
 	for _, he := range entries {
-		cutoff := now.Add(-time.Duration(he.RetentionDays) * 24 * time.Hour)
+		effRetention := he.RetentionDays
+		if lim := s.siteLimits(he.SiteID); lim.MaxHistoryRetentionDays != nil && *lim.MaxHistoryRetentionDays > 0 && *lim.MaxHistoryRetentionDays < effRetention {
+			effRetention = *lim.MaxHistoryRetentionDays
+		}
+		if effRetention >= 365 || effRetention < 1 {
+			continue
+		}
+		cutoff := now.Add(-time.Duration(effRetention) * 24 * time.Hour)
 		if err := histStore.PruneBefore(ctx, he.RegisterMappingID, cutoff); err != nil {
 			slog.Warn("history_prune_entry_failed", "mapping_id", he.RegisterMappingID, "error", err)
 		}

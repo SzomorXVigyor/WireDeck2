@@ -39,6 +39,7 @@ var (
 	ErrForbidden               = errors.New("forbidden")
 	ErrUserDisabled            = errors.New("account is disabled or not activated")
 	ErrTooManyRequests         = errors.New("too many concurrent authentication requests, please retry")
+	ErrLimitExceeded           = errors.New("site resource limit exceeded")
 	// ErrRouterUnavailable: a site router could not be reached over the VPN (tunnel down, node
 	// unreachable, router not answering). Always wrapped with a message that is safe to show.
 	ErrRouterUnavailable = errors.New("router unavailable")
@@ -1264,11 +1265,13 @@ func (s *IAMService) buildPortalAccessibleSite(ctx context.Context, p *models.Si
 	var vpnMode string
 	var parentName string
 	var lastHS *time.Time
+	var limits internalclient.SiteLimits
 	if role == models.RoleSiteOperator {
 		_, cidrs, _ = s.loadPortalEndpoints(ctx, p.ID)
 		vpnMode = parent.VPNMode
 		parentName = parent.Name
 		lastHS = parent.LastHandshakeAt
+		limits = parent.Limits
 	}
 	return AccessibleSite{
 		Site: models.Site{
@@ -1278,6 +1281,7 @@ func (s *IAMService) buildPortalAccessibleSite(ctx context.Context, p *models.Si
 			VncEnabled:      caps.Vnc.Enabled,
 			WebviewEnabled:  caps.Webview.Enabled,
 			IsActive:        parent.IsActive && p.IsActive,
+			Limits:          limits,
 			Status:          parent.Status,
 			HandshakeState:  parent.HandshakeState,
 			LastHandshakeAt: lastHS,
@@ -1514,9 +1518,13 @@ type CreateSiteInput struct {
 	VncEnabled         bool
 	WebviewEnabled     bool
 	Activate           bool
+	Limits             internalclient.SiteLimits
 }
 
 func (s *IAMService) CreateSite(ctx context.Context, in CreateSiteInput) (*models.Site, []string, error) {
+	if err := in.Limits.Validate(); err != nil {
+		return nil, nil, api.WrapValidationError(err)
+	}
 	if strings.EqualFold(strings.TrimSpace(in.VPNMode), models.VPNModeManaged) {
 		return s.createManagedSite(ctx, in)
 	}
@@ -1556,6 +1564,7 @@ func (s *IAMService) CreateSite(ctx context.Context, in CreateSiteInput) (*model
 			VncEnabled:             in.VncEnabled,
 			WebviewEnabled:         in.WebviewEnabled,
 			IsActive:               in.Activate,
+			Limits:                 in.Limits,
 			Status:                 "UNKNOWN",
 			HandshakeState:         "UNSPECIFIED",
 		}
@@ -1581,7 +1590,12 @@ func (s *IAMService) CreateSite(ctx context.Context, in CreateSiteInput) (*model
 	return site, parsed.Warnings, nil
 }
 
-func (s *IAMService) UpdateSiteSettings(ctx context.Context, siteID uuid.UUID, name *string, vnc, webview *bool) (*models.Site, error) {
+func (s *IAMService) UpdateSiteSettings(ctx context.Context, siteID uuid.UUID, name *string, vnc, webview *bool, limits *internalclient.SiteLimits) (*models.Site, error) {
+	if limits != nil {
+		if err := limits.Validate(); err != nil {
+			return nil, api.WrapValidationError(err)
+		}
+	}
 	site := new(models.Site)
 	if err := s.db.NewSelect().Model(site).Where("id = ?", siteID).Scan(ctx); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -1589,6 +1603,7 @@ func (s *IAMService) UpdateSiteSettings(ctx context.Context, siteID uuid.UUID, n
 		}
 		return nil, err
 	}
+	cols := []string{"name", "vnc_enabled", "webview_enabled", "updated_at"}
 	if name != nil {
 		site.Name = strings.TrimSpace(*name)
 	}
@@ -1598,9 +1613,13 @@ func (s *IAMService) UpdateSiteSettings(ctx context.Context, siteID uuid.UUID, n
 	if webview != nil {
 		site.WebviewEnabled = *webview
 	}
+	if limits != nil {
+		site.Limits = *limits
+		cols = append(cols, "limits")
+	}
 	site.UpdatedAt = time.Now().UTC()
 	if _, err := s.db.NewUpdate().Model(site).
-		Column("name", "vnc_enabled", "webview_enabled", "updated_at").
+		Column(cols...).
 		WherePK().Exec(ctx); err != nil {
 		return nil, err
 	}
@@ -2448,6 +2467,7 @@ func (s *IAMService) InternalAuthz(ctx context.Context, siteID, userID uuid.UUID
 		VncEnabled:      site.VncEnabled,
 		WebviewEnabled:  site.WebviewEnabled,
 		LanSubnets:      targetLanSubnetsForSite(site),
+		Limits:          site.Limits,
 	}, nil
 }
 
@@ -2473,6 +2493,7 @@ func (s *IAMService) InternalRuntimeStates(ctx context.Context) ([]internalclien
 			VncEnabled:     site.VncEnabled,
 			WebviewEnabled: site.WebviewEnabled,
 			LanSubnets:     targetLanSubnetsForSite(&sCopy),
+			Limits:         site.Limits,
 		}
 	}
 	return out, nil

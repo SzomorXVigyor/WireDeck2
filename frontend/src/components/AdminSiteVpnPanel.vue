@@ -27,6 +27,7 @@ import { copyToClipboard } from '../utils/clipboard'
 import type {
   MikrotikSettings,
   MikrotikTemplateSummary,
+  SiteLimits,
   SiteVpnDetails,
   VpnPeer,
   VpnPeerConfigDownload,
@@ -45,6 +46,7 @@ import { usePagination } from '../composables/usePagination'
 
 const props = defineProps<{
   siteId: string
+  siteLimits?: SiteLimits
 }>()
 
 const { t } = useI18n()
@@ -86,7 +88,27 @@ const peersPag = usePagination(filteredPeers)
 // Download modal
 const activeConfig = ref<VpnPeerConfigDownload | null>(null)
 
-const MAX_WG_INTERFACES = 10
+const maxWgInterfaces = computed(
+  () => 1 + (props.siteLimits?.maxChildPeersPerRouter !== undefined ? Math.min(5, props.siteLimits.maxChildPeersPerRouter) : 5),
+)
+const physicalRouterCount = computed(
+  () => allPeers.value.filter((p) => !p.isSystem && p.peerType === 'SITE' && !p.parentPeerId).length,
+)
+const managementRouterCount = computed(
+  () => allPeers.value.filter((p) => !p.isSystem && p.peerType === 'MANAGEMENT' && !p.parentPeerId).length,
+)
+const effectiveMaxSiteRouters = computed(() =>
+  props.siteLimits?.maxRouters !== undefined ? Math.min(500, props.siteLimits.maxRouters) : 500,
+)
+const effectiveMaxMgmtRouters = computed(() =>
+  props.siteLimits?.maxRouters !== undefined ? Math.min(250, props.siteLimits.maxRouters) : 250,
+)
+const effectiveMaxVpnUsers = computed(() =>
+  props.siteLimits?.maxVpnUsers !== undefined ? Math.min(200, props.siteLimits.maxVpnUsers) : 200,
+)
+const vpnUserCount = computed(
+  () => allPeers.value.filter((p) => !p.isSystem && p.peerType === 'USER').length,
+)
 
 interface ExtraInterfaceDraft {
   key: string
@@ -262,7 +284,7 @@ function recomputeNewDraftLabels() {
 }
 
 function addExtraInterfaceDraft() {
-  if (totalPlannedInterfaces.value >= MAX_WG_INTERFACES) return
+  if (totalPlannedInterfaces.value >= maxWgInterfaces.value) return
   draftSeq += 1
   extraInterfaceDrafts.value.push({
     key: `new-${draftSeq}`,
@@ -381,9 +403,9 @@ async function submitPeerForm() {
 
   // Validate extra interface list entries before sending requests
   if (isRouterTypeForm.value && !editingChildInterface.value && formConfigFormat.value === 'MIKROTIK') {
-    if (totalPlannedInterfaces.value > MAX_WG_INTERFACES) {
+    if (totalPlannedInterfaces.value > maxWgInterfaces.value) {
       toast.error(
-        t('platformAdmin.vpnPanel.toast.maxInterfaces', { max: MAX_WG_INTERFACES }),
+        t('platformAdmin.vpnPanel.toast.maxInterfaces', { max: maxWgInterfaces.value }),
         t('siteAdmin.members.validationErrorTitle'),
       )
       return
@@ -819,7 +841,42 @@ function peerTypeBadge(peerType: VpnPeerType) {
       <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
         <div class="flex flex-col gap-3 border-b border-slate-800 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div>
-            <h3 class="text-sm font-semibold text-white">{{ t('platformAdmin.vpnPanel.endpointsTitle') }}</h3>
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 class="text-sm font-semibold text-white">{{ t('platformAdmin.vpnPanel.endpointsTitle') }}</h3>
+              <span
+                v-if="siteLimits?.maxRouters !== undefined"
+                class="rounded-md border px-2 py-0.5 font-mono text-[11px] tabular-nums"
+                :class="
+                  physicalRouterCount >= effectiveMaxSiteRouters
+                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
+                    : 'border-slate-700 bg-slate-950/70 text-slate-300'
+                "
+              >
+                {{ t('platformAdmin.vpnPanel.routerLimitBadge', { used: physicalRouterCount, max: effectiveMaxSiteRouters }) }}
+              </span>
+              <span
+                v-if="siteLimits?.maxRouters !== undefined"
+                class="rounded-md border px-2 py-0.5 font-mono text-[11px] tabular-nums"
+                :class="
+                  managementRouterCount >= effectiveMaxMgmtRouters
+                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
+                    : 'border-slate-700 bg-slate-950/70 text-slate-300'
+                "
+              >
+                {{ t('platformAdmin.vpnPanel.mgmtLimitBadge', { used: managementRouterCount, max: effectiveMaxMgmtRouters }) }}
+              </span>
+              <span
+                v-if="siteLimits?.maxVpnUsers !== undefined"
+                class="rounded-md border px-2 py-0.5 font-mono text-[11px] tabular-nums"
+                :class="
+                  vpnUserCount >= effectiveMaxVpnUsers
+                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
+                    : 'border-slate-700 bg-slate-950/70 text-slate-300'
+                "
+              >
+                {{ t('platformAdmin.vpnPanel.vpnUserLimitBadge', { used: vpnUserCount, max: effectiveMaxVpnUsers }) }}
+              </span>
+            </div>
             <p class="mt-0.5 hidden text-[11px] text-slate-400 sm:block">
               {{ t('platformAdmin.vpnPanel.endpointsSubtitle') }}
             </p>
@@ -1461,7 +1518,7 @@ function peerTypeBadge(peerType: VpnPeerType) {
                         {{
                           t('platformAdmin.vpnPanel.modal.extraInterfacesTitle', {
                             current: totalPlannedInterfaces,
-                            max: MAX_WG_INTERFACES,
+                            max: maxWgInterfaces,
                           })
                         }}
                       </p>
@@ -1471,7 +1528,7 @@ function peerTypeBadge(peerType: VpnPeerType) {
                     </div>
                     <button
                       type="button"
-                      :disabled="totalPlannedInterfaces >= MAX_WG_INTERFACES"
+                      :disabled="totalPlannedInterfaces >= maxWgInterfaces"
                       class="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-violet-500/40 bg-violet-500/15 px-2.5 text-xs font-medium text-violet-200 transition hover:bg-violet-500/25 disabled:cursor-not-allowed disabled:opacity-40"
                       @click="addExtraInterfaceDraft"
                     >

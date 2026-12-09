@@ -125,6 +125,11 @@ const router = createRouter({
           name: 'site-operator-webview',
           component: () => import('../modules/site-admin/SiteWebViewManageView.vue'),
         },
+        {
+          path: 'metrics',
+          name: 'site-operator-metrics',
+          component: () => import('../modules/site-admin/SiteMetricsView.vue'),
+        },
       ],
     },
 

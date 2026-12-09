@@ -123,6 +123,25 @@ func (c *Cache) GetRuntimeState(siteID uuid.UUID) (internalclient.SiteRuntimeSta
 	return st, ok
 }
 
+// GetSiteLimits returns the site's resource limits from the last runtime-state sync (empty if unknown).
+func (c *Cache) GetSiteLimits(siteID uuid.UUID) internalclient.SiteLimits {
+	lim, _ := c.GetSiteLimitsChecked(siteID)
+	return lim
+}
+
+// GetSiteLimitsChecked returns the site's resource limits and whether the site was in the last sync.
+// ponytail: limits only refresh with the runtime sync (15s tick + 30s Valkey TTL), so a change
+// can take ~45s to apply; add versioned limits to the authz response if that ever matters.
+func (c *Cache) GetSiteLimitsChecked(siteID uuid.UUID) (internalclient.SiteLimits, bool) {
+	if c == nil {
+		return internalclient.SiteLimits{}, false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	st, ok := c.states[siteID]
+	return st.Limits, ok
+}
+
 // AllSiteIDs returns a snapshot set of all site IDs known to core-iam from the last successful sync.
 // Returns (nil, false) before the first successful sync or when no sites are cached.
 func (c *Cache) AllSiteIDs() (map[uuid.UUID]struct{}, bool) {
