@@ -90,7 +90,7 @@ func main() {
 	cache.SetValkey(vkClient)
 
 	vncSvc = proxy.NewService(dbBundle.Bun, passCipher, cache, proxy.Config{
-		IdleTimeout:               parseDuration(getEnv("VNC_IDLE_TIMEOUT", "15m"), 15*time.Minute),
+		IdleTimeout:               parseDuration(getEnv("VNC_IDLE_TIMEOUT", "1h"), time.Hour),
 		MaxSession:                parseDuration(getEnv("VNC_MAX_SESSION", "8h"), 8*time.Hour),
 		MaxSessionsPerUserPerSite: parseIntEnv("VNC_MAX_SESSIONS_PER_USER_SITE", 5),
 		MaxSessionsPerSite:        parseIntEnv("VNC_MAX_SESSIONS_PER_SITE", 32),

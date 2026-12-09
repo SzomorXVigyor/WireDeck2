@@ -423,7 +423,7 @@ services:
       JWKS_URL: http://core-iam:8080/api/v1/iam/.well-known/jwks.json
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN}
       VNC_PASSWORD_ENCRYPTION_KEY: ${VNC_PASSWORD_ENCRYPTION_KEY}
-      VNC_IDLE_TIMEOUT: 15m
+      VNC_IDLE_TIMEOUT: 1h
       VNC_MAX_SESSION: 8h
     labels:
       com.centurylinklabs.watchtower.enable: "true"

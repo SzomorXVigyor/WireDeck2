@@ -212,7 +212,7 @@ Every public HTTP service (`core-iam`, `webview-engine`, `webvnc-proxy`) uses **
 ### 6.3 `webvnc-proxy`
 - Public `:8080`: Target CRUD under `/api/v1/vnc/sites/{siteId}/admin/targets`; operator target list + `POST /api/v1/vnc/sites/{siteId}/ws-ticket` + `WS /api/v1/vnc/stream?ticket=`.
 - **Server-side RFB 3.8 auth (D25):** When a target has `password_encrypted`, proxy completes RFB protocol version + SecurityType 2 DES challenge-response with the target, negotiates SecurityType 1 (None) with browser `noVNC`, then pumps raw bytes full-duplex over `WireRelay.TunnelStream`.
-- Enforces `VNC_IDLE_TIMEOUT` (`15m`), `VNC_MAX_SESSION` (`8h`), runtime-state disconnect if `vncEnabled`/`isActive` flips false, and `:8081/internal/sites/{siteId}/drain` + `DELETE /internal/sites/{siteId}/data`.
+- Enforces `VNC_IDLE_TIMEOUT` (`1h`, browser warns 30s before), `VNC_MAX_SESSION` (`8h`), runtime-state disconnect if `vncEnabled`/`isActive` flips false, and `:8081/internal/sites/{siteId}/drain` + `DELETE /internal/sites/{siteId}/data`.
 
 ### 6.4 `webview-engine`
 - Single replica in v1 (`OwnershipProvider` seam checked before polling/alarm/ingest work).

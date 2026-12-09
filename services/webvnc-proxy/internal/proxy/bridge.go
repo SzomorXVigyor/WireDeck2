@@ -60,6 +60,7 @@ type Ticket struct {
 	MaxConcurrentSessions int        `json:"maxConcurrentSessions,omitempty"`
 	MaxSessionMinutes     int        `json:"maxSessionMinutes,omitempty"`
 	ExpiresAt             time.Time  `json:"expiresAt"`
+	SessionID             uuid.UUID  `json:"sessionId"` // handed to the browser for idle status/keepalive calls
 }
 
 type activeSession struct {
@@ -71,6 +72,7 @@ type activeSession struct {
 	targetHost string
 	targetPort int
 	viewOnly   bool
+	lastInput  *atomic.Int64 // unix nanos of the last human input or keepalive
 	cancel     func(reason string)
 	done       chan struct{}
 }
@@ -96,7 +98,7 @@ func (s *Service) SetValkey(vk *valkey.Client) {
 
 func NewService(db *bun.DB, cipher *wcrypto.Cipher, cache *sitecache.Cache, cfg Config) *Service {
 	if cfg.IdleTimeout <= 0 {
-		cfg.IdleTimeout = 15 * time.Minute
+		cfg.IdleTimeout = time.Hour
 	}
 	if cfg.MaxSession <= 0 {
 		cfg.MaxSession = 8 * time.Hour
@@ -412,7 +414,7 @@ func (s *Service) ListSessions(ctx context.Context, siteID uuid.UUID, portalID *
 
 // Single-use WS ticket
 
-func (s *Service) IssueTicket(ctx context.Context, scopeID uuid.UUID, az *internalclient.SiteAuthzResponse, targetID, userID uuid.UUID) (string, time.Time, error) {
+func (s *Service) IssueTicket(ctx context.Context, scopeID uuid.UUID, az *internalclient.SiteAuthzResponse, targetID, userID uuid.UUID) (string, Ticket, error) {
 	physSiteID := scopeID
 	if az != nil && az.SiteID != uuid.Nil {
 		physSiteID = az.SiteID
@@ -436,7 +438,7 @@ func (s *Service) IssueTicket(ctx context.Context, scopeID uuid.UUID, az *intern
 	}
 
 	if err := s.checkSessionLimits(physSiteID, portalID, maxConcurrent, userID); err != nil {
-		return "", time.Time{}, err
+		return "", Ticket{}, err
 	}
 
 	target := new(models.VncTarget)
@@ -448,19 +450,19 @@ func (s *Service) IssueTicket(ctx context.Context, scopeID uuid.UUID, az *intern
 	}
 	if err := q.Scan(ctx); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return "", time.Time{}, ErrNotFound
+			return "", Ticket{}, ErrNotFound
 		}
-		return "", time.Time{}, err
+		return "", Ticket{}, err
 	}
 	if portalID != nil {
 		if len(az.AllowedEndpoints) == 0 || !wireguard.ContainsHost(target.Host, az.AllowedEndpoints) {
-			return "", time.Time{}, ErrForbidden
+			return "", Ticket{}, ErrForbidden
 		}
 	}
 
 	raw, _, err := wcrypto.GenerateToken(32)
 	if err != nil {
-		return "", time.Time{}, err
+		return "", Ticket{}, err
 	}
 	exp := time.Now().UTC().Add(s.cfg.TicketTTL)
 	ticket := Ticket{
@@ -474,13 +476,14 @@ func (s *Service) IssueTicket(ctx context.Context, scopeID uuid.UUID, az *intern
 		MaxConcurrentSessions: maxConcurrent,
 		MaxSessionMinutes:     maxMins,
 		ExpiresAt:             exp,
+		SessionID:             uuid.New(),
 	}
 
 	if s.vk != nil {
 		if err := s.vk.SetJSON(ctx, valkey.KeyVncWSTicket(raw), ticket, s.cfg.TicketTTL); err != nil {
-			return "", time.Time{}, err
+			return "", Ticket{}, err
 		}
-		return raw, exp, nil
+		return raw, ticket, nil
 	}
 
 	s.ticketMu.Lock()
@@ -493,7 +496,7 @@ func (s *Service) IssueTicket(ctx context.Context, scopeID uuid.UUID, az *intern
 	s.tickets[raw] = ticket
 	s.ticketMu.Unlock()
 
-	return raw, exp, nil
+	return raw, ticket, nil
 }
 
 func (s *Service) consumeTicket(ctx context.Context, raw string) (Ticket, error) {
@@ -829,8 +832,13 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 
 	// Register the session BEFORE dialing or handshaking so DrainSite immediately aborts
 	// hanging dials and RFB handshakes, and atomically enforce per-user/per-site/per-portal session caps.
-	sessID := uuid.New()
+	sessID := ticket.SessionID
+	if sessID == uuid.Nil {
+		sessID = uuid.New()
+	}
 	doneCh := make(chan struct{})
+	lastInputActivity := &atomic.Int64{}
+	lastInputActivity.Store(time.Now().UnixNano())
 	scopeID := ticket.ScopeID
 	if scopeID == uuid.Nil {
 		scopeID = ticket.SiteID
@@ -844,6 +852,7 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 		targetHost: target.Host,
 		targetPort: target.Port,
 		viewOnly:   ticket.ViewOnly,
+		lastInput:  lastInputActivity,
 		cancel:     cancelWithReason,
 		done:       doneCh,
 	}) {
@@ -938,8 +947,7 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 	}
 
 	var bytesIn, bytesOut atomic.Int64
-	lastInputActivity := atomic.Int64{}
-	lastInputActivity.Store(time.Now().UnixNano())
+	lastInputActivity.Store(time.Now().UnixNano()) // the idle clock starts once the session is usable
 
 	publishLiveSession := func() {
 		if s.vk == nil {
@@ -1122,6 +1130,28 @@ func (s *Service) registerSession(siteID uuid.UUID, portalID *uuid.UUID, portalM
 	}
 	s.sessions[siteID][sessID] = h
 	return true
+}
+
+// SessionIdleRemaining reports how long the caller's session sessID (opened on scope scopeID) may stay idle
+// before the watchdog closes it; with touch it first resets the idle timer (the browser's "continue" button).
+// ponytail: looks only at this replica's sessions; scaling webvnc-proxy past one replica needs the keepalive in Valkey.
+// IdleTimeout is how long a session may go without human input before it is closed.
+func (s *Service) IdleTimeout() time.Duration { return s.cfg.IdleTimeout }
+
+func (s *Service) SessionIdleRemaining(scopeID, sessID, userID uuid.UUID, touch bool) (time.Duration, error) {
+	s.sessMu.Lock()
+	defer s.sessMu.Unlock()
+	for _, m := range s.sessions {
+		h, ok := m[sessID]
+		if !ok || h.userID != userID || h.scopeID != scopeID || h.lastInput == nil {
+			continue
+		}
+		if touch {
+			h.lastInput.Store(time.Now().UnixNano())
+		}
+		return max(s.cfg.IdleTimeout-time.Since(time.Unix(0, h.lastInput.Load())), 0), nil
+	}
+	return 0, ErrNotFound
 }
 
 func (s *Service) unregisterSession(siteID, sessID uuid.UUID) {

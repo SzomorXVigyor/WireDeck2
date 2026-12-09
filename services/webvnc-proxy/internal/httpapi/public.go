@@ -189,8 +189,10 @@ func NewPublicRouter(svc *proxy.Service, verifier *auth.Verifier, cache *sitecac
 	}
 	type IssueTicketOutput struct {
 		Body struct {
-			Ticket    string    `json:"ticket"`
-			ExpiresAt time.Time `json:"expiresAt"`
+			Ticket             string    `json:"ticket"`
+			ExpiresAt          time.Time `json:"expiresAt"`
+			SessionID          uuid.UUID `json:"sessionId"`
+			IdleTimeoutSeconds int       `json:"idleTimeoutSeconds"`
 		}
 	}
 	huma.Register(memberGroup, huma.Operation{
@@ -203,15 +205,55 @@ func NewPublicRouter(svc *proxy.Service, verifier *auth.Verifier, cache *sitecac
 	}, func(ctx context.Context, in *IssueTicketInput) (*IssueTicketOutput, error) {
 		uid, _ := auth.UserIDFromContext(ctx)
 		az := authzFromCtx(ctx)
-		tok, exp, err := svc.IssueTicket(ctx, in.SiteID, az, in.Body.TargetID, uid)
+		tok, ticket, err := svc.IssueTicket(ctx, in.SiteID, az, in.Body.TargetID, uid)
 		if err != nil {
 			return nil, mapError(err)
 		}
 		out := &IssueTicketOutput{}
 		out.Body.Ticket = tok
-		out.Body.ExpiresAt = exp
+		out.Body.ExpiresAt = ticket.ExpiresAt
+		out.Body.SessionID = ticket.SessionID
+		out.Body.IdleTimeoutSeconds = int(svc.IdleTimeout().Seconds())
 		return out, nil
 	})
+
+	type SessionIdleInput struct {
+		SiteID    uuid.UUID `path:"siteId" format:"uuid"`
+		SessionID uuid.UUID `path:"sessionId" format:"uuid"`
+	}
+	type SessionIdleOutput struct {
+		Body struct {
+			IdleRemainingSeconds int `json:"idleRemainingSeconds"`
+		}
+	}
+	sessionIdle := func(touch bool) func(context.Context, *SessionIdleInput) (*SessionIdleOutput, error) {
+		return func(ctx context.Context, in *SessionIdleInput) (*SessionIdleOutput, error) {
+			uid, _ := auth.UserIDFromContext(ctx)
+			left, err := svc.SessionIdleRemaining(in.SiteID, in.SessionID, uid, touch)
+			if err != nil {
+				return nil, mapError(err)
+			}
+			out := &SessionIdleOutput{}
+			out.Body.IdleRemainingSeconds = int(left.Seconds())
+			return out, nil
+		}
+	}
+	huma.Register(memberGroup, huma.Operation{
+		OperationID: "vncSessionIdle",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/vnc/sites/{siteId}/sessions/{sessionId}/idle",
+		Summary:     "Seconds left before the caller's live VNC session is closed for inactivity (Site Member)",
+		Tags:        []string{"VNC"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, sessionIdle(false))
+	huma.Register(memberGroup, huma.Operation{
+		OperationID: "vncSessionKeepalive",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/vnc/sites/{siteId}/sessions/{sessionId}/keepalive",
+		Summary:     "Reset the inactivity timer of the caller's live VNC session (Site Member)",
+		Tags:        []string{"VNC"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, sessionIdle(true))
 
 	// Site Operator endpoints (/api/v1/vnc/sites/{siteId}/operator/*)
 	// Transparently supports both physical sites and sub-site portals (when siteId is a portal ID).
