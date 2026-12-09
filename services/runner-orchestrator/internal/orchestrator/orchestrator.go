@@ -238,6 +238,8 @@ func (s *Service) ensureRunnerLocked(ctx context.Context, siteID uuid.UUID, req 
 		if decErr == nil {
 			plainToken = string(dec)
 			encToken = existing.AuthTokenEncrypted
+		} else {
+			slog.Warn("runner_token_decrypt_failed_rotating", "site_id", siteID, "error", decErr)
 		}
 	}
 	if plainToken == "" {

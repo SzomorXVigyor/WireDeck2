@@ -16,6 +16,7 @@ import (
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/client"
+	"github.com/docker/docker/pkg/jsonmessage"
 	"github.com/docker/go-connections/nat"
 
 	"wiredeck/pkg/api"
@@ -81,8 +82,10 @@ func (d *DockerVPNBackend) EnsureImage(ctx context.Context, imageRef string) err
 	}
 	defer rc.Close()
 
-	if _, err := io.Copy(io.Discard, rc); err != nil {
-		return fmt.Errorf("read pull stream for WireGate image %s: %w", ref, err)
+	// The pull API answers 200 and reports failures (auth, manifest unknown, disk full) inside the JSON
+	// stream; jsonmessage surfaces those as errors instead of silently draining them.
+	if err := jsonmessage.DisplayJSONMessagesStream(rc, io.Discard, 0, false, nil); err != nil {
+		return fmt.Errorf("pull WireGate image %s: %w", ref, err)
 	}
 	slog.Info("wiregate_image_pulled", "image", ref)
 	return nil
@@ -140,8 +143,17 @@ func (d *DockerVPNBackend) Ensure(ctx context.Context, spec VPNServerSpec) (VPNS
 
 	if existing.ObservedState != "missing" {
 		timeoutSec := 10
-		_ = d.cli.ContainerStop(ctx, existing.RuntimeID, container.StopOptions{Timeout: &timeoutSec})
-		_ = d.cli.ContainerRemove(ctx, existing.RuntimeID, container.RemoveOptions{Force: true})
+		// Graceful stop is best-effort; the forced remove below is what must succeed.
+		if err := d.cli.ContainerStop(ctx, existing.RuntimeID, container.StopOptions{Timeout: &timeoutSec}); err != nil && !errdefs.IsNotFound(err) {
+			slog.Warn("stop_before_recreate_failed", "site_id", spec.SiteID, "error", err)
+		}
+		if err := d.cli.ContainerRemove(ctx, existing.RuntimeID, container.RemoveOptions{Force: true}); err != nil && !errdefs.IsNotFound(err) {
+			// Create would fail on the name conflict anyway; put the old container back rather than leave the site down.
+			if startErr := d.cli.ContainerStart(ctx, existing.RuntimeID, container.StartOptions{}); startErr != nil {
+				slog.Warn("restart_after_failed_remove_failed", "site_id", spec.SiteID, "error", startErr)
+			}
+			return VPNServerState{}, fmt.Errorf("remove old vpn server container: %w", err)
+		}
 	}
 
 	wgPort := nat.Port("51820/udp")

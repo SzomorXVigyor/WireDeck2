@@ -181,6 +181,8 @@ func (s *Service) applyVPNServerLocked(ctx context.Context, payload internalclie
 		if dec, decErr := s.tokenCipher.Decrypt(existing.AuthTokenEncrypted); decErr == nil {
 			plainToken = string(dec)
 			encToken = existing.AuthTokenEncrypted
+		} else {
+			slog.Warn("vpn_agent_token_decrypt_failed_rotating", "site_id", siteID, "error", decErr)
 		}
 	}
 	if plainToken == "" {
