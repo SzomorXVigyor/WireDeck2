@@ -1213,6 +1213,7 @@ func (s *IAMService) UpdateUser(ctx context.Context, userID uuid.UUID, status *s
 		return nil, err
 	}
 	wasAdmin := u.IsPlatformAdmin
+	wasActiveAdmin := u.IsPlatformAdmin && u.Status == models.UserStatusActive
 	if status != nil && *status != u.Status {
 		if u.Status == models.UserStatusInvited {
 			return nil, fmt.Errorf("%w: invited user status cannot be changed until the invitation is accepted", ErrConflict)
@@ -1226,7 +1227,13 @@ func (s *IAMService) UpdateUser(ctx context.Context, userID uuid.UUID, status *s
 		u.IsPlatformAdmin = *isPlatformAdmin
 	}
 	u.UpdatedAt = time.Now().UTC()
+	losesActiveAdmin := wasActiveAdmin && (!u.IsPlatformAdmin || u.Status != models.UserStatusActive)
 	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if losesActiveAdmin {
+			if err := ensureAnotherActiveAdmin(ctx, tx, u.ID); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.NewUpdate().Model(u).Column("status", "is_platform_admin", "updated_at").WherePK().Exec(ctx); err != nil {
 			return err
 		}
@@ -1258,16 +1265,53 @@ func (s *IAMService) UpdateUser(ctx context.Context, userID uuid.UUID, status *s
 }
 
 func (s *IAMService) DeleteUser(ctx context.Context, userID uuid.UUID) error {
-	res, err := s.db.NewDelete().Model((*models.User)(nil)).Where("id = ?", userID).Exec(ctx)
+	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := ensureAnotherActiveAdmin(ctx, tx, userID); err != nil {
+			return err
+		}
+		res, err := tx.NewDelete().Model((*models.User)(nil)).Where("id = ?", userID).Exec(ctx)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
 	if err != nil {
 		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
 	}
 	s.invalidateUserCache(ctx, userID)
 	s.notifyWebviewUserRevoked(ctx, userID)
 	return nil
+}
+
+// errLastActiveAdmin keeps the platform from being left without anyone who can reach the admin console.
+var errLastActiveAdmin = fmt.Errorf("%w: at least one active platform administrator must remain", ErrConflict)
+
+// ensureAnotherActiveAdmin fails unless an active Platform Admin other than userID exists. It locks every active
+// admin row, so concurrent demotions/deletions of the last admins serialize: the later transaction re-reads the
+// locked rows after the earlier one commits and sees its change. Non-admin targets pass trivially (the caller
+// only needs this when userID may be an active admin, but the check is harmless otherwise).
+func ensureAnotherActiveAdmin(ctx context.Context, tx bun.Tx, userID uuid.UUID) error {
+	var ids []uuid.UUID
+	if err := tx.NewSelect().Model((*models.User)(nil)).Column("id").
+		Where("is_platform_admin = TRUE AND status = ?", models.UserStatusActive).
+		For("UPDATE").
+		Scan(ctx, &ids); err != nil {
+		return err
+	}
+	targetIsAdmin := false
+	for _, id := range ids {
+		if id != userID {
+			return nil
+		}
+		targetIsAdmin = true
+	}
+	if !targetIsAdmin {
+		return nil
+	}
+	return errLastActiveAdmin
 }
 
 // Site and membership management

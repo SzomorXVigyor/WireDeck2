@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -54,6 +55,8 @@ var (
 )
 
 type Service struct {
+	reloadQueued  atomic.Bool
+	reloadRunMu   sync.Mutex
 	db            *bun.DB
 	providers     *provider.Registry
 	cache         *sitecache.Cache
@@ -176,19 +179,33 @@ func (s *Service) FilterSiteMappingIDs(ctx context.Context, siteID uuid.UUID, id
 	return allowed, nil
 }
 
+// reloadAsync refreshes scheduler config and alarm rules after a mutation. Bursts of mutations coalesce: at most one
+// reload runs and one more is queued; the queued run starts after the current one and so sees every change.
+// Failures are logged and retried by the scheduler's 30s and the alarm engine's 60s periodic reloads.
 func (s *Service) reloadAsync() {
-	if s.scheduler != nil || s.alarmEng != nil {
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			if s.scheduler != nil {
-				_ = s.scheduler.ReloadConfig(ctx)
-			}
-			if s.alarmEng != nil {
-				_ = s.alarmEng.ReloadRules(ctx)
-			}
-		}()
+	if s.scheduler == nil && s.alarmEng == nil {
+		return
 	}
+	if !s.reloadQueued.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		s.reloadRunMu.Lock()
+		defer s.reloadRunMu.Unlock()
+		s.reloadQueued.Store(false) // changes from here on queue another run
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if s.scheduler != nil {
+			if err := s.scheduler.ReloadConfig(ctx); err != nil {
+				slog.Warn("scheduler_reload_after_change_failed", "error", err)
+			}
+		}
+		if s.alarmEng != nil {
+			if err := s.alarmEng.ReloadRules(ctx); err != nil {
+				slog.Warn("alarm_reload_after_change_failed", "error", err)
+			}
+		}
+	}()
 }
 
 // History entries (per-register key, poll interval, retention)

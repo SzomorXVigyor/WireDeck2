@@ -47,6 +47,7 @@ type SampleHook func(sample ValueSample, mapping models.RegisterMapping, history
 // Scheduler polls registers only when demanded (active WS tab/grace, active history entry, or active alarm rule),
 // priming new subscriptions immediately and backing off failed devices from 1s to 60s.
 type Scheduler struct {
+	reloadMu      sync.Mutex
 	db            *bun.DB
 	providers     *provider.Registry
 	cache         *sitecache.Cache
@@ -243,6 +244,9 @@ func (s *Scheduler) TriggerImmediate() {
 // ReloadConfig refreshes active devices, mappings, history entries, and alarm intervals atomically;
 // when multiple alarm rules watch one register, the shortest poll interval wins.
 func (s *Scheduler) ReloadConfig(ctx context.Context) error {
+	// Serialized so concurrent callers (30s tick, mutation reloads) always apply snapshots in load order.
+	s.reloadMu.Lock()
+	defer s.reloadMu.Unlock()
 	var devs []models.Device
 	if err := s.db.NewSelect().Model(&devs).Where("is_active = TRUE").Scan(ctx); err != nil {
 		return err
