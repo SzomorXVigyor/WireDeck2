@@ -7,10 +7,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"wiredeck/pkg/env"
 
 	"wiredeck/pkg/api"
 	wcrypto "wiredeck/pkg/crypto"
@@ -30,17 +31,17 @@ func main() {
 	healthcheck := flag.Bool("healthcheck", false, "run /readyz probe and exit")
 	flag.Parse()
 
-	internalAddr := getEnv("INTERNAL_ADDR", ":8081")
+	internalAddr := env.Get("INTERNAL_ADDR", ":8081")
 	if *healthcheck {
 		os.Exit(telemetry.RunHealthcheck("http://127.0.0.1:8082/readyz"))
 	}
 
-	telemetry.SetupLogger("runner-orchestrator", getEnv("LOG_LEVEL", "INFO"))
+	telemetry.SetupLogger("runner-orchestrator", env.Get("LOG_LEVEL", "INFO"))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	dbBundle, err := db.Connect(ctx, mustEnv("DATABASE_URL"))
+	dbBundle, err := db.Connect(ctx, env.Must("DATABASE_URL"))
 	if err != nil {
 		slog.Error("database_connect_failed", "error", err)
 		os.Exit(1)
@@ -63,7 +64,7 @@ func main() {
 		slog.Info("valkey_connected", "addr", vkAddr)
 	}
 
-	tokenCipher, err := wcrypto.NewCipherFromBase64(mustEnv("RUNNER_TOKEN_ENCRYPTION_KEY"))
+	tokenCipher, err := wcrypto.NewCipherFromBase64(env.Must("RUNNER_TOKEN_ENCRYPTION_KEY"))
 	if err != nil {
 		slog.Error("token_cipher_init_failed", "error", err)
 		os.Exit(1)
@@ -77,16 +78,16 @@ func main() {
 		}
 	}
 
-	enableTunnels := parseBool(os.Getenv("ENABLE_TUNNELS"), true)
-	enableVPNServers := parseBool(os.Getenv("ENABLE_VPN_SERVERS"), true)
+	enableTunnels := env.Bool("ENABLE_TUNNELS", true)
+	enableVPNServers := env.Bool("ENABLE_VPN_SERVERS", true)
 
-	runnerNetwork := getEnv("RUNNER_NETWORK", "wiredeck-runners")
-	vpnNetwork := getEnv("VPN_NETWORK", runnerNetwork)
+	runnerNetwork := env.Get("RUNNER_NETWORK", "wiredeck-runners")
+	vpnNetwork := env.Get("VPN_NETWORK", runnerNetwork)
 	nodeBindIP := strings.TrimSpace(os.Getenv("NODE_BIND_IP"))
 	vpnBindIP := strings.TrimSpace(os.Getenv("VPN_BIND_IP"))
-	tunnelPublishPorts := parseBool(os.Getenv("TUNNEL_PUBLISH_PORTS"), false)
+	tunnelPublishPorts := env.Bool("TUNNEL_PUBLISH_PORTS", false)
 
-	nodeName := getEnv("NODE_NAME", "main-node")
+	nodeName := env.Get("NODE_NAME", "main-node")
 
 	var dockerBackend *backend.DockerBackend
 	var runnerImage string
@@ -103,7 +104,7 @@ func main() {
 		}
 		defer dockerBackend.Close()
 
-		runnerImage = mustEnv("RUNNER_IMAGE")
+		runnerImage = env.Must("RUNNER_IMAGE")
 		pullCtx, pullCancel := context.WithTimeout(ctx, 2*time.Minute)
 		if err := dockerBackend.EnsureImage(pullCtx, runnerImage); err != nil {
 			slog.Warn("startup_runner_image_pull_failed", "image", runnerImage, "error", err)
@@ -135,15 +136,15 @@ func main() {
 		enableVPNServers = false
 	}
 
-	internalToken := mustEnv("INTERNAL_API_TOKEN")
+	internalToken := env.Must("INTERNAL_API_TOKEN")
 	mainServerURL := strings.TrimSpace(os.Getenv("MAIN_SERVER_URL"))
-	nodeLabel := getEnv("NODE_LABEL", "local")
+	nodeLabel := env.Get("NODE_LABEL", "local")
 	nodeAccessHost := firstNonEmpty(os.Getenv("NODE_ACCESS_HOST"), nodeBindIP, "runner-orchestrator-ctrl")
 	defaultAPIURL := "http://" + nodeAccessHost + ":8081"
-	vpnPortMin := parseInt(getEnv("VPN_PORT_MIN", "51820"), 51820)
-	vpnPortMax := parseInt(getEnv("VPN_PORT_MAX", "52820"), 52820)
-	tunnelPortMin := parseInt(getEnv("TUNNEL_PORT_MIN", "19000"), 19000)
-	tunnelPortMax := parseInt(getEnv("TUNNEL_PORT_MAX", "19999"), 19999)
+	vpnPortMin := env.Int("VPN_PORT_MIN", 51820)
+	vpnPortMax := env.Int("VPN_PORT_MAX", 52820)
+	tunnelPortMin := env.Int("TUNNEL_PORT_MIN", 19000)
+	tunnelPortMax := env.Int("TUNNEL_PORT_MAX", 19999)
 
 	orchSvc := orchestrator.NewService(
 		dbBundle.Bun,
@@ -158,8 +159,8 @@ func main() {
 			NodeName:           nodeName,
 			NodeLabel:          nodeLabel,
 			NodeAccessHost:     nodeAccessHost,
-			NodePublicHost:     getEnv("NODE_PUBLIC_HOST", "localhost"),
-			NodeAPIURL:         getEnv("NODE_API_URL", defaultAPIURL),
+			NodePublicHost:     env.Get("NODE_PUBLIC_HOST", "localhost"),
+			NodeAPIURL:         env.Get("NODE_API_URL", defaultAPIURL),
 			NodePortMin:        vpnPortMin,
 			NodePortMax:        vpnPortMax,
 			TunnelPortMin:      tunnelPortMin,
@@ -174,8 +175,8 @@ func main() {
 	)
 	defer orchSvc.Close()
 
-	reconcileInterval := parseDuration(getEnv("RECONCILE_INTERVAL", "60s"), 60*time.Second)
-	healthInterval := parseDuration(getEnv("HEALTH_INTERVAL", "30s"), 30*time.Second)
+	reconcileInterval := env.Duration("RECONCILE_INTERVAL", 60*time.Second)
+	healthInterval := env.Duration("HEALTH_INTERVAL", 30*time.Second)
 
 	var leader k8s.LeaderElector = k8s.NoopLeader{}
 
@@ -293,13 +294,6 @@ func main() {
 	slog.Info("stopped_cleanly")
 }
 
-func getEnv(k, fallback string) string {
-	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
-		return v
-	}
-	return fallback
-}
-
 func firstNonEmpty(vals ...string) string {
 	for _, v := range vals {
 		if s := strings.TrimSpace(v); s != "" {
@@ -307,35 +301,4 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
-}
-
-func mustEnv(k string) string {
-	v := strings.TrimSpace(os.Getenv(k))
-	if v == "" {
-		slog.Error("missing_required_env", "key", k)
-		os.Exit(1)
-	}
-	return v
-}
-
-func parseDuration(raw string, fallback time.Duration) time.Duration {
-	if d, err := time.ParseDuration(raw); err == nil && d > 0 {
-		return d
-	}
-	return fallback
-}
-
-func parseInt(raw string, fallback int) int {
-	if n, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && n > 0 {
-		return n
-	}
-	return fallback
-}
-
-func parseBool(raw string, fallback bool) bool {
-	s := strings.ToLower(strings.TrimSpace(raw))
-	if s == "" {
-		return fallback
-	}
-	return s == "true" || s == "1" || s == "yes"
 }

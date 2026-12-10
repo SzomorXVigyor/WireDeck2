@@ -13,8 +13,8 @@ import (
 
 	"wiredeck/pkg/auth"
 	"wiredeck/pkg/internalclient"
+	"wiredeck/pkg/sitecache"
 	"wiredeck/services/webvnc-proxy/internal/proxy"
-	"wiredeck/services/webvnc-proxy/internal/sitecache"
 )
 
 func TestWebVNCOpenAPIAndRoleSeparation(t *testing.T) {

@@ -15,11 +15,11 @@ import (
 	"wiredeck/pkg/api"
 	"wiredeck/pkg/auth"
 	"wiredeck/pkg/internalclient"
+	"wiredeck/pkg/sitecache"
 	"wiredeck/pkg/telemetry"
 	"wiredeck/pkg/version"
 	"wiredeck/services/webvnc-proxy/internal/models"
 	"wiredeck/services/webvnc-proxy/internal/proxy"
-	"wiredeck/services/webvnc-proxy/internal/sitecache"
 )
 
 type authzCtxKey struct{}

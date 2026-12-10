@@ -21,6 +21,7 @@ import (
 
 	"wiredeck/pkg/api"
 	"wiredeck/pkg/internalclient"
+	"wiredeck/pkg/sitecache"
 	"wiredeck/pkg/sitesweep"
 	"wiredeck/pkg/valkey"
 	"wiredeck/pkg/wireguard"
@@ -28,7 +29,6 @@ import (
 	"wiredeck/services/webview-engine/internal/history"
 	"wiredeck/services/webview-engine/internal/models"
 	"wiredeck/services/webview-engine/internal/provider"
-	"wiredeck/services/webview-engine/internal/sitecache"
 )
 
 const (

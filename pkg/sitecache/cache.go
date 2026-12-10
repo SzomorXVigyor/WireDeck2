@@ -1,3 +1,5 @@
+// Package sitecache is the consumer-side cache of core-iam state shared by webview-engine and webvnc-proxy:
+// periodic site runtime states (with an onChange hook), per-user site authz, user site lists and runner auth.
 package sitecache
 
 import (
@@ -19,24 +21,31 @@ type authzEntry struct {
 	fetchedAt time.Time
 }
 
+type userSitesEntry struct {
+	resp      internalclient.UserSitesResponse
+	fetchedAt time.Time
+}
+
 type Cache struct {
 	coreIAM *internalclient.HTTPClient
 	vk      *valkey.Client
 
-	mu       sync.RWMutex
-	states   map[uuid.UUID]internalclient.SiteRuntimeState
-	authz    map[string]authzEntry
-	authzTTL time.Duration
-	onChange func(siteID uuid.UUID, prev, cur internalclient.SiteRuntimeState)
+	mu        sync.RWMutex
+	states    map[uuid.UUID]internalclient.SiteRuntimeState
+	authz     map[string]authzEntry
+	userSites map[uuid.UUID]userSitesEntry
+	authzTTL  time.Duration
+	onChange  func(siteID uuid.UUID, prev, cur internalclient.SiteRuntimeState)
 }
 
 func New(coreIAM *internalclient.HTTPClient, onChange func(uuid.UUID, internalclient.SiteRuntimeState, internalclient.SiteRuntimeState)) *Cache {
 	return &Cache{
-		coreIAM:  coreIAM,
-		states:   make(map[uuid.UUID]internalclient.SiteRuntimeState),
-		authz:    make(map[string]authzEntry),
-		authzTTL: valkey.TTLAuthzCache,
-		onChange: onChange,
+		coreIAM:   coreIAM,
+		states:    make(map[uuid.UUID]internalclient.SiteRuntimeState),
+		authz:     make(map[string]authzEntry),
+		userSites: make(map[uuid.UUID]userSitesEntry),
+		authzTTL:  valkey.TTLAuthzCache,
+		onChange:  onChange,
 	}
 }
 
@@ -69,7 +78,7 @@ func (c *Cache) SyncRuntimeStates(ctx context.Context) {
 		}
 	}
 
-	// Overlay freshest live runner statuses directly from Valkey.
+	// Overlay freshest live runner statuses directly from Valkey so tunnel state changes propagate immediately.
 	if c.vk != nil && len(list) > 0 {
 		keys := make([]string, len(list))
 		for i, st := range list {
@@ -99,9 +108,11 @@ func (c *Cache) SyncRuntimeStates(ctx context.Context) {
 	c.mu.Unlock()
 
 	if c.onChange != nil {
+		firstSync := len(prevMap) == 0
 		for id, cur := range next {
 			prev := prevMap[id]
-			if prev.IsActive != cur.IsActive || prev.VncEnabled != cur.VncEnabled || prev.Status != cur.Status {
+			if firstSync || prev.IsActive != cur.IsActive || prev.WebviewEnabled != cur.WebviewEnabled ||
+				prev.VncEnabled != cur.VncEnabled || prev.Status != cur.Status {
 				c.onChange(id, prev, cur)
 			}
 		}
@@ -113,6 +124,61 @@ func (c *Cache) GetRuntimeState(siteID uuid.UUID) (internalclient.SiteRuntimeSta
 	defer c.mu.RUnlock()
 	st, ok := c.states[siteID]
 	return st, ok
+}
+
+// AllSiteIDs returns a snapshot set of all site IDs known to core-iam from the last successful sync.
+// Returns (nil, false) before the first successful sync or when no sites are cached.
+func (c *Cache) AllSiteIDs() (map[uuid.UUID]struct{}, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if len(c.states) == 0 {
+		return nil, false
+	}
+	out := make(map[uuid.UUID]struct{}, len(c.states))
+	for id := range c.states {
+		out[id] = struct{}{}
+	}
+	return out, true
+}
+
+func (c *Cache) SiteName(siteID uuid.UUID) string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if st, ok := c.states[siteID]; ok && st.Name != "" {
+		return st.Name
+	}
+	return siteID.String()[:8]
+}
+
+func (c *Cache) GetUserSites(ctx context.Context, userID uuid.UUID) (*internalclient.UserSitesResponse, error) {
+	if c.vk != nil {
+		if resp, ok, err := valkey.GetJSON[internalclient.UserSitesResponse](ctx, c.vk, valkey.KeyUserSites(userID)); err == nil && ok {
+			return &resp, nil
+		}
+	} else {
+		c.mu.RLock()
+		if e, ok := c.userSites[userID]; ok && time.Since(e.fetchedAt) < valkey.TTLUserSitesCache {
+			resp := e.resp
+			c.mu.RUnlock()
+			return &resp, nil
+		}
+		c.mu.RUnlock()
+	}
+
+	var resp internalclient.UserSitesResponse
+	path := fmt.Sprintf("/internal/users/%s/sites", userID.String())
+	if _, err := c.coreIAM.DoJSON(ctx, http.MethodGet, path, nil, &resp); err != nil {
+		return nil, err
+	}
+
+	if c.vk != nil {
+		_ = c.vk.SetJSON(ctx, valkey.KeyUserSites(userID), resp, valkey.TTLUserSitesCache)
+	} else {
+		c.mu.Lock()
+		c.userSites[userID] = userSitesEntry{resp: resp, fetchedAt: time.Now()}
+		c.mu.Unlock()
+	}
+	return &resp, nil
 }
 
 func (c *Cache) CheckAuthz(ctx context.Context, siteID, userID uuid.UUID) (*internalclient.SiteAuthzResponse, error) {
@@ -165,19 +231,4 @@ func (c *Cache) GetRunnerAuth(ctx context.Context, siteID uuid.UUID) (*internalc
 		return nil, fmt.Errorf("fetch runner auth: %w", err)
 	}
 	return &resp, nil
-}
-
-// AllSiteIDs returns a snapshot set of all site IDs known to core-iam from the last successful sync.
-// Returns (nil, false) before the first successful sync or when no sites are cached.
-func (c *Cache) AllSiteIDs() (map[uuid.UUID]struct{}, bool) {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	if len(c.states) == 0 {
-		return nil, false
-	}
-	out := make(map[uuid.UUID]struct{}, len(c.states))
-	for id := range c.states {
-		out[id] = struct{}{}
-	}
-	return out, true
 }

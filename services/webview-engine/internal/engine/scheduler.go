@@ -11,11 +11,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
+	"wiredeck/pkg/sitecache"
 	"wiredeck/pkg/valkey"
 	"wiredeck/services/webview-engine/internal/models"
 	"wiredeck/services/webview-engine/internal/ownership"
 	"wiredeck/services/webview-engine/internal/provider"
-	"wiredeck/services/webview-engine/internal/sitecache"
 )
 
 const (

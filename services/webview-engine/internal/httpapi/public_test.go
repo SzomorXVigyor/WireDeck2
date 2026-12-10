@@ -13,9 +13,9 @@ import (
 
 	"wiredeck/pkg/auth"
 	"wiredeck/pkg/internalclient"
+	"wiredeck/pkg/sitecache"
 	"wiredeck/services/webview-engine/internal/engine"
 	"wiredeck/services/webview-engine/internal/models"
-	"wiredeck/services/webview-engine/internal/sitecache"
 )
 
 func TestWebViewOpenAPI_RoleSeparationAndPreUpgradeWSAuth(t *testing.T) {

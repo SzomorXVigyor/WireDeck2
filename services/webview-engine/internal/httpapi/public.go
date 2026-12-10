@@ -20,12 +20,12 @@ import (
 	"wiredeck/pkg/api"
 	"wiredeck/pkg/auth"
 	"wiredeck/pkg/internalclient"
+	"wiredeck/pkg/sitecache"
 	"wiredeck/pkg/telemetry"
 	"wiredeck/pkg/version"
 	"wiredeck/services/webview-engine/internal/engine"
 	"wiredeck/services/webview-engine/internal/history"
 	"wiredeck/services/webview-engine/internal/models"
-	"wiredeck/services/webview-engine/internal/sitecache"
 )
 
 type authzCtxKey struct{}

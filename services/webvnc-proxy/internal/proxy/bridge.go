@@ -22,6 +22,7 @@ import (
 	"wiredeck/pkg/api"
 	wcrypto "wiredeck/pkg/crypto"
 	"wiredeck/pkg/internalclient"
+	"wiredeck/pkg/sitecache"
 	"wiredeck/pkg/sitesweep"
 	"wiredeck/pkg/valkey"
 	"wiredeck/pkg/wireguard"
@@ -29,7 +30,6 @@ import (
 	pb "wiredeck/pkg/wirerelay/v1"
 	"wiredeck/services/webvnc-proxy/internal/models"
 	"wiredeck/services/webvnc-proxy/internal/rfb"
-	"wiredeck/services/webvnc-proxy/internal/sitecache"
 )
 
 var (
