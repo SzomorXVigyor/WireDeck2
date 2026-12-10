@@ -131,6 +131,15 @@ func MetricsHandler() http.Handler {
 	return promhttp.Handler()
 }
 
+// ReadyzURL is the /readyz URL on host at the port of a listen address such as ":8081" or "0.0.0.0:8081".
+func ReadyzURL(host, listenAddr string) string {
+	port := ":8081"
+	if i := strings.LastIndex(listenAddr, ":"); i >= 0 {
+		port = listenAddr[i:]
+	}
+	return "http://" + host + port + "/readyz"
+}
+
 // RunHealthcheck performs a local HTTP GET to /readyz for distroless container HEALTHCHECK.
 func RunHealthcheck(url string) int {
 	client := &http.Client{Timeout: 3 * time.Second}

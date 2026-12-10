@@ -1,3 +1,5 @@
+// Package sitecache is the consumer-side cache of core-iam state shared by webview-engine and webvnc-proxy:
+// periodic site runtime states (with an onChange hook), per-user site authz, user site lists and runner auth.
 package sitecache
 
 import (
@@ -109,7 +111,8 @@ func (c *Cache) SyncRuntimeStates(ctx context.Context) {
 		firstSync := len(prevMap) == 0
 		for id, cur := range next {
 			prev := prevMap[id]
-			if firstSync || prev.IsActive != cur.IsActive || prev.WebviewEnabled != cur.WebviewEnabled || prev.Status != cur.Status {
+			if firstSync || prev.IsActive != cur.IsActive || prev.WebviewEnabled != cur.WebviewEnabled ||
+				prev.VncEnabled != cur.VncEnabled || prev.Status != cur.Status {
 				c.onChange(id, prev, cur)
 			}
 		}
@@ -241,10 +244,10 @@ func (c *Cache) CheckAuthz(ctx context.Context, siteID, userID uuid.UUID) (*inte
 
 // GetRunnerAuth resolves the site runner's dial address and token through core-iam,
 // which routes to whichever orchestrator node hosts the tunnel.
-func (c *Cache) GetRunnerAuth(ctx context.Context, siteID uuid.UUID) (string, string, error) {
+func (c *Cache) GetRunnerAuth(ctx context.Context, siteID uuid.UUID) (*internalclient.RunnerAuthResponse, error) {
 	var resp internalclient.RunnerAuthResponse
 	if _, err := c.coreIAM.DoJSON(ctx, http.MethodGet, "/internal/sites/"+siteID.String()+"/runner-auth", nil, &resp); err != nil {
-		return "", "", fmt.Errorf("fetch runner auth: %w", err)
+		return nil, fmt.Errorf("fetch runner auth: %w", err)
 	}
-	return resp.Address, resp.AuthToken, nil
+	return &resp, nil
 }

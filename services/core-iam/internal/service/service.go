@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -497,6 +498,20 @@ func (s *IAMService) Login(ctx context.Context, email, plainPassword string) (*A
 	return s.issueSession(ctx, *u)
 }
 
+var errRefreshAlreadyRotated = errors.New("refresh token already rotated")
+
+// revokeRefreshChainOnReuse revokes every live refresh token of the user after an already-rotated token was
+// presented again (replay or a concurrent duplicate), forcing a fresh login.
+func (s *IAMService) revokeRefreshChainOnReuse(ctx context.Context, rt *models.RefreshToken) {
+	slog.Warn("refresh_token_reuse_detected", "user_id", rt.UserID, "token_id", rt.ID)
+	if _, err := s.db.NewUpdate().Model((*models.RefreshToken)(nil)).
+		Set("revoked_at = ?", time.Now().UTC()).
+		Where("user_id = ? AND revoked_at IS NULL", rt.UserID).
+		Exec(ctx); err != nil {
+		slog.Error("refresh_token_reuse_revoke_failed", "user_id", rt.UserID, "error", err)
+	}
+}
+
 func (s *IAMService) Refresh(ctx context.Context, rawRefresh string) (*AuthResult, error) {
 	if rawRefresh == "" {
 		return nil, ErrInvalidToken
@@ -511,11 +526,7 @@ func (s *IAMService) Refresh(ctx context.Context, rawRefresh string) (*AuthResul
 	now := time.Now().UTC()
 	// Reuse of an already-rotated or revoked refresh token revokes the entire user chain.
 	if rt.RevokedAt != nil || rt.ReplacedByID != nil {
-		slog.Warn("refresh_token_reuse_detected", "user_id", rt.UserID, "token_id", rt.ID)
-		_, _ = s.db.NewUpdate().Model((*models.RefreshToken)(nil)).
-			Set("revoked_at = ?", now).
-			Where("user_id = ? AND revoked_at IS NULL", rt.UserID).
-			Exec(ctx)
+		s.revokeRefreshChainOnReuse(ctx, rt)
 		return nil, ErrInvalidToken
 	}
 	if now.After(rt.ExpiresAt) {
@@ -545,13 +556,28 @@ func (s *IAMService) Refresh(ctx context.Context, rawRefresh string) (*AuthResul
 		if _, err := tx.NewInsert().Model(newRT).Exec(ctx); err != nil {
 			return err
 		}
-		_, err := tx.NewUpdate().Model((*models.RefreshToken)(nil)).
+		// The guard makes rotation single-use: a concurrent refresh with the same token blocks on the row lock,
+		// re-evaluates the WHERE after the winner commits, matches nothing, and rolls back its own insert.
+		res, err := tx.NewUpdate().Model((*models.RefreshToken)(nil)).
 			Set("revoked_at = ?", now).
 			Set("replaced_by_id = ?", newRT.ID).
-			Where("id = ?", rt.ID).
+			Where("id = ? AND revoked_at IS NULL AND replaced_by_id IS NULL", rt.ID).
 			Exec(ctx)
-		return err
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n != 1 {
+			return errRefreshAlreadyRotated
+		}
+		return nil
 	})
+	if errors.Is(err, errRefreshAlreadyRotated) {
+		// The SPA serializes refreshes across tabs (Web Locks), so a concurrent duplicate is treated as reuse.
+		s.revokeRefreshChainOnReuse(ctx, rt)
+		return nil, ErrInvalidToken
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -737,7 +763,27 @@ func (s *IAMService) ChangePassword(ctx context.Context, userID uuid.UUID, curre
 	})
 }
 
+// passwordResetSlots caps concurrent background reset sends; requests beyond it are dropped (and logged).
+var passwordResetSlots = make(chan struct{}, 8)
+
+// RequestPasswordReset returns at once and does the lookup, token insert and mail on a detached goroutine, so the
+// response time is the same whether or not the email belongs to an active user (anti-enumeration).
 func (s *IAMService) RequestPasswordReset(ctx context.Context, email string) {
+	select {
+	case passwordResetSlots <- struct{}{}:
+	default:
+		slog.Warn("password_reset_dropped_busy")
+		return
+	}
+	go func() {
+		defer func() { <-passwordResetSlots }()
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		s.sendPasswordReset(ctx, email)
+	}()
+}
+
+func (s *IAMService) sendPasswordReset(ctx context.Context, email string) {
 	u := new(models.User)
 	err := s.db.NewSelect().Model(u).
 		Where("email = ? AND status = ?", strings.ToLower(strings.TrimSpace(email)), models.UserStatusActive).
@@ -1189,6 +1235,7 @@ func (s *IAMService) UpdateUser(ctx context.Context, userID uuid.UUID, status *s
 		return nil, err
 	}
 	wasAdmin := u.IsPlatformAdmin
+	wasActiveAdmin := u.IsPlatformAdmin && u.Status == models.UserStatusActive
 	if status != nil && *status != u.Status {
 		if u.Status == models.UserStatusInvited {
 			return nil, fmt.Errorf("%w: invited user status cannot be changed until the invitation is accepted", ErrConflict)
@@ -1202,7 +1249,13 @@ func (s *IAMService) UpdateUser(ctx context.Context, userID uuid.UUID, status *s
 		u.IsPlatformAdmin = *isPlatformAdmin
 	}
 	u.UpdatedAt = time.Now().UTC()
+	losesActiveAdmin := wasActiveAdmin && (!u.IsPlatformAdmin || u.Status != models.UserStatusActive)
 	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if losesActiveAdmin {
+			if err := ensureAnotherActiveAdmin(ctx, tx, u.ID); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.NewUpdate().Model(u).Column("status", "is_platform_admin", "updated_at").WherePK().Exec(ctx); err != nil {
 			return err
 		}
@@ -1234,16 +1287,53 @@ func (s *IAMService) UpdateUser(ctx context.Context, userID uuid.UUID, status *s
 }
 
 func (s *IAMService) DeleteUser(ctx context.Context, userID uuid.UUID) error {
-	res, err := s.db.NewDelete().Model((*models.User)(nil)).Where("id = ?", userID).Exec(ctx)
+	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := ensureAnotherActiveAdmin(ctx, tx, userID); err != nil {
+			return err
+		}
+		res, err := tx.NewDelete().Model((*models.User)(nil)).Where("id = ?", userID).Exec(ctx)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
 	if err != nil {
 		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
 	}
 	s.invalidateUserCache(ctx, userID)
 	s.notifyWebviewUserRevoked(ctx, userID)
 	return nil
+}
+
+// errLastActiveAdmin keeps the platform from being left without anyone who can reach the admin console.
+var errLastActiveAdmin = fmt.Errorf("%w: at least one active platform administrator must remain", ErrConflict)
+
+// ensureAnotherActiveAdmin fails unless an active Platform Admin other than userID exists. It locks every active
+// admin row, so concurrent demotions/deletions of the last admins serialize: the later transaction re-reads the
+// locked rows after the earlier one commits and sees its change. Non-admin targets pass trivially (the caller
+// only needs this when userID may be an active admin, but the check is harmless otherwise).
+func ensureAnotherActiveAdmin(ctx context.Context, tx bun.Tx, userID uuid.UUID) error {
+	var ids []uuid.UUID
+	if err := tx.NewSelect().Model((*models.User)(nil)).Column("id").
+		Where("is_platform_admin = TRUE AND status = ?", models.UserStatusActive).
+		For("UPDATE").
+		Scan(ctx, &ids); err != nil {
+		return err
+	}
+	targetIsAdmin := false
+	for _, id := range ids {
+		if id != userID {
+			return nil
+		}
+		targetIsAdmin = true
+	}
+	if !targetIsAdmin {
+		return nil
+	}
+	return errLastActiveAdmin
 }
 
 // Site and membership management
@@ -1258,16 +1348,17 @@ type AccessibleSite struct {
 	LanSubnets     []string
 }
 
-func (s *IAMService) buildPortalAccessibleSite(ctx context.Context, p *models.SitePortal, parent *models.Site, role string) AccessibleSite {
+// buildPortalAccessibleSite builds a portal's entry; cidrs are its endpoints, shown to its operators only.
+func buildPortalAccessibleSite(p *models.SitePortal, parent *models.Site, role string, cidrs []string) AccessibleSite {
 	caps := normalizePortalCapabilities(p.Capabilities, parent)
 	parentID := parent.ID
-	var cidrs []string
 	var vpnMode string
 	var parentName string
 	var lastHS *time.Time
 	var limits internalclient.SiteLimits
-	if role == models.RoleSiteOperator {
-		_, cidrs, _ = s.loadPortalEndpoints(ctx, p.ID)
+	if role != models.RoleSiteOperator {
+		cidrs = nil
+	} else {
 		vpnMode = parent.VPNMode
 		parentName = parent.Name
 		lastHS = parent.LastHandshakeAt
@@ -1314,6 +1405,14 @@ func (s *IAMService) ListAccessibleSites(ctx context.Context, userID uuid.UUID, 
 		if err := s.db.NewSelect().Model(&portals).Order("name ASC").Scan(ctx); err != nil {
 			return nil, err
 		}
+		ids := make([]uuid.UUID, len(portals))
+		for i, p := range portals {
+			ids[i] = p.ID
+		}
+		cidrsByPortal, err := s.portalCIDRsByID(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
 
 		out := make([]AccessibleSite, 0, len(sites)+len(portals))
 		for _, site := range sites {
@@ -1324,7 +1423,7 @@ func (s *IAMService) ListAccessibleSites(ctx context.Context, userID uuid.UUID, 
 			if parent == nil {
 				continue
 			}
-			out = append(out, s.buildPortalAccessibleSite(ctx, &portals[i], parent, models.RoleSiteOperator))
+			out = append(out, buildPortalAccessibleSite(&portals[i], parent, models.RoleSiteOperator, cidrsByPortal[portals[i].ID]))
 		}
 		return out, nil
 	}
@@ -1388,6 +1487,14 @@ func (s *IAMService) ListAccessibleSites(ctx context.Context, userID uuid.UUID, 
 		}
 	}
 
+	opPortalIDs := make([]uuid.UUID, len(opPortals))
+	for i, p := range opPortals {
+		opPortalIDs[i] = p.ID
+	}
+	cidrsByPortal, err := s.portalCIDRsByID(ctx, opPortalIDs)
+	if err != nil {
+		return nil, err
+	}
 	addedPortals := make(map[uuid.UUID]struct{}, len(opPortals)+len(portalMemberships))
 	for i := range opPortals {
 		p := &opPortals[i]
@@ -1396,7 +1503,7 @@ func (s *IAMService) ListAccessibleSites(ctx context.Context, userID uuid.UUID, 
 			continue
 		}
 		addedPortals[p.ID] = struct{}{}
-		out = append(out, s.buildPortalAccessibleSite(ctx, p, parent, models.RoleSiteOperator))
+		out = append(out, buildPortalAccessibleSite(p, parent, models.RoleSiteOperator, cidrsByPortal[p.ID]))
 	}
 
 	for _, pm := range portalMemberships {
@@ -1412,7 +1519,7 @@ func (s *IAMService) ListAccessibleSites(ctx context.Context, userID uuid.UUID, 
 			continue
 		}
 		addedPortals[p.ID] = struct{}{}
-		out = append(out, s.buildPortalAccessibleSite(ctx, p, parent, models.RoleSiteMember))
+		out = append(out, buildPortalAccessibleSite(p, parent, models.RoleSiteMember, nil))
 	}
 	return out, nil
 }
@@ -1458,7 +1565,11 @@ func (s *IAMService) GetSiteForUser(ctx context.Context, siteID, userID uuid.UUI
 			}
 			role = models.RoleSiteMember
 		}
-		acc := s.buildPortalAccessibleSite(ctx, portal, parent, role)
+		var cidrs []string
+		if role == models.RoleSiteOperator {
+			_, cidrs, _ = s.loadPortalEndpoints(ctx, portal.ID)
+		}
+		acc := buildPortalAccessibleSite(portal, parent, role, cidrs)
 		return &acc, nil
 	}
 	if isPlatformAdmin {
@@ -1693,39 +1804,49 @@ func (s *IAMService) UpdateSiteConf(ctx context.Context, siteID uuid.UUID, rawCo
 	return site, warnings, nil
 }
 
-func (s *IAMService) SetSiteActive(ctx context.Context, siteID uuid.UUID, active bool) (*models.Site, error) {
+// SetSiteActive commits the flag first; a failed runner push after that is returned as a warning (the tunnel node
+// converges on its next desired-state pull) instead of an error that would hide the committed change.
+func (s *IAMService) SetSiteActive(ctx context.Context, siteID uuid.UUID, active bool) (*models.Site, []string, error) {
 	site := new(models.Site)
 	if err := s.db.NewSelect().Model(site).Where("id = ?", siteID).Scan(ctx); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrNotFound
+			return nil, nil, ErrNotFound
 		}
-		return nil, err
+		return nil, nil, err
 	}
 	plainConf, err := s.wgCipher.Decrypt(site.WireguardConfEncrypted)
 	if err != nil {
-		return nil, fmt.Errorf("decrypt site conf: %w", err)
+		return nil, nil, fmt.Errorf("decrypt site conf: %w", err)
 	}
 	site.IsActive = active
 	site.UpdatedAt = time.Now().UTC()
 	if _, err := s.db.NewUpdate().Model(site).Column("is_active", "updated_at").WherePK().Exec(ctx); err != nil {
-		return nil, err
-	}
-	if err := s.syncRunner(ctx, site, string(plainConf)); err != nil {
-		return nil, fmt.Errorf("sync runner state: %w", err)
+		return nil, nil, err
 	}
 	s.invalidateSiteCache(ctx, site.ID)
+	var warnings []string
+	if err := s.syncRunner(ctx, site, string(plainConf)); err != nil {
+		slog.Warn("runner_sync_on_site_active_failed", "site_id", site.ID, "active", active, "error", err)
+		warnings = append(warnings, "Site state saved, but its tunnel node could not be updated right now. It will apply the change on its next sync.")
+	}
 	s.hydrateSiteRuntime(ctx, site)
-	return site, nil
+	return site, warnings, nil
 }
 
 func (s *IAMService) DeleteSite(ctx context.Context, siteID uuid.UUID) error {
-	// Resolve site's tunnel orchestrator client, child portals, & remove managed VPN server BEFORE deleting the site row
+	// Resolve everything the cleanup needs while the site row (and its cascaded VPN server row) still exists.
 	site := new(models.Site)
 	_ = s.db.NewSelect().Model(site).Where("id = ?", siteID).Scan(ctx)
 	tunnelClient := s.tunnelClientForSite(ctx, site)
 	portalIDs := s.childPortalIDs(ctx, siteID)
-
-	s.deleteManagedVPNOnSiteDelete(ctx, siteID)
+	cleanup := []siteCleanupCall{
+		{"tunnel-node", tunnelClient, "/runners/" + siteID.String()},
+		{"webview-engine", s.webview, "/internal/sites/" + siteID.String() + "/data"},
+		{"webvnc-proxy", s.webvnc, "/internal/sites/" + siteID.String() + "/data"},
+	}
+	if _, node, err := s.loadSiteVPNServerWithNode(ctx, siteID); err == nil {
+		cleanup = append(cleanup, siteCleanupCall{"vpn-node " + node.Name, s.vpnNodeClient(node), "/vpn-servers/" + siteID.String()})
+	}
 
 	res, err := s.db.NewDelete().Model((*models.Site)(nil)).Where("id = ?", siteID).Exec(ctx)
 	if err != nil {
@@ -1738,25 +1859,42 @@ func (s *IAMService) DeleteSite(ctx context.Context, siteID uuid.UUID) error {
 	if s.vk != nil {
 		_ = s.vk.Del(ctx,
 			valkey.KeyRunnerRuntime(siteID),
+			valkey.KeyVPNRuntime(siteID),
 			valkey.KeyWebviewLatest(siteID),
 			valkey.KeyWebviewRuntime(siteID),
 			valkey.KeyVncActiveSessions(siteID),
 		)
 	}
-	// Cascade runner removal & downstream site data cleanup (best-effort)
-	if tunnelClient != nil && tunnelClient.BaseURL != "" {
-		if _, err := tunnelClient.DoJSON(ctx, http.MethodDelete, "/runners/"+siteID.String(), nil, nil); err != nil {
-			slog.Warn("orchestrator_delete_runner_failed", "site_id", siteID, "error", err)
-		}
-	}
-	for name, client := range map[string]*internalclient.HTTPClient{"webview-engine": s.webview, "webvnc-proxy": s.webvnc} {
-		if client != nil && client.BaseURL != "" {
-			if _, err := client.DoJSON(ctx, http.MethodDelete, "/internal/sites/"+siteID.String()+"/data", nil, nil); err != nil {
-				slog.Warn("downstream_site_data_delete_failed", "target", name, "site_id", siteID, "error", err)
-			}
-		}
-	}
+	// Remote cleanup is best-effort and slow (an unreachable node costs 10-20 s per call), so it runs after the
+	// response, in parallel. Whatever it misses converges anyway: nodes remove runner and VPN containers absent from
+	// their desired state, and webview-engine and webvnc-proxy sweep orphaned site data hourly.
+	go s.cleanupDeletedSite(context.WithoutCancel(ctx), siteID, cleanup)
 	return nil
+}
+
+type siteCleanupCall struct {
+	target string
+	client *internalclient.HTTPClient
+	path   string
+}
+
+func (s *IAMService) cleanupDeletedSite(ctx context.Context, siteID uuid.UUID, calls []siteCleanupCall) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	var wg sync.WaitGroup
+	for _, c := range calls {
+		if c.client == nil || c.client.BaseURL == "" {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := c.client.DoJSON(ctx, http.MethodDelete, c.path, nil, nil); err != nil {
+				slog.Warn("site_delete_cleanup_failed", "target", c.target, "site_id", siteID, "error", err)
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 func (s *IAMService) ListSiteMembers(ctx context.Context, siteID uuid.UUID) ([]models.SiteMembership, error) {
@@ -2596,14 +2734,21 @@ func (s *IAMService) InternalDesiredRunnersForNode(ctx context.Context, nodeName
 	if err := s.db.NewSelect().Model(&sites).Where("tunnel_node_id = ?", node.ID).Scan(ctx); err != nil {
 		return nil, err
 	}
+	siteIDs := make([]uuid.UUID, len(sites))
+	for i, site := range sites {
+		siteIDs[i] = site.ID
+	}
+	portalsBySite, err := s.activePortalCIDRsBySite(ctx, siteIDs)
+	if err != nil {
+		return nil, err // an empty fingerprint would make the node re-push every runner's tokens
+	}
 	out := make([]internalclient.DesiredRunnerSpec, len(sites))
 	for i, site := range sites {
 		desired := "STOPPED"
 		if site.IsActive {
 			desired = "RUNNING"
 		}
-		sCopy := site
-		_, tokensFP, _ := s.buildSiteTokenPolicies(ctx, &sCopy)
+		tokensFP := internalclient.ComputeTokensFingerprint(siteTokenPolicies(&sites[i], portalsBySite[site.ID]))
 		out[i] = internalclient.DesiredRunnerSpec{
 			SiteID:            site.ID,
 			DesiredState:      desired,

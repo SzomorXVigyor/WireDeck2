@@ -7,10 +7,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"wiredeck/pkg/env"
 
 	"github.com/google/uuid"
 
@@ -19,11 +20,11 @@ import (
 	wcrypto "wiredeck/pkg/crypto"
 	"wiredeck/pkg/db"
 	"wiredeck/pkg/internalclient"
+	"wiredeck/pkg/sitecache"
 	"wiredeck/pkg/telemetry"
 	"wiredeck/pkg/valkey"
 	"wiredeck/services/webvnc-proxy/internal/httpapi"
 	"wiredeck/services/webvnc-proxy/internal/proxy"
-	"wiredeck/services/webvnc-proxy/internal/sitecache"
 	"wiredeck/services/webvnc-proxy/migrations"
 )
 
@@ -31,22 +32,22 @@ func main() {
 	healthcheck := flag.Bool("healthcheck", false, "run /readyz probe and exit")
 	flag.Parse()
 
-	internalAddr := getEnv("INTERNAL_ADDR", ":8081")
+	internalAddr := env.Get("INTERNAL_ADDR", ":8081")
 	bindSubnet := strings.TrimSpace(os.Getenv("BIND_SUBNET"))
 	if *healthcheck {
 		host := "127.0.0.1"
 		if ip, err := api.ResolveSubnetIP(bindSubnet); err == nil && ip != "" {
 			host = ip
 		}
-		os.Exit(telemetry.RunHealthcheck("http://" + host + normalizePort(internalAddr) + "/readyz"))
+		os.Exit(telemetry.RunHealthcheck(telemetry.ReadyzURL(host, internalAddr)))
 	}
 
-	telemetry.SetupLogger("webvnc-proxy", getEnv("LOG_LEVEL", "INFO"))
+	telemetry.SetupLogger("webvnc-proxy", env.Get("LOG_LEVEL", "INFO"))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	dbBundle, err := db.Connect(ctx, mustEnv("DATABASE_URL"))
+	dbBundle, err := db.Connect(ctx, env.Must("DATABASE_URL"))
 	if err != nil {
 		slog.Error("database_connect_failed", "error", err)
 		os.Exit(1)
@@ -69,14 +70,14 @@ func main() {
 		slog.Info("valkey_connected", "addr", vkAddr)
 	}
 
-	passCipher, err := wcrypto.NewCipherFromBase64(mustEnv("VNC_PASSWORD_ENCRYPTION_KEY"))
+	passCipher, err := wcrypto.NewCipherFromBase64(env.Must("VNC_PASSWORD_ENCRYPTION_KEY"))
 	if err != nil {
 		slog.Error("vnc_cipher_init_failed", "error", err)
 		os.Exit(1)
 	}
 
-	internalToken := mustEnv("INTERNAL_API_TOKEN")
-	coreIAMClient := internalclient.NewHTTPClient(mustEnv("CORE_IAM_INTERNAL_URL"), internalToken, 10*time.Second)
+	internalToken := env.Must("INTERNAL_API_TOKEN")
+	coreIAMClient := internalclient.NewHTTPClient(env.Must("CORE_IAM_INTERNAL_URL"), internalToken, 10*time.Second)
 
 	// Drain live VNC sessions immediately whenever core-iam disables a site or its VNC flag.
 	var vncSvc *proxy.Service
@@ -90,11 +91,11 @@ func main() {
 	cache.SetValkey(vkClient)
 
 	vncSvc = proxy.NewService(dbBundle.Bun, passCipher, cache, proxy.Config{
-		IdleTimeout:               parseDuration(getEnv("VNC_IDLE_TIMEOUT", "15m"), 15*time.Minute),
-		MaxSession:                parseDuration(getEnv("VNC_MAX_SESSION", "8h"), 8*time.Hour),
-		MaxSessionsPerUserPerSite: parseIntEnv("VNC_MAX_SESSIONS_PER_USER_SITE", 5),
-		MaxSessionsPerSite:        parseIntEnv("VNC_MAX_SESSIONS_PER_SITE", 32),
-		DevDirectDial:             isTruthy(os.Getenv("DEV_DIRECT_DIAL")),
+		IdleTimeout:               env.Duration("VNC_IDLE_TIMEOUT", time.Hour),
+		MaxSession:                env.Duration("VNC_MAX_SESSION", 8*time.Hour),
+		MaxSessionsPerUserPerSite: env.Int("VNC_MAX_SESSIONS_PER_USER_SITE", 5),
+		MaxSessionsPerSite:        env.Int("VNC_MAX_SESSIONS_PER_SITE", 32),
+		DevDirectDial:             env.Bool("DEV_DIRECT_DIAL", false),
 	})
 	vncSvc.SetValkey(vkClient)
 
@@ -118,8 +119,11 @@ func main() {
 	// 15s runtime-state poll from core-iam:8081 + active session authz/target revalidation
 	go func() {
 		cache.SyncRuntimeStates(ctx)
+		vncSvc.PurgeOldSessions(ctx)
 		ticker := time.NewTicker(15 * time.Second)
 		defer ticker.Stop()
+		purgeTicker := time.NewTicker(time.Hour)
+		defer purgeTicker.Stop()
 		for {
 			select {
 			case <-ctx.Done():
@@ -127,16 +131,21 @@ func main() {
 			case <-ticker.C:
 				cache.SyncRuntimeStates(ctx)
 				vncSvc.RevalidateActiveSessions(ctx)
+			case <-purgeTicker.C:
+				vncSvc.PurgeOldSessions(ctx)
+				if known, ok := cache.AllSiteIDs(); ok {
+					vncSvc.SweepOrphanedSites(ctx, known)
+				}
 			}
 		}
 	}()
 
-	verifier := auth.NewRemoteJWKSVerifier(mustEnv("JWKS_URL"))
-	publicAddr := getEnv("PUBLIC_ADDR", ":8080")
+	verifier := auth.NewRemoteJWKSVerifier(env.Must("JWKS_URL"))
+	publicAddr := env.Get("PUBLIC_ADDR", ":8080")
 
 	publicSrv := &http.Server{
 		Addr:              publicAddr,
-		Handler:           httpapi.NewPublicRouter(vncSvc, verifier, cache, isTruthy(os.Getenv("ENABLE_OPENAPI_DOCS"))),
+		Handler:           httpapi.NewPublicRouter(vncSvc, verifier, cache, env.Bool("ENABLE_OPENAPI_DOCS", false)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	internalSrv := &http.Server{
@@ -184,51 +193,4 @@ func main() {
 	_ = publicSrv.Shutdown(shutCtx)
 	_ = internalSrv.Shutdown(shutCtx)
 	slog.Info("stopped_cleanly")
-}
-
-func parseIntEnv(k string, fallback int) int {
-	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			return n
-		}
-	}
-	return fallback
-}
-
-func getEnv(k, fallback string) string {
-	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
-		return v
-	}
-	return fallback
-}
-
-func mustEnv(k string) string {
-	v := strings.TrimSpace(os.Getenv(k))
-	if v == "" {
-		slog.Error("missing_required_env", "key", k)
-		os.Exit(1)
-	}
-	return v
-}
-
-func isTruthy(v string) bool {
-	s := strings.ToLower(strings.TrimSpace(v))
-	return s == "true" || s == "1" || s == "yes"
-}
-
-func parseDuration(raw string, fallback time.Duration) time.Duration {
-	if d, err := time.ParseDuration(raw); err == nil && d > 0 {
-		return d
-	}
-	return fallback
-}
-
-func normalizePort(addr string) string {
-	if strings.HasPrefix(addr, ":") {
-		return addr
-	}
-	if idx := strings.LastIndex(addr, ":"); idx >= 0 {
-		return addr[idx:]
-	}
-	return ":8081"
 }

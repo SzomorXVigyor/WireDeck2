@@ -22,13 +22,14 @@ import (
 	"wiredeck/pkg/api"
 	wcrypto "wiredeck/pkg/crypto"
 	"wiredeck/pkg/internalclient"
+	"wiredeck/pkg/sitecache"
+	"wiredeck/pkg/sitesweep"
 	"wiredeck/pkg/valkey"
 	"wiredeck/pkg/wireguard"
 	"wiredeck/pkg/wirerelay"
 	pb "wiredeck/pkg/wirerelay/v1"
 	"wiredeck/services/webvnc-proxy/internal/models"
 	"wiredeck/services/webvnc-proxy/internal/rfb"
-	"wiredeck/services/webvnc-proxy/internal/sitecache"
 )
 
 var (
@@ -60,6 +61,7 @@ type Ticket struct {
 	MaxConcurrentSessions int        `json:"maxConcurrentSessions,omitempty"`
 	MaxSessionMinutes     int        `json:"maxSessionMinutes,omitempty"`
 	ExpiresAt             time.Time  `json:"expiresAt"`
+	SessionID             uuid.UUID  `json:"sessionId"` // handed to the browser for idle status/keepalive calls
 }
 
 type activeSession struct {
@@ -71,16 +73,18 @@ type activeSession struct {
 	targetHost string
 	targetPort int
 	viewOnly   bool
+	lastInput  *atomic.Int64 // unix nanos of the last human input or keepalive
 	cancel     func(reason string)
 	done       chan struct{}
 }
 
 type Service struct {
-	db     *bun.DB
-	vk     *valkey.Client
-	cipher *wcrypto.Cipher
-	cache  *sitecache.Cache
-	cfg    Config
+	orphanSweep sitesweep.Sweeper
+	db          *bun.DB
+	vk          *valkey.Client
+	cipher      *wcrypto.Cipher
+	cache       *sitecache.Cache
+	cfg         Config
 
 	ticketMu sync.Mutex
 	tickets  map[string]Ticket
@@ -96,7 +100,7 @@ func (s *Service) SetValkey(vk *valkey.Client) {
 
 func NewService(db *bun.DB, cipher *wcrypto.Cipher, cache *sitecache.Cache, cfg Config) *Service {
 	if cfg.IdleTimeout <= 0 {
-		cfg.IdleTimeout = 15 * time.Minute
+		cfg.IdleTimeout = time.Hour
 	}
 	if cfg.MaxSession <= 0 {
 		cfg.MaxSession = 8 * time.Hour
@@ -174,7 +178,7 @@ func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (*mode
 	if in.PortalID != nil && len(in.LanSubnets) == 0 {
 		return nil, api.NewValidationError("attach at least one VPN endpoint to this sub-site before adding VNC edge points")
 	}
-	if (!s.cfg.DevDirectDial || in.PortalID != nil) && len(in.LanSubnets) > 0 && !wireguard.ContainsHost(host, in.LanSubnets) {
+	if (!s.cfg.DevDirectDial || in.PortalID != nil) && !wireguard.ContainsHost(host, in.LanSubnets) {
 		return nil, ErrHostOutOfSubnets
 	}
 	port := in.Port
@@ -282,7 +286,7 @@ func (s *Service) UpdateTarget(ctx context.Context, in UpdateTargetInput) (*mode
 		if in.PortalID != nil && len(in.LanSubnets) == 0 {
 			return nil, ErrHostOutOfSubnets
 		}
-		if (!s.cfg.DevDirectDial || in.PortalID != nil) && len(in.LanSubnets) > 0 && !wireguard.ContainsHost(h, in.LanSubnets) {
+		if (!s.cfg.DevDirectDial || in.PortalID != nil) && !wireguard.ContainsHost(h, in.LanSubnets) {
 			return nil, ErrHostOutOfSubnets
 		}
 		if normalizeIPHost(t.Host) != normalizeIPHost(h) {
@@ -412,7 +416,7 @@ func (s *Service) ListSessions(ctx context.Context, siteID uuid.UUID, portalID *
 
 // Single-use WS ticket
 
-func (s *Service) IssueTicket(ctx context.Context, scopeID uuid.UUID, az *internalclient.SiteAuthzResponse, targetID, userID uuid.UUID) (string, time.Time, error) {
+func (s *Service) IssueTicket(ctx context.Context, scopeID uuid.UUID, az *internalclient.SiteAuthzResponse, targetID, userID uuid.UUID) (string, Ticket, error) {
 	physSiteID := scopeID
 	if az != nil && az.SiteID != uuid.Nil {
 		physSiteID = az.SiteID
@@ -436,7 +440,7 @@ func (s *Service) IssueTicket(ctx context.Context, scopeID uuid.UUID, az *intern
 	}
 
 	if err := s.checkSessionLimits(physSiteID, portalID, maxConcurrent, userID); err != nil {
-		return "", time.Time{}, err
+		return "", Ticket{}, err
 	}
 
 	target := new(models.VncTarget)
@@ -448,19 +452,19 @@ func (s *Service) IssueTicket(ctx context.Context, scopeID uuid.UUID, az *intern
 	}
 	if err := q.Scan(ctx); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return "", time.Time{}, ErrNotFound
+			return "", Ticket{}, ErrNotFound
 		}
-		return "", time.Time{}, err
+		return "", Ticket{}, err
 	}
 	if portalID != nil {
 		if len(az.AllowedEndpoints) == 0 || !wireguard.ContainsHost(target.Host, az.AllowedEndpoints) {
-			return "", time.Time{}, ErrForbidden
+			return "", Ticket{}, ErrForbidden
 		}
 	}
 
 	raw, _, err := wcrypto.GenerateToken(32)
 	if err != nil {
-		return "", time.Time{}, err
+		return "", Ticket{}, err
 	}
 	exp := time.Now().UTC().Add(s.cfg.TicketTTL)
 	ticket := Ticket{
@@ -474,13 +478,14 @@ func (s *Service) IssueTicket(ctx context.Context, scopeID uuid.UUID, az *intern
 		MaxConcurrentSessions: maxConcurrent,
 		MaxSessionMinutes:     maxMins,
 		ExpiresAt:             exp,
+		SessionID:             uuid.New(),
 	}
 
 	if s.vk != nil {
 		if err := s.vk.SetJSON(ctx, valkey.KeyVncWSTicket(raw), ticket, s.cfg.TicketTTL); err != nil {
-			return "", time.Time{}, err
+			return "", Ticket{}, err
 		}
-		return raw, exp, nil
+		return raw, ticket, nil
 	}
 
 	s.ticketMu.Lock()
@@ -493,7 +498,7 @@ func (s *Service) IssueTicket(ctx context.Context, scopeID uuid.UUID, az *intern
 	s.tickets[raw] = ticket
 	s.ticketMu.Unlock()
 
-	return raw, exp, nil
+	return raw, ticket, nil
 }
 
 func (s *Service) consumeTicket(ctx context.Context, raw string) (Ticket, error) {
@@ -518,6 +523,44 @@ func (s *Service) consumeTicket(ctx context.Context, raw string) (Ticket, error)
 }
 
 // Startup reaper, periodic revalidation, drain, and site deletion
+
+// vncSessionRetention is how long ended VNC session audit rows are kept.
+const vncSessionRetention = 365 * 24 * time.Hour
+
+// PurgeOldSessions deletes ended VNC session rows that started more than vncSessionRetention ago.
+func (s *Service) PurgeOldSessions(ctx context.Context) {
+	if s.db == nil {
+		return
+	}
+	res, err := s.db.NewDelete().Model((*models.VncSession)(nil)).
+		Where("ended_at IS NOT NULL AND started_at < ?", time.Now().UTC().Add(-vncSessionRetention)).
+		Exec(ctx)
+	if err != nil {
+		slog.Warn("vnc_session_retention_purge_failed", "error", err)
+		return
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		slog.Info("vnc_session_retention_purged", "deleted", n)
+	}
+}
+
+// SweepOrphanedSites deletes local data of sites core-iam no longer knows (known comes from the last successful
+// runtime-state sync), covering a site-delete cleanup call that never arrived.
+func (s *Service) SweepOrphanedSites(ctx context.Context, known map[uuid.UUID]struct{}) {
+	if s.db == nil {
+		return
+	}
+	var localIDs []uuid.UUID
+	if err := s.db.NewRaw(`
+		SELECT DISTINCT site_id FROM vnc_targets
+		UNION
+		SELECT DISTINCT site_id FROM vnc_sessions
+	`).Scan(ctx, &localIDs); err != nil {
+		slog.Warn("orphan_site_sweep_query_failed", "error", err)
+		return
+	}
+	s.orphanSweep.Run(ctx, known, localIDs, s.DeleteSiteData)
+}
 
 // ReapStaleSessions closes any vnc_sessions rows left with ended_at IS NULL by a prior crash or restart.
 func (s *Service) ReapStaleSessions(ctx context.Context) (int64, error) {
@@ -829,8 +872,13 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 
 	// Register the session BEFORE dialing or handshaking so DrainSite immediately aborts
 	// hanging dials and RFB handshakes, and atomically enforce per-user/per-site/per-portal session caps.
-	sessID := uuid.New()
+	sessID := ticket.SessionID
+	if sessID == uuid.Nil {
+		sessID = uuid.New()
+	}
 	doneCh := make(chan struct{})
+	lastInputActivity := &atomic.Int64{}
+	lastInputActivity.Store(time.Now().UnixNano())
 	scopeID := ticket.ScopeID
 	if scopeID == uuid.Nil {
 		scopeID = ticket.SiteID
@@ -844,6 +892,7 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 		targetHost: target.Host,
 		targetPort: target.Port,
 		viewOnly:   ticket.ViewOnly,
+		lastInput:  lastInputActivity,
 		cancel:     cancelWithReason,
 		done:       doneCh,
 	}) {
@@ -891,7 +940,9 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 		if sessCtx.Err() != nil {
 			_ = ws.CloseNow()
 		} else {
-			failMsg := fmt.Sprintf("Failed to reach VNC target (%s:%d): %v", target.Host, target.Port, err)
+			// The raw error names internal runners and RPCs; it stays in the log above. Host and port are the
+			// operator-configured target, already visible to physical-site members in the target list.
+			failMsg := fmt.Sprintf("Failed to reach VNC target (%s:%d)", target.Host, target.Port)
 			if ticket.PortalID != nil {
 				failMsg = "Failed to reach VNC display"
 			}
@@ -936,8 +987,7 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 	}
 
 	var bytesIn, bytesOut atomic.Int64
-	lastInputActivity := atomic.Int64{}
-	lastInputActivity.Store(time.Now().UnixNano())
+	lastInputActivity.Store(time.Now().UnixNano()) // the idle clock starts once the session is usable
 
 	publishLiveSession := func() {
 		if s.vk == nil {
@@ -998,6 +1048,10 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 	if ticket.ViewOnly {
 		browserToTarget = rfb.NewViewOnlyWriter(targetRW, plainPass != "")
 	}
+	// Only human input resets the idle timer; noVNC's per-frame update requests do not.
+	browserToTarget = rfb.NewInputActivityWriter(browserToTarget, plainPass != "", func() {
+		lastInputActivity.Store(time.Now().UnixNano())
+	})
 	go func() {
 		defer wg.Done()
 		buf := make([]byte, 32*1024)
@@ -1005,7 +1059,6 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 			n, err := wsConn.Read(buf)
 			if n > 0 {
 				bytesIn.Add(int64(n))
-				lastInputActivity.Store(time.Now().UnixNano())
 				if _, werr := browserToTarget.Write(buf[:n]); werr != nil {
 					cancelWithReason("target_write_error")
 					return
@@ -1117,6 +1170,28 @@ func (s *Service) registerSession(siteID uuid.UUID, portalID *uuid.UUID, portalM
 	}
 	s.sessions[siteID][sessID] = h
 	return true
+}
+
+// IdleTimeout is how long a session may go without human input before it is closed.
+func (s *Service) IdleTimeout() time.Duration { return s.cfg.IdleTimeout }
+
+// SessionIdleRemaining reports how long the caller's session sessID (opened on scope scopeID) may stay idle
+// before the watchdog closes it; with touch it first resets the idle timer (the browser's "continue" button).
+// ponytail: looks only at this replica's sessions; scaling webvnc-proxy past one replica needs the keepalive in Valkey.
+func (s *Service) SessionIdleRemaining(scopeID, sessID, userID uuid.UUID, touch bool) (time.Duration, error) {
+	s.sessMu.Lock()
+	defer s.sessMu.Unlock()
+	for _, m := range s.sessions {
+		h, ok := m[sessID]
+		if !ok || h.userID != userID || h.scopeID != scopeID || h.lastInput == nil {
+			continue
+		}
+		if touch {
+			h.lastInput.Store(time.Now().UnixNano())
+		}
+		return max(s.cfg.IdleTimeout-time.Since(time.Unix(0, h.lastInput.Load())), 0), nil
+	}
+	return 0, ErrNotFound
 }
 
 func (s *Service) unregisterSession(siteID, sessID uuid.UUID) {

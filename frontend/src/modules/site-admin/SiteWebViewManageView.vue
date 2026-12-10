@@ -14,7 +14,6 @@ import {
   Mail,
   Play,
   Plus,
-  ShieldCheck,
   Sliders,
   SlidersHorizontal,
   Star,
@@ -31,7 +30,6 @@ import type {
   AlarmSeverity,
   DeviceProtocol,
   HistoryEntry,
-  MemberWritePolicy,
   ModbusAccessMode,
   ModbusDataType,
   ModbusFunctionCode,
@@ -180,8 +178,8 @@ const DASH_DENSITY_OPTIONS = computed(
     ] as const,
 )
 
-type TabKey = 'devices' | 'mappings' | 'dashboards' | 'history' | 'alarms' | 'policies'
-const VALID_TABS: TabKey[] = ['devices', 'mappings', 'dashboards', 'history', 'alarms', 'policies']
+type TabKey = 'devices' | 'mappings' | 'dashboards' | 'history' | 'alarms'
+const VALID_TABS: TabKey[] = ['devices', 'mappings', 'dashboards', 'history', 'alarms']
 
 function resolveRouteTab(): TabKey {
   const q = typeof route.query.tab === 'string' ? route.query.tab : ''
@@ -196,7 +194,6 @@ const dashboards = ref<WebviewDashboard[]>([])
 const historyEntries = ref<HistoryEntry[]>([])
 const alarmRules = ref<AlarmRule[]>([])
 const members = ref<SiteMember[]>([])
-const policies = ref<MemberWritePolicy[]>([])
 const testResults = ref<Record<string, TelemetrySample>>({})
 const testingId = ref<string | null>(null)
 
@@ -658,12 +655,6 @@ const mappingMap = computed<Record<string, RegisterMapping>>(() => {
   for (const r of mappings.value) m[r.id] = r
   return m
 })
-const policyMap = computed<Record<string, boolean>>(() => {
-  const m: Record<string, boolean> = {}
-  for (const p of policies.value) m[p.userId] = p.canWrite
-  return m
-})
-const siteMembersOnly = computed(() => members.value.filter((m) => m.role === 'SITE_MEMBER'))
 const availableHistoryMappings = computed(() => {
   const used = new Set(historyEntries.value.map((e) => e.registerMappingId))
   return mappings.value.filter((m) => !used.has(m.id))
@@ -674,7 +665,6 @@ const devicesPag = usePagination(devices)
 const mappingsPag = usePagination(mappings)
 const historyPag = usePagination(historyEntries)
 const alarmsPag = usePagination(alarmRules)
-const policiesPag = usePagination(siteMembersOnly)
 
 const selectedDashLayout = computed(() => resolveDashboardLayout(selectedDash.value?.layout))
 
@@ -734,13 +724,12 @@ function registerKeyLabel(m: RegisterMapping): string {
 
 async function loadAll() {
   try {
-    const [dRes, mRes, dbRes, hRes, aRes, pRes, memRes] = await Promise.all([
+    const [dRes, mRes, dbRes, hRes, aRes, memRes] = await Promise.all([
       apiRequest<{ devices: WebviewDevice[] }>(`/api/v1/webview/sites/${siteId.value}/operator/devices`),
       apiRequest<{ mappings: RegisterMapping[] }>(`/api/v1/webview/sites/${siteId.value}/operator/mappings`),
       apiRequest<{ dashboards: WebviewDashboard[] }>(`/api/v1/webview/sites/${siteId.value}/operator/dashboards`),
       apiRequest<{ entries: HistoryEntry[] }>(`/api/v1/webview/sites/${siteId.value}/operator/history-entries`),
       apiRequest<{ rules: AlarmRule[] }>(`/api/v1/webview/sites/${siteId.value}/operator/alarm-rules`),
-      apiRequest<{ policies: MemberWritePolicy[] }>(`/api/v1/webview/sites/${siteId.value}/operator/member-policies`),
       apiRequest<{ members: SiteMember[] }>(`/api/v1/iam/sites/${siteId.value}/operator/members`).catch(() => ({ members: [] })),
     ])
     devices.value = dRes.devices || []
@@ -748,7 +737,6 @@ async function loadAll() {
     dashboards.value = dbRes.dashboards || []
     historyEntries.value = hRes.entries || []
     alarmRules.value = aRes.rules || []
-    policies.value = pRes.policies || []
     members.value = memRes.members || []
 
     const queryDashId = typeof route.query.dashboard === 'string' ? route.query.dashboard : ''
@@ -1177,19 +1165,6 @@ function confirmDeleteHistoryEntry(he: HistoryEntry) {
   })
 }
 
-async function toggleMemberWrite(member: SiteMember, canWrite: boolean) {
-  try {
-    await apiRequest(`/api/v1/webview/sites/${siteId.value}/operator/member-policies`, {
-      method: 'PUT',
-      body: JSON.stringify({ userId: member.userId, canWrite }),
-    })
-    toast.success(t('siteAdmin.webviewManage.policies.toasts.updated', { email: member.email }))
-    await loadAll()
-  } catch (err) {
-    toast.error(err, t('siteAdmin.webviewManage.policies.toasts.updateFailed'))
-  }
-}
-
 // Alarm rule actions
 async function saveAlarmRule() {
   alarmSubmitted.value = true
@@ -1325,14 +1300,6 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
         @click="activeTab = 'alarms'"
       >
         <Bell class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.tabs.alarms', { count: alarmRules.length }) }}
-      </button>
-      <button
-        type="button"
-        class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition sm:h-8"
-        :class="activeTab === 'policies' ? 'bg-amber-500/20 text-amber-200' : 'text-slate-400 hover:bg-slate-800 hover:text-white'"
-        @click="activeTab = 'policies'"
-      >
-        <ShieldCheck class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.tabs.policies', { count: siteMembersOnly.length }) }}
       </button>
     </div>
 
@@ -1780,7 +1747,6 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
           :site-id="siteId"
           :layout="selectedDash.layout"
           :mappings-by-id="mappingMap"
-          :can-write="true"
           :editing="true"
           @add="openCreateWidget"
           @edit="openEditWidget"
@@ -2110,78 +2076,6 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
           :total-items="alarmsPag.totalItems.value"
         />
       </div>
-    </div>
-
-    <!-- TAB 6: MEMBER WRITE POLICIES -->
-    <div v-if="activeTab === 'policies'" class="space-y-4">
-      <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-        <div class="px-4 pt-4 pb-3 sm:px-5 sm:pt-5">
-          <h3 class="text-sm font-semibold text-white">{{ t('siteAdmin.webviewManage.policies.title') }}</h3>
-          <p class="mt-0.5 text-xs text-slate-400">
-            {{ t('siteAdmin.webviewManage.policies.subtitle') }}
-          </p>
-        </div>
-
-        <!-- Mobile Cards -->
-        <div class="divide-y divide-slate-800/70 md:hidden">
-          <div v-for="m in policiesPag.paginatedItems.value" :key="m.userId" class="flex items-center justify-between gap-3 p-4 text-xs">
-            <div class="min-w-0">
-              <p class="break-all font-medium text-white">{{ m.email }}</p>
-              <p class="mt-0.5 font-mono text-[10px] text-slate-400">SITE_MEMBER</p>
-            </div>
-            <label class="inline-flex shrink-0 items-center gap-2 text-xs text-slate-200">
-              <input
-                type="checkbox"
-                :checked="Boolean(policyMap[m.userId])"
-                @change="toggleMemberWrite(m, ($event.target as HTMLInputElement).checked)"
-              />
-              {{ t('siteAdmin.webviewManage.policies.writeShort') }}
-            </label>
-          </div>
-          <div v-if="siteMembersOnly.length === 0" class="px-4 py-6 text-center text-xs text-slate-500">
-            {{ t('siteAdmin.webviewManage.policies.empty') }}
-          </div>
-        </div>
-
-        <!-- Desktop Table -->
-        <div class="hidden overflow-x-auto md:block">
-          <table class="w-full text-left text-xs">
-            <thead class="border-b border-slate-800 text-slate-400">
-              <tr>
-                <th class="px-5 py-2.5">{{ t('siteAdmin.webviewManage.policies.table.memberEmail') }}</th>
-                <th class="px-4 py-2.5">{{ t('siteAdmin.webviewManage.policies.table.role') }}</th>
-                <th class="px-5 py-2.5 text-right">{{ t('siteAdmin.webviewManage.policies.table.writePermission') }}</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-800/70">
-              <tr v-for="m in policiesPag.paginatedItems.value" :key="m.userId" class="hover:bg-slate-800/30">
-                <td class="px-5 py-3 font-medium text-white">{{ m.email }}</td>
-                <td class="px-4 py-3 font-mono text-[11px] text-slate-400">SITE_MEMBER</td>
-                <td class="px-5 py-3 text-right">
-                  <label class="inline-flex items-center gap-2 text-xs text-slate-200">
-                    <input
-                      type="checkbox"
-                      :checked="Boolean(policyMap[m.userId])"
-                      @change="toggleMemberWrite(m, ($event.target as HTMLInputElement).checked)"
-                    />
-                    {{ t('siteAdmin.webviewManage.policies.allowWrites') }}
-                  </label>
-                </td>
-              </tr>
-              <tr v-if="siteMembersOnly.length === 0">
-                <td colspan="3" class="px-5 py-6 text-center text-xs text-slate-500">
-                  {{ t('siteAdmin.webviewManage.policies.empty') }}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <TablePagination
-          v-model:page="policiesPag.page.value"
-          v-model:page-size="policiesPag.pageSize.value"
-          :total-items="policiesPag.totalItems.value"
-        />
-      </section>
     </div>
 
     <!-- MODAL: CREATE / EDIT DEVICE -->

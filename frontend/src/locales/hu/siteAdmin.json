@@ -460,7 +460,7 @@
   },
   "webviewManage": {
     "title": "WebView konfiguráció",
-    "subtitle": "Eszközök, protokoll-regiszterek, adatpanelek, csempék, időzített előzménykulcsok, riasztási szabályok és tagi írási jogosultságok kezelése.",
+    "subtitle": "Eszközök, protokoll-regiszterek, adatpanelek, csempék, időzített előzménykulcsok és riasztási szabályok kezelése.",
     "importFromParent": "Importálás a szülő telephelyről",
     "edit": "Szerkesztés",
     "active": "Aktív",
@@ -470,8 +470,7 @@
       "mappings": "Regiszterek ({count})",
       "dashboards": "Adatpanelek és csempék ({count})",
       "history": "Előzmények ({count})",
-      "alarms": "Riasztások ({count})",
-      "policies": "Írási jogosultságok ({count})"
+      "alarms": "Riasztások ({count})"
     },
     "options": {
       "accessRead": "Csak olvasható (R)",
@@ -755,22 +754,6 @@
         "deleted": "A(z) \"{name}\" riasztási szabály törölve.",
         "removeFailed": "A riasztási szabály eltávolítása sikertelen",
         "deleteFailed": "A riasztási szabály törlése sikertelen"
-      }
-    },
-    "policies": {
-      "title": "Telephelyi tagok regiszter-írási jogosultságai",
-      "subtitle": "A telephely-operátorok mindig írhatják az írható regisztereket. Az egyes telephelyi tagok írási jogosultságát alább engedélyezheti.",
-      "writeShort": "Írás",
-      "allowWrites": "Regiszterírás engedélyezése",
-      "empty": "Ehhez a telephelyhez még nincsenek hozzárendelve telephelyi tagok.",
-      "table": {
-        "memberEmail": "Tag e-mail-címe",
-        "role": "Szerepkör",
-        "writePermission": "Regiszter-írási jogosultság"
-      },
-      "toasts": {
-        "updated": "A(z) {email} írási jogosultsága frissítve.",
-        "updateFailed": "A tag írási jogosultságának frissítése sikertelen"
       }
     },
     "toasts": {

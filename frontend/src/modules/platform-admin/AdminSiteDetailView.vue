@@ -756,7 +756,10 @@ async function toggleSiteActive() {
   togglingActive.value = true
   try {
     const action = cur.isActive ? 'deactivate' : 'activate'
-    const updated = await apiRequest<Site>(`/api/v1/iam/admin/sites/${cur.id}/${action}`, { method: 'POST' })
+    const { warnings, ...updated } = await apiRequest<Site & { warnings?: string[] }>(
+      `/api/v1/iam/admin/sites/${cur.id}/${action}`,
+      { method: 'POST' },
+    )
     siteFull.value = updated
     if (data.value) {
       data.value = { ...data.value, site: { ...data.value.site, ...updated } }
@@ -766,6 +769,9 @@ async function toggleSiteActive() {
         ? t('platformAdmin.siteDetail.toast.siteDeactivated', { name: cur.name })
         : t('platformAdmin.siteDetail.toast.siteActivated', { name: cur.name }),
     )
+    if (warnings?.length) {
+      toast.warning(warnings.join(' '))
+    }
     await loadMetrics(true)
   } catch (err) {
     toast.error(err, t('platformAdmin.siteDetail.toast.siteStateFailed'))

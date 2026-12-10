@@ -7,11 +7,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"wiredeck/pkg/env"
 
 	"github.com/google/uuid"
 
@@ -20,6 +21,7 @@ import (
 	"wiredeck/pkg/db"
 	"wiredeck/pkg/internalclient"
 	"wiredeck/pkg/mailgopher"
+	"wiredeck/pkg/sitecache"
 	"wiredeck/pkg/telemetry"
 	"wiredeck/pkg/valkey"
 	"wiredeck/services/webview-engine/internal/alarm"
@@ -29,7 +31,6 @@ import (
 	"wiredeck/services/webview-engine/internal/models"
 	"wiredeck/services/webview-engine/internal/ownership"
 	"wiredeck/services/webview-engine/internal/provider"
-	"wiredeck/services/webview-engine/internal/sitecache"
 	"wiredeck/services/webview-engine/migrations"
 )
 
@@ -37,22 +38,22 @@ func main() {
 	healthcheck := flag.Bool("healthcheck", false, "run /readyz probe and exit")
 	flag.Parse()
 
-	internalAddr := getEnv("INTERNAL_ADDR", ":8081")
+	internalAddr := env.Get("INTERNAL_ADDR", ":8081")
 	bindSubnet := strings.TrimSpace(os.Getenv("BIND_SUBNET"))
 	if *healthcheck {
 		host := "127.0.0.1"
 		if ip, err := api.ResolveSubnetIP(bindSubnet); err == nil && ip != "" {
 			host = ip
 		}
-		os.Exit(telemetry.RunHealthcheck("http://" + host + normalizePort(internalAddr) + "/readyz"))
+		os.Exit(telemetry.RunHealthcheck(telemetry.ReadyzURL(host, internalAddr)))
 	}
 
-	telemetry.SetupLogger("webview-engine", getEnv("LOG_LEVEL", "INFO"))
+	telemetry.SetupLogger("webview-engine", env.Get("LOG_LEVEL", "INFO"))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	dbBundle, err := db.Connect(ctx, mustEnv("DATABASE_URL"))
+	dbBundle, err := db.Connect(ctx, env.Must("DATABASE_URL"))
 	if err != nil {
 		slog.Error("database_connect_failed", "error", err)
 		os.Exit(1)
@@ -77,12 +78,12 @@ func main() {
 		}
 	}
 
-	internalToken := mustEnv("INTERNAL_API_TOKEN")
-	coreIAMClient := internalclient.NewHTTPClient(mustEnv("CORE_IAM_INTERNAL_URL"), internalToken, 10*time.Second)
+	internalToken := env.Must("INTERNAL_API_TOKEN")
+	coreIAMClient := internalclient.NewHTTPClient(env.Must("CORE_IAM_INTERNAL_URL"), internalToken, 10*time.Second)
 
-	devDirectDial := isTruthy(os.Getenv("DEV_DIRECT_DIAL"))
-	graceDur := time.Duration(parseIntEnv("INTERACTIVE_GRACE_MS", 30000)) * time.Millisecond
-	idleTeardown := time.Duration(parseIntEnv("DEVICE_IDLE_TEARDOWN_MS", 300000)) * time.Millisecond
+	devDirectDial := env.Bool("DEV_DIRECT_DIAL", false)
+	graceDur := time.Duration(env.Int("INTERACTIVE_GRACE_MS", 30000)) * time.Millisecond
+	idleTeardown := time.Duration(env.Int("DEVICE_IDLE_TEARDOWN_MS", 300000)) * time.Millisecond
 
 	var svc *engine.Service
 	var hub *engine.TelemetryHub
@@ -163,9 +164,9 @@ func main() {
 	var tsdbStore history.Store
 	var histIngester *history.Ingester
 	if tsdbURL := strings.TrimSpace(os.Getenv("TSDB_DATABASE_URL")); tsdbURL != "" {
-		flushInterval := time.Duration(parseIntEnv("HISTORY_FLUSH_MS", 1000)) * time.Millisecond
-		flushRows := parseIntEnv("HISTORY_FLUSH_ROWS", 500)
-		maxBufferRows := parseIntEnv("HISTORY_MAX_BUFFER_ROWS", flushRows*20)
+		flushInterval := time.Duration(env.Int("HISTORY_FLUSH_MS", 1000)) * time.Millisecond
+		flushRows := env.Int("HISTORY_FLUSH_ROWS", 500)
+		maxBufferRows := env.Int("HISTORY_MAX_BUFFER_ROWS", flushRows*20)
 		histIngester = history.NewIngesterWithCap(nil, flushInterval, flushRows, maxBufferRows)
 
 		if st, err := history.NewTimescaleStore(ctx, tsdbURL); err != nil {
@@ -224,7 +225,10 @@ func main() {
 				return
 			case <-maintTick.C:
 				svc.PruneExpiredHistory(ctx)
-				svc.SweepOrphanedSites(ctx)
+				svc.PurgeOldAlarmEvents(ctx)
+				if known, ok := cache.AllSiteIDs(); ok {
+					svc.SweepOrphanedSites(ctx, known)
+				}
 			}
 		}
 	}()
@@ -270,12 +274,12 @@ func main() {
 
 	go scheduler.Run(ctx)
 
-	verifier := auth.NewRemoteJWKSVerifier(mustEnv("JWKS_URL"))
+	verifier := auth.NewRemoteJWKSVerifier(env.Must("JWKS_URL"))
 
-	publicAddr := getEnv("PUBLIC_ADDR", ":8080")
+	publicAddr := env.Get("PUBLIC_ADDR", ":8080")
 	publicSrv := &http.Server{
 		Addr:              publicAddr,
-		Handler:           httpapi.NewPublicRouter(svc, hub, verifier, cache, isTruthy(os.Getenv("ENABLE_OPENAPI_DOCS"))),
+		Handler:           httpapi.NewPublicRouter(svc, hub, verifier, cache, env.Bool("ENABLE_OPENAPI_DOCS", false)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	internalSrv := &http.Server{
@@ -344,44 +348,4 @@ func main() {
 		st.Close()
 	}
 	slog.Info("stopped_cleanly")
-}
-
-func getEnv(k, fallback string) string {
-	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
-		return v
-	}
-	return fallback
-}
-
-func mustEnv(k string) string {
-	v := strings.TrimSpace(os.Getenv(k))
-	if v == "" {
-		slog.Error("missing_required_env", "key", k)
-		os.Exit(1)
-	}
-	return v
-}
-
-func isTruthy(v string) bool {
-	s := strings.ToLower(strings.TrimSpace(v))
-	return s == "true" || s == "1" || s == "yes"
-}
-
-func parseIntEnv(k string, fallback int) int {
-	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			return n
-		}
-	}
-	return fallback
-}
-
-func normalizePort(addr string) string {
-	if strings.HasPrefix(addr, ":") {
-		return addr
-	}
-	if idx := strings.LastIndex(addr, ":"); idx >= 0 {
-		return addr[idx:]
-	}
-	return ":8081"
 }

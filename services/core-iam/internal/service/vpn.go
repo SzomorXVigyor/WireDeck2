@@ -559,6 +559,15 @@ func (s *IAMService) createManagedSite(ctx context.Context, in CreateSiteInput) 
 	)
 
 	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		// This tx locks up to two node rows (VPN node, tunnel node). Taking every node row in id order first means two
+		// creates with swapped nodes queue instead of deadlocking; the per-node FOR UPDATEs below then re-lock rows
+		// this tx already holds.
+		// ponytail: serializes all site creates, fine for an admin-only operation on a handful of nodes.
+		var nodeIDs []uuid.UUID
+		if err := tx.NewSelect().Model((*models.VPNNode)(nil)).Column("id").Order("id").For("UPDATE").Scan(ctx, &nodeIDs); err != nil {
+			return err
+		}
+
 		// Resolve target VPN server node (must be active with VPN servers enabled)
 		qVPN := tx.NewSelect().Model(vpnNode)
 		if in.VPNNodeID != nil && *in.VPNNodeID != uuid.Nil {
@@ -822,19 +831,6 @@ func (s *IAMService) RestartSiteVPN(ctx context.Context, siteID uuid.UUID) error
 	}
 	_, err = s.vpnNodeClient(node).DoJSON(ctx, http.MethodPost, "/vpn-servers/"+siteID.String()+"/restart", nil, nil)
 	return err
-}
-
-func (s *IAMService) deleteManagedVPNOnSiteDelete(ctx context.Context, siteID uuid.UUID) {
-	_, node, err := s.loadSiteVPNServerWithNode(ctx, siteID)
-	if err != nil {
-		return // External site or already deleted
-	}
-	if _, err := s.vpnNodeClient(node).DoJSON(ctx, http.MethodDelete, "/vpn-servers/"+siteID.String(), nil, nil); err != nil {
-		slog.Warn("vpn_node_delete_server_failed", "site_id", siteID, "node", node.Name, "error", err)
-	}
-	if s.vk != nil {
-		_ = s.vk.Del(ctx, valkey.KeyVPNRuntime(siteID))
-	}
 }
 
 // Managed VPN details and peer CRUD
@@ -1460,6 +1456,8 @@ func (s *IAMService) CreateVPNPeer(ctx context.Context, siteID uuid.UUID, in Cre
 		if pushFailed {
 			warnings = append(warnings, fmt.Sprintf("Saved endpoint(s), but node %s is temporarily unreachable. It will sync automatically.", node.Name))
 		}
+	} else {
+		warnings = append(warnings, vpnPayloadBuildFailed(siteID, node.Name, err))
 	}
 
 	dl, err := s.renderPeerConfigObject(ctx, srv, node, peer, creds[0].secrets)
@@ -1647,6 +1645,8 @@ func (s *IAMService) AddRouterWireguardInterface(ctx context.Context, siteID, pa
 			slog.Warn("vpn_live_peer_upsert_failed", "site_id", siteID, "peer_id", child.ID, "node", node.Name, "error", pushErr)
 			warnings = append(warnings, fmt.Sprintf("Saved interface endpoint, but node %s is temporarily unreachable. It will sync automatically.", node.Name))
 		}
+	} else {
+		warnings = append(warnings, vpnPayloadBuildFailed(siteID, node.Name, err))
 	}
 
 	dl, err := s.renderPeerConfigObject(ctx, srv, node, child, secrets)
@@ -1824,6 +1824,8 @@ func (s *IAMService) UpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID
 					warnings = append(warnings, fmt.Sprintf("Disabled peer, but node %s will sync when online.", node.Name))
 				}
 			}
+		} else {
+			warnings = append(warnings, vpnPayloadBuildFailed(siteID, node.Name, err))
 		}
 	}
 
@@ -1896,6 +1898,8 @@ func (s *IAMService) RotateVPNPeerKeys(ctx context.Context, siteID, peerID uuid.
 			if _, pushErr := s.vpnNodeClient(node).DoJSON(ctx, http.MethodPost, "/vpn-servers/"+siteID.String()+"/peers", req, nil); pushErr != nil {
 				warnings = append(warnings, fmt.Sprintf("Rotated keys in DB, but node %s will sync when online.", node.Name))
 			}
+		} else {
+			warnings = append(warnings, vpnPayloadBuildFailed(siteID, node.Name, err))
 		}
 	}
 
@@ -2352,6 +2356,13 @@ func (s *IAMService) loadSiteVPNServerWithNode(ctx context.Context, siteID uuid.
 type vpnPeerWithSecrets struct {
 	Peer    models.SiteVPNPeer
 	Secrets models.VPNPeerSecrets
+}
+
+// vpnPayloadBuildFailed logs a failed server payload build (the live push is skipped) and returns the warning for
+// the response; the node's periodic desired-state pull still converges.
+func vpnPayloadBuildFailed(siteID uuid.UUID, nodeName string, err error) string {
+	slog.Warn("vpn_build_payload_failed", "site_id", siteID, "node", nodeName, "error", err)
+	return fmt.Sprintf("Saved, but the change could not be pushed to node %s right now. It will sync automatically.", nodeName)
 }
 
 func (s *IAMService) buildFullVPNServerPayload(ctx context.Context, srv *models.SiteVPNServer) (internalclient.VPNServerConfPayload, error) {

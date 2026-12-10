@@ -17,6 +17,7 @@ import {
   Scan,
   SlidersHorizontal,
   Terminal,
+  Timer,
 } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
 import type { VncTarget } from '../../types/vnc'
@@ -71,6 +72,59 @@ const authPasswordInput = ref<HTMLInputElement | null>(null)
 const screenHost = ref<HTMLElement | null>(null)
 let rfb: RFB | null = null
 let lastSecurityError = ''
+
+// The proxy closes a session after idleTimeoutSeconds without input; warn this many seconds before so the user can continue.
+const IDLE_WARN_SECONDS = 30
+const idleWarnVisible = ref(false)
+const idleSecondsLeft = ref(0)
+let sessionId = ''
+let idleCheckTimer: ReturnType<typeof setTimeout> | undefined
+let idleCountdownTimer: ReturnType<typeof setInterval> | undefined
+
+function clearIdleWatch() {
+  clearTimeout(idleCheckTimer)
+  clearInterval(idleCountdownTimer)
+  idleCheckTimer = undefined
+  idleCountdownTimer = undefined
+  idleWarnVisible.value = false
+}
+
+function scheduleIdleCheck(remainingSeconds: number) {
+  clearIdleWatch()
+  idleCheckTimer = setTimeout(() => void checkIdle(), Math.max(0, remainingSeconds - IDLE_WARN_SECONDS) * 1000)
+}
+
+function idlePath(action: 'idle' | 'keepalive') {
+  return `/api/v1/vnc/sites/${siteId.value}/sessions/${sessionId}/${action}`
+}
+
+async function checkIdle() {
+  if (!rfb || status.value !== 'connected') return
+  try {
+    const res = await apiRequest<{ idleRemainingSeconds: number }>(idlePath('idle'))
+    if (res.idleRemainingSeconds > IDLE_WARN_SECONDS) {
+      scheduleIdleCheck(res.idleRemainingSeconds) // there was input in the meantime
+      return
+    }
+    idleSecondsLeft.value = res.idleRemainingSeconds
+    idleWarnVisible.value = true
+    idleCountdownTimer = setInterval(() => {
+      if (idleSecondsLeft.value > 0) idleSecondsLeft.value--
+    }, 1000)
+  } catch {
+    idleCheckTimer = setTimeout(() => void checkIdle(), 5000)
+  }
+}
+
+async function continueSession() {
+  try {
+    const res = await apiRequest<{ idleRemainingSeconds: number }>(idlePath('keepalive'), { method: 'POST' })
+    scheduleIdleCheck(res.idleRemainingSeconds)
+    rfb?.focus()
+  } catch {
+    // The session is already gone; the disconnect handler updates the status.
+  }
+}
 
 const statusDotClass = computed(() => {
   switch (status.value) {
@@ -193,6 +247,7 @@ function clearAuthPrompt() {
 
 function disconnect() {
   clearAuthPrompt()
+  clearIdleWatch()
   if (rfb) {
     try {
       rfb.disconnect()
@@ -237,7 +292,12 @@ async function connect() {
   status.value = 'connecting'
   statusMsg.value = t('operator.vncSession.status.requestingTicket')
   try {
-    const ticketRes = await apiRequest<{ ticket: string; expiresAt: string }>(
+    const ticketRes = await apiRequest<{
+      ticket: string
+      expiresAt: string
+      sessionId: string
+      idleTimeoutSeconds: number
+    }>(
       `/api/v1/vnc/sites/${siteId.value}/ws-ticket`,
       {
         method: 'POST',
@@ -266,8 +326,10 @@ async function connect() {
     rfb.qualityLevel = preset.quality
     rfb.compressionLevel = preset.compression
 
+    sessionId = ticketRes.sessionId
     rfb.addEventListener('connect', () => {
       clearAuthPrompt()
+      scheduleIdleCheck(ticketRes.idleTimeoutSeconds)
       status.value = 'connected'
       statusMsg.value = hasSavedPassword
         ? t('operator.vncSession.status.connectedServerAuth')
@@ -295,8 +357,13 @@ async function connect() {
 
     rfb.addEventListener('disconnect', (e) => {
       clearAuthPrompt()
+      const closedIdle = idleWarnVisible.value
+      clearIdleWatch()
       const clean = Boolean(e.detail?.clean)
-      if (lastSecurityError) {
+      if (closedIdle) {
+        status.value = 'disconnected'
+        statusMsg.value = t('operator.vncSession.status.closedIdle')
+      } else if (lastSecurityError) {
         status.value = 'error'
         statusMsg.value = lastSecurityError
       } else {
@@ -718,6 +785,31 @@ onUnmounted(() => {
             </button>
           </div>
         </form>
+      </div>
+
+      <!-- Inactivity warning: the session closes when the countdown ends unless the user continues -->
+      <div
+        v-if="idleWarnVisible"
+        class="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+      >
+        <div class="w-full max-w-sm rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-2xl">
+          <div class="flex items-center gap-2 text-sm font-semibold text-white">
+            <Timer class="h-4 w-4 text-amber-400" />
+            {{ t('operator.vncSession.idleModal.title') }}
+          </div>
+          <p class="mt-1 text-xs text-slate-400">
+            {{ t('operator.vncSession.idleModal.body', { seconds: idleSecondsLeft }) }}
+          </p>
+          <div class="mt-5 flex justify-end">
+            <button
+              type="button"
+              class="rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+              @click="continueSession"
+            >
+              {{ t('operator.vncSession.idleModal.continue') }}
+            </button>
+          </div>
+        </div>
       </div>
 
       <div ref="screenHost" class="h-full w-full" />

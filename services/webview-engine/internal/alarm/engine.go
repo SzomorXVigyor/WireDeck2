@@ -390,6 +390,12 @@ type Engine struct {
 	rulesByMapping map[uuid.UUID][]models.AlarmRule
 	activeByRule   map[uuid.UUID]models.AlarmEvent
 	pendingByRule  map[uuid.UUID]models.AlarmPendingState
+	// siteGen is bumped (under mu) whenever a site's alarm state is dropped or purged. evaluateRuleSample does its
+	// DB I/O outside mu and re-checks the rule and site generation before writing back, so a concurrent
+	// deactivate/drop/purge is never undone by a stale write-back.
+	siteGen map[uuid.UUID]uint64
+
+	reloadMu sync.Mutex // serializes ReloadRules so an older snapshot can never be applied last
 
 	rateMu             sync.Mutex
 	ruleEmailCooldown  time.Duration
@@ -418,6 +424,7 @@ func NewEngine(
 		rulesByMapping:     make(map[uuid.UUID][]models.AlarmRule),
 		activeByRule:       make(map[uuid.UUID]models.AlarmEvent),
 		pendingByRule:      make(map[uuid.UUID]models.AlarmPendingState),
+		siteGen:            make(map[uuid.UUID]uint64),
 		ruleEmailCooldown:  defaultRuleEmailCooldown,
 		siteEmailHourlyCap: defaultSiteEmailHourlyCap,
 		lastEmailByRule:    make(map[uuid.UUID]time.Time),
@@ -469,8 +476,9 @@ func (e *Engine) Start(ctx context.Context) error {
 	}
 	if !e.started {
 		e.started = true
-		e.wg.Add(1)
+		e.wg.Add(2)
 		go e.emailWorker()
+		go e.reloadLoop()
 	}
 	e.mu.Unlock()
 
@@ -504,6 +512,8 @@ func (e *Engine) Shutdown(ctx context.Context) {
 }
 
 func (e *Engine) ReloadRules(ctx context.Context) error {
+	e.reloadMu.Lock()
+	defer e.reloadMu.Unlock()
 	rules, err := e.repo.LoadActiveRules(ctx)
 	if err != nil {
 		return err
@@ -514,6 +524,35 @@ func (e *Engine) ReloadRules(ctx context.Context) error {
 
 	e.reconcileOrphanedActiveEvents(ctx)
 	return nil
+}
+
+// alarmRuleReloadInterval is the retry/convergence period for rule changes whose on-mutation reload failed,
+// and for clearing ACTIVE events orphaned by deleted rules or mappings.
+const alarmRuleReloadInterval = 60 * time.Second
+
+func (e *Engine) reloadLoop() {
+	defer e.wg.Done()
+	t := time.NewTicker(alarmRuleReloadInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-e.stopCh:
+			return
+		case <-t.C:
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			if err := e.ReloadRules(ctx); err != nil {
+				slog.Warn("alarm_periodic_reload_failed", "error", err)
+			}
+			cancel()
+		}
+	}
+}
+
+// liveLocked reports whether rule is still loaded and its site was not dropped/purged since gen was read.
+// Caller holds e.mu.
+func (e *Engine) liveLocked(rule models.AlarmRule, gen uint64) bool {
+	_, ok := e.rulesByID[rule.ID]
+	return ok && e.siteGen[rule.SiteID] == gen
 }
 
 // reconcileOrphanedActiveEvents clears any ACTIVE alarm events whose rule was deleted or disabled
@@ -675,6 +714,7 @@ func (e *Engine) evaluateRuleSample(ctx context.Context, rule models.AlarmRule, 
 	e.mu.Lock()
 	activeEvt, isActive := e.activeByRule[rule.ID]
 	pending, isPending := e.pendingByRule[rule.ID]
+	gen := e.siteGen[rule.SiteID]
 	e.mu.Unlock()
 
 	if isActive {
@@ -738,14 +778,20 @@ func (e *Engine) evaluateRuleSample(ctx context.Context, rule models.AlarmRule, 
 			}
 			vCopy := val
 			pCopy := nextPeak
-			activeEvt.LastValue = &vCopy
-			activeEvt.PeakDelta = &pCopy
-			activeEvt.IsStale = false
+			// Merge into the current entry (not our stale copy): keeps a concurrent acknowledgement, and never
+			// re-adds an event that a deactivate/drop/purge removed meanwhile.
 			e.mu.Lock()
-			e.activeByRule[rule.ID] = activeEvt
+			cur, still := e.activeByRule[rule.ID]
+			still = still && cur.ID == activeEvt.ID && e.liveLocked(rule, gen)
+			if still {
+				cur.LastValue = &vCopy
+				cur.PeakDelta = &pCopy
+				cur.IsStale = false
+				e.activeByRule[rule.ID] = cur
+			}
 			e.mu.Unlock()
-			if wasStale {
-				e.emit(activeEvt.SiteID, activeEvt)
+			if still && wasStale {
+				e.emit(cur.SiteID, cur)
 			}
 		}
 		return
@@ -776,14 +822,22 @@ func (e *Engine) evaluateRuleSample(ctx context.Context, rule models.AlarmRule, 
 				slog.Warn("alarm_upsert_pending_failed", "rule_id", rule.ID, "error", err)
 			}
 			e.mu.Lock()
-			e.pendingByRule[rule.ID] = ps
+			live := e.liveLocked(rule, gen)
+			if live {
+				e.pendingByRule[rule.ID] = ps
+			}
 			e.mu.Unlock()
+			if !live {
+				_ = e.repo.DeletePendingState(ctx, rule.ID) // undo the upsert for a rule/site that went away
+			}
 			return
 		}
 		if ts.Sub(pending.SinceAt) < time.Duration(rule.HoldSeconds)*time.Second {
-			pending.LastValue = val
 			e.mu.Lock()
-			e.pendingByRule[rule.ID] = pending
+			if cur, ok := e.pendingByRule[rule.ID]; ok && e.liveLocked(rule, gen) {
+				cur.LastValue = val
+				e.pendingByRule[rule.ID] = cur
+			}
 			e.mu.Unlock()
 			return
 		}
@@ -816,13 +870,27 @@ func (e *Engine) evaluateRuleSample(ctx context.Context, rule models.AlarmRule, 
 		return
 	}
 	if isPending {
-		_ = e.repo.DeletePendingState(ctx, rule.ID)
+		if err := e.repo.DeletePendingState(ctx, rule.ID); err != nil {
+			slog.Warn("alarm_delete_pending_failed", "rule_id", rule.ID, "error", err)
+		}
 	}
 
 	e.mu.Lock()
+	live := e.liveLocked(rule, gen)
 	delete(e.pendingByRule, rule.ID)
-	e.activeByRule[rule.ID] = evt
+	if live {
+		e.activeByRule[rule.ID] = evt
+	}
 	e.mu.Unlock()
+
+	if !live {
+		// The rule was deactivated or the site dropped while this event was being inserted: close it instead of
+		// latching an ACTIVE alarm nothing will ever evaluate or clear.
+		if err := e.repo.ClearEvent(ctx, evt.ID, time.Now().UTC(), nil); err != nil {
+			slog.Warn("alarm_clear_raced_event_failed", "event_id", evt.ID, "error", err)
+		}
+		return
+	}
 
 	e.emit(evt.SiteID, evt)
 
@@ -945,6 +1013,7 @@ func (e *Engine) DropSiteActiveAlarms(ctx context.Context, siteID uuid.UUID) {
 	}
 
 	e.mu.Lock()
+	e.siteGen[siteID]++
 	for ruleID, ps := range e.pendingByRule {
 		if ps.SiteID == siteID {
 			delete(e.pendingByRule, ruleID)
@@ -965,6 +1034,7 @@ func (e *Engine) DropSiteActiveAlarms(ctx context.Context, siteID uuid.UUID) {
 // PurgeSiteMemory removes cached rules/events/pending states for a deleted site.
 func (e *Engine) PurgeSiteMemory(siteID uuid.UUID) {
 	e.mu.Lock()
+	e.siteGen[siteID]++
 	for id, r := range e.rulesByID {
 		if r.SiteID == siteID {
 			delete(e.rulesByID, id)

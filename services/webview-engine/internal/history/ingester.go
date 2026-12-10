@@ -112,26 +112,20 @@ func (i *Ingester) Record(siteID, mappingID uuid.UUID, ts time.Time, value float
 	}
 	i.lastArchived[mappingID] = ts
 	if len(i.buf) >= i.maxBufferRows {
-		// Drop oldest sample to keep freshest readings bounded in RAM.
-		copy(i.buf, i.buf[1:])
-		i.buf[len(i.buf)-1] = SampleRecord{
-			Time:              ts.UTC(),
-			SiteID:            siteID,
-			RegisterMappingID: mappingID,
-			Value:             value,
-		}
-		total := i.droppedRows.Add(1)
-		if total == 1 || total%500 == 0 {
-			slog.Warn("history_buffer_full_dropping_samples", "dropped_total", total, "max_buffer_rows", i.maxBufferRows)
-		}
-	} else {
-		i.buf = append(i.buf, SampleRecord{
-			Time:              ts.UTC(),
-			SiteID:            siteID,
-			RegisterMappingID: mappingID,
-			Value:             value,
-		})
+		// Drop the oldest tenth in one move (not one row per sample) so a long TSDB outage costs O(1) amortized
+		// under the mutex while the freshest readings stay buffered.
+		drop := max(len(i.buf)/10, 1)
+		n := copy(i.buf, i.buf[drop:])
+		i.buf = i.buf[:n]
+		total := i.droppedRows.Add(int64(drop))
+		slog.Warn("history_buffer_full_dropping_samples", "dropped", drop, "dropped_total", total, "max_buffer_rows", i.maxBufferRows)
 	}
+	i.buf = append(i.buf, SampleRecord{
+		Time:              ts.UTC(),
+		SiteID:            siteID,
+		RegisterMappingID: mappingID,
+		Value:             value,
+	})
 	if i.store != nil && len(i.buf) >= i.flushRows {
 		shouldTrigger = true
 	}

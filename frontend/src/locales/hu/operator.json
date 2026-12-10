@@ -67,6 +67,7 @@
       "passwordRequired": "Jelszó szükséges",
       "authFailed": "Hitelesítés sikertelen",
       "sessionClosed": "A munkamenet lezárult.",
+      "closedIdle": "A munkamenet tétlenség miatt lezárult.",
       "disconnectedUnexpectedly": "Váratlanul megszakadt a kapcsolat a VNC kiszolgálóval.",
       "startFailed": "A VNC munkamenet indítása sikertelen",
       "authenticating": "Hitelesítés...",
@@ -107,6 +108,11 @@
       "username": "Felhasználónév",
       "password": "VNC jelszó",
       "authenticate": "Hitelesítés"
+    },
+    "idleModal": {
+      "title": "Még itt van?",
+      "body": "Ez a VNC munkamenet {seconds} másodperc múlva tétlenség miatt lezárul.",
+      "continue": "Munkamenet folytatása"
     }
   },
   "webview": {

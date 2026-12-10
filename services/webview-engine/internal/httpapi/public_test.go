@@ -13,9 +13,9 @@ import (
 
 	"wiredeck/pkg/auth"
 	"wiredeck/pkg/internalclient"
+	"wiredeck/pkg/sitecache"
 	"wiredeck/services/webview-engine/internal/engine"
 	"wiredeck/services/webview-engine/internal/models"
-	"wiredeck/services/webview-engine/internal/sitecache"
 )
 
 func TestWebViewOpenAPI_RoleSeparationAndPreUpgradeWSAuth(t *testing.T) {
@@ -118,7 +118,7 @@ func TestToSanitizedPortalMappingDTO_PreservesDataTypeAndNameWhileStrippingModbu
 		},
 	}
 
-	dto := toSanitizedPortalMappingDTO(m, portalID, true)
+	dto := toSanitizedPortalMappingDTO(m, portalID)
 	if dto.SiteID != portalID {
 		t.Fatalf("expected siteId=%s, got %s", portalID, dto.SiteID)
 	}
@@ -135,10 +135,5 @@ func TestToSanitizedPortalMappingDTO_PreservesDataTypeAndNameWhileStrippingModbu
 		if _, leaked := dto.ProtocolAttributes[forbidden]; leaked {
 			t.Fatalf("expected %s stripped from sanitized portal mapping DTO", forbidden)
 		}
-	}
-
-	readOnlyDTO := toSanitizedPortalMappingDTO(m, portalID, false)
-	if readOnlyDTO.ProtocolAttributes["accessMode"] != "READ" {
-		t.Fatalf("expected accessMode forced to READ when canWrite=false, got %v", readOnlyDTO.ProtocolAttributes["accessMode"])
 	}
 }

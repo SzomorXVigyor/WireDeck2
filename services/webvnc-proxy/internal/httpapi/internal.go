@@ -94,7 +94,11 @@ func NewInternalRouter(svc *proxy.Service, internalToken string, readyCheck func
 				return
 			}
 			var req internalclient.PortalEndpointsChangedRequest
-			_ = json.NewDecoder(r.Body).Decode(&req)
+			// A missing or malformed body must not read as "no endpoints": that would unlink every portal resource.
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				http.Error(w, "invalid body", http.StatusBadRequest)
+				return
+			}
 			svc.HandlePortalEndpointsChanged(r.Context(), portalID, req.AllowedEndpoints)
 			w.WriteHeader(http.StatusNoContent)
 		})

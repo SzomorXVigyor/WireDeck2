@@ -460,7 +460,7 @@
   },
   "webviewManage": {
     "title": "WebView Configuration",
-    "subtitle": "Manage devices, protocol-defined registers, dashboards, widgets, scheduled history keys, alarm rules, and site member write policies.",
+    "subtitle": "Manage devices, protocol-defined registers, dashboards, widgets, scheduled history keys, and alarm rules.",
     "importFromParent": "Import from Parent",
     "edit": "Edit",
     "active": "Active",
@@ -470,8 +470,7 @@
       "mappings": "Registers ({count})",
       "dashboards": "Dashboards & Widgets ({count})",
       "history": "History ({count})",
-      "alarms": "Alarms ({count})",
-      "policies": "Member Policies ({count})"
+      "alarms": "Alarms ({count})"
     },
     "options": {
       "accessRead": "Read only (R)",
@@ -755,22 +754,6 @@
         "deleted": "Deleted alarm rule \"{name}\".",
         "removeFailed": "Failed to remove alarm rule",
         "deleteFailed": "Failed to delete alarm rule"
-      }
-    },
-    "policies": {
-      "title": "Site Member Register Write Policies",
-      "subtitle": "Site Operators can always write to writable registers. Grant individual Site Members write access below.",
-      "writeShort": "Write",
-      "allowWrites": "Allow register writes",
-      "empty": "No Site Members assigned to this site yet.",
-      "table": {
-        "memberEmail": "Member Email",
-        "role": "Role",
-        "writePermission": "Register Write Permission"
-      },
-      "toasts": {
-        "updated": "Updated write permission for {email}.",
-        "updateFailed": "Failed to update member write policy"
       }
     },
     "toasts": {

@@ -20,12 +20,12 @@ import (
 	"wiredeck/pkg/api"
 	"wiredeck/pkg/auth"
 	"wiredeck/pkg/internalclient"
+	"wiredeck/pkg/sitecache"
 	"wiredeck/pkg/telemetry"
 	"wiredeck/pkg/version"
 	"wiredeck/services/webview-engine/internal/engine"
 	"wiredeck/services/webview-engine/internal/history"
 	"wiredeck/services/webview-engine/internal/models"
-	"wiredeck/services/webview-engine/internal/sitecache"
 )
 
 type authzCtxKey struct{}
@@ -63,7 +63,6 @@ type MappingDTO struct {
 	Name               string         `json:"name"`
 	ProtocolAttributes map[string]any `json:"protocolAttributes"`
 	IsActive           bool           `json:"isActive"`
-	CanWrite           *bool          `json:"canWrite,omitempty"`
 }
 
 func toMappingDTO(m models.RegisterMapping) MappingDTO {
@@ -84,7 +83,7 @@ func toMappingDTO(m models.RegisterMapping) MappingDTO {
 // toSanitizedPortalMappingDTO strips internal Modbus addressing (slaveAddress, functionCode,
 // registerAddress, wordOrder, deviceId) while keeping logical name and UI-rendering metadata
 // (unit, precision, write bounds, accessMode, dataType).
-func toSanitizedPortalMappingDTO(m models.RegisterMapping, portalID uuid.UUID, canWrite bool) MappingDTO {
+func toSanitizedPortalMappingDTO(m models.RegisterMapping, portalID uuid.UUID) MappingDTO {
 	safeAttrs := map[string]any{}
 	if m.ProtocolAttributes != nil {
 		for _, k := range []string{"unit", "precision", "writeMin", "writeMax", "accessMode", "dataType"} {
@@ -92,18 +91,13 @@ func toSanitizedPortalMappingDTO(m models.RegisterMapping, portalID uuid.UUID, c
 				safeAttrs[k] = v
 			}
 		}
-		if !canWrite {
-			safeAttrs["accessMode"] = "READ"
-		}
 	}
-	cw := canWrite
 	return MappingDTO{
 		ID:                 m.ID,
 		SiteID:             portalID,
 		Name:               m.Name,
 		ProtocolAttributes: safeAttrs,
 		IsActive:           m.IsActive,
-		CanWrite:           &cw,
 	}
 }
 
@@ -195,12 +189,6 @@ func toDashboardDTO(d models.Dashboard) DashboardDTO {
 		PollIntervalMs: pollMs,
 		Widgets:        ws,
 	}
-}
-
-type MemberPolicyDTO struct {
-	UserID    uuid.UUID `json:"userId"`
-	CanWrite  bool      `json:"canWrite"`
-	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // NewPublicRouter builds the Huma v2 public router (:8080) with strict
@@ -413,7 +401,6 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 
 	type WorkspaceOutput struct {
 		Body struct {
-			CanWrite   bool           `json:"canWrite"`
 			Dashboards []DashboardDTO `json:"dashboards"`
 			Mappings   []MappingDTO   `json:"mappings"`
 			Devices    []DeviceDTO    `json:"devices"`
@@ -427,18 +414,15 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		Tags:        []string{"WebView"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *SiteIDInput) (*WorkspaceOutput, error) {
-		claims, _ := auth.ClaimsFromContext(ctx)
 		authz, _ := ctx.Value(authzCtxKey{}).(*internalclient.SiteAuthzResponse)
 
 		if authz != nil && authz.ScopeType == "PORTAL" && authz.PortalID != nil {
-			userID, _ := uuid.Parse(claims.Subject)
-			dashboards, mappings, canWrite, err := svc.PortalWorkspaceData(ctx, userID, authz)
+			dashboards, mappings, err := svc.PortalWorkspaceData(ctx, authz)
 			if err != nil {
 				return nil, mapError(err)
 			}
 			isOp := authz.Role == "SITE_OPERATOR" || authz.IsPlatformAdmin
 			out := &WorkspaceOutput{}
-			out.Body.CanWrite = canWrite
 			out.Body.Dashboards = make([]DashboardDTO, len(dashboards))
 			for i, d := range dashboards {
 				out.Body.Dashboards[i] = toDashboardDTO(d)
@@ -448,7 +432,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 				if isOp {
 					out.Body.Mappings[i] = toMappingDTO(m)
 				} else {
-					out.Body.Mappings[i] = toSanitizedPortalMappingDTO(m, *authz.PortalID, canWrite)
+					out.Body.Mappings[i] = toSanitizedPortalMappingDTO(m, *authz.PortalID)
 				}
 			}
 			out.Body.Devices = []DeviceDTO{}
@@ -467,14 +451,8 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		if err != nil {
 			return nil, mapError(err)
 		}
-		userID, _ := uuid.Parse(claims.Subject)
-		canWrite, err := svc.CanUserWrite(ctx, in.SiteID, userID, authz)
-		if err != nil {
-			return nil, mapError(err)
-		}
 
 		out := &WorkspaceOutput{}
-		out.Body.CanWrite = canWrite
 		out.Body.Dashboards = make([]DashboardDTO, len(dashboards))
 		for i, d := range dashboards {
 			out.Body.Dashboards[i] = toDashboardDTO(d)
@@ -1490,84 +1468,6 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		return nil, nil
 	})
 
-	// Fine-grained member write policies
-	type ListPoliciesOutput struct {
-		Body struct {
-			Policies []MemberPolicyDTO `json:"policies"`
-		}
-	}
-	huma.Register(opGroup, huma.Operation{
-		OperationID: "webviewOperatorListMemberPolicies",
-		Method:      http.MethodGet,
-		Path:        "/api/v1/webview/sites/{siteId}/operator/member-policies",
-		Summary:     "List service-level SITE_MEMBER register write policies (Site Operator)",
-		Tags:        []string{"Site Operator - WebView"},
-		Security:    []map[string][]string{{"BearerAuth": {}}},
-	}, func(ctx context.Context, in *SiteIDInput) (*ListPoliciesOutput, error) {
-		list, err := svc.ListMemberPolicies(ctx, in.SiteID)
-		if err != nil {
-			return nil, mapError(err)
-		}
-		out := &ListPoliciesOutput{}
-		out.Body.Policies = make([]MemberPolicyDTO, len(list))
-		for i, p := range list {
-			out.Body.Policies[i] = MemberPolicyDTO{
-				UserID:    p.UserID,
-				CanWrite:  p.CanWrite,
-				UpdatedAt: p.UpdatedAt,
-			}
-		}
-		return out, nil
-	})
-
-	type UpsertPolicyInput struct {
-		SiteID uuid.UUID `path:"siteId" format:"uuid"`
-		Body   struct {
-			UserID   uuid.UUID `json:"userId" format:"uuid"`
-			CanWrite bool      `json:"canWrite"`
-		}
-	}
-	type PolicyOutput struct {
-		Body MemberPolicyDTO
-	}
-	huma.Register(opGroup, huma.Operation{
-		OperationID: "webviewOperatorUpsertMemberPolicy",
-		Method:      http.MethodPut,
-		Path:        "/api/v1/webview/sites/{siteId}/operator/member-policies",
-		Summary:     "Grant or revoke register write permission for a SITE_MEMBER (Site Operator)",
-		Tags:        []string{"Site Operator - WebView"},
-		Security:    []map[string][]string{{"BearerAuth": {}}},
-	}, func(ctx context.Context, in *UpsertPolicyInput) (*PolicyOutput, error) {
-		p, err := svc.UpsertMemberPolicy(ctx, in.SiteID, in.Body.UserID, in.Body.CanWrite)
-		if err != nil {
-			return nil, mapError(err)
-		}
-		return &PolicyOutput{Body: MemberPolicyDTO{
-			UserID:    p.UserID,
-			CanWrite:  p.CanWrite,
-			UpdatedAt: p.UpdatedAt,
-		}}, nil
-	})
-
-	type PolicyUserInput struct {
-		SiteID uuid.UUID `path:"siteId" format:"uuid"`
-		UserID uuid.UUID `path:"userId" format:"uuid"`
-	}
-	huma.Register(opGroup, huma.Operation{
-		OperationID:   "webviewOperatorDeleteMemberPolicy",
-		Method:        http.MethodDelete,
-		Path:          "/api/v1/webview/sites/{siteId}/operator/member-policies/{userId}",
-		Summary:       "Remove explicit member write policy override (Site Operator)",
-		Tags:          []string{"Site Operator - WebView"},
-		DefaultStatus: http.StatusNoContent,
-		Security:      []map[string][]string{{"BearerAuth": {}}},
-	}, func(ctx context.Context, in *PolicyUserInput) (*struct{}, error) {
-		if err := svc.DeleteMemberPolicy(ctx, in.SiteID, in.UserID); err != nil {
-			return nil, mapError(err)
-		}
-		return nil, nil
-	})
-
 	// Alarm rules management (Site Operator)
 	type ListAlarmRulesOutput struct {
 		Body struct {
@@ -1870,24 +1770,9 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 			AlarmRules     []PortalAlarmRuleSummaryDTO `json:"alarmRules"`
 		}
 	}
-	type PortalHistoryGrantDTO struct {
-		RegisterMappingID uuid.UUID `json:"registerMappingId"`
-		DisplayName       string    `json:"displayName"`
-		GroupLabel        string    `json:"groupLabel"`
-		MaxDaysOverride   *int      `json:"maxDaysOverride,omitempty"`
-	}
-	type PortalAlarmGrantDTO struct {
-		AlarmRuleID      uuid.UUID `json:"alarmRuleId"`
-		DisplayName      string    `json:"displayName"`
-		RegisterAlias    string    `json:"registerAlias"`
-		AllowAckOverride *bool     `json:"allowAckOverride,omitempty"`
-	}
 	type PortalConfigOutput struct {
 		Body struct {
-			Dashboards         []DashboardDTO          `json:"dashboards"`
-			WritableMappingIDs []uuid.UUID             `json:"writableMappingIds"`
-			HistoryGrants      []PortalHistoryGrantDTO `json:"historyGrants"`
-			AlarmGrants        []PortalAlarmGrantDTO   `json:"alarmGrants"`
+			Dashboards []DashboardDTO `json:"dashboards"`
 		}
 	}
 
@@ -1939,7 +1824,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		OperationID: "webviewOperatorPortalConfig",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/webview/sites/{siteId}/operator/portals/{portalId}/config",
-		Summary:     "Fetch dedicated sub-site dashboards, writable register allowlist, and history/alarm grants (Site Operator)",
+		Summary:     "Fetch dedicated sub-site dashboards (Site Operator)",
 		Tags:        []string{"Site Operator - WebView"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *SitePortalInput) (*PortalConfigOutput, error) {
@@ -1954,25 +1839,6 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		out.Body.Dashboards = make([]DashboardDTO, len(cfg.Dashboards))
 		for i, d := range cfg.Dashboards {
 			out.Body.Dashboards[i] = toDashboardDTO(d)
-		}
-		out.Body.WritableMappingIDs = cfg.WritableMappingIDs
-		out.Body.HistoryGrants = make([]PortalHistoryGrantDTO, len(cfg.HistoryGrants))
-		for i, g := range cfg.HistoryGrants {
-			out.Body.HistoryGrants[i] = PortalHistoryGrantDTO{
-				RegisterMappingID: g.RegisterMappingID,
-				DisplayName:       g.DisplayName,
-				GroupLabel:        g.GroupLabel,
-				MaxDaysOverride:   g.MaxDaysOverride,
-			}
-		}
-		out.Body.AlarmGrants = make([]PortalAlarmGrantDTO, len(cfg.AlarmGrants))
-		for i, g := range cfg.AlarmGrants {
-			out.Body.AlarmGrants[i] = PortalAlarmGrantDTO{
-				AlarmRuleID:      g.AlarmRuleID,
-				DisplayName:      g.DisplayName,
-				RegisterAlias:    g.RegisterAlias,
-				AllowAckOverride: g.AllowAckOverride,
-			}
 		}
 		return out, nil
 	})
@@ -2167,121 +2033,6 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 			return nil, mapError(err)
 		}
 		return nil, nil
-	})
-
-	type SetPortalWritesInput struct {
-		SiteID   uuid.UUID `path:"siteId" format:"uuid"`
-		PortalID uuid.UUID `path:"portalId" format:"uuid"`
-		Body     struct {
-			MappingIDs []uuid.UUID `json:"mappingIds"`
-		}
-	}
-	type SetPortalWritesOutput struct {
-		Body struct {
-			MappingIDs []uuid.UUID `json:"mappingIds"`
-		}
-	}
-	huma.Register(opGroup, huma.Operation{
-		OperationID: "webviewOperatorSetPortalWrites",
-		Method:      http.MethodPut,
-		Path:        "/api/v1/webview/sites/{siteId}/operator/portals/{portalId}/writes",
-		Summary:     "Replace the per-register write allowlist for a sub-site portal (Site Operator)",
-		Tags:        []string{"Site Operator - WebView"},
-		Security:    []map[string][]string{{"BearerAuth": {}}},
-	}, func(ctx context.Context, in *SetPortalWritesInput) (*SetPortalWritesOutput, error) {
-		paz, err := resolvePortalScope(ctx, in.SiteID, in.PortalID)
-		if err != nil {
-			return nil, err
-		}
-		ids, err := svc.SetPortalRegisterWrites(ctx, in.SiteID, in.PortalID, paz.AllowedEndpoints, in.Body.MappingIDs)
-		if err != nil {
-			return nil, mapError(err)
-		}
-		out := &SetPortalWritesOutput{}
-		out.Body.MappingIDs = ids
-		return out, nil
-	})
-
-	type SetPortalHistoryGrantsInput struct {
-		SiteID   uuid.UUID `path:"siteId" format:"uuid"`
-		PortalID uuid.UUID `path:"portalId" format:"uuid"`
-		Body     struct {
-			Grants []engine.PortalHistoryGrantInput `json:"grants"`
-		}
-	}
-	type SetPortalHistoryGrantsOutput struct {
-		Body struct {
-			Grants []PortalHistoryGrantDTO `json:"grants"`
-		}
-	}
-	huma.Register(opGroup, huma.Operation{
-		OperationID: "webviewOperatorSetPortalHistoryGrants",
-		Method:      http.MethodPut,
-		Path:        "/api/v1/webview/sites/{siteId}/operator/portals/{portalId}/history-grants",
-		Summary:     "Replace scoped history register grants and aliases for a sub-site portal (Site Operator)",
-		Tags:        []string{"Site Operator - WebView"},
-		Security:    []map[string][]string{{"BearerAuth": {}}},
-	}, func(ctx context.Context, in *SetPortalHistoryGrantsInput) (*SetPortalHistoryGrantsOutput, error) {
-		paz, err := resolvePortalScope(ctx, in.SiteID, in.PortalID)
-		if err != nil {
-			return nil, err
-		}
-		rows, err := svc.SetPortalHistoryGrants(ctx, in.SiteID, in.PortalID, paz.AllowedEndpoints, in.Body.Grants)
-		if err != nil {
-			return nil, mapError(err)
-		}
-		out := &SetPortalHistoryGrantsOutput{}
-		out.Body.Grants = make([]PortalHistoryGrantDTO, len(rows))
-		for i, g := range rows {
-			out.Body.Grants[i] = PortalHistoryGrantDTO{
-				RegisterMappingID: g.RegisterMappingID,
-				DisplayName:       g.DisplayName,
-				GroupLabel:        g.GroupLabel,
-				MaxDaysOverride:   g.MaxDaysOverride,
-			}
-		}
-		return out, nil
-	})
-
-	type SetPortalAlarmGrantsInput struct {
-		SiteID   uuid.UUID `path:"siteId" format:"uuid"`
-		PortalID uuid.UUID `path:"portalId" format:"uuid"`
-		Body     struct {
-			Grants []engine.PortalAlarmGrantInput `json:"grants"`
-		}
-	}
-	type SetPortalAlarmGrantsOutput struct {
-		Body struct {
-			Grants []PortalAlarmGrantDTO `json:"grants"`
-		}
-	}
-	huma.Register(opGroup, huma.Operation{
-		OperationID: "webviewOperatorSetPortalAlarmGrants",
-		Method:      http.MethodPut,
-		Path:        "/api/v1/webview/sites/{siteId}/operator/portals/{portalId}/alarm-grants",
-		Summary:     "Replace scoped alarm rule grants and aliases for a sub-site portal (Site Operator)",
-		Tags:        []string{"Site Operator - WebView"},
-		Security:    []map[string][]string{{"BearerAuth": {}}},
-	}, func(ctx context.Context, in *SetPortalAlarmGrantsInput) (*SetPortalAlarmGrantsOutput, error) {
-		paz, err := resolvePortalScope(ctx, in.SiteID, in.PortalID)
-		if err != nil {
-			return nil, err
-		}
-		rows, err := svc.SetPortalAlarmGrants(ctx, in.SiteID, in.PortalID, paz.AllowedEndpoints, in.Body.Grants)
-		if err != nil {
-			return nil, mapError(err)
-		}
-		out := &SetPortalAlarmGrantsOutput{}
-		out.Body.Grants = make([]PortalAlarmGrantDTO, len(rows))
-		for i, g := range rows {
-			out.Body.Grants[i] = PortalAlarmGrantDTO{
-				AlarmRuleID:      g.AlarmRuleID,
-				DisplayName:      g.DisplayName,
-				RegisterAlias:    g.RegisterAlias,
-				AllowAckOverride: g.AllowAckOverride,
-			}
-		}
-		return out, nil
 	})
 
 	return r

@@ -17,7 +17,6 @@ const props = defineProps<{
   widget: WebviewWidget
   mapping?: RegisterMapping
   sample?: TelemetrySample
-  canWrite: boolean
   preview?: boolean
   previewTriggered?: boolean
 }>()
@@ -47,7 +46,7 @@ const buttonVisual = computed(() => resolveStateVisual(color.value, accent.value
 
 const isTriggered = computed(() => (props.preview ? Boolean(props.previewTriggered) : pulsing.value))
 const writable = computed(
-  () => !props.preview && props.canWrite && Boolean(props.mapping) && props.mapping?.protocolAttributes?.accessMode === 'READ_WRITE',
+  () => !props.preview && Boolean(props.mapping) && props.mapping?.protocolAttributes?.accessMode === 'READ_WRITE',
 )
 
 const isHero = computed(() => tileSize.value === 'lg' || tileSize.value === 'tall')

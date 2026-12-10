@@ -20,6 +20,7 @@ import (
 	"google.golang.org/grpc"
 
 	"wiredeck/pkg/api"
+	"wiredeck/pkg/internalclient"
 	"wiredeck/pkg/wirerelay"
 	pb "wiredeck/pkg/wirerelay/v1"
 	"wiredeck/services/webview-engine/internal/models"
@@ -45,7 +46,7 @@ const (
 )
 
 // RunnerAuthLookup resolves the gRPC address and auth token for a site's WireRelay runner.
-type RunnerAuthLookup func(ctx context.Context, siteID uuid.UUID) (addr string, token string, err error)
+type RunnerAuthLookup func(ctx context.Context, siteID uuid.UUID) (*internalclient.RunnerAuthResponse, error)
 
 // ExceptionError represents a standard Modbus protocol exception response.
 type ExceptionError struct {
@@ -565,10 +566,11 @@ func (p *ModbusTCPProvider) dialLocked(ctx context.Context, dc *tcpDeviceClient)
 	if p.authLookup == nil {
 		return errors.New("runner auth lookup is not configured")
 	}
-	runnerAddr, authToken, err := p.authLookup(ctx, dc.siteID)
+	runnerAuth, err := p.authLookup(ctx, dc.siteID)
 	if err != nil {
 		return fmt.Errorf("resolve runner auth: %w", err)
 	}
+	runnerAddr, authToken := runnerAuth.Address, runnerAuth.AuthToken
 
 	gconn, client, err := wirerelay.Dial(runnerAddr)
 	if err != nil {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -71,6 +72,7 @@ type wsClient struct {
 	sendCh               chan []byte
 	cancel               context.CancelFunc
 	revoke               func(reason string)
+	slow                 func()                 // closes the connection with 1013 so the browser reconnects
 	subs                 map[uuid.UUID]struct{} // guarded by TelemetryHub.mu
 	pollIntervalMs       int                    // guarded by TelemetryHub.mu
 }
@@ -93,6 +95,10 @@ type TelemetryHub struct {
 	projectPortalAlarm   func(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, displayName string, hideOp bool, payload any) (any, bool)
 	recheckAuthz         func(ctx context.Context, scopeID, userID uuid.UUID) (AuthzRecheckResult, error)
 	vk                   *valkey.Client
+
+	// portalAlarmQ moves portal alarm projection (DB lookups) off the publisher's goroutine, which is the device
+	// poll path. One FIFO worker keeps per-client event order (raise before clear).
+	portalAlarmQ chan portalAlarmJob
 
 	ticketMu sync.Mutex
 	tickets  map[string]WSTicket
@@ -191,14 +197,19 @@ func NewTelemetryHub(ticketTTL time.Duration, onSubChange func(uuid.UUID, []uuid
 	if ticketTTL <= 0 {
 		ticketTTL = 30 * time.Second
 	}
-	return &TelemetryHub{
-		ticketTTL:   ticketTTL,
-		onSubChange: onSubChange,
-		tickets:     make(map[string]WSTicket),
-		clients:     make(map[uuid.UUID]*wsClient),
-		mappingSubs: make(map[uuid.UUID]map[uuid.UUID]*wsClient),
-		latest:      make(map[uuid.UUID]ValueSample),
+	h := &TelemetryHub{
+		ticketTTL:    ticketTTL,
+		onSubChange:  onSubChange,
+		tickets:      make(map[string]WSTicket),
+		clients:      make(map[uuid.UUID]*wsClient),
+		mappingSubs:  make(map[uuid.UUID]map[uuid.UUID]*wsClient),
+		latest:       make(map[uuid.UUID]ValueSample),
+		portalAlarmQ: make(chan portalAlarmJob, portalAlarmQueueSize),
 	}
+	// ponytail: process-lifetime worker with no stop; the hub is a process singleton. Add a Close if hubs
+	// ever get created and discarded at runtime.
+	go h.runPortalAlarmFanout()
+	return h
 }
 
 func (h *TelemetryHub) IssueTicket(siteID, userID uuid.UUID) (string, time.Time, error) {
@@ -333,11 +344,7 @@ func (h *TelemetryHub) Publish(samples []ValueSample) {
 		if err != nil {
 			continue
 		}
-		select {
-		case c.sendCh <- raw:
-		default:
-			// Drop oldest burst if slow consumer rather than blocking poll loop
-		}
+		c.send(raw)
 	}
 }
 
@@ -363,53 +370,81 @@ func (h *TelemetryHub) MarkSiteStale(siteID uuid.UUID, reason string) {
 	}
 }
 
-// PublishAlarmEvent fans out a live alarm state change to WebSocket clients connected to siteID,
-// filtering and aliasing events for portal-scoped clients so ungranted alarms and operator PII never leak.
+const portalAlarmQueueSize = 256
+
+type portalAlarmJob struct {
+	siteID  uuid.UUID
+	payload any
+	clients []*wsClient
+}
+
+// PublishAlarmEvent fans out a live alarm state change to WebSocket clients connected to siteID.
+// Physical-site clients are sent inline; portal clients are queued for projection (filtering ungranted alarms
+// and operator PII), which needs DB lookups and must not block the caller.
 func (h *TelemetryHub) PublishAlarmEvent(siteID uuid.UUID, alarmPayload any) {
 	rawSite, err := json.Marshal(wsServerMsg{Type: "alarm_event", Alarm: alarmPayload})
 	if err != nil {
 		return
 	}
 	h.mu.RLock()
-	var targets []*wsClient
+	var portalClients []*wsClient
 	for _, c := range h.clients {
-		if c.siteID == siteID {
-			targets = append(targets, c)
+		if c.siteID != siteID {
+			continue
 		}
+		if c.portalID != nil {
+			portalClients = append(portalClients, c)
+			continue
+		}
+		c.send(rawSite)
 	}
 	h.mu.RUnlock()
 
-	for _, c := range targets {
-		if c.portalID == nil {
-			select {
-			case c.sendCh <- rawSite:
-			default:
-			}
-			continue
-		}
-		if h.projectPortalAlarm == nil {
-			continue
-		}
+	if len(portalClients) == 0 || h.projectPortalAlarm == nil {
+		return
+	}
+	select {
+	case h.portalAlarmQ <- portalAlarmJob{siteID: siteID, payload: alarmPayload, clients: portalClients}:
+	default:
+		slog.Warn("portal_alarm_fanout_queue_full_dropped", "site_id", siteID, "clients", len(portalClients))
+	}
+}
+
+func (h *TelemetryHub) runPortalAlarmFanout() {
+	for job := range h.portalAlarmQ {
+		h.fanoutPortalAlarm(job)
+	}
+}
+
+// fanoutPortalAlarm projects the event once per distinct portal scope (not once per open tab) and sends it.
+func (h *TelemetryHub) fanoutPortalAlarm(job portalAlarmJob) {
+	type scopeKey struct {
+		portalID  uuid.UUID
+		endpoints string
+		name      string
+		hideOp    bool
+	}
+	frames := make(map[scopeKey][]byte) // nil frame: event not visible to that scope
+	for _, c := range job.clients {
 		h.mu.RLock()
 		eps := append([]string(nil), c.allowedEndpoints...)
-		dispName := c.displayName
-		hideOp := c.hideOperatorIdentity
+		k := scopeKey{portalID: *c.portalID, endpoints: strings.Join(eps, ","), name: c.displayName, hideOp: c.hideOperatorIdentity}
 		h.mu.RUnlock()
 
-		pctx, pcancel := context.WithTimeout(context.Background(), 2*time.Second)
-		projected, ok := h.projectPortalAlarm(pctx, siteID, *c.portalID, eps, dispName, hideOp, alarmPayload)
-		pcancel()
-		if !ok {
+		raw, done := frames[k]
+		if !done {
+			pctx, pcancel := context.WithTimeout(context.Background(), 2*time.Second)
+			projected, ok := h.projectPortalAlarm(pctx, job.siteID, k.portalID, eps, k.name, k.hideOp, job.payload)
+			pcancel()
+			if ok {
+				raw, _ = json.Marshal(wsServerMsg{Type: "alarm_event", Alarm: projected})
+			}
+			frames[k] = raw
+		}
+		if raw == nil {
 			continue
 		}
-		rawPortal, merr := json.Marshal(wsServerMsg{Type: "alarm_event", Alarm: projected})
-		if merr != nil {
-			continue
-		}
-		select {
-		case c.sendCh <- rawPortal:
-		default:
-		}
+		c.send(raw)
 	}
 }
 
@@ -433,16 +468,34 @@ func (h *TelemetryHub) DisconnectPortal(portalID uuid.UUID) {
 	}
 }
 
-// DisconnectSite drops all active WebSocket clients bound to siteID.
+// send queues raw for c without blocking the caller. A client whose buffer is full is too far behind to catch up:
+// it is closed with 1013, so the browser reconnects and gets a fresh snapshot instead of silently missing frames
+// (alarm frames included).
+func (c *wsClient) send(raw []byte) {
+	select {
+	case c.sendCh <- raw:
+	default:
+		if c.slow != nil {
+			c.slow()
+		}
+	}
+}
+
+// DisconnectSite drops all active WebSocket clients bound to siteID and forgets its cached latest samples.
 func (h *TelemetryHub) DisconnectSite(siteID uuid.UUID) {
-	h.mu.RLock()
+	h.mu.Lock()
 	var targets []*wsClient
 	for _, c := range h.clients {
 		if c.siteID == siteID {
 			targets = append(targets, c)
 		}
 	}
-	h.mu.RUnlock()
+	for id, s := range h.latest {
+		if s.SiteID == siteID {
+			delete(h.latest, id)
+		}
+	}
+	h.mu.Unlock()
 
 	for _, c := range targets {
 		c.cancel()
@@ -523,6 +576,10 @@ func (h *TelemetryHub) ServeConn(ctx context.Context, conn *websocket.Conn, tick
 		cancel:               cancel,
 		revoke: func(reason string) {
 			setCloseStatus(websocket.StatusPolicyViolation, reason)
+			cancel()
+		},
+		slow: func() {
+			setCloseStatus(websocket.StatusTryAgainLater, "client too slow")
 			cancel()
 		},
 		subs: make(map[uuid.UUID]struct{}),
@@ -606,10 +663,7 @@ func (h *TelemetryHub) ServeConn(ctx context.Context, conn *websocket.Conn, tick
 		switch msg.Type {
 		case "ping":
 			if raw, err := json.Marshal(wsServerMsg{Type: "pong"}); err == nil {
-				select {
-				case client.sendCh <- raw:
-				default:
-				}
+				client.send(raw)
 			}
 		case "subscribe":
 			h.subscribeClient(client, msg.MappingIDs, msg.PollIntervalMs)
@@ -743,10 +797,7 @@ func (h *TelemetryHub) subscribeClient(c *wsClient, ids []uuid.UUID, pollInterva
 
 	if capped {
 		if raw, err := json.Marshal(wsServerMsg{Type: "error", Message: "subscription limit reached"}); err == nil {
-			select {
-			case c.sendCh <- raw:
-			default:
-			}
+			c.send(raw)
 		}
 	}
 
@@ -773,10 +824,7 @@ func (h *TelemetryHub) subscribeClient(c *wsClient, ids []uuid.UUID, pollInterva
 	if len(snapshot) > 0 {
 		outSnap := sanitizeSamplesForClient(c.portalID, snapshot)
 		if raw, err := json.Marshal(wsServerMsg{Type: "snapshot", Samples: outSnap}); err == nil {
-			select {
-			case c.sendCh <- raw:
-			default:
-			}
+			c.send(raw)
 		}
 	}
 

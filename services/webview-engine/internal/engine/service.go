@@ -9,9 +9,11 @@ import (
 	"log/slog"
 	"math"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,13 +21,14 @@ import (
 
 	"wiredeck/pkg/api"
 	"wiredeck/pkg/internalclient"
+	"wiredeck/pkg/sitecache"
+	"wiredeck/pkg/sitesweep"
 	"wiredeck/pkg/valkey"
 	"wiredeck/pkg/wireguard"
 	"wiredeck/services/webview-engine/internal/alarm"
 	"wiredeck/services/webview-engine/internal/history"
 	"wiredeck/services/webview-engine/internal/models"
 	"wiredeck/services/webview-engine/internal/provider"
-	"wiredeck/services/webview-engine/internal/sitecache"
 )
 
 const (
@@ -39,11 +42,14 @@ const (
 )
 
 var (
-	ErrNotFound            = errors.New("not found")
-	ErrConflict            = errors.New("entry already exists on this site")
-	ErrHostOutOfSubnets    = errors.New("device host IP is outside the site's allowed LAN subnets")
-	ErrReadOnlyMapping     = errors.New("register mapping is read-only")
-	ErrWriteForbidden      = errors.New("user does not have write permission on this site")
+	ErrNotFound         = errors.New("not found")
+	ErrConflict         = errors.New("entry already exists on this site")
+	ErrHostOutOfSubnets = errors.New("device host IP is outside the site's allowed LAN subnets")
+	ErrReadOnlyMapping  = errors.New("register mapping is read-only")
+	ErrWriteForbidden   = errors.New("user does not have write permission on this site")
+	// ErrSiteInactive maps to 409: an inactive site's runner is stopped, so writes are refused up front instead
+	// of failing with a 502 after a tunnel dial timeout.
+	ErrSiteInactive        = fmt.Errorf("%w: site is inactive, device writes are paused", ErrConflict)
 	ErrInvalidTicket       = errors.New("invalid or expired WebSocket ticket")
 	ErrForbidden           = errors.New("site WebView access denied")
 	ErrQuotaExceeded       = errors.New("site quota exceeded")
@@ -52,16 +58,21 @@ var (
 )
 
 type Service struct {
-	db            *bun.DB
-	providers     *provider.Registry
-	cache         *sitecache.Cache
-	hub           *TelemetryHub
-	scheduler     *Scheduler
-	histMu        sync.RWMutex
-	histStore     history.Store
-	alarmEng      *alarm.Engine
-	vk            *valkey.Client
-	devDirectDial bool
+	reloadQueued atomic.Bool
+	reloadRunMu  sync.Mutex
+	db           *bun.DB
+	providers    *provider.Registry
+	cache        *sitecache.Cache
+	hub          *TelemetryHub
+	scheduler    *Scheduler
+	histMu       sync.RWMutex
+	// lastHistoryPrune is only touched by the hourly maintenance goroutine.
+	lastHistoryPrune time.Time
+	orphanSweep      sitesweep.Sweeper
+	histStore        history.Store
+	alarmEng         *alarm.Engine
+	vk               *valkey.Client
+	devDirectDial    bool
 
 	pulseWG     sync.WaitGroup
 	pulseStopCh chan struct{}
@@ -174,19 +185,33 @@ func (s *Service) FilterSiteMappingIDs(ctx context.Context, siteID uuid.UUID, id
 	return allowed, nil
 }
 
+// reloadAsync refreshes scheduler config and alarm rules after a mutation. Bursts of mutations coalesce: at most one
+// reload runs and one more is queued; the queued run starts after the current one and so sees every change.
+// Failures are logged and retried by the scheduler's 30s and the alarm engine's 60s periodic reloads.
 func (s *Service) reloadAsync() {
-	if s.scheduler != nil || s.alarmEng != nil {
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			if s.scheduler != nil {
-				_ = s.scheduler.ReloadConfig(ctx)
-			}
-			if s.alarmEng != nil {
-				_ = s.alarmEng.ReloadRules(ctx)
-			}
-		}()
+	if s.scheduler == nil && s.alarmEng == nil {
+		return
 	}
+	if !s.reloadQueued.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		s.reloadRunMu.Lock()
+		defer s.reloadRunMu.Unlock()
+		s.reloadQueued.Store(false) // changes from here on queue another run
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if s.scheduler != nil {
+			if err := s.scheduler.ReloadConfig(ctx); err != nil {
+				slog.Warn("scheduler_reload_after_change_failed", "error", err)
+			}
+		}
+		if s.alarmEng != nil {
+			if err := s.alarmEng.ReloadRules(ctx); err != nil {
+				slog.Warn("alarm_reload_after_change_failed", "error", err)
+			}
+		}
+	}()
 }
 
 // History entries (per-register key, poll interval, retention)
@@ -329,54 +354,6 @@ func (s *Service) DeleteHistoryEntry(ctx context.Context, siteID, entryID uuid.U
 	return nil
 }
 
-// Fine-grained SITE_MEMBER write policies
-
-func (s *Service) ListMemberPolicies(ctx context.Context, siteID uuid.UUID) ([]models.MemberPolicy, error) {
-	var list []models.MemberPolicy
-	err := s.db.NewSelect().Model(&list).Where("site_id = ?", siteID).Order("updated_at DESC").Scan(ctx)
-	return list, err
-}
-
-func (s *Service) UpsertMemberPolicy(ctx context.Context, siteID, userID uuid.UUID, canWrite bool) (*models.MemberPolicy, error) {
-	p := &models.MemberPolicy{
-		ID:        uuid.New(),
-		SiteID:    siteID,
-		UserID:    userID,
-		CanWrite:  canWrite,
-		UpdatedAt: time.Now().UTC(),
-	}
-	_, err := s.db.NewInsert().Model(p).
-		On("CONFLICT (site_id, user_id) DO UPDATE").
-		Set("can_write = EXCLUDED.can_write, updated_at = EXCLUDED.updated_at").
-		Returning("*").
-		Exec(ctx)
-	return p, err
-}
-
-func (s *Service) DeleteMemberPolicy(ctx context.Context, siteID, userID uuid.UUID) error {
-	_, err := s.db.NewDelete().Model((*models.MemberPolicy)(nil)).
-		Where("site_id = ? AND user_id = ?", siteID, userID).Exec(ctx)
-	return err
-}
-
-func (s *Service) CanUserWrite(ctx context.Context, siteID, userID uuid.UUID, authz *internalclient.SiteAuthzResponse) (bool, error) {
-	if authz == nil {
-		return false, nil
-	}
-	if authz.IsPlatformAdmin || authz.Role == "SITE_OPERATOR" {
-		return true, nil
-	}
-	var p models.MemberPolicy
-	err := s.db.NewSelect().Model(&p).Where("site_id = ? AND user_id = ?", siteID, userID).Scan(ctx)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return p.CanWrite, nil
-}
-
 // Devices CRUD
 
 func (s *Service) ListDevices(ctx context.Context, siteID uuid.UUID) ([]models.Device, error) {
@@ -403,7 +380,7 @@ func (s *Service) CreateDevice(ctx context.Context, in CreateDeviceInput) (*mode
 	if _, err := netip.ParseAddr(host); err != nil {
 		return nil, api.NewValidationError("host must be a valid IPv4 or IPv6 address")
 	}
-	if !s.devDirectDial && len(in.LanSubnets) > 0 && !wireguard.ContainsHost(host, in.LanSubnets) {
+	if !s.devDirectDial && !wireguard.ContainsHost(host, in.LanSubnets) {
 		return nil, ErrHostOutOfSubnets
 	}
 	proto := in.Protocol
@@ -486,7 +463,7 @@ func (s *Service) UpdateDevice(ctx context.Context, siteID, deviceID uuid.UUID, 
 		if _, err := netip.ParseAddr(h); err != nil {
 			return nil, api.NewValidationError("host must be a valid IPv4 or IPv6 address")
 		}
-		if !s.devDirectDial && len(in.LanSubnets) > 0 && !wireguard.ContainsHost(h, in.LanSubnets) {
+		if !s.devDirectDial && !wireguard.ContainsHost(h, in.LanSubnets) {
 			return nil, ErrHostOutOfSubnets
 		}
 		dev.Host = h
@@ -1085,13 +1062,13 @@ func (s *Service) DeleteWidget(ctx context.Context, siteID, widgetID uuid.UUID) 
 // REST register write with optional server-side button pulse reset (1 -> triggerTimeMs -> 0)
 
 func (s *Service) WriteRegister(ctx context.Context, siteID, userID uuid.UUID, authz *internalclient.SiteAuthzResponse, mappingID uuid.UUID, value float64, pulseMs int) error {
-	canWrite, err := s.CanUserWrite(ctx, siteID, userID, authz)
-	if err != nil {
-		return err
-	}
-	if !canWrite {
-		slog.Warn("register_write_audit", "user_id", userID, "site_id", siteID, "mapping_id", mappingID, "value", value, "result", "forbidden")
+	// Any member the route's authz check let through may write; only the mapping's own access mode limits it.
+	if authz == nil {
 		return ErrWriteForbidden
+	}
+	if !s.devDirectDial && !authz.IsActive {
+		slog.Warn("register_write_audit", "user_id", userID, "site_id", siteID, "mapping_id", mappingID, "value", value, "result", "site_inactive")
+		return ErrSiteInactive
 	}
 
 	m := new(models.RegisterMapping)
@@ -1262,35 +1239,18 @@ func (s *Service) DrainSite(siteID uuid.UUID) {
 	s.hub.DisconnectSite(siteID)
 }
 
-// HandleMemberRemoved clears any site-scoped write policy override for (siteID, userID)
-// and immediately disconnects the user's active telemetry WebSockets on that site.
-func (s *Service) HandleMemberRemoved(ctx context.Context, siteID, userID uuid.UUID) error {
+// HandleMemberRemoved immediately disconnects the user's active telemetry WebSockets on that site.
+func (s *Service) HandleMemberRemoved(siteID, userID uuid.UUID) {
 	if s.hub != nil {
 		s.hub.DisconnectUserSite(siteID, userID)
 	}
-	if s.db != nil {
-		if _, err := s.db.NewDelete().Model((*models.MemberPolicy)(nil)).
-			Where("site_id = ? AND user_id = ?", siteID, userID).
-			Exec(ctx); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
-// HandleUserRevoked clears all member write policy overrides for userID and disconnects all active WS sessions.
-func (s *Service) HandleUserRevoked(ctx context.Context, userID uuid.UUID) error {
+// HandleUserRevoked disconnects all of the user's active telemetry WebSockets.
+func (s *Service) HandleUserRevoked(userID uuid.UUID) {
 	if s.hub != nil {
 		s.hub.DisconnectUser(userID)
 	}
-	if s.db != nil {
-		if _, err := s.db.NewDelete().Model((*models.MemberPolicy)(nil)).
-			Where("user_id = ?", userID).
-			Exec(ctx); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (s *Service) DeleteSiteData(ctx context.Context, siteID uuid.UUID) error {
@@ -1307,7 +1267,6 @@ func (s *Service) DeleteSiteData(ctx context.Context, siteID uuid.UUID) error {
 				(*models.HistoryEntry)(nil),
 				(*models.Dashboard)(nil),
 				(*models.Device)(nil),
-				(*models.MemberPolicy)(nil),
 			} {
 				if _, err := tx.NewDelete().Model(model).Where("site_id = ?", siteID).Exec(ctx); err != nil {
 					return err
@@ -1337,15 +1296,12 @@ func (s *Service) DeleteSiteData(ctx context.Context, siteID uuid.UUID) error {
 
 // SweepOrphanedSites removes residual OLTP and TSDB data for sites that no longer exist in core-iam
 // (e.g. if a previous site-delete hook failed while webview-engine or TSDB was temporarily down).
-func (s *Service) SweepOrphanedSites(ctx context.Context) {
-	if s.cache == nil || s.db == nil {
+// SweepOrphanedSites deletes local data of sites core-iam no longer knows (known comes from the last successful
+// runtime-state sync), covering a site-delete cleanup call that never arrived.
+func (s *Service) SweepOrphanedSites(ctx context.Context, known map[uuid.UUID]struct{}) {
+	if s.db == nil {
 		return
 	}
-	known, ok := s.cache.AllSiteIDs()
-	if !ok {
-		return
-	}
-
 	var localIDs []uuid.UUID
 	if err := s.db.NewRaw(`
 		SELECT DISTINCT site_id FROM devices
@@ -1357,36 +1313,18 @@ func (s *Service) SweepOrphanedSites(ctx context.Context) {
 		SELECT DISTINCT site_id FROM alarm_events
 		UNION
 		SELECT DISTINCT site_id FROM history_entries
-		UNION
-		SELECT DISTINCT site_id FROM member_policies
 	`).Scan(ctx, &localIDs); err != nil {
 		slog.Warn("orphan_site_sweep_query_failed", "error", err)
 		return
 	}
-
-	candidates := make(map[uuid.UUID]struct{})
-	for _, sid := range localIDs {
-		if _, exists := known[sid]; !exists {
-			candidates[sid] = struct{}{}
-		}
-	}
-
 	if histStore := s.getHistoryStore(); histStore != nil {
 		if report, err := histStore.GetUsageReport(ctx); err == nil && report != nil {
 			for _, st := range report.Sites {
-				if _, exists := known[st.SiteID]; !exists {
-					candidates[st.SiteID] = struct{}{}
-				}
+				localIDs = append(localIDs, st.SiteID)
 			}
 		}
 	}
-
-	for sid := range candidates {
-		slog.Info("sweeping_orphaned_site_data", "site_id", sid)
-		if err := s.DeleteSiteData(ctx, sid); err != nil {
-			slog.Warn("sweep_orphaned_site_failed", "site_id", sid, "error", err)
-		}
-	}
+	s.orphanSweep.Run(ctx, known, localIDs, s.DeleteSiteData)
 }
 
 // GetTSDBUsage returns the TimescaleDB footprint and per-site sample/storage usage,
@@ -1836,7 +1774,7 @@ func (s *Service) QueryHistory(ctx context.Context, siteID uuid.UUID, mappingIDs
 				Points:            []history.HistoryPoint{},
 			})
 		}
-		resName, _, _ := history.ChooseResolution(0)
+		resName, _, _ := history.ChooseResolution(0, 0)
 		return &HistoryQueryResponse{
 			Resolution: resName,
 			From:       from,
@@ -1874,29 +1812,94 @@ func (s *Service) QueryHistory(ctx context.Context, siteID uuid.UUID, mappingIDs
 	}, nil
 }
 
+// alarmEventRetention is how long CLEARED alarm events are kept; ACTIVE events are never purged.
+const alarmEventRetention = 365 * 24 * time.Hour
+
+// PurgeOldAlarmEvents deletes CLEARED alarm events triggered more than alarmEventRetention ago.
+func (s *Service) PurgeOldAlarmEvents(ctx context.Context) {
+	if s.db == nil {
+		return
+	}
+	res, err := s.db.NewDelete().Model((*models.AlarmEvent)(nil)).
+		Where("state = ? AND triggered_at < ?", models.AlarmStateCleared, time.Now().UTC().Add(-alarmEventRetention)).
+		Exec(ctx)
+	if err != nil {
+		slog.Warn("alarm_event_retention_purge_failed", "error", err)
+		return
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		slog.Info("alarm_event_retention_purged", "deleted", n)
+	}
+}
+
+// Per-entry history retention is enforced loosely: deletes on compressed chunks cost CPU and I/O, storage is cheap.
+// Pruning runs weekly, batches every entry with the same retention into one statement per table, and keeps a week
+// of slack so each chunk is touched about once. Data lives 7-14 days past its retention.
+const (
+	historyPruneEvery = 7 * 24 * time.Hour
+	historyPruneSlack = 7 * 24 * time.Hour
+)
+
+type historyPrune struct {
+	cutoff     time.Time
+	mappingIDs []uuid.UUID
+	raw        bool // raw rows too; from RawRetention on, the global raw policy is already at least as strict
+}
+
+// planHistoryPrunes groups entries by retention. Entries at or beyond the global aggregate retention need nothing.
+func planHistoryPrunes(entries []models.HistoryEntry, now time.Time) []historyPrune {
+	byDays := make(map[int][]uuid.UUID)
+	for _, he := range entries {
+		keep := time.Duration(he.RetentionDays) * 24 * time.Hour
+		if keep >= history.AggregateRetention {
+			continue
+		}
+		byDays[he.RetentionDays] = append(byDays[he.RetentionDays], he.RegisterMappingID)
+	}
+	days := make([]int, 0, len(byDays))
+	for d := range byDays {
+		days = append(days, d)
+	}
+	slices.Sort(days)
+	plan := make([]historyPrune, 0, len(days))
+	for _, d := range days {
+		keep := time.Duration(d) * 24 * time.Hour
+		plan = append(plan, historyPrune{
+			cutoff:     now.UTC().Add(-keep - historyPruneSlack).Truncate(24 * time.Hour),
+			mappingIDs: byDays[d],
+			raw:        keep < history.RawRetention,
+		})
+	}
+	return plan
+}
+
+// PruneExpiredHistory is called hourly but only does work once per historyPruneEvery (and once after a restart).
 func (s *Service) PruneExpiredHistory(ctx context.Context) {
 	histStore := s.getHistoryStore()
 	if histStore == nil || s.db == nil {
 		return
 	}
+	if !s.lastHistoryPrune.IsZero() && time.Since(s.lastHistoryPrune) < historyPruneEvery {
+		return
+	}
 	var entries []models.HistoryEntry
-	if err := s.db.NewSelect().Model(&entries).Scan(ctx); err != nil {
+	if err := s.db.NewSelect().Model(&entries).Column("site_id", "register_mapping_id", "retention_days").Scan(ctx); err != nil {
 		slog.Warn("history_prune_list_failed", "error", err)
 		return
 	}
-	now := time.Now().UTC()
-	for _, he := range entries {
-		effRetention := he.RetentionDays
-		if lim := s.siteLimits(he.SiteID); lim.MaxHistoryRetentionDays != nil && *lim.MaxHistoryRetentionDays > 0 && *lim.MaxHistoryRetentionDays < effRetention {
-			effRetention = *lim.MaxHistoryRetentionDays
+	// A site's history retention limit caps the retention of each of its entries.
+	for i := range entries {
+		if lim := s.siteLimits(entries[i].SiteID); lim.MaxHistoryRetentionDays != nil && *lim.MaxHistoryRetentionDays > 0 && *lim.MaxHistoryRetentionDays < entries[i].RetentionDays {
+			entries[i].RetentionDays = *lim.MaxHistoryRetentionDays
 		}
-		if effRetention >= 365 || effRetention < 1 {
+	}
+	s.lastHistoryPrune = time.Now()
+	for _, p := range planHistoryPrunes(entries, time.Now()) {
+		if err := histStore.PruneMappingsBefore(ctx, p.mappingIDs, p.cutoff, p.raw); err != nil {
+			slog.Warn("history_prune_failed", "cutoff", p.cutoff, "mappings", len(p.mappingIDs), "error", err)
 			continue
 		}
-		cutoff := now.Add(-time.Duration(effRetention) * 24 * time.Hour)
-		if err := histStore.PruneBefore(ctx, he.RegisterMappingID, cutoff); err != nil {
-			slog.Warn("history_prune_entry_failed", "mapping_id", he.RegisterMappingID, "error", err)
-		}
+		slog.Info("history_pruned", "cutoff", p.cutoff, "mappings", len(p.mappingIDs), "raw", p.raw)
 	}
 }
 

@@ -71,7 +71,8 @@
       "startFailed": "Failed to start VNC session",
       "authenticating": "Authenticating...",
       "connectionCancelled": "Connection cancelled.",
-      "disconnected": "Disconnected."
+      "disconnected": "Disconnected.",
+      "closedIdle": "Session closed after a period of inactivity."
     },
     "controls": {
       "hideTopBar": "Hide top bar",
@@ -107,6 +108,11 @@
       "username": "Username",
       "password": "VNC Password",
       "authenticate": "Authenticate"
+    },
+    "idleModal": {
+      "title": "Still there?",
+      "body": "This VNC session will close in {seconds} seconds because there was no activity.",
+      "continue": "Continue session"
     }
   },
   "webview": {

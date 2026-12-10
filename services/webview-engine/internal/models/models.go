@@ -7,18 +7,6 @@ import (
 	"github.com/uptrace/bun"
 )
 
-// MemberPolicy stores per-site register write permission for SITE_MEMBER users (operators and platform admins always can write).
-type MemberPolicy struct {
-	bun.BaseModel `bun:"table:member_policies,alias:mp"`
-
-	ID        uuid.UUID `bun:",pk,type:uuid,default:gen_random_uuid()"`
-	SiteID    uuid.UUID `bun:",notnull,type:uuid"`
-	UserID    uuid.UUID `bun:",notnull,type:uuid"`
-	CanWrite  bool      `bun:",notnull"`
-	UpdatedAt time.Time `bun:",notnull,default:current_timestamp"`
-}
-
-// Device represents a field PLC or gateway reached through the site's WireGuard tunnel.
 type Device struct {
 	bun.BaseModel `bun:"table:devices,alias:d"`
 
@@ -130,42 +118,6 @@ type PortalAlarmLink struct {
 	SiteID      uuid.UUID `bun:"site_id,notnull,type:uuid"`
 	AlarmRuleID uuid.UUID `bun:"alarm_rule_id,pk,type:uuid"`
 	CreatedAt   time.Time `bun:"created_at,notnull,default:current_timestamp"`
-}
-
-// PortalRegisterWrite grants write access to one register mapping within a sub-site portal.
-type PortalRegisterWrite struct {
-	bun.BaseModel `bun:"table:portal_register_writes,alias:prw"`
-
-	PortalID          uuid.UUID `bun:"portal_id,pk,type:uuid"`
-	SiteID            uuid.UUID `bun:"site_id,notnull,type:uuid"`
-	RegisterMappingID uuid.UUID `bun:"register_mapping_id,pk,type:uuid"`
-	CreatedAt         time.Time `bun:"created_at,notnull,default:current_timestamp"`
-}
-
-// PortalHistoryGrant exposes one archived register to a sub-site portal with custom display labels.
-type PortalHistoryGrant struct {
-	bun.BaseModel `bun:"table:portal_history_grants,alias:phg"`
-
-	PortalID          uuid.UUID `bun:"portal_id,pk,type:uuid"`
-	SiteID            uuid.UUID `bun:"site_id,notnull,type:uuid"`
-	RegisterMappingID uuid.UUID `bun:"register_mapping_id,pk,type:uuid"`
-	DisplayName       string    `bun:"display_name,notnull,default:''"`
-	GroupLabel        string    `bun:"group_label,notnull,default:''"`
-	MaxDaysOverride   *int      `bun:"max_days_override"`
-	CreatedAt         time.Time `bun:"created_at,notnull,default:current_timestamp"`
-}
-
-// PortalAlarmGrant exposes one alarm rule to a sub-site portal with custom customer-facing aliases.
-type PortalAlarmGrant struct {
-	bun.BaseModel `bun:"table:portal_alarm_grants,alias:pag"`
-
-	PortalID         uuid.UUID `bun:"portal_id,pk,type:uuid"`
-	SiteID           uuid.UUID `bun:"site_id,notnull,type:uuid"`
-	AlarmRuleID      uuid.UUID `bun:"alarm_rule_id,pk,type:uuid"`
-	DisplayName      string    `bun:"display_name,notnull,default:''"`
-	RegisterAlias    string    `bun:"register_alias,notnull,default:''"`
-	AllowAckOverride *bool     `bun:"allow_ack_override"`
-	CreatedAt        time.Time `bun:"created_at,notnull,default:current_timestamp"`
 }
 
 // Widget is a dashboard tile; RegisterMappingID is nil for multi-series graph widgets whose bindings live in Extra.series.

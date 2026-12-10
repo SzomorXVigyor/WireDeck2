@@ -31,7 +31,7 @@ func (m *mockStore) Query(_ context.Context, _ uuid.UUID, _ []uuid.UUID, _, _ ti
 }
 
 func (m *mockStore) DeleteSiteHistory(_ context.Context, _ uuid.UUID) error { return nil }
-func (m *mockStore) PruneBefore(_ context.Context, _ uuid.UUID, _ time.Time) error {
+func (m *mockStore) PruneMappingsBefore(_ context.Context, _ []uuid.UUID, _ time.Time, _ bool) error {
 	return nil
 }
 func (m *mockStore) GetUsageReport(_ context.Context) (*internalclient.TSDBUsageReport, error) {
@@ -43,21 +43,27 @@ func (m *mockStore) Close()                       {}
 func TestChooseResolution(t *testing.T) {
 	cases := []struct {
 		span   time.Duration
+		age    time.Duration
 		want   string
 		view   string
 		bucket string
 	}{
-		{time.Hour, "raw", "platform_webview_history.data_value_histories", ""},
-		{6 * time.Hour, "raw", "platform_webview_history.data_value_histories", ""},
-		{12 * time.Hour, "1m", "platform_webview_history.data_value_1m", "1 minute"},
-		{7 * 24 * time.Hour, "5m", "platform_webview_history.data_value_1m", "5 minutes"},
-		{30 * 24 * time.Hour, "1h", "platform_webview_history.data_value_1h", "1 hour"},
-		{180 * 24 * time.Hour, "6h", "platform_webview_history.data_value_1h", "6 hours"},
+		{time.Hour, 0, "raw", "platform_webview_history.data_value_histories", ""},
+		{6 * time.Hour, 0, "raw", "platform_webview_history.data_value_histories", ""},
+		{12 * time.Hour, 0, "1m", "platform_webview_history.data_value_1m", "1 minute"},
+		{7 * 24 * time.Hour, 0, "5m", "platform_webview_history.data_value_1m", "5 minutes"},
+		{30 * 24 * time.Hour, 0, "1h", "platform_webview_history.data_value_1h", "1 hour"},
+		{180 * 24 * time.Hour, 0, "6h", "platform_webview_history.data_value_1h", "6 hours"},
+		// Raw rows are gone after 30 days: old short windows read the 1m rollup; longer windows are unaffected by age.
+		{6 * time.Hour, 60 * 24 * time.Hour, "1m", "platform_webview_history.data_value_1m", "1 minute"},
+		{6 * time.Hour, 29 * 24 * time.Hour, "raw", "platform_webview_history.data_value_histories", ""},
+		{12 * time.Hour, 60 * 24 * time.Hour, "1m", "platform_webview_history.data_value_1m", "1 minute"},
+		{7 * 24 * time.Hour, 200 * 24 * time.Hour, "5m", "platform_webview_history.data_value_1m", "5 minutes"},
 	}
 	for _, tc := range cases {
-		res, view, bucket := ChooseResolution(tc.span)
+		res, view, bucket := ChooseResolution(tc.span, tc.age)
 		if res != tc.want || view != tc.view || bucket != tc.bucket {
-			t.Fatalf("ChooseResolution(%v) = (%q, %q, %q), want (%q, %q, %q)", tc.span, res, view, bucket, tc.want, tc.view, tc.bucket)
+			t.Fatalf("ChooseResolution(%v, %v) = (%q, %q, %q), want (%q, %q, %q)", tc.span, tc.age, res, view, bucket, tc.want, tc.view, tc.bucket)
 		}
 	}
 }

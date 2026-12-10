@@ -1293,7 +1293,6 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                   :mappings-by-id="mappingsById"
                   :sample="widType === 'lamp' || widType === 'switch' ? undefined : boundSample"
                   :samples="samples"
-                  :can-write="true"
                   :preview="true"
                   :preview-state="previewBoolState"
                   :preview-triggered="previewBtnTriggered"

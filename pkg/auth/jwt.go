@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"net/http"
 	"sync"
@@ -149,8 +150,17 @@ type Verifier struct {
 	httpClient *http.Client
 	mu         sync.RWMutex
 	keys       map[string]*rsa.PublicKey
-	lastFetch  time.Time
+
+	// refreshMu lets one JWKS fetch run at a time; callers queued behind it reuse its result through the
+	// lastAttempt rate limit instead of each calling core-iam (no stampede when JWKS is slow or down).
+	refreshMu   sync.Mutex
+	lastAttempt time.Time // guarded by refreshMu; set before fetching so failures are rate-limited too
 }
+
+const (
+	jwksMinRefetchInterval = 5 * time.Second
+	maxJWKSBytes           = 1 << 20
+)
 
 // NewLocalVerifier verifies tokens directly against a known key ID and RSA public key.
 func NewLocalVerifier(kid string, pub *rsa.PublicKey) *Verifier {
@@ -170,6 +180,20 @@ func NewRemoteJWKSVerifier(jwksURL string) *Verifier {
 
 // Verify parses and validates an RS256 JWT access token.
 func (v *Verifier) Verify(ctx context.Context, rawToken string) (*Claims, error) {
+	claims, err := v.parse(ctx, rawToken)
+	if err != nil && v.jwksURL != "" && errors.Is(err, jwt.ErrTokenSignatureInvalid) {
+		// The cached key for this kid may be stale (key rotated under the same kid): refetch once and retry.
+		if v.refetch(ctx) == nil {
+			claims, err = v.parse(ctx, rawToken)
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("invalid access token: %w", err)
+	}
+	return claims, nil
+}
+
+func (v *Verifier) parse(ctx context.Context, rawToken string) (*Claims, error) {
 	claims := &Claims{}
 	token, err := jwt.ParseWithClaims(rawToken, claims, func(tok *jwt.Token) (any, error) {
 		if tok.Method.Alg() != jwt.SigningMethodRS256.Alg() {
@@ -177,41 +201,56 @@ func (v *Verifier) Verify(ctx context.Context, rawToken string) (*Claims, error)
 		}
 		kid, _ := tok.Header["kid"].(string)
 		return v.getKey(ctx, kid)
-	}, jwt.WithIssuer(TokenIssuer))
-	if err != nil || !token.Valid {
-		return nil, fmt.Errorf("invalid access token: %w", err)
+	}, jwt.WithIssuer(TokenIssuer), jwt.WithExpirationRequired())
+	if err != nil {
+		return nil, err
+	}
+	if !token.Valid {
+		return nil, errors.New("token not valid")
 	}
 	return claims, nil
 }
 
-func (v *Verifier) getKey(ctx context.Context, kid string) (*rsa.PublicKey, error) {
-	v.mu.RLock()
-	if k, ok := v.keys[kid]; ok {
-		v.mu.RUnlock()
-		return k, nil
-	}
-	if kid == "" && len(v.keys) == 1 {
-		for _, k := range v.keys {
-			v.mu.RUnlock()
-			return k, nil
-		}
-	}
-	canFetch := v.jwksURL != "" && time.Since(v.lastFetch) > 10*time.Second
-	v.mu.RUnlock()
-
-	if !canFetch {
-		return nil, fmt.Errorf("unknown signing key %q", kid)
-	}
-	if err := v.refresh(ctx); err != nil {
-		return nil, err
-	}
-
+func (v *Verifier) lookup(kid string) (*rsa.PublicKey, bool) {
 	v.mu.RLock()
 	defer v.mu.RUnlock()
 	if k, ok := v.keys[kid]; ok {
+		return k, true
+	}
+	if kid == "" && len(v.keys) == 1 {
+		for _, k := range v.keys {
+			return k, true
+		}
+	}
+	return nil, false
+}
+
+func (v *Verifier) getKey(ctx context.Context, kid string) (*rsa.PublicKey, error) {
+	if k, ok := v.lookup(kid); ok {
 		return k, nil
 	}
-	return nil, fmt.Errorf("unknown signing key %q after refresh", kid)
+	if v.jwksURL == "" {
+		return nil, fmt.Errorf("unknown signing key %q", kid)
+	}
+	if err := v.refetch(ctx); err != nil {
+		return nil, err
+	}
+	if k, ok := v.lookup(kid); ok {
+		return k, nil
+	}
+	return nil, fmt.Errorf("unknown signing key %q", kid)
+}
+
+// refetch reloads the JWKS unless an attempt (successful or not) happened within jwksMinRefetchInterval.
+// It returns the fetch error only when it actually fetched; a skipped fetch returns nil (keys are as fresh as allowed).
+func (v *Verifier) refetch(ctx context.Context) error {
+	v.refreshMu.Lock()
+	defer v.refreshMu.Unlock()
+	if time.Since(v.lastAttempt) < jwksMinRefetchInterval {
+		return nil
+	}
+	v.lastAttempt = time.Now()
+	return v.refresh(ctx)
 }
 
 func (v *Verifier) refresh(ctx context.Context) error {
@@ -228,7 +267,7 @@ func (v *Verifier) refresh(ctx context.Context) error {
 		return fmt.Errorf("jwks returned %d", resp.StatusCode)
 	}
 	var set JWKS
-	if err := json.NewDecoder(resp.Body).Decode(&set); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxJWKSBytes)).Decode(&set); err != nil {
 		return err
 	}
 	parsed := make(map[string]*rsa.PublicKey, len(set.Keys))
@@ -250,9 +289,11 @@ func (v *Verifier) refresh(ctx context.Context) error {
 			E: eVal,
 		}
 	}
+	if len(parsed) == 0 {
+		return errors.New("jwks contained no usable RSA keys; keeping cached keys")
+	}
 	v.mu.Lock()
 	v.keys = parsed
-	v.lastFetch = time.Now()
 	v.mu.Unlock()
 	return nil
 }
