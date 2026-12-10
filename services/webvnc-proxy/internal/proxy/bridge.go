@@ -22,6 +22,7 @@ import (
 	"wiredeck/pkg/api"
 	wcrypto "wiredeck/pkg/crypto"
 	"wiredeck/pkg/internalclient"
+	"wiredeck/pkg/sitesweep"
 	"wiredeck/pkg/valkey"
 	"wiredeck/pkg/wireguard"
 	"wiredeck/pkg/wirerelay"
@@ -78,11 +79,12 @@ type activeSession struct {
 }
 
 type Service struct {
-	db     *bun.DB
-	vk     *valkey.Client
-	cipher *wcrypto.Cipher
-	cache  *sitecache.Cache
-	cfg    Config
+	orphanSweep sitesweep.Sweeper
+	db          *bun.DB
+	vk          *valkey.Client
+	cipher      *wcrypto.Cipher
+	cache       *sitecache.Cache
+	cfg         Config
 
 	ticketMu sync.Mutex
 	tickets  map[string]Ticket
@@ -540,6 +542,24 @@ func (s *Service) PurgeOldSessions(ctx context.Context) {
 	if n, _ := res.RowsAffected(); n > 0 {
 		slog.Info("vnc_session_retention_purged", "deleted", n)
 	}
+}
+
+// SweepOrphanedSites deletes local data of sites core-iam no longer knows (known comes from the last successful
+// runtime-state sync), covering a site-delete cleanup call that never arrived.
+func (s *Service) SweepOrphanedSites(ctx context.Context, known map[uuid.UUID]struct{}) {
+	if s.db == nil {
+		return
+	}
+	var localIDs []uuid.UUID
+	if err := s.db.NewRaw(`
+		SELECT DISTINCT site_id FROM vnc_targets
+		UNION
+		SELECT DISTINCT site_id FROM vnc_sessions
+	`).Scan(ctx, &localIDs); err != nil {
+		slog.Warn("orphan_site_sweep_query_failed", "error", err)
+		return
+	}
+	s.orphanSweep.Run(ctx, known, localIDs, s.DeleteSiteData)
 }
 
 // ReapStaleSessions closes any vnc_sessions rows left with ended_at IS NULL by a prior crash or restart.

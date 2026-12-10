@@ -166,3 +166,18 @@ func (c *Cache) GetRunnerAuth(ctx context.Context, siteID uuid.UUID) (*internalc
 	}
 	return &resp, nil
 }
+
+// AllSiteIDs returns a snapshot set of all site IDs known to core-iam from the last successful sync.
+// Returns (nil, false) before the first successful sync or when no sites are cached.
+func (c *Cache) AllSiteIDs() (map[uuid.UUID]struct{}, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if len(c.states) == 0 {
+		return nil, false
+	}
+	out := make(map[uuid.UUID]struct{}, len(c.states))
+	for id := range c.states {
+		out[id] = struct{}{}
+	}
+	return out, true
+}

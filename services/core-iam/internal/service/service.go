@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -1814,13 +1815,19 @@ func (s *IAMService) SetSiteActive(ctx context.Context, siteID uuid.UUID, active
 }
 
 func (s *IAMService) DeleteSite(ctx context.Context, siteID uuid.UUID) error {
-	// Resolve site's tunnel orchestrator client, child portals, & remove managed VPN server BEFORE deleting the site row
+	// Resolve everything the cleanup needs while the site row (and its cascaded VPN server row) still exists.
 	site := new(models.Site)
 	_ = s.db.NewSelect().Model(site).Where("id = ?", siteID).Scan(ctx)
 	tunnelClient := s.tunnelClientForSite(ctx, site)
 	portalIDs := s.childPortalIDs(ctx, siteID)
-
-	s.deleteManagedVPNOnSiteDelete(ctx, siteID)
+	cleanup := []siteCleanupCall{
+		{"tunnel-node", tunnelClient, "/runners/" + siteID.String()},
+		{"webview-engine", s.webview, "/internal/sites/" + siteID.String() + "/data"},
+		{"webvnc-proxy", s.webvnc, "/internal/sites/" + siteID.String() + "/data"},
+	}
+	if _, node, err := s.loadSiteVPNServerWithNode(ctx, siteID); err == nil {
+		cleanup = append(cleanup, siteCleanupCall{"vpn-node " + node.Name, s.vpnNodeClient(node), "/vpn-servers/" + siteID.String()})
+	}
 
 	res, err := s.db.NewDelete().Model((*models.Site)(nil)).Where("id = ?", siteID).Exec(ctx)
 	if err != nil {
@@ -1833,25 +1840,42 @@ func (s *IAMService) DeleteSite(ctx context.Context, siteID uuid.UUID) error {
 	if s.vk != nil {
 		_ = s.vk.Del(ctx,
 			valkey.KeyRunnerRuntime(siteID),
+			valkey.KeyVPNRuntime(siteID),
 			valkey.KeyWebviewLatest(siteID),
 			valkey.KeyWebviewRuntime(siteID),
 			valkey.KeyVncActiveSessions(siteID),
 		)
 	}
-	// Cascade runner removal & downstream site data cleanup (best-effort)
-	if tunnelClient != nil && tunnelClient.BaseURL != "" {
-		if _, err := tunnelClient.DoJSON(ctx, http.MethodDelete, "/runners/"+siteID.String(), nil, nil); err != nil {
-			slog.Warn("orchestrator_delete_runner_failed", "site_id", siteID, "error", err)
-		}
-	}
-	for name, client := range map[string]*internalclient.HTTPClient{"webview-engine": s.webview, "webvnc-proxy": s.webvnc} {
-		if client != nil && client.BaseURL != "" {
-			if _, err := client.DoJSON(ctx, http.MethodDelete, "/internal/sites/"+siteID.String()+"/data", nil, nil); err != nil {
-				slog.Warn("downstream_site_data_delete_failed", "target", name, "site_id", siteID, "error", err)
-			}
-		}
-	}
+	// Remote cleanup is best-effort and slow (an unreachable node costs 10-20 s per call), so it runs after the
+	// response, in parallel. Whatever it misses converges anyway: nodes remove runner and VPN containers absent from
+	// their desired state, and webview-engine and webvnc-proxy sweep orphaned site data hourly.
+	go s.cleanupDeletedSite(context.WithoutCancel(ctx), siteID, cleanup)
 	return nil
+}
+
+type siteCleanupCall struct {
+	target string
+	client *internalclient.HTTPClient
+	path   string
+}
+
+func (s *IAMService) cleanupDeletedSite(ctx context.Context, siteID uuid.UUID, calls []siteCleanupCall) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	var wg sync.WaitGroup
+	for _, c := range calls {
+		if c.client == nil || c.client.BaseURL == "" {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := c.client.DoJSON(ctx, http.MethodDelete, c.path, nil, nil); err != nil {
+				slog.Warn("site_delete_cleanup_failed", "target", c.target, "site_id", siteID, "error", err)
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 func (s *IAMService) ListSiteMembers(ctx context.Context, siteID uuid.UUID) ([]models.SiteMembership, error) {

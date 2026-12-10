@@ -832,19 +832,6 @@ func (s *IAMService) RestartSiteVPN(ctx context.Context, siteID uuid.UUID) error
 	return err
 }
 
-func (s *IAMService) deleteManagedVPNOnSiteDelete(ctx context.Context, siteID uuid.UUID) {
-	_, node, err := s.loadSiteVPNServerWithNode(ctx, siteID)
-	if err != nil {
-		return // External site or already deleted
-	}
-	if _, err := s.vpnNodeClient(node).DoJSON(ctx, http.MethodDelete, "/vpn-servers/"+siteID.String(), nil, nil); err != nil {
-		slog.Warn("vpn_node_delete_server_failed", "site_id", siteID, "node", node.Name, "error", err)
-	}
-	if s.vk != nil {
-		_ = s.vk.Del(ctx, valkey.KeyVPNRuntime(siteID))
-	}
-}
-
 // Managed VPN details and peer CRUD
 
 func (s *IAMService) GetSiteVPNDetails(ctx context.Context, siteID uuid.UUID, includeSystem bool) (*SiteVPNDetails, error) {

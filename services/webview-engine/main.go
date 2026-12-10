@@ -221,7 +221,9 @@ func main() {
 			case <-maintTick.C:
 				svc.PruneExpiredHistory(ctx)
 				svc.PurgeOldAlarmEvents(ctx)
-				svc.SweepOrphanedSites(ctx)
+				if known, ok := cache.AllSiteIDs(); ok {
+					svc.SweepOrphanedSites(ctx, known)
+				}
 			}
 		}
 	}()

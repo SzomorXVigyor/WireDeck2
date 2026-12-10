@@ -21,6 +21,7 @@ import (
 
 	"wiredeck/pkg/api"
 	"wiredeck/pkg/internalclient"
+	"wiredeck/pkg/sitesweep"
 	"wiredeck/pkg/valkey"
 	"wiredeck/pkg/wireguard"
 	"wiredeck/services/webview-engine/internal/alarm"
@@ -66,6 +67,7 @@ type Service struct {
 	histMu       sync.RWMutex
 	// lastHistoryPrune is only touched by the hourly maintenance goroutine.
 	lastHistoryPrune time.Time
+	orphanSweep      sitesweep.Sweeper
 	histStore        history.Store
 	alarmEng         *alarm.Engine
 	vk               *valkey.Client
@@ -1296,15 +1298,12 @@ func (s *Service) DeleteSiteData(ctx context.Context, siteID uuid.UUID) error {
 
 // SweepOrphanedSites removes residual OLTP and TSDB data for sites that no longer exist in core-iam
 // (e.g. if a previous site-delete hook failed while webview-engine or TSDB was temporarily down).
-func (s *Service) SweepOrphanedSites(ctx context.Context) {
-	if s.cache == nil || s.db == nil {
+// SweepOrphanedSites deletes local data of sites core-iam no longer knows (known comes from the last successful
+// runtime-state sync), covering a site-delete cleanup call that never arrived.
+func (s *Service) SweepOrphanedSites(ctx context.Context, known map[uuid.UUID]struct{}) {
+	if s.db == nil {
 		return
 	}
-	known, ok := s.cache.AllSiteIDs()
-	if !ok {
-		return
-	}
-
 	var localIDs []uuid.UUID
 	if err := s.db.NewRaw(`
 		SELECT DISTINCT site_id FROM devices
@@ -1322,30 +1321,14 @@ func (s *Service) SweepOrphanedSites(ctx context.Context) {
 		slog.Warn("orphan_site_sweep_query_failed", "error", err)
 		return
 	}
-
-	candidates := make(map[uuid.UUID]struct{})
-	for _, sid := range localIDs {
-		if _, exists := known[sid]; !exists {
-			candidates[sid] = struct{}{}
-		}
-	}
-
 	if histStore := s.getHistoryStore(); histStore != nil {
 		if report, err := histStore.GetUsageReport(ctx); err == nil && report != nil {
 			for _, st := range report.Sites {
-				if _, exists := known[st.SiteID]; !exists {
-					candidates[st.SiteID] = struct{}{}
-				}
+				localIDs = append(localIDs, st.SiteID)
 			}
 		}
 	}
-
-	for sid := range candidates {
-		slog.Info("sweeping_orphaned_site_data", "site_id", sid)
-		if err := s.DeleteSiteData(ctx, sid); err != nil {
-			slog.Warn("sweep_orphaned_site_failed", "site_id", sid, "error", err)
-		}
-	}
+	s.orphanSweep.Run(ctx, known, localIDs, s.DeleteSiteData)
 }
 
 // GetTSDBUsage returns the TimescaleDB footprint and per-site sample/storage usage,

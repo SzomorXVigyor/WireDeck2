@@ -132,6 +132,9 @@ func main() {
 				vncSvc.RevalidateActiveSessions(ctx)
 			case <-purgeTicker.C:
 				vncSvc.PurgeOldSessions(ctx)
+				if known, ok := cache.AllSiteIDs(); ok {
+					vncSvc.SweepOrphanedSites(ctx, known)
+				}
 			}
 		}
 	}()
