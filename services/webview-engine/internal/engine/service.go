@@ -302,54 +302,6 @@ func (s *Service) DeleteHistoryEntry(ctx context.Context, siteID, entryID uuid.U
 	return nil
 }
 
-// Fine-grained SITE_MEMBER write policies
-
-func (s *Service) ListMemberPolicies(ctx context.Context, siteID uuid.UUID) ([]models.MemberPolicy, error) {
-	var list []models.MemberPolicy
-	err := s.db.NewSelect().Model(&list).Where("site_id = ?", siteID).Order("updated_at DESC").Scan(ctx)
-	return list, err
-}
-
-func (s *Service) UpsertMemberPolicy(ctx context.Context, siteID, userID uuid.UUID, canWrite bool) (*models.MemberPolicy, error) {
-	p := &models.MemberPolicy{
-		ID:        uuid.New(),
-		SiteID:    siteID,
-		UserID:    userID,
-		CanWrite:  canWrite,
-		UpdatedAt: time.Now().UTC(),
-	}
-	_, err := s.db.NewInsert().Model(p).
-		On("CONFLICT (site_id, user_id) DO UPDATE").
-		Set("can_write = EXCLUDED.can_write, updated_at = EXCLUDED.updated_at").
-		Returning("*").
-		Exec(ctx)
-	return p, err
-}
-
-func (s *Service) DeleteMemberPolicy(ctx context.Context, siteID, userID uuid.UUID) error {
-	_, err := s.db.NewDelete().Model((*models.MemberPolicy)(nil)).
-		Where("site_id = ? AND user_id = ?", siteID, userID).Exec(ctx)
-	return err
-}
-
-func (s *Service) CanUserWrite(ctx context.Context, siteID, userID uuid.UUID, authz *internalclient.SiteAuthzResponse) (bool, error) {
-	if authz == nil {
-		return false, nil
-	}
-	if authz.IsPlatformAdmin || authz.Role == "SITE_OPERATOR" {
-		return true, nil
-	}
-	var p models.MemberPolicy
-	err := s.db.NewSelect().Model(&p).Where("site_id = ? AND user_id = ?", siteID, userID).Scan(ctx)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return p.CanWrite, nil
-}
-
 // Devices CRUD
 
 func (s *Service) ListDevices(ctx context.Context, siteID uuid.UUID) ([]models.Device, error) {
@@ -1042,12 +994,8 @@ func (s *Service) DeleteWidget(ctx context.Context, siteID, widgetID uuid.UUID) 
 // REST register write with optional server-side button pulse reset (1 -> triggerTimeMs -> 0)
 
 func (s *Service) WriteRegister(ctx context.Context, siteID, userID uuid.UUID, authz *internalclient.SiteAuthzResponse, mappingID uuid.UUID, value float64, pulseMs int) error {
-	canWrite, err := s.CanUserWrite(ctx, siteID, userID, authz)
-	if err != nil {
-		return err
-	}
-	if !canWrite {
-		slog.Warn("register_write_audit", "user_id", userID, "site_id", siteID, "mapping_id", mappingID, "value", value, "result", "forbidden")
+	// Any member the route's authz check let through may write; only the mapping's own access mode limits it.
+	if authz == nil {
 		return ErrWriteForbidden
 	}
 	if !s.devDirectDial && !authz.IsActive {
@@ -1223,35 +1171,18 @@ func (s *Service) DrainSite(siteID uuid.UUID) {
 	s.hub.DisconnectSite(siteID)
 }
 
-// HandleMemberRemoved clears any site-scoped write policy override for (siteID, userID)
-// and immediately disconnects the user's active telemetry WebSockets on that site.
-func (s *Service) HandleMemberRemoved(ctx context.Context, siteID, userID uuid.UUID) error {
+// HandleMemberRemoved immediately disconnects the user's active telemetry WebSockets on that site.
+func (s *Service) HandleMemberRemoved(siteID, userID uuid.UUID) {
 	if s.hub != nil {
 		s.hub.DisconnectUserSite(siteID, userID)
 	}
-	if s.db != nil {
-		if _, err := s.db.NewDelete().Model((*models.MemberPolicy)(nil)).
-			Where("site_id = ? AND user_id = ?", siteID, userID).
-			Exec(ctx); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
-// HandleUserRevoked clears all member write policy overrides for userID and disconnects all active WS sessions.
-func (s *Service) HandleUserRevoked(ctx context.Context, userID uuid.UUID) error {
+// HandleUserRevoked disconnects all of the user's active telemetry WebSockets.
+func (s *Service) HandleUserRevoked(userID uuid.UUID) {
 	if s.hub != nil {
 		s.hub.DisconnectUser(userID)
 	}
-	if s.db != nil {
-		if _, err := s.db.NewDelete().Model((*models.MemberPolicy)(nil)).
-			Where("user_id = ?", userID).
-			Exec(ctx); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (s *Service) DeleteSiteData(ctx context.Context, siteID uuid.UUID) error {
@@ -1268,7 +1199,6 @@ func (s *Service) DeleteSiteData(ctx context.Context, siteID uuid.UUID) error {
 				(*models.HistoryEntry)(nil),
 				(*models.Dashboard)(nil),
 				(*models.Device)(nil),
-				(*models.MemberPolicy)(nil),
 			} {
 				if _, err := tx.NewDelete().Model(model).Where("site_id = ?", siteID).Exec(ctx); err != nil {
 					return err
@@ -1315,8 +1245,6 @@ func (s *Service) SweepOrphanedSites(ctx context.Context, known map[uuid.UUID]st
 		SELECT DISTINCT site_id FROM alarm_events
 		UNION
 		SELECT DISTINCT site_id FROM history_entries
-		UNION
-		SELECT DISTINCT site_id FROM member_policies
 	`).Scan(ctx, &localIDs); err != nil {
 		slog.Warn("orphan_site_sweep_query_failed", "error", err)
 		return

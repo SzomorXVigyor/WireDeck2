@@ -1005,24 +1005,20 @@ func (s *Service) FilterPortalMappingIDs(ctx context.Context, siteID, portalID u
 
 // PortalWorkspaceData returns dashboards, referenced linked mappings, and normal-site member write capability
 // for a sub-site portal scoped strictly to linked registers and attached VPN endpoints.
-func (s *Service) PortalWorkspaceData(ctx context.Context, userID uuid.UUID, az *internalclient.SiteAuthzResponse) ([]models.Dashboard, []models.RegisterMapping, bool, error) {
+func (s *Service) PortalWorkspaceData(ctx context.Context, az *internalclient.SiteAuthzResponse) ([]models.Dashboard, []models.RegisterMapping, error) {
 	if az == nil || az.PortalID == nil || !az.WebviewEnabled {
-		return []models.Dashboard{}, []models.RegisterMapping{}, false, nil
+		return []models.Dashboard{}, []models.RegisterMapping{}, nil
 	}
 	siteID := az.SiteID
 	portalID := *az.PortalID
 
 	dashes, err := s.ListPortalDashboards(ctx, siteID, portalID)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, err
 	}
 	allowedSet, err := s.PortalAllowedDashboardMappingIDs(ctx, siteID, portalID, az.AllowedEndpoints)
 	if err != nil {
-		return nil, nil, false, err
-	}
-	canWrite, err := s.CanUserWrite(ctx, portalID, userID, az)
-	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, err
 	}
 
 	ids := make([]uuid.UUID, 0, len(allowedSet))
@@ -1032,26 +1028,18 @@ func (s *Service) PortalWorkspaceData(ctx context.Context, userID uuid.UUID, az 
 	var mappings []models.RegisterMapping
 	if len(ids) > 0 {
 		if err := s.db.NewSelect().Model(&mappings).Where("site_id = ? AND id IN (?)", siteID, bun.List(ids)).Order("name ASC").Scan(ctx); err != nil {
-			return nil, nil, false, err
+			return nil, nil, err
 		}
 	}
 	for i := range dashes {
 		dashes[i].SiteID = portalID
 	}
-	return dashes, mappings, canWrite, nil
+	return dashes, mappings, nil
 }
 
-// WritePortalRegister enforces normal-site member write policy (keyed by portalID), link membership, and VPN endpoint containment.
+// WritePortalRegister lets any sub-site member write, limited to mappings linked to the sub-site and inside its VPN endpoints.
 func (s *Service) WritePortalRegister(ctx context.Context, userID uuid.UUID, az *internalclient.SiteAuthzResponse, mappingID uuid.UUID, value float64, pulseMs int) error {
 	if az == nil || az.PortalID == nil || !az.WebviewEnabled {
-		return ErrWriteForbidden
-	}
-	canWrite, err := s.CanUserWrite(ctx, *az.PortalID, userID, az)
-	if err != nil {
-		return err
-	}
-	if !canWrite {
-		slog.Warn("portal_register_write_denied", "user_id", userID, "portal_id", *az.PortalID, "mapping_id", mappingID)
 		return ErrWriteForbidden
 	}
 	if err := s.verifyPortalMappingsLinked(ctx, az.SiteID, *az.PortalID, az.AllowedEndpoints, []uuid.UUID{mappingID}); err != nil {
@@ -1490,8 +1478,7 @@ func (s *Service) DeletePortalData(ctx context.Context, portalID uuid.UUID) erro
 				return err
 			}
 		}
-		_, err := tx.NewDelete().Model((*models.MemberPolicy)(nil)).Where("site_id = ?", portalID).Exec(ctx)
-		return err
+		return nil
 	})
 }
 

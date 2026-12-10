@@ -1172,12 +1172,12 @@ func (s *Service) registerSession(siteID uuid.UUID, portalID *uuid.UUID, portalM
 	return true
 }
 
-// SessionIdleRemaining reports how long the caller's session sessID (opened on scope scopeID) may stay idle
-// before the watchdog closes it; with touch it first resets the idle timer (the browser's "continue" button).
-// ponytail: looks only at this replica's sessions; scaling webvnc-proxy past one replica needs the keepalive in Valkey.
 // IdleTimeout is how long a session may go without human input before it is closed.
 func (s *Service) IdleTimeout() time.Duration { return s.cfg.IdleTimeout }
 
+// SessionIdleRemaining reports how long the caller's session sessID (opened on scope scopeID) may stay idle
+// before the watchdog closes it; with touch it first resets the idle timer (the browser's "continue" button).
+// ponytail: looks only at this replica's sessions; scaling webvnc-proxy past one replica needs the keepalive in Valkey.
 func (s *Service) SessionIdleRemaining(scopeID, sessID, userID uuid.UUID, touch bool) (time.Duration, error) {
 	s.sessMu.Lock()
 	defer s.sessMu.Unlock()

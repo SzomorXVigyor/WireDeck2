@@ -35,7 +35,6 @@ export interface RegisterMapping {
   name: string
   protocolAttributes: ModbusTCPAttributes & Record<string, unknown>
   isActive: boolean
-  canWrite?: boolean
 }
 
 export interface HistoryEntry {
@@ -101,16 +100,9 @@ export interface WebviewDashboard {
 }
 
 export interface WebviewWorkspace {
-  canWrite: boolean
   dashboards: WebviewDashboard[]
   mappings: RegisterMapping[]
   devices: WebviewDevice[]
-}
-
-export interface MemberWritePolicy {
-  userId: string
-  canWrite: boolean
-  updatedAt: string
 }
 
 export type TelemetryQuality = 'GOOD' | 'STALE' | 'BAD'

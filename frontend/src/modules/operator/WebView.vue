@@ -225,7 +225,6 @@ onUnmounted(() => {
       :layout="activeDashboard.layout"
       :mappings-by-id="mappingsById"
       :samples="webviewStore.samples"
-      :can-write="Boolean(workspace?.canWrite)"
       :editing="false"
       @write="(mid, val, pulse) => handleWrite(mid, val, pulse)"
     />

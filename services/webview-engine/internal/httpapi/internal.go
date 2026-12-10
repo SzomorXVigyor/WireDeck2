@@ -61,10 +61,7 @@ func NewInternalRouter(svc *engine.Service, internalToken string, dbPing func(co
 				http.Error(w, "invalid userId", http.StatusBadRequest)
 				return
 			}
-			if err := svc.HandleMemberRemoved(req.Context(), siteID, userID); err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
+			svc.HandleMemberRemoved(siteID, userID)
 			w.WriteHeader(http.StatusNoContent)
 		})
 
@@ -74,10 +71,7 @@ func NewInternalRouter(svc *engine.Service, internalToken string, dbPing func(co
 				http.Error(w, "invalid userId", http.StatusBadRequest)
 				return
 			}
-			if err := svc.HandleUserRevoked(req.Context(), userID); err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
+			svc.HandleUserRevoked(userID)
 			w.WriteHeader(http.StatusNoContent)
 		})
 

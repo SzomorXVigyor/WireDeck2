@@ -20,7 +20,6 @@ const props = defineProps<{
   layout?: Record<string, unknown>
   mappingsById: Record<string, RegisterMapping>
   samples?: Record<string, TelemetrySample>
-  canWrite: boolean
   editing: boolean
 }>()
 
@@ -100,7 +99,6 @@ function cycleSize(w: WebviewWidget) {
           :mappings-by-id="mappingsById"
           :sample="w.registerMappingId && samples ? samples[w.registerMappingId] : undefined"
           :samples="samples"
-          :can-write="canWrite"
           @write="(mid, val, pulse) => emit('write', mid, val, pulse)"
         />
       </div>
@@ -143,7 +141,6 @@ function cycleSize(w: WebviewWidget) {
           :mappings-by-id="mappingsById"
           :sample="w.registerMappingId && samples ? samples[w.registerMappingId] : undefined"
           :samples="samples"
-          :can-write="canWrite"
           :preview="true"
         />
 

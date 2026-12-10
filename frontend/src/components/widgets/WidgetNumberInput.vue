@@ -19,7 +19,6 @@ const props = defineProps<{
   widget: WebviewWidget
   mapping?: RegisterMapping
   sample?: TelemetrySample
-  canWrite: boolean
   preview?: boolean
 }>()
 
@@ -62,7 +61,7 @@ const displayValue = computed(() => {
 })
 
 const writable = computed(
-  () => !props.preview && props.canWrite && Boolean(props.mapping) && props.mapping?.protocolAttributes?.accessMode === 'READ_WRITE',
+  () => !props.preview && Boolean(props.mapping) && props.mapping?.protocolAttributes?.accessMode === 'READ_WRITE',
 )
 
 const fontSize = computed<FontSizeOption>(() => (props.widget.style?.fontSize as FontSizeOption) || 'lg')

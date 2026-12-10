@@ -7,18 +7,6 @@ import (
 	"github.com/uptrace/bun"
 )
 
-// MemberPolicy stores per-site register write permission for SITE_MEMBER users (operators and platform admins always can write).
-type MemberPolicy struct {
-	bun.BaseModel `bun:"table:member_policies,alias:mp"`
-
-	ID        uuid.UUID `bun:",pk,type:uuid,default:gen_random_uuid()"`
-	SiteID    uuid.UUID `bun:",notnull,type:uuid"`
-	UserID    uuid.UUID `bun:",notnull,type:uuid"`
-	CanWrite  bool      `bun:",notnull"`
-	UpdatedAt time.Time `bun:",notnull,default:current_timestamp"`
-}
-
-// Device represents a field PLC or gateway reached through the site's WireGuard tunnel.
 type Device struct {
 	bun.BaseModel `bun:"table:devices,alias:d"`
 
