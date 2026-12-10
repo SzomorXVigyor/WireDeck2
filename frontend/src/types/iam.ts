@@ -85,6 +85,18 @@ export interface WireguardMeta {
   persistentKeepalive: number
 }
 
+export interface SiteLimits {
+  maxRouters?: number
+  maxChildPeersPerRouter?: number
+  maxVpnUsers?: number
+  maxSubSites?: number
+  maxDevices?: number
+  maxRegisters?: number
+  minHistoryPollSeconds?: number
+  maxHistoryRetentionDays?: number
+  maxStorageMb?: number
+}
+
 // Persisted site settings (or sub-site portal) overlaid with live runner status.
 export interface Site {
   id: string
@@ -104,6 +116,7 @@ export interface Site {
   lastHandshakeAt?: string
   lanSubnets?: string[]
   wireguard?: WireguardMeta
+  limits?: SiteLimits
   createdAt: string
 }
 

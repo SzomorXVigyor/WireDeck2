@@ -73,6 +73,7 @@ const toast = useToastStore()
 const { t } = useI18n()
 const siteId = computed(() => String(route.params.siteId || ''))
 const site = computed(() => siteStore.byId(siteId.value))
+const siteLimits = computed(() => site.value?.limits)
 const isSubSite = computed(() => site.value?.scopeType === 'PORTAL')
 const deviceHostPlaceholder = computed(() =>
   subnetPlaceholderIp(site.value?.wireguard?.lanSubnets ?? site.value?.lanSubnets),
@@ -116,22 +117,42 @@ const ACCESS_OPTIONS = computed<SelectOption<ModbusAccessMode>[]>(() => [
   { value: 'READ_WRITE', label: t('siteAdmin.webviewManage.options.accessReadWrite') },
 ])
 
-const HIST_POLL_OPTIONS = computed<SelectOption<number>[]>(() => [
-  { value: 10, label: t('siteAdmin.webviewManage.options.poll10s') },
-  { value: 30, label: t('siteAdmin.webviewManage.options.poll30s') },
-  { value: 60, label: t('siteAdmin.webviewManage.options.poll1m') },
-  { value: 300, label: t('siteAdmin.webviewManage.options.poll5m') },
-  { value: 900, label: t('siteAdmin.webviewManage.options.poll15m') },
-  { value: 3600, label: t('siteAdmin.webviewManage.options.poll1h') },
-])
+const HIST_POLL_OPTIONS = computed<SelectOption<number>[]>(() => {
+  const all: SelectOption<number>[] = [
+    { value: 5, label: t('siteAdmin.webviewManage.options.poll5s') },
+    { value: 10, label: t('siteAdmin.webviewManage.options.poll10s') },
+    { value: 15, label: t('siteAdmin.webviewManage.options.poll15s') },
+    { value: 30, label: t('siteAdmin.webviewManage.options.poll30s') },
+    { value: 60, label: t('siteAdmin.webviewManage.options.poll1m') },
+    { value: 300, label: t('siteAdmin.webviewManage.options.poll5m') },
+    { value: 900, label: t('siteAdmin.webviewManage.options.poll15m') },
+    { value: 3600, label: t('siteAdmin.webviewManage.options.poll1h') },
+  ]
+  const minPoll = siteLimits.value?.minHistoryPollSeconds
+  if (!minPoll) return all
+  const filtered = all.filter((opt) => opt.value >= minPoll)
+  if (filtered.length === 0) {
+    return [{ value: minPoll, label: formatPollInterval(minPoll) }]
+  }
+  return filtered
+})
 
-const HIST_RETENTION_OPTIONS = computed<SelectOption<number>[]>(() => [
-  { value: 1, label: t('siteAdmin.webviewManage.options.retention1d') },
-  { value: 7, label: t('siteAdmin.webviewManage.options.retention7d') },
-  { value: 30, label: t('siteAdmin.webviewManage.options.retention30d') },
-  { value: 90, label: t('siteAdmin.webviewManage.options.retention90d') },
-  { value: 365, label: t('siteAdmin.webviewManage.options.retention365d') },
-])
+const HIST_RETENTION_OPTIONS = computed<SelectOption<number>[]>(() => {
+  const all: SelectOption<number>[] = [
+    { value: 1, label: t('siteAdmin.webviewManage.options.retention1d') },
+    { value: 7, label: t('siteAdmin.webviewManage.options.retention7d') },
+    { value: 30, label: t('siteAdmin.webviewManage.options.retention30d') },
+    { value: 90, label: t('siteAdmin.webviewManage.options.retention90d') },
+    { value: 365, label: t('siteAdmin.webviewManage.options.retention365d') },
+  ]
+  const maxDays = siteLimits.value?.maxHistoryRetentionDays
+  if (!maxDays) return all
+  const filtered = all.filter((opt) => opt.value <= maxDays)
+  if (filtered.length === 0) {
+    return [{ value: maxDays, label: formatRetention(maxDays) }]
+  }
+  return filtered
+})
 
 const ALARM_SEVERITY_OPTIONS = computed<SelectOption<AlarmSeverity>[]>(() => [
   { value: 'CRITICAL', label: t('operator.alarms.filters.critical') },
@@ -359,8 +380,12 @@ const histActive = ref(true)
 
 function formatPollInterval(sec: number): string {
   switch (sec) {
+    case 5:
+      return t('siteAdmin.webviewManage.options.poll5s')
     case 10:
       return t('siteAdmin.webviewManage.options.poll10s')
+    case 15:
+      return t('siteAdmin.webviewManage.options.poll15s')
     case 30:
       return t('siteAdmin.webviewManage.options.poll30s')
     case 60:
@@ -426,8 +451,17 @@ const histStorageEstimate = computed(() => {
 function openCreateHistoryEntry() {
   editingHistId.value = null
   histMappingId.value = availableHistoryMappings.value[0]?.id || ''
-  histPollSec.value = 60
-  histRetentionDays.value = 30
+  const minPoll = siteLimits.value?.minHistoryPollSeconds ?? 1
+  const maxDays = siteLimits.value?.maxHistoryRetentionDays ?? 365
+  const pollOpts = HIST_POLL_OPTIONS.value
+  const defaultPoll = pollOpts.find((o) => o.value >= Math.max(60, minPoll))?.value ?? pollOpts[0]?.value ?? Math.max(60, minPoll)
+  const retOpts = HIST_RETENTION_OPTIONS.value
+  const defaultRet =
+    retOpts.find((o) => o.value === Math.min(30, maxDays))?.value ??
+    retOpts[retOpts.length - 1]?.value ??
+    Math.min(30, maxDays)
+  histPollSec.value = defaultPoll
+  histRetentionDays.value = defaultRet
   histActive.value = true
   histModalOpen.value = true
 }
@@ -1378,23 +1412,38 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
 
     <!-- TAB 2: REGISTERS -->
     <div v-if="activeTab === 'mappings'" class="space-y-4">
-      <div class="flex flex-wrap items-center justify-end gap-2">
-        <button
-          v-if="isSubSite"
-          type="button"
-          class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25"
-          @click="openImportModal('mappings')"
-        >
-          <Download class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.importFromParent') }}
-        </button>
-        <button
-          type="button"
-          :disabled="devices.length === 0"
-          class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40"
-          @click="openCreateRegister"
-        >
-          <Plus class="h-4 w-4" /> {{ t('siteAdmin.webviewManage.registers.addButton') }}
-        </button>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <span
+            v-if="!isSubSite && siteLimits?.maxRegisters !== undefined"
+            class="inline-flex rounded-md border px-2.5 py-1 font-mono text-xs tabular-nums"
+            :class="
+              mappings.length >= siteLimits.maxRegisters
+                ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
+                : 'border-slate-700 bg-slate-900/70 text-slate-300'
+            "
+          >
+            {{ t('siteAdmin.webviewManage.registers.limitBadge', { used: mappings.length, max: siteLimits.maxRegisters }) }}
+          </span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            v-if="isSubSite"
+            type="button"
+            class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25"
+            @click="openImportModal('mappings')"
+          >
+            <Download class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.importFromParent') }}
+          </button>
+          <button
+            type="button"
+            :disabled="devices.length === 0 || (!isSubSite && siteLimits?.maxRegisters !== undefined && mappings.length >= siteLimits.maxRegisters)"
+            class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40"
+            @click="openCreateRegister"
+          >
+            <Plus class="h-4 w-4" /> {{ t('siteAdmin.webviewManage.registers.addButton') }}
+          </button>
+        </div>
       </div>
 
       <div class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">

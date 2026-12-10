@@ -52,10 +52,12 @@
     "backToLiveView": "Back to Live View",
     "liveShort": "Live",
     "sectionConnectivity": "Connectivity",
+    "sectionMetrics": "Metrics",
     "members": "Site Members & Invites",
     "subSites": "Sub-Sites",
     "vncTargets": "VNC Edge Points",
     "webviewAndHistory": "WebView & History",
+    "siteMetrics": "Site Metrics",
     "vpnEndpoints": "VPN Endpoints",
     "tunnelDetails": "Tunnel Details"
   },

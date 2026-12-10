@@ -475,7 +475,9 @@
     "options": {
       "accessRead": "Read only (R)",
       "accessReadWrite": "Read / Write (R/W)",
+      "poll5s": "5s",
       "poll10s": "10s",
+      "poll15s": "15s",
       "poll30s": "30s",
       "poll1m": "1 min",
       "poll5m": "5 min",
@@ -537,6 +539,7 @@
     },
     "registers": {
       "addButton": "Add Register",
+      "limitBadge": "{used} / {max} registers",
       "deleteAria": "Delete register",
       "empty": "No registers configured yet.",
       "testPrefix": "Test: {value}",
@@ -755,6 +758,39 @@
     },
     "toasts": {
       "loadFailed": "Failed to load WebView configuration"
+    }
+  },
+  "metrics": {
+    "title": "Site Metrics",
+    "subtitle": "History storage utilization, projected steady-state allocation, and site resource capacity.",
+    "refresh": "Refresh",
+    "loading": "Loading site metrics...",
+    "loadErrorTitle": "Unable to load site metrics",
+    "loadFailed": "Failed to load site metrics",
+    "historyUnavailable": "History storage telemetry is currently unavailable. Projected allocation below is calculated from your configured history entries.",
+    "storage": {
+      "title": "History Storage",
+      "usedLabel": "Used",
+      "allocatedLabel": "Allocated (projected)",
+      "maxLabel": "Max",
+      "unlimited": "Unlimited",
+      "breakdown": "Raw {raw} | 1m {agg1m} | 1h {agg1h} | {samples} raw samples",
+      "policySummary": "Min poll: {poll} | Max retention: {retention}",
+      "warningUsedExceeded": "Current history storage has reached or exceeded the configured site storage budget.",
+      "warningAllocatedExceeded": "Projected steady-state storage ({allocated}) exceeds the configured storage budget ({max}). Consider increasing poll intervals, shortening retention, or pausing unused entries."
+    },
+    "resources": {
+      "title": "Site Capacity & Resources",
+      "subtitle": "Active resource counts against configured site limits.",
+      "registers": "Modbus Registers",
+      "devices": "Modbus Devices",
+      "siteRouters": "Site Routers",
+      "mgmtRouters": "Management Routers",
+      "vpnUsers": "VPN Users",
+      "subSites": "Sub-Sites",
+      "subSitesDisabled": "Disabled (0)",
+      "unlimited": "Unlimited",
+      "ratio": "{used} / {max}"
     }
   }
 }

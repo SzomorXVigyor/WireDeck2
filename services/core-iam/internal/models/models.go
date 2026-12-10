@@ -68,22 +68,23 @@ type RefreshToken struct {
 type Site struct {
 	bun.BaseModel `bun:"table:sites,alias:s"`
 
-	ID                     uuid.UUID      `bun:"id,pk,type:uuid,default:gen_random_uuid()"`
-	Name                   string         `bun:"name,notnull"`
-	Slug                   string         `bun:"slug,notnull,unique"`
-	VPNMode                string         `bun:"vpn_mode,notnull"`
-	TunnelNodeID           uuid.UUID      `bun:"tunnel_node_id,notnull,type:uuid"`
-	TunnelGRPCPort         int            `bun:"tunnel_grpc_port,notnull"`
-	WireguardConfEncrypted []byte         `bun:"wireguard_conf_encrypted,notnull"`
-	WireguardMeta          wireguard.Meta `bun:"wireguard_meta,type:jsonb,notnull"`
-	VncEnabled             bool           `bun:"vnc_enabled,notnull"`
-	WebviewEnabled         bool           `bun:"webview_enabled,notnull"`
-	IsActive               bool           `bun:"is_active,notnull"`
-	Status                 string         `bun:"-"`
-	HandshakeState         string         `bun:"-"`
-	LastHandshakeAt        *time.Time     `bun:"-"`
-	CreatedAt              time.Time      `bun:"created_at,notnull,default:now()"`
-	UpdatedAt              time.Time      `bun:"updated_at,notnull,default:now()"`
+	ID                     uuid.UUID                 `bun:"id,pk,type:uuid,default:gen_random_uuid()"`
+	Name                   string                    `bun:"name,notnull"`
+	Slug                   string                    `bun:"slug,notnull,unique"`
+	VPNMode                string                    `bun:"vpn_mode,notnull"`
+	TunnelNodeID           uuid.UUID                 `bun:"tunnel_node_id,notnull,type:uuid"`
+	TunnelGRPCPort         int                       `bun:"tunnel_grpc_port,notnull"`
+	WireguardConfEncrypted []byte                    `bun:"wireguard_conf_encrypted,notnull"`
+	WireguardMeta          wireguard.Meta            `bun:"wireguard_meta,type:jsonb,notnull"`
+	VncEnabled             bool                      `bun:"vnc_enabled,notnull"`
+	WebviewEnabled         bool                      `bun:"webview_enabled,notnull"`
+	IsActive               bool                      `bun:"is_active,notnull"`
+	Limits                 internalclient.SiteLimits `bun:"limits,type:jsonb,notnull,default:'{}'"`
+	Status                 string                    `bun:"-"`
+	HandshakeState         string                    `bun:"-"`
+	LastHandshakeAt        *time.Time                `bun:"-"`
+	CreatedAt              time.Time                 `bun:"created_at,notnull,default:now()"`
+	UpdatedAt              time.Time                 `bun:"updated_at,notnull,default:now()"`
 }
 
 // VPNNode represents a runner/VPN host with dedicated UDP (PortMin..PortMax) and WireRelay gRPC (TunnelPortMin..TunnelPortMax) port pools.

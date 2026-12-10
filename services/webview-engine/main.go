@@ -205,7 +205,11 @@ func main() {
 			if he == nil || !he.IsActive || sample.Quality != engine.QualityGood || sample.Value == nil {
 				return
 			}
-			histIngester.Record(sample.SiteID, sample.MappingID, sample.Timestamp, *sample.Value, he.PollIntervalSeconds)
+			pollSec := he.PollIntervalSeconds
+			if lim := cache.GetSiteLimits(sample.SiteID); lim.MinHistoryPollSeconds != nil && pollSec < *lim.MinHistoryPollSeconds {
+				pollSec = *lim.MinHistoryPollSeconds
+			}
+			histIngester.Record(sample.SiteID, sample.MappingID, sample.Timestamp, *sample.Value, pollSec)
 		})
 	} else {
 		slog.Warn("tsdb_history_disabled_missing_TSDB_DATABASE_URL")

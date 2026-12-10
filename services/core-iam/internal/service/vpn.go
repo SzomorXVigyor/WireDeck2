@@ -696,6 +696,7 @@ func (s *IAMService) createManagedSite(ctx context.Context, in CreateSiteInput) 
 			VncEnabled:     in.VncEnabled,
 			WebviewEnabled: in.WebviewEnabled,
 			IsActive:       in.Activate,
+			Limits:         in.Limits,
 			Status:         "UNKNOWN",
 			HandshakeState: "UNSPECIFIED",
 		}
@@ -1114,7 +1115,14 @@ func buildVPNPeerView(p models.SiteVPNPeer, isPlatformAdmin bool, peerNameByID m
 	return pv
 }
 
-const MaxMikrotikWGInterfaces = 10
+// Hardcoded practical ceilings per site for VPN endpoints and router interfaces.
+const (
+	MaxManagementRoutersPerSite = 250
+	MaxSiteRoutersPerSite       = 500
+	MaxVpnUsersPerSite          = 200
+	MaxChildPeersPerRouter      = 5
+	MaxMikrotikWGInterfaces     = 1 + MaxChildPeersPerRouter // 1 primary + 5 extra wgN interfaces
+)
 
 type ExtraWGInterfaceInput struct {
 	Name       string `json:"name,omitempty" maxLength:"100"`
@@ -1251,6 +1259,70 @@ func (s *IAMService) CreateVPNPeer(ctx context.Context, siteID uuid.UUID, in Cre
 		}
 		if err := tx.NewSelect().Model(node).Where("id = ?", srv.NodeID).Scan(ctx); err != nil {
 			return err
+		}
+		site := new(models.Site)
+		if err := tx.NewSelect().Model(site).Where("id = ?", siteID).Scan(ctx); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if peerType == wireguard.PeerTypeSite {
+			effectiveMax := MaxSiteRoutersPerSite
+			if site.Limits.MaxRouters != nil && *site.Limits.MaxRouters < effectiveMax {
+				effectiveMax = *site.Limits.MaxRouters
+			}
+			routerCount, err := tx.NewSelect().
+				Table("site_vpn_peers").
+				Where("site_id = ? AND peer_type = ? AND parent_peer_id IS NULL AND is_system = FALSE", siteID, wireguard.PeerTypeSite).
+				Count(ctx)
+			if err != nil {
+				return err
+			}
+			if int(routerCount) >= effectiveMax {
+				return fmt.Errorf("%w: physical site router limit reached (%d/%d)", ErrLimitExceeded, routerCount, effectiveMax)
+			}
+		}
+		if peerType == wireguard.PeerTypeManagement {
+			effectiveMax := MaxManagementRoutersPerSite
+			if site.Limits.MaxRouters != nil && *site.Limits.MaxRouters < effectiveMax {
+				effectiveMax = *site.Limits.MaxRouters
+			}
+			mgmtCount, err := tx.NewSelect().
+				Table("site_vpn_peers").
+				Where("site_id = ? AND peer_type = ? AND parent_peer_id IS NULL AND is_system = FALSE", siteID, wireguard.PeerTypeManagement).
+				Count(ctx)
+			if err != nil {
+				return err
+			}
+			if int(mgmtCount) >= effectiveMax {
+				return fmt.Errorf("%w: management router limit reached (%d/%d)", ErrLimitExceeded, mgmtCount, effectiveMax)
+			}
+		}
+		if peerType == wireguard.PeerTypeUser {
+			effectiveMax := MaxVpnUsersPerSite
+			if site.Limits.MaxVpnUsers != nil && *site.Limits.MaxVpnUsers < effectiveMax {
+				effectiveMax = *site.Limits.MaxVpnUsers
+			}
+			vpnUserCount, err := tx.NewSelect().
+				Table("site_vpn_peers").
+				Where("site_id = ? AND peer_type = ? AND is_system = FALSE", siteID, wireguard.PeerTypeUser).
+				Count(ctx)
+			if err != nil {
+				return err
+			}
+			if int(vpnUserCount) >= effectiveMax {
+				return fmt.Errorf("%w: VPN user config limit reached (%d/%d)", ErrLimitExceeded, vpnUserCount, effectiveMax)
+			}
+		}
+		if len(extraSpecs) > 0 {
+			maxChild := MaxChildPeersPerRouter
+			if site.Limits.MaxChildPeersPerRouter != nil && *site.Limits.MaxChildPeersPerRouter < maxChild {
+				maxChild = *site.Limits.MaxChildPeersPerRouter
+			}
+			if len(extraSpecs) > maxChild {
+				return fmt.Errorf("%w: a router can have at most %d extra WireGuard interfaces", ErrLimitExceeded, maxChild)
+			}
 		}
 		subnet16, err := netip.ParsePrefix(srv.SubnetCIDR)
 		if err != nil {
@@ -1463,6 +1535,13 @@ func (s *IAMService) AddRouterWireguardInterface(ctx context.Context, siteID, pa
 		if parent.IsSystem || !isRouterCapablePeerType(parent.PeerType) || parent.ParentPeerID != nil || parent.ConfigFormat != wireguard.ConfigFormatMikrotik {
 			return api.NewValidationError("extra WireGuard interfaces can only be added to a MikroTik router endpoint")
 		}
+		site := new(models.Site)
+		if err := tx.NewSelect().Model(site).Where("id = ?", siteID).Scan(ctx); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
 
 		// Ensure parent has wg_interface_index = 1 if missing
 		maxIdx := 1
@@ -1477,8 +1556,12 @@ func (s *IAMService) AddRouterWireguardInterface(ctx context.Context, siteID, pa
 			Scan(ctx, &childIndices); err != nil {
 			return err
 		}
-		if 1+len(childIndices) >= MaxMikrotikWGInterfaces {
-			return api.ValidationErrorf("a MikroTik router can have at most %d WireGuard interfaces", MaxMikrotikWGInterfaces)
+		maxChild := MaxChildPeersPerRouter
+		if site.Limits.MaxChildPeersPerRouter != nil && *site.Limits.MaxChildPeersPerRouter < maxChild {
+			maxChild = *site.Limits.MaxChildPeersPerRouter
+		}
+		if len(childIndices) >= maxChild {
+			return fmt.Errorf("%w: a router can have at most %d extra WireGuard interfaces", ErrLimitExceeded, maxChild)
 		}
 		for _, ci := range childIndices {
 			if ci > maxIdx {
