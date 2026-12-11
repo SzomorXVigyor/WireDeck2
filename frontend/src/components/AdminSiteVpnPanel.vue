@@ -88,8 +88,8 @@ const peersPag = usePagination(filteredPeers)
 // Download modal
 const activeConfig = ref<VpnPeerConfigDownload | null>(null)
 
-const maxWgInterfaces = computed(
-  () => 1 + (props.siteLimits?.maxChildPeersPerRouter !== undefined ? Math.min(5, props.siteLimits.maxChildPeersPerRouter) : 5),
+const maxExtraWgInterfaces = computed(() =>
+  props.siteLimits?.maxChildPeersPerRouter !== undefined ? Math.min(5, props.siteLimits.maxChildPeersPerRouter) : 3,
 )
 const physicalRouterCount = computed(
   () => allPeers.value.filter((p) => !p.isSystem && p.peerType === 'SITE' && !p.parentPeerId).length,
@@ -148,7 +148,7 @@ const savingPeer = ref(false)
 const isRouterTypeForm = computed(() => formType.value === 'SITE' || formType.value === 'MANAGEMENT')
 const editingChildInterface = computed(() => Boolean(editingPeer.value?.parentPeerId))
 const activeExtraDrafts = computed(() => extraInterfaceDrafts.value.filter((d) => !d.markedForDelete))
-const totalPlannedInterfaces = computed(() => 1 + activeExtraDrafts.value.length)
+const plannedExtraInterfacesCount = computed(() => activeExtraDrafts.value.length)
 const remainingExistingChildCount = computed(() =>
   extraInterfaceDrafts.value.filter((d) => Boolean(d.peerId) && !d.markedForDelete).length,
 )
@@ -284,7 +284,7 @@ function recomputeNewDraftLabels() {
 }
 
 function addExtraInterfaceDraft() {
-  if (totalPlannedInterfaces.value >= maxWgInterfaces.value) return
+  if (plannedExtraInterfacesCount.value >= maxExtraWgInterfaces.value) return
   draftSeq += 1
   extraInterfaceDrafts.value.push({
     key: `new-${draftSeq}`,
@@ -403,9 +403,9 @@ async function submitPeerForm() {
 
   // Validate extra interface list entries before sending requests
   if (isRouterTypeForm.value && !editingChildInterface.value && formConfigFormat.value === 'MIKROTIK') {
-    if (totalPlannedInterfaces.value > maxWgInterfaces.value) {
+    if (plannedExtraInterfacesCount.value > maxExtraWgInterfaces.value) {
       toast.error(
-        t('platformAdmin.vpnPanel.toast.maxInterfaces', { max: maxWgInterfaces.value }),
+        t('platformAdmin.vpnPanel.toast.maxInterfaces', { max: maxExtraWgInterfaces.value }),
         t('siteAdmin.members.validationErrorTitle'),
       )
       return
@@ -1517,8 +1517,8 @@ function peerTypeBadge(peerType: VpnPeerType) {
                       <p class="text-xs font-medium text-slate-200">
                         {{
                           t('platformAdmin.vpnPanel.modal.extraInterfacesTitle', {
-                            current: totalPlannedInterfaces,
-                            max: maxWgInterfaces,
+                            current: plannedExtraInterfacesCount,
+                            max: maxExtraWgInterfaces,
                           })
                         }}
                       </p>
@@ -1528,7 +1528,7 @@ function peerTypeBadge(peerType: VpnPeerType) {
                     </div>
                     <button
                       type="button"
-                      :disabled="totalPlannedInterfaces >= maxWgInterfaces"
+                      :disabled="plannedExtraInterfacesCount >= maxExtraWgInterfaces"
                       class="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-violet-500/40 bg-violet-500/15 px-2.5 text-xs font-medium text-violet-200 transition hover:bg-violet-500/25 disabled:cursor-not-allowed disabled:opacity-40"
                       @click="addExtraInterfaceDraft"
                     >

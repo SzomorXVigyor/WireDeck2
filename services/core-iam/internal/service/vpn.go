@@ -1120,9 +1120,23 @@ const (
 	MaxManagementRoutersPerSite = 250
 	MaxSiteRoutersPerSite       = 500
 	MaxVpnUsersPerSite          = 200
+	DefaultChildPeersPerRouter  = 3
 	MaxChildPeersPerRouter      = 5
-	MaxMikrotikWGInterfaces     = 1 + MaxChildPeersPerRouter // 1 primary + 5 extra wgN interfaces
+	MaxMikrotikWGInterfaces     = 1 + MaxChildPeersPerRouter // 1 primary + up to 5 extra wgN interfaces
 )
+
+func effectiveMaxChildPeers(limits internalclient.SiteLimits) int {
+	if limits.MaxChildPeersPerRouter == nil {
+		return DefaultChildPeersPerRouter
+	}
+	if *limits.MaxChildPeersPerRouter < 0 {
+		return 0
+	}
+	if *limits.MaxChildPeersPerRouter > MaxChildPeersPerRouter {
+		return MaxChildPeersPerRouter
+	}
+	return *limits.MaxChildPeersPerRouter
+}
 
 type ExtraWGInterfaceInput struct {
 	Name       string `json:"name,omitempty" maxLength:"100"`
@@ -1192,8 +1206,8 @@ func (s *IAMService) CreateVPNPeer(ctx context.Context, siteID uuid.UUID, in Cre
 				adminPass = in.AdminPassword
 			}
 			if len(in.ExtraInterfaces) > 0 {
-				if 1+len(in.ExtraInterfaces) > MaxMikrotikWGInterfaces {
-					return nil, nil, nil, nil, api.ValidationErrorf("a MikroTik router can have at most %d WireGuard interfaces", MaxMikrotikWGInterfaces)
+				if len(in.ExtraInterfaces) > MaxChildPeersPerRouter {
+					return nil, nil, nil, nil, api.ValidationErrorf("a MikroTik router can have at most %d extra WireGuard interfaces", MaxChildPeersPerRouter)
 				}
 				extraSpecs = make([]ExtraWGInterfaceInput, len(in.ExtraInterfaces))
 				for i, spec := range in.ExtraInterfaces {
@@ -1316,10 +1330,7 @@ func (s *IAMService) CreateVPNPeer(ctx context.Context, siteID uuid.UUID, in Cre
 			}
 		}
 		if len(extraSpecs) > 0 {
-			maxChild := MaxChildPeersPerRouter
-			if site.Limits.MaxChildPeersPerRouter != nil && *site.Limits.MaxChildPeersPerRouter < maxChild {
-				maxChild = *site.Limits.MaxChildPeersPerRouter
-			}
+			maxChild := effectiveMaxChildPeers(site.Limits)
 			if len(extraSpecs) > maxChild {
 				return fmt.Errorf("%w: a router can have at most %d extra WireGuard interfaces", ErrLimitExceeded, maxChild)
 			}
@@ -1556,10 +1567,7 @@ func (s *IAMService) AddRouterWireguardInterface(ctx context.Context, siteID, pa
 			Scan(ctx, &childIndices); err != nil {
 			return err
 		}
-		maxChild := MaxChildPeersPerRouter
-		if site.Limits.MaxChildPeersPerRouter != nil && *site.Limits.MaxChildPeersPerRouter < maxChild {
-			maxChild = *site.Limits.MaxChildPeersPerRouter
-		}
+		maxChild := effectiveMaxChildPeers(site.Limits)
 		if len(childIndices) >= maxChild {
 			return fmt.Errorf("%w: a router can have at most %d extra WireGuard interfaces", ErrLimitExceeded, maxChild)
 		}

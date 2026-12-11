@@ -51,7 +51,7 @@ type AlarmsCapability struct {
 // SiteLimits defines optional tier-agnostic per-site resource limits (nil = platform default/ceiling unless noted).
 type SiteLimits struct {
 	MaxRouters              *int   `json:"maxRouters,omitempty"`              // Per-type cap applied separately to primary SITE (<=500) and MANAGEMENT (<=250) routers (nil = platform ceiling, 0 = none)
-	MaxChildPeersPerRouter  *int   `json:"maxChildPeersPerRouter,omitempty"`  // Child wgN peers per router (<=5; nil = 5, 0 = none)
+	MaxChildPeersPerRouter  *int   `json:"maxChildPeersPerRouter,omitempty"`  // Extra child wgN peers per router (<=5; nil = default 3, 0 = none)
 	MaxVpnUsers             *int   `json:"maxVpnUsers,omitempty"`             // USER VPN client configs (<=200; nil = platform ceiling, 0 = none)
 	MaxSubSites             *int   `json:"maxSubSites,omitempty"`             // Sub-site portals (nil = unlimited, 0 = disabled)
 	MaxDevices              *int   `json:"maxDevices,omitempty"`              // Modbus devices per site (nil = default 100, 0 = none)

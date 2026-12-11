@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"wiredeck/pkg/internalclient"
 	"wiredeck/pkg/wireguard"
 	"wiredeck/services/core-iam/internal/models"
 )
@@ -154,5 +155,28 @@ func TestPeerConfigFileSlug(t *testing.T) {
 		if got != c.want {
 			t.Errorf("peerConfigFileSlug(%s, %q, site %q) = %q, want %q", c.peerType, c.peerName, c.siteName, got, c.want)
 		}
+	}
+}
+
+func TestEffectiveMaxChildPeers(t *testing.T) {
+	intPtr := func(v int) *int { return &v }
+	cases := []struct {
+		name   string
+		limits internalclient.SiteLimits
+		want   int
+	}{
+		{name: "nil uses default 3", limits: internalclient.SiteLimits{}, want: 3},
+		{name: "explicit zero disables extra interfaces", limits: internalclient.SiteLimits{MaxChildPeersPerRouter: intPtr(0)}, want: 0},
+		{name: "explicit lower value respected", limits: internalclient.SiteLimits{MaxChildPeersPerRouter: intPtr(2)}, want: 2},
+		{name: "explicit ceiling value respected", limits: internalclient.SiteLimits{MaxChildPeersPerRouter: intPtr(5)}, want: 5},
+		{name: "above ceiling clamped to 5", limits: internalclient.SiteLimits{MaxChildPeersPerRouter: intPtr(8)}, want: 5},
+		{name: "negative clamped to 0", limits: internalclient.SiteLimits{MaxChildPeersPerRouter: intPtr(-1)}, want: 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := effectiveMaxChildPeers(tc.limits); got != tc.want {
+				t.Fatalf("effectiveMaxChildPeers(%+v) = %d, want %d", tc.limits, got, tc.want)
+			}
+		})
 	}
 }
