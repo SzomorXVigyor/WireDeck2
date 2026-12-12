@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { ArrowLeft, Bell, Mail, RotateCcw, Save, Send, X } from 'lucide-vue-next'
+import { ArrowLeft, Bell, Mail, Save, Send, X } from 'lucide-vue-next'
 import CustomSelect, { type SelectOption } from '../../components/CustomSelect.vue'
 import NumericTextInput from '../../components/NumericTextInput.vue'
 import RegisterPicker from '../../components/RegisterPicker.vue'
@@ -327,15 +327,6 @@ const firstEmailError = computed(() => {
   return clearSubjectErr.value || clearBodyErr.value
 })
 
-const hasCustomContent = computed(() =>
-  Boolean(
-    subjectTemplate.value.trim() ||
-      bodyTemplate.value.trim() ||
-      (alarmNotifyOnClear.value && (clearSubjectTemplate.value.trim() || clearBodyTemplate.value.trim())) ||
-      !includeDetails.value,
-  ),
-)
-
 interface VarGroup {
   id: 'value' | 'time' | 'context'
   vars: string[]
@@ -656,14 +647,6 @@ async function loadData() {
   }
 }
 
-function resetEmailDefaults() {
-  subjectTemplate.value = ''
-  bodyTemplate.value = ''
-  clearSubjectTemplate.value = ''
-  clearBodyTemplate.value = ''
-  includeDetails.value = true
-}
-
 function switchMainTab(tab: MainTab) {
   mainTab.value = tab
   void router.replace({ query: { ...route.query, tab } })
@@ -864,34 +847,16 @@ onUnmounted(() => {
             <ArrowLeft class="h-3.5 w-3.5" />
             {{ t('siteAdmin.webviewManage.alarms.emailTemplate.backToAlarms') }}
           </RouterLink>
-          <div class="flex flex-wrap items-center gap-2">
-            <h1 class="truncate text-lg font-semibold text-white">
-              {{
-                isCreateMode
-                  ? alarmName.trim() || t('siteAdmin.webviewManage.alarms.modal.addTitle')
-                  : alarmName.trim() || loadedRule?.name || t('siteAdmin.webviewManage.alarms.modal.editTitle')
-              }}
-            </h1>
-            <span
-              v-if="hasCustomContent"
-              class="rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300"
-            >
-              {{ t('siteAdmin.webviewManage.alarms.emailTemplate.customBadge') }}
-            </span>
-          </div>
+          <h1 class="truncate text-lg font-semibold text-white">
+            {{
+              isCreateMode
+                ? alarmName.trim() || t('siteAdmin.webviewManage.alarms.modal.addTitle')
+                : alarmName.trim() || loadedRule?.name || t('siteAdmin.webviewManage.alarms.modal.editTitle')
+            }}
+          </h1>
         </div>
 
         <div v-if="!loading && !notFound" class="flex shrink-0 flex-wrap items-center gap-2">
-          <button
-            v-if="mainTab === 'email'"
-            type="button"
-            :disabled="!hasCustomContent || saving"
-            class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-45"
-            @click="resetEmailDefaults"
-          >
-            <RotateCcw class="h-3.5 w-3.5" />
-            {{ t('siteAdmin.webviewManage.alarms.emailTemplate.resetDefaults') }}
-          </button>
           <button
             type="button"
             :disabled="saving"

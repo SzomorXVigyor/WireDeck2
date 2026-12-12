@@ -43,7 +43,9 @@
     "readOnly": "Csak olvasható",
     "serverSideAuth": "Szerveroldali hitelesítés",
     "promptOnConnect": "Jelszó kérése csatlakozáskor",
-    "openConsole": "Konzol megnyitása"
+    "openConsole": "Konzol megnyitása",
+    "edit": "Szerkesztés",
+    "configureEndpoints": "Végpontok beállítása"
   },
   "vncSession": {
     "defaultTitle": "WebVNC munkamenet",

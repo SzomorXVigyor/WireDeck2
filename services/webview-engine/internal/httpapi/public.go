@@ -1529,7 +1529,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		OperationID:   "webviewOperatorCreateAlarmRule",
 		Method:        http.MethodPost,
 		Path:          "/api/v1/webview/sites/{siteId}/operator/alarm-rules",
-		Summary:       "Create a latch/re-arm alarm rule evaluated in scaled engineering units (Site Operator)",
+		Summary:       "Create a latch/re-arm alarm rule evaluated in scaled units (Site Operator)",
 		Tags:          []string{"Site Operator - WebView"},
 		DefaultStatus: http.StatusCreated,
 		Security:      []map[string][]string{{"BearerAuth": {}}},

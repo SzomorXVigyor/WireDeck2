@@ -457,16 +457,6 @@ function openEditHistoryEntry(he: HistoryEntry) {
   histModalOpen.value = true
 }
 
-function hasCustomEmailTemplate(r: AlarmRule): boolean {
-  return Boolean(
-    r.emailSubjectTemplate ||
-      r.emailBodyTemplate ||
-      r.clearEmailSubjectTemplate ||
-      r.clearEmailBodyTemplate ||
-      !r.emailIncludeDetails,
-  )
-}
-
 function alarmConditionSymbol(c: AlarmCondition): string {
   switch (c) {
     case 'GT':
@@ -1128,22 +1118,30 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
 
     <!-- TAB 1: DEVICES -->
     <div v-if="activeTab === 'devices'" class="space-y-4">
-      <div class="flex flex-wrap items-center justify-end gap-2">
-        <button
-          v-if="isSubSite"
-          type="button"
-          class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25"
-          @click="openImportModal('devices')"
-        >
-          <Download class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.importFromParent') }}
-        </button>
-        <button
-          type="button"
-          class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400"
-          @click="openCreateDevice"
-        >
-          <Plus class="h-4 w-4" /> {{ t('siteAdmin.webviewManage.devices.addButton') }}
-        </button>
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h3 class="text-sm font-semibold text-white">{{ t('siteAdmin.webviewManage.devices.title') }}</h3>
+          <p class="mt-0.5 text-xs text-slate-400">
+            {{ t('siteAdmin.webviewManage.devices.subtitle') }}
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            v-if="isSubSite"
+            type="button"
+            class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25"
+            @click="openImportModal('devices')"
+          >
+            <Download class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.importFromParent') }}
+          </button>
+          <button
+            type="button"
+            class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400"
+            @click="openCreateDevice"
+          >
+            <Plus class="h-4 w-4" /> {{ t('siteAdmin.webviewManage.devices.addButton') }}
+          </button>
+        </div>
       </div>
 
       <div class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
@@ -1235,25 +1233,31 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
 
     <!-- TAB 2: REGISTERS -->
     <div v-if="activeTab === 'mappings'" class="space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <span
-            v-if="!isSubSite && siteLimits?.maxRegisters !== undefined"
-            class="inline-flex rounded-md border px-2.5 py-1 font-mono text-xs tabular-nums"
-            :class="
-              mappings.length >= siteLimits.maxRegisters
-                ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
-                : 'border-slate-700 bg-slate-900/70 text-slate-300'
-            "
-          >
-            {{ t('siteAdmin.webviewManage.registers.limitBadge', { used: mappings.length, max: siteLimits.maxRegisters }) }}
-          </span>
+          <div class="flex flex-wrap items-center gap-2">
+            <h3 class="text-sm font-semibold text-white">{{ t('siteAdmin.webviewManage.registers.title') }}</h3>
+            <span
+              v-if="!isSubSite && siteLimits?.maxRegisters !== undefined"
+              class="inline-flex rounded-md border px-2 py-0.5 font-mono text-[11px] tabular-nums"
+              :class="
+                mappings.length >= siteLimits.maxRegisters
+                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
+                  : 'border-slate-700 bg-slate-900/70 text-slate-300'
+              "
+            >
+              {{ t('siteAdmin.webviewManage.registers.limitBadge', { used: mappings.length, max: siteLimits.maxRegisters }) }}
+            </span>
+          </div>
+          <p class="mt-0.5 text-xs text-slate-400">
+            {{ t('siteAdmin.webviewManage.registers.subtitle') }}
+          </p>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           <button
             v-if="isSubSite"
             type="button"
-            class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25"
+            class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25"
             @click="openImportModal('mappings')"
           >
             <Download class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.importFromParent') }}
@@ -1261,7 +1265,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
           <button
             type="button"
             :disabled="devices.length === 0 || (!isSubSite && siteLimits?.maxRegisters !== undefined && mappings.length >= siteLimits.maxRegisters)"
-            class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40"
+            class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40"
             @click="openCreateRegister"
           >
             <Plus class="h-4 w-4" /> {{ t('siteAdmin.webviewManage.registers.addButton') }}
@@ -1782,14 +1786,8 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
               <span class="font-mono">
                 {{ t('siteAdmin.webviewManage.alarms.holdPollMobile', { hold: r.holdSeconds, poll: r.pollIntervalSeconds }) }}
               </span>
-              <span v-if="r.notifyEmails.length > 0" class="inline-flex items-center gap-1.5 text-sky-300">
+              <span v-if="r.notifyEmails.length > 0" class="inline-flex items-center gap-1 text-sky-300">
                 <Mail class="h-3.5 w-3.5" /> {{ r.notifyEmails.length }}
-                <span
-                  v-if="hasCustomEmailTemplate(r)"
-                  class="rounded border border-amber-500/30 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-medium text-amber-300"
-                >
-                  {{ t('siteAdmin.webviewManage.alarms.emailTemplate.customBadge') }}
-                </span>
               </span>
             </div>
 
@@ -1867,19 +1865,14 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                   </span>
                 </td>
                 <td class="whitespace-nowrap px-4 py-3 text-slate-300">
-                  <div v-if="r.notifyEmails.length > 0" class="inline-flex items-center gap-1.5">
-                    <span class="inline-flex items-center gap-1 text-[11px]" :title="r.notifyEmails.join(', ')">
-                      <Mail class="h-3.5 w-3.5 text-sky-400" />
-                      {{ r.notifyEmails.length }}
-                    </span>
-                    <span
-                      v-if="hasCustomEmailTemplate(r)"
-                      class="rounded border border-amber-500/30 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-medium text-amber-300"
-                      :title="t('siteAdmin.webviewManage.alarms.emailTemplate.sectionTitle')"
-                    >
-                      {{ t('siteAdmin.webviewManage.alarms.emailTemplate.customBadge') }}
-                    </span>
-                  </div>
+                  <span
+                    v-if="r.notifyEmails.length > 0"
+                    class="inline-flex items-center gap-1 text-[11px]"
+                    :title="r.notifyEmails.join(', ')"
+                  >
+                    <Mail class="h-3.5 w-3.5 text-sky-400" />
+                    {{ r.notifyEmails.length }}
+                  </span>
                   <span v-else class="text-slate-500">-</span>
                 </td>
                 <td class="whitespace-nowrap px-4 py-3 text-right">

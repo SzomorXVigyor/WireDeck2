@@ -43,7 +43,9 @@
     "readOnly": "Read-only",
     "serverSideAuth": "Server-side auth",
     "promptOnConnect": "Prompt on connect",
-    "openConsole": "Open console"
+    "openConsole": "Open console",
+    "edit": "Edit",
+    "configureEndpoints": "Configure Endpoints"
   },
   "vncSession": {
     "defaultTitle": "WebVNC Session",

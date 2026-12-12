@@ -498,6 +498,8 @@
       "condNEQ": "Nem egyenlő (!=)"
     },
     "devices": {
+      "title": "Helyszíni eszközök",
+      "subtitle": "Adja meg a telephelyi LAN hálózaton elérhető PLC és vezérlő végpontokat, amelyek az élő regiszteradatokat és vezérlési parancsokat biztosítják.",
       "addButton": "Eszköz hozzáadása",
       "deleteAria": "Eszköz törlése",
       "empty": "Még nincsenek beállított eszközök.",
@@ -538,6 +540,8 @@
       }
     },
     "registers": {
+      "title": "Regiszter-leképezések",
+      "subtitle": "Határozza meg az adatpaneleken, előzményekben és riasztásokban használt értékek protokollcímeit, adattípusait, mértékegységeit és hozzáférési módját.",
       "addButton": "Regiszter hozzáadása",
       "limitBadge": "{used} / {max} regiszter",
       "deleteAria": "Regiszter törlése",
@@ -684,7 +688,7 @@
     },
     "alarms": {
       "title": "Riasztási szabályok",
-      "subtitle": "Skálázott mérnöki mértékegységekben kiértékelt riasztási szabályok. Az aktív szabályok akkor is lekérdezik a regiszterüket a háttérben, ha nincs nyitva adatpanel.",
+      "subtitle": "Skálázott mértékegységekben kiértékelt riasztási szabályok. Az aktív szabályok akkor is lekérdezik a regiszterüket a háttérben, ha nincs nyitva adatpanel.",
       "addButton": "Riasztási szabály hozzáadása",
       "deadbandParen": "(hiszterézis: {value})",
       "deadbandLabel": "hiszterézis: {value}",
@@ -719,7 +723,7 @@
         "monitoredRegisterLabel": "Figyelt regiszter",
         "monitoredRegisterPlaceholder": "Figyelendő regiszter keresése...",
         "selectRegisterError": "Kérjük, válasszon figyelt regisztert.",
-        "evaluatedInUnits": "Kiértékelés skálázott mérnöki mértékegységben (mértékegység: {unit}, pontosság: {precision}).",
+        "evaluatedInUnits": "Kiértékelés skálázott mértékegységben (mértékegység: {unit}, pontosság: {precision}).",
         "conditionLabel": "Feltétel",
         "conditionAria": "Riasztási feltétel",
         "thresholdLabel": "Határérték",
@@ -789,7 +793,7 @@
         "vars": {
           "value": "Skálázott regiszterérték mértékegységgel",
           "value_number": "Skálázott számérték mértékegység nélkül",
-          "unit": "Regiszter mérnöki mértékegysége",
+          "unit": "Regiszter mértékegysége",
           "delta": "Előjeles eltérés a határértéktől mértékegységgel",
           "occurred_at": "A határérték-túllépés kezdete (késleltetés indulása)",
           "triggered_at": "A riasztás aktiválásának időpontja a késleltetés lejárta után",

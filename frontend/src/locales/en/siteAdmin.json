@@ -498,6 +498,8 @@
       "condNEQ": "Not equal to (!=)"
     },
     "devices": {
+      "title": "Field Devices",
+      "subtitle": "Configure PLC and controller endpoints on the site LAN that supply live register readings and control commands.",
       "addButton": "Add Device",
       "deleteAria": "Delete device",
       "empty": "No devices configured yet.",
@@ -538,6 +540,8 @@
       }
     },
     "registers": {
+      "title": "Register Mappings",
+      "subtitle": "Define protocol addresses, data types, units, and access modes for values used on dashboards, history, and alarms.",
       "addButton": "Add Register",
       "limitBadge": "{used} / {max} registers",
       "deleteAria": "Delete register",
@@ -684,7 +688,7 @@
     },
     "alarms": {
       "title": "Alarm Rules",
-      "subtitle": "Latch and re-arm rules evaluated in scaled engineering units. Active rules poll their register in the background even when no dashboard is open.",
+      "subtitle": "Latch and re-arm rules evaluated in scaled units. Active rules poll their register in the background even when no dashboard is open.",
       "addButton": "Add Alarm Rule",
       "deadbandParen": "(deadband {value})",
       "deadbandLabel": "deadband: {value}",
@@ -719,7 +723,7 @@
         "monitoredRegisterLabel": "Monitored Register",
         "monitoredRegisterPlaceholder": "Search register to monitor...",
         "selectRegisterError": "Please select a monitored register.",
-        "evaluatedInUnits": "Evaluated in scaled engineering units (unit: {unit}, precision: {precision}).",
+        "evaluatedInUnits": "Evaluated in scaled units (unit: {unit}, precision: {precision}).",
         "conditionLabel": "Condition",
         "conditionAria": "Alarm condition",
         "thresholdLabel": "Threshold",
@@ -787,9 +791,9 @@
         "testSentToast": "Test email sent to {email}.",
         "testFailedToast": "Failed to send test email",
         "vars": {
-          "value": "Scaled register value with engineering unit",
+          "value": "Scaled register value with unit",
           "value_number": "Scaled numeric register value without unit",
-          "unit": "Register engineering unit",
+          "unit": "Register unit",
           "delta": "Signed difference from threshold with unit",
           "occurred_at": "Time when violation first started (hold timer start)",
           "triggered_at": "Time when alarm latched after hold timer completed",
