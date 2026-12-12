@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Check, ChevronDown } from 'lucide-vue-next'
 
@@ -41,11 +41,16 @@ const emit = defineEmits<{
   change: [value: any]
 }>()
 
+const uid = useId()
+const listboxId = `wd-select-listbox-${uid}`
 const open = ref(false)
 const triggerRef = ref<HTMLButtonElement | null>(null)
 const menuRef = ref<HTMLElement | null>(null)
 const activeIndex = ref(-1)
 const menuStyle = ref<Record<string, string>>({})
+const activeDescendantId = computed(() =>
+  open.value && activeIndex.value >= 0 ? `wd-select-opt-${uid}-${activeIndex.value}` : undefined,
+)
 
 const selectedOption = computed(() => props.options.find((o) => o.value === props.modelValue) ?? null)
 
@@ -188,15 +193,17 @@ onUnmounted(() => {
       role="combobox"
       :aria-label="ariaLabel"
       :aria-expanded="open"
+      :aria-controls="open ? listboxId : undefined"
+      :aria-activedescendant="activeDescendantId"
       :disabled="disabled"
-      class="flex w-full items-center justify-between gap-2 rounded-lg border bg-slate-950 text-left text-xs text-white transition focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+      class="flex w-full items-center justify-between gap-2 rounded-lg border bg-slate-950 text-left text-xs text-white transition disabled:cursor-not-allowed disabled:opacity-50"
       :class="[
-        size === 'sm' ? 'h-8 px-2.5 py-1 sm:h-7' : 'min-h-[36px] px-3 py-2',
+        size === 'sm' ? 'h-10 px-2.5 py-1 sm:h-8' : 'min-h-10 px-3 py-2 sm:min-h-9',
         invalid
           ? 'border-rose-500 focus:border-rose-400'
           : open
-            ? 'border-amber-500/80'
-            : 'border-slate-700 hover:border-slate-600 focus:border-amber-500',
+            ? 'border-sky-500/80'
+            : 'border-slate-700 hover:border-slate-600 focus:border-sky-500',
         triggerClass,
       ]"
       @click="toggle"
@@ -207,13 +214,15 @@ onUnmounted(() => {
       </span>
       <ChevronDown
         class="h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-150"
-        :class="open ? 'rotate-180 text-amber-300' : ''"
+        :class="open ? 'rotate-180 text-sky-400' : ''"
+        aria-hidden="true"
       />
     </button>
 
     <Teleport to="body">
       <div
         v-if="open"
+        :id="listboxId"
         ref="menuRef"
         role="listbox"
         :style="menuStyle"
@@ -221,15 +230,16 @@ onUnmounted(() => {
       >
         <button
           v-for="(opt, idx) in options"
+          :id="`wd-select-opt-${uid}-${idx}`"
           :key="String(opt.value)"
           type="button"
           role="option"
           :aria-selected="opt.value === modelValue"
           :disabled="opt.disabled"
-          class="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition disabled:cursor-not-allowed disabled:opacity-40"
+          class="flex min-h-10 w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-0"
           :class="[
             opt.value === modelValue
-              ? 'bg-amber-500/15 font-medium text-amber-200'
+              ? 'bg-sky-500/15 font-medium text-sky-300'
               : idx === activeIndex
                 ? 'bg-slate-800 text-white'
                 : 'text-slate-200 hover:bg-slate-800/80 hover:text-white',
@@ -241,7 +251,7 @@ onUnmounted(() => {
             <p class="truncate">{{ opt.label }}</p>
             <p v-if="opt.description" class="truncate text-[10px] text-slate-400">{{ opt.description }}</p>
           </div>
-          <Check v-if="opt.value === modelValue" class="h-3.5 w-3.5 shrink-0 text-amber-300" />
+          <Check v-if="opt.value === modelValue" class="h-3.5 w-3.5 shrink-0 text-sky-400" aria-hidden="true" />
         </button>
 
         <p v-if="options.length === 0" class="px-3 py-3 text-center text-xs text-slate-500">

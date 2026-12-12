@@ -26,6 +26,10 @@
     "system": "Rendszer ({lang})",
     "selectAria": "Felület nyelve"
   },
+  "theme": {
+    "switchToLight": "Váltás világos módra",
+    "switchToDark": "Váltás sötét módra"
+  },
   "status": {
     "ONLINE": "ELÉRHETŐ",
     "DEGRADED": "KORLÁTOZOTT",

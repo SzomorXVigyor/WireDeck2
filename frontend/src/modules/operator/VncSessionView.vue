@@ -67,6 +67,8 @@ const authPromptVisible = ref(false)
 const authNeedUsername = ref(false)
 const authUsername = ref('')
 const authPassword = ref('')
+const authModalRef = ref<HTMLElement | null>(null)
+const authUsernameInput = ref<HTMLInputElement | null>(null)
 const authPasswordInput = ref<HTMLInputElement | null>(null)
 
 const screenHost = ref<HTMLElement | null>(null)
@@ -77,6 +79,8 @@ let lastSecurityError = ''
 const IDLE_WARN_SECONDS = 30
 const idleWarnVisible = ref(false)
 const idleSecondsLeft = ref(0)
+const idleModalRef = ref<HTMLElement | null>(null)
+const idleContinueBtn = ref<HTMLButtonElement | null>(null)
 let sessionId = ''
 let idleCheckTimer: ReturnType<typeof setTimeout> | undefined
 let idleCountdownTimer: ReturnType<typeof setInterval> | undefined
@@ -108,6 +112,7 @@ async function checkIdle() {
     }
     idleSecondsLeft.value = res.idleRemainingSeconds
     idleWarnVisible.value = true
+    void nextTick(() => idleContinueBtn.value?.focus())
     idleCountdownTimer = setInterval(() => {
       if (idleSecondsLeft.value > 0) idleSecondsLeft.value--
     }, 1000)
@@ -232,7 +237,41 @@ function handleDocumentClick(e: MouseEvent) {
   }
 }
 
+function trapFocusIn(container: HTMLElement | null, e: KeyboardEvent) {
+  if (!container) return
+  const focusables = Array.from(
+    container.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ),
+  )
+  if (focusables.length === 0) return
+  const first = focusables[0]
+  const last = focusables[focusables.length - 1]
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault()
+    last.focus()
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault()
+    first.focus()
+  }
+}
+
 function handleDocumentKeydown(e: KeyboardEvent) {
+  if (authPromptVisible.value) {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      cancelCredentials()
+      return
+    }
+    if (e.key === 'Tab') {
+      trapFocusIn(authModalRef.value, e)
+      return
+    }
+  }
+  if (idleWarnVisible.value && e.key === 'Tab') {
+    trapFocusIn(idleModalRef.value, e)
+    return
+  }
   if (e.key === 'Escape' && mobileMenuOpen.value) {
     mobileMenuOpen.value = false
   }
@@ -344,7 +383,13 @@ async function connect() {
       authPassword.value = ''
       authPromptVisible.value = true
       statusMsg.value = t('operator.vncSession.status.passwordRequired')
-      void nextTick(() => authPasswordInput.value?.focus())
+      void nextTick(() => {
+        if (authNeedUsername.value) {
+          authUsernameInput.value?.focus()
+        } else {
+          authPasswordInput.value?.focus()
+        }
+      })
     })
 
     rfb.addEventListener('securityfailure', (e) => {
@@ -444,31 +489,33 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="relative flex h-dvh w-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
+  <div class="relative flex h-dvh w-full flex-col overflow-hidden bg-slate-950 text-slate-100">
+    <span class="sr-only" role="status" aria-live="polite">{{ statusMsg }}</span>
+
     <!-- Dedicated Session Control Bar (hidable manually and auto-hidden in fullscreen) -->
     <header
       v-if="!barHidden"
-      class="safe-top z-30 shrink-0 border-b border-slate-800 bg-slate-900/95 backdrop-blur-xs"
+      class="safe-top safe-x z-30 shrink-0 border-b border-slate-800 bg-slate-900/95 backdrop-blur-xs"
       :class="isFullscreen ? 'absolute inset-x-0 top-0 shadow-xl' : 'relative'"
     >
-      <div class="flex h-12 items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4">
-        <div class="flex min-w-0 items-center gap-2 sm:gap-3">
+      <div class="flex min-h-12 items-center justify-between gap-2 px-3 py-1 sm:gap-3 sm:px-4 sm:py-0">
+        <div class="flex min-w-0 items-center gap-2 sm:gap-2.5">
           <button
             type="button"
             :title="t('operator.vncSession.controls.hideTopBar')"
             :aria-label="t('operator.vncSession.controls.hideTopBar')"
-            class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-700 bg-slate-800 text-slate-300 transition hover:bg-slate-700 hover:text-white"
+            class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-slate-700 bg-slate-800 text-slate-300 transition hover:bg-slate-700 hover:text-white sm:h-8 sm:w-8"
             @click="barHidden = true; mobileMenuOpen = false"
           >
-            <ChevronUp class="h-4 w-4" />
+            <ChevronUp class="h-4 w-4" aria-hidden="true" />
           </button>
-          <Monitor class="h-4 w-4 shrink-0 text-emerald-400" />
-          <span class="h-2 w-2 shrink-0 rounded-full" :class="statusDotClass" :title="statusMsg" />
+          <Monitor class="hidden h-4 w-4 shrink-0 text-emerald-400 sm:block" aria-hidden="true" />
+          <span class="h-2.5 w-2.5 shrink-0 rounded-full sm:h-2 sm:w-2" :class="statusDotClass" :title="statusMsg" aria-hidden="true" />
           <div class="flex min-w-0 items-baseline gap-2">
-            <span class="truncate text-sm font-semibold leading-none text-white">
+            <h1 class="truncate text-sm font-semibold leading-none text-white">
               {{ target?.name || t('operator.vncSession.defaultTitle') }}
-            </span>
-            <span v-if="target?.host" class="hidden font-mono text-xs text-slate-400 sm:inline">
+            </h1>
+            <span v-if="target?.host" class="hidden truncate font-mono text-xs text-slate-400 xl:inline">
               {{ target.host }}:{{ target.port }}
             </span>
           </div>
@@ -489,8 +536,8 @@ onUnmounted(() => {
 
         <!-- Quality Selector & Extra Controls -->
         <div class="flex shrink-0 items-center gap-1.5 text-xs sm:gap-2">
-          <!-- Desktop inline controls -->
-          <div class="hidden items-center gap-2 lg:flex">
+          <!-- Desktop inline controls (xl+ keeps Hungarian labels uncrowded) -->
+          <div class="hidden items-center gap-2 xl:flex">
             <CustomSelect
               v-model="qualityPreset"
               :options="qualityPresetOptions"
@@ -501,6 +548,7 @@ onUnmounted(() => {
 
             <button
               type="button"
+              :aria-pressed="scaleViewport"
               class="inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs leading-none transition"
               :class="
                 scaleViewport
@@ -510,7 +558,7 @@ onUnmounted(() => {
               :title="t('operator.vncSession.controls.scalingTooltip')"
               @click="scaleViewport = !scaleViewport"
             >
-              <Scan class="h-3.5 w-3.5" />
+              <Scan class="h-3.5 w-3.5" aria-hidden="true" />
               {{ scaleViewport ? t('operator.vncSession.controls.fit') : t('operator.vncSession.controls.native') }}
             </button>
 
@@ -519,13 +567,14 @@ onUnmounted(() => {
               class="inline-flex h-8 items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-2.5 text-xs leading-none text-amber-200"
               :title="t('operator.vncSession.controls.readOnlyLockedTooltip')"
             >
-              <Eye class="h-3.5 w-3.5" />
+              <Eye class="h-3.5 w-3.5" aria-hidden="true" />
               {{ t('operator.vncSession.controls.readOnly') }}
             </span>
 
             <button
               v-else
               type="button"
+              :aria-pressed="viewOnly"
               class="inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs leading-none transition"
               :class="
                 viewOnly
@@ -535,8 +584,8 @@ onUnmounted(() => {
               :title="t('operator.vncSession.controls.viewOnlyTooltip')"
               @click="viewOnly = !viewOnly"
             >
-              <Eye v-if="viewOnly" class="h-3.5 w-3.5" />
-              <EyeOff v-else class="h-3.5 w-3.5" />
+              <Eye v-if="viewOnly" class="h-3.5 w-3.5" aria-hidden="true" />
+              <EyeOff v-else class="h-3.5 w-3.5" aria-hidden="true" />
               {{ viewOnly ? t('operator.vncSession.controls.viewOnly') : t('operator.vncSession.controls.interactive') }}
             </button>
 
@@ -544,46 +593,51 @@ onUnmounted(() => {
               v-if="!viewOnlyLocked"
               type="button"
               :disabled="status !== 'connected' || viewOnly"
-              class="inline-flex h-8 items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2.5 leading-none text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+              class="inline-flex h-8 items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2.5 leading-none text-slate-200 transition hover:bg-slate-700 disabled:opacity-40"
               :title="t('operator.vncSession.controls.sendCtrlAltDelTooltip')"
               @click="sendCtrlAltDel"
             >
-              <Terminal class="h-3.5 w-3.5" />
+              <Terminal class="h-3.5 w-3.5" aria-hidden="true" />
               Ctrl+Alt+Del
             </button>
 
             <button
               type="button"
-              class="inline-flex h-8 items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2.5 leading-none text-slate-200 hover:bg-slate-700"
+              class="inline-flex h-8 items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2.5 leading-none text-slate-200 transition hover:bg-slate-700"
               @click="toggleFullscreen"
             >
-              <Minimize2 v-if="isFullscreen" class="h-3.5 w-3.5" />
-              <Maximize2 v-else class="h-3.5 w-3.5" />
+              <Minimize2 v-if="isFullscreen" class="h-3.5 w-3.5" aria-hidden="true" />
+              <Maximize2 v-else class="h-3.5 w-3.5" aria-hidden="true" />
               {{ isFullscreen ? t('operator.vncSession.controls.exit') : t('operator.vncSession.controls.fullscreen') }}
             </button>
           </div>
 
-          <!-- Compact mobile / tablet options menu -->
-          <div ref="mobileMenuRef" class="relative lg:hidden">
+          <!-- Compact mobile / tablet / laptop options menu (< xl) -->
+          <div ref="mobileMenuRef" class="relative xl:hidden">
             <button
               type="button"
-              class="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 px-2.5 text-xs leading-none text-slate-200 hover:bg-slate-700"
+              class="inline-flex h-10 items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 px-3 text-xs leading-none text-slate-200 transition hover:bg-slate-700 sm:h-8 sm:px-2.5"
               aria-haspopup="true"
               :aria-expanded="mobileMenuOpen"
               @click.stop="mobileMenuOpen = !mobileMenuOpen"
             >
-              <SlidersHorizontal class="h-3.5 w-3.5" />
+              <SlidersHorizontal class="h-3.5 w-3.5" aria-hidden="true" />
               {{ t('operator.vncSession.controls.options') }}
             </button>
 
             <div
               v-if="mobileMenuOpen"
-              class="absolute right-0 top-full z-40 mt-1.5 w-56 rounded-xl border border-slate-700 bg-slate-900 p-2.5 shadow-2xl space-y-2"
+              class="absolute right-0 top-full z-40 mt-1.5 max-h-[calc(100dvh-4.5rem)] w-60 overflow-y-auto rounded-xl border border-slate-700 bg-slate-900 p-2.5 shadow-2xl space-y-2"
             >
+              <div v-if="target?.host" class="border-b border-slate-800 px-1 pb-2 font-mono text-[11px] text-slate-400">
+                <p class="truncate">{{ target.host }}:{{ target.port }}</p>
+                <p v-if="statusMsg" class="mt-0.5 truncate sm:hidden">{{ statusMsg }}</p>
+              </div>
+
               <div>
-                <label class="block px-1 pb-1 text-[11px] font-medium text-slate-400">
+                <p class="block px-1 pb-1 text-[11px] font-medium text-slate-400">
                   {{ t('operator.vncSession.quality.label') }}
-                </label>
+                </p>
                 <CustomSelect
                   v-model="qualityPreset"
                   :options="qualityPresetOptions"
@@ -595,11 +649,12 @@ onUnmounted(() => {
               <div class="border-t border-slate-800 pt-2 space-y-1">
                 <button
                   type="button"
-                  class="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs text-slate-200 hover:bg-slate-800"
+                  :aria-pressed="scaleViewport"
+                  class="flex min-h-10 w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs text-slate-200 transition hover:bg-slate-800 sm:min-h-8"
                   @click="scaleViewport = !scaleViewport"
                 >
                   <span class="inline-flex items-center gap-2">
-                    <Scan class="h-3.5 w-3.5 text-slate-400" />
+                    <Scan class="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
                     {{ t('operator.vncSession.controls.scaling') }}
                   </span>
                   <span class="font-medium text-emerald-300">
@@ -609,10 +664,10 @@ onUnmounted(() => {
 
                 <div
                   v-if="viewOnlyLocked"
-                  class="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-xs text-amber-300"
+                  class="flex min-h-10 w-full items-center justify-between rounded-md px-2.5 py-2 text-xs text-amber-300 sm:min-h-8"
                 >
                   <span class="inline-flex items-center gap-2">
-                    <Eye class="h-3.5 w-3.5 text-amber-400" />
+                    <Eye class="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
                     {{ t('operator.vncSession.controls.inputMode') }}
                   </span>
                   <span class="font-medium">{{ t('operator.vncSession.controls.readOnly') }}</span>
@@ -621,12 +676,13 @@ onUnmounted(() => {
                 <button
                   v-else
                   type="button"
-                  class="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs text-slate-200 hover:bg-slate-800"
+                  :aria-pressed="viewOnly"
+                  class="flex min-h-10 w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs text-slate-200 transition hover:bg-slate-800 sm:min-h-8"
                   @click="viewOnly = !viewOnly"
                 >
                   <span class="inline-flex items-center gap-2">
-                    <Eye v-if="viewOnly" class="h-3.5 w-3.5 text-amber-400" />
-                    <EyeOff v-else class="h-3.5 w-3.5 text-slate-400" />
+                    <Eye v-if="viewOnly" class="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                    <EyeOff v-else class="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
                     {{ t('operator.vncSession.controls.inputMode') }}
                   </span>
                   <span class="font-medium" :class="viewOnly ? 'text-amber-300' : 'text-slate-300'">
@@ -638,20 +694,20 @@ onUnmounted(() => {
                   v-if="!viewOnlyLocked"
                   type="button"
                   :disabled="status !== 'connected' || viewOnly"
-                  class="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+                  class="flex min-h-10 w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs text-slate-200 transition hover:bg-slate-800 disabled:opacity-40 sm:min-h-8"
                   @click="sendCtrlAltDel(); mobileMenuOpen = false"
                 >
-                  <Terminal class="h-3.5 w-3.5 text-slate-400" />
+                  <Terminal class="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
                   {{ t('operator.vncSession.controls.sendCtrlAltDel') }}
                 </button>
 
                 <button
                   type="button"
-                  class="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs text-slate-200 hover:bg-slate-800"
+                  class="flex min-h-10 w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs text-slate-200 transition hover:bg-slate-800 sm:min-h-8"
                   @click="toggleFullscreen(); mobileMenuOpen = false"
                 >
-                  <Minimize2 v-if="isFullscreen" class="h-3.5 w-3.5 text-slate-400" />
-                  <Maximize2 v-else class="h-3.5 w-3.5 text-slate-400" />
+                  <Minimize2 v-if="isFullscreen" class="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                  <Maximize2 v-else class="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
                   {{ isFullscreen ? t('operator.vncSession.controls.exitFullscreen') : t('operator.vncSession.controls.fullscreen') }}
                 </button>
               </div>
@@ -661,68 +717,82 @@ onUnmounted(() => {
           <button
             v-if="status === 'connected' || status === 'connecting'"
             type="button"
-            class="inline-flex h-8 items-center gap-1 rounded-md bg-rose-500 px-2.5 font-semibold leading-none text-white hover:bg-rose-400"
+            :title="t('operator.vncSession.controls.disconnect')"
+            :aria-label="t('operator.vncSession.controls.disconnect')"
+            class="inline-flex h-10 min-w-10 items-center justify-center gap-1 rounded-md bg-rose-600 px-2.5 font-semibold leading-none text-white transition hover:bg-rose-500 sm:h-8 sm:min-w-0"
             @click="disconnect"
           >
-            <PowerOff class="h-3.5 w-3.5" />
+            <PowerOff class="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
             <span class="hidden sm:inline">{{ t('operator.vncSession.controls.disconnect') }}</span>
           </button>
 
           <button
             v-else
             type="button"
-            class="inline-flex h-8 items-center gap-1 rounded-md bg-emerald-500 px-2.5 font-semibold leading-none text-slate-950 hover:bg-emerald-400"
+            :title="t('operator.vncSession.controls.reconnect')"
+            :aria-label="t('operator.vncSession.controls.reconnect')"
+            class="inline-flex h-10 min-w-10 items-center justify-center gap-1 rounded-md bg-emerald-500 px-2.5 font-semibold leading-none text-slate-950 transition hover:bg-emerald-400 sm:h-8 sm:min-w-0"
             @click="connect"
           >
-            <Plug class="h-3.5 w-3.5" />
+            <Plug class="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
             <span class="hidden sm:inline">{{ t('operator.vncSession.controls.reconnect') }}</span>
           </button>
         </div>
       </div>
     </header>
 
-    <!-- Floating Top-Left Reveal Tab (and one-tap Fullscreen pill in mobile landscape) -->
-    <div v-if="barHidden" class="fixed left-2 top-0 z-30 flex items-center gap-1.5">
+    <!-- Floating Top-Left Reveal Tab (safe-area aware so it never sits behind notch/status bar) -->
+    <div
+      v-if="barHidden"
+      class="fixed z-30 flex items-center gap-1.5"
+      style="top: env(safe-area-inset-top); left: max(0.5rem, env(safe-area-inset-left))"
+    >
       <button
         type="button"
         :title="t('operator.vncSession.controls.showToolbar')"
         :aria-label="t('operator.vncSession.controls.showToolbar')"
-        class="inline-flex h-8 items-center gap-1.5 rounded-b-xl border border-t-0 border-slate-700/80 bg-slate-900/80 px-3 text-[11px] font-medium leading-none text-slate-200 opacity-60 shadow-lg backdrop-blur-xs transition hover:opacity-100 active:opacity-100"
+        class="vnc-reveal-pill inline-flex h-10 items-center gap-1.5 rounded-b-xl border border-t-0 border-slate-700/90 bg-slate-900/90 px-3.5 text-xs font-medium leading-none text-slate-100 opacity-85 shadow-lg backdrop-blur-xs transition hover:opacity-100 active:opacity-100 sm:h-8 sm:px-3 sm:text-[11px]"
         @click="barHidden = false"
       >
-        <span class="h-2 w-2 rounded-full" :class="statusDotClass" />
-        <ChevronDown class="h-3.5 w-3.5" />
+        <span class="h-2 w-2 rounded-full" :class="statusDotClass" aria-hidden="true" />
+        <ChevronDown class="h-3.5 w-3.5" aria-hidden="true" />
       </button>
 
       <button
         v-if="isMobileLandscape && !isFullscreen"
         type="button"
         :title="t('operator.vncSession.controls.enterFullscreen')"
-        class="inline-flex h-8 items-center gap-1.5 rounded-b-xl border border-t-0 border-emerald-500/40 bg-slate-900/85 px-3 text-[11px] font-medium leading-none text-emerald-300 opacity-80 shadow-lg backdrop-blur-xs transition hover:opacity-100 active:opacity-100"
+        :aria-label="t('operator.vncSession.controls.enterFullscreen')"
+        class="vnc-reveal-pill-accent inline-flex h-10 items-center gap-1.5 rounded-b-xl border border-t-0 border-emerald-500/50 bg-slate-900/90 px-3.5 text-xs font-medium leading-none text-emerald-300 opacity-90 shadow-lg backdrop-blur-xs transition hover:opacity-100 active:opacity-100 sm:h-8 sm:px-3 sm:text-[11px]"
         @click="toggleFullscreen"
       >
-        <Maximize2 class="h-3.5 w-3.5" />
+        <Maximize2 class="h-3.5 w-3.5" aria-hidden="true" />
         {{ t('operator.vncSession.controls.fullscreen') }}
       </button>
     </div>
 
-    <!-- Full-Viewport RFB Canvas Stage -->
-    <div class="vnc-stage safe-bottom relative z-0 flex-1 overflow-hidden bg-slate-950">
+    <!-- Full-Viewport RFB Canvas Stage (always dark framebuffer surface, even under light theme) -->
+    <main class="vnc-stage vnc-stage-canvas safe-bottom safe-x relative z-0 flex-1 overflow-hidden">
       <div
         v-if="status === 'disconnected' || status === 'error'"
-        class="absolute inset-0 z-10 flex flex-col items-center justify-center bg-slate-950/90 p-6 text-center"
+        role="status"
+        class="vnc-stage-overlay absolute inset-0 z-10 flex flex-col items-center justify-center bg-slate-950/90 p-6 text-center"
       >
-        <Monitor class="h-10 w-10" :class="status === 'error' ? 'text-rose-400' : 'text-slate-600'" />
-        <p class="mt-3 text-sm font-semibold text-white">
+        <Monitor
+          class="h-10 w-10"
+          :class="status === 'error' ? 'text-rose-400' : 'vnc-overlay-icon text-slate-500'"
+          aria-hidden="true"
+        />
+        <p class="vnc-overlay-title mt-3 text-sm font-semibold text-white">
           {{ status === 'error' ? t('operator.vncSession.overlay.connectionFailed') : t('operator.vncSession.overlay.sessionDisconnected') }}
         </p>
-        <p class="mt-1 max-w-md text-xs text-slate-400">{{ statusMsg }}</p>
+        <p class="vnc-overlay-muted mt-1 max-w-md text-xs text-slate-300">{{ statusMsg }}</p>
         <button
           type="button"
-          class="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+          class="mt-4 inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 sm:min-h-9"
           @click="connect"
         >
-          <Plug class="h-3.5 w-3.5" />
+          <Plug class="h-3.5 w-3.5" aria-hidden="true" />
           {{ t('operator.vncSession.controls.reconnect') }}
         </button>
       </div>
@@ -730,89 +800,112 @@ onUnmounted(() => {
       <!-- Connection-time VNC Password Modal -->
       <div
         v-if="authPromptVisible"
-        class="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-xs"
+        class="safe-top safe-bottom safe-x absolute inset-0 z-20 flex items-center justify-center bg-slate-950/85 backdrop-blur-xs"
       >
-        <form
-          class="w-full max-w-sm rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-2xl"
-          @submit.prevent="submitCredentials"
-        >
-          <div class="flex items-center gap-2 text-sm font-semibold text-white">
-            <KeyRound class="h-4 w-4 text-emerald-400" />
-            {{ t('operator.vncSession.authModal.title') }}
-          </div>
-          <p class="mt-1 text-xs text-slate-400">
-            {{ t('operator.vncSession.authModal.subtitle', { target: target?.name || t('operator.vncSession.authModal.fallbackTarget') }) }}
-          </p>
+        <div class="w-full max-w-sm px-4">
+          <form
+            ref="authModalRef"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="vnc-auth-modal-title"
+            class="flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-2xl"
+            @submit.prevent="submitCredentials"
+          >
+            <div class="flex items-center gap-2 text-sm font-semibold text-white">
+              <KeyRound class="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+              <h2 id="vnc-auth-modal-title">{{ t('operator.vncSession.authModal.title') }}</h2>
+            </div>
+            <p class="mt-1 text-xs leading-relaxed text-slate-400">
+              {{ t('operator.vncSession.authModal.subtitle', { target: target?.name || t('operator.vncSession.authModal.fallbackTarget') }) }}
+            </p>
 
-          <div class="mt-4 space-y-3">
-            <div v-if="authNeedUsername">
-              <label class="block text-xs font-medium text-slate-300">{{ t('operator.vncSession.authModal.username') }}</label>
-              <input
-                v-model="authUsername"
-                type="text"
-                autocomplete="username"
-                required
-                class="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
-              />
+            <div class="mt-4 space-y-3 overflow-y-auto">
+              <div v-if="authNeedUsername">
+                <label for="vnc-auth-username" class="block text-xs font-medium text-slate-300">
+                  {{ t('operator.vncSession.authModal.username') }}
+                </label>
+                <input
+                  id="vnc-auth-username"
+                  ref="authUsernameInput"
+                  v-model="authUsername"
+                  type="text"
+                  autocomplete="username"
+                  required
+                  class="mt-1 min-h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 sm:min-h-9 sm:text-xs"
+                />
+              </div>
+
+              <div>
+                <label for="vnc-auth-password" class="block text-xs font-medium text-slate-300">
+                  {{ t('operator.vncSession.authModal.password') }}
+                </label>
+                <input
+                  id="vnc-auth-password"
+                  ref="authPasswordInput"
+                  v-model="authPassword"
+                  type="password"
+                  autocomplete="current-password"
+                  required
+                  class="mt-1 min-h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 sm:min-h-9 sm:text-xs"
+                />
+              </div>
             </div>
 
-            <div>
-              <label class="block text-xs font-medium text-slate-300">{{ t('operator.vncSession.authModal.password') }}</label>
-              <input
-                ref="authPasswordInput"
-                v-model="authPassword"
-                type="password"
-                autocomplete="current-password"
-                required
-                class="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
-              />
+            <div class="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                class="min-h-10 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-700 sm:min-h-9"
+                @click="cancelCredentials"
+              >
+                {{ t('common.actions.cancel') }}
+              </button>
+              <button
+                type="submit"
+                class="min-h-10 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 sm:min-h-9"
+              >
+                {{ t('operator.vncSession.authModal.authenticate') }}
+              </button>
             </div>
-          </div>
-
-          <div class="mt-5 flex justify-end gap-2">
-            <button
-              type="button"
-              class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
-              @click="cancelCredentials"
-            >
-              {{ t('common.actions.cancel') }}
-            </button>
-            <button
-              type="submit"
-              class="rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
-            >
-              {{ t('operator.vncSession.authModal.authenticate') }}
-            </button>
-          </div>
-        </form>
+          </form>
+        </div>
       </div>
 
       <!-- Inactivity warning: the session closes when the countdown ends unless the user continues -->
       <div
         v-if="idleWarnVisible"
-        class="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+        class="safe-top safe-bottom safe-x absolute inset-0 z-20 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs"
       >
-        <div class="w-full max-w-sm rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-2xl">
-          <div class="flex items-center gap-2 text-sm font-semibold text-white">
-            <Timer class="h-4 w-4 text-amber-400" />
-            {{ t('operator.vncSession.idleModal.title') }}
-          </div>
-          <p class="mt-1 text-xs text-slate-400">
-            {{ t('operator.vncSession.idleModal.body', { seconds: idleSecondsLeft }) }}
-          </p>
-          <div class="mt-5 flex justify-end">
-            <button
-              type="button"
-              class="rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
-              @click="continueSession"
-            >
-              {{ t('operator.vncSession.idleModal.continue') }}
-            </button>
+        <div class="w-full max-w-sm px-4">
+          <div
+            ref="idleModalRef"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="vnc-idle-modal-title"
+            aria-describedby="vnc-idle-modal-body"
+            class="w-full rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-2xl"
+          >
+            <div class="flex items-center gap-2 text-sm font-semibold text-white">
+              <Timer class="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+              <h2 id="vnc-idle-modal-title">{{ t('operator.vncSession.idleModal.title') }}</h2>
+            </div>
+            <p id="vnc-idle-modal-body" class="mt-1.5 text-xs leading-relaxed text-slate-400">
+              {{ t('operator.vncSession.idleModal.body', { seconds: idleSecondsLeft }) }}
+            </p>
+            <div class="mt-5 flex justify-end">
+              <button
+                ref="idleContinueBtn"
+                type="button"
+                class="min-h-10 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 sm:min-h-9"
+                @click="continueSession"
+              >
+                {{ t('operator.vncSession.idleModal.continue') }}
+              </button>
+            </div>
           </div>
         </div>
       </div>
 
       <div ref="screenHost" class="h-full w-full" />
-    </div>
+    </main>
   </div>
 </template>

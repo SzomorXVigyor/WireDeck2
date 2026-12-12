@@ -207,11 +207,56 @@ html.light .bg-slate-700.text-white {
   color: #ffffff;
 }
 
-/* Form controls get crisp white interior in light mode */
-html.light input:not([type="checkbox"]):not([type="radio"]),
-html.light select,
-html.light textarea {
+/* Form controls get crisp white interior in light mode; disabled controls stay subtly tinted */
+html.light input:not([type="checkbox"]):not([type="radio"]):not(:disabled),
+html.light select:not(:disabled),
+html.light textarea:not(:disabled),
+html.light button[role="combobox"]:not(:disabled) {
   background-color: #ffffff;
+}
+
+html.light input:disabled,
+html.light select:disabled,
+html.light textarea:disabled {
+  background-color: #f1f5f9;
+}
+
+/* Keep the WebVNC framebuffer stage dark even when the shell uses light mode */
+.vnc-stage-canvas {
+  background-color: #020617;
+}
+
+html.light .vnc-stage-overlay {
+  background-color: rgba(2, 6, 23, 0.92);
+  color: #f8fafc;
+}
+
+html.light .vnc-stage-overlay .vnc-overlay-title {
+  color: #ffffff;
+}
+
+html.light .vnc-stage-overlay .vnc-overlay-muted {
+  color: #cbd5e1;
+}
+
+html.light .vnc-stage-overlay .vnc-overlay-icon {
+  color: #94a3b8;
+}
+
+html.light .vnc-reveal-pill {
+  border-color: rgba(51, 65, 85, 0.9);
+  background-color: rgba(15, 23, 42, 0.9);
+  color: #f1f5f9;
+}
+
+html.light .vnc-reveal-pill:hover {
+  background-color: #0f172a;
+}
+
+html.light .vnc-reveal-pill-accent {
+  border-color: rgba(16, 185, 129, 0.55);
+  background-color: rgba(15, 23, 42, 0.92);
+  color: #6ee7b7;
 }
 
 /* WebView container-driven tile canvas: even column counts (2/4/6/8/10) pack 1x1..2x2 tiles cleanly. */

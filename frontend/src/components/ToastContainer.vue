@@ -6,19 +6,6 @@ import { useToastStore, type ToastKind } from '../stores/toast'
 const { t } = useI18n()
 const toast = useToastStore()
 
-function barClass(kind: ToastKind): string {
-  switch (kind) {
-    case 'success':
-      return 'bg-emerald-400'
-    case 'error':
-      return 'bg-rose-500'
-    case 'warning':
-      return 'bg-amber-400'
-    default:
-      return 'bg-sky-400'
-  }
-}
-
 function borderClass(kind: ToastKind): string {
   switch (kind) {
     case 'success':
@@ -64,21 +51,19 @@ function defaultTitle(kind: ToastKind): string {
     <div
       aria-live="polite"
       aria-atomic="false"
-      class="safe-bottom pointer-events-none fixed inset-x-3 bottom-3 z-[80] flex flex-col gap-2 sm:inset-x-auto sm:right-5 sm:bottom-5 sm:w-96 sm:max-w-[calc(100vw-2.5rem)]"
+      class="safe-bottom safe-x pointer-events-none fixed inset-x-3 bottom-3 z-[80] flex flex-col gap-2 sm:inset-x-auto sm:right-5 sm:bottom-5 sm:w-96 sm:max-w-[calc(100vw-2.5rem)]"
     >
       <TransitionGroup name="wd-toast">
         <div
           v-for="item in toast.items"
           :key="item.id"
-          role="status"
+          :role="item.kind === 'error' ? 'alert' : 'status'"
           class="pointer-events-auto relative flex items-start gap-3 overflow-hidden rounded-xl border bg-slate-900/95 px-3.5 py-3 shadow-2xl backdrop-blur-md"
           :class="borderClass(item.kind)"
           @mouseenter="toast.pause(item.id)"
           @mouseleave="toast.resume(item.id)"
         >
-          <div class="pointer-events-none absolute inset-y-0 left-0 w-1" :class="barClass(item.kind)" />
-
-          <div class="mt-0.5 shrink-0 pl-1" :class="iconClass(item.kind)">
+          <div class="mt-0.5 shrink-0" :class="iconClass(item.kind)" aria-hidden="true">
             <CheckCircle2 v-if="item.kind === 'success'" class="h-4 w-4" />
             <AlertCircle v-else-if="item.kind === 'error'" class="h-4 w-4" />
             <AlertTriangle v-else-if="item.kind === 'warning'" class="h-4 w-4" />
@@ -97,10 +82,10 @@ function defaultTitle(kind: ToastKind): string {
           <button
             type="button"
             :aria-label="t('common.actions.dismissNotification')"
-            class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-800 hover:text-white"
+            class="-mr-1.5 -mt-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white sm:h-7 sm:w-7"
             @click="toast.dismiss(item.id)"
           >
-            <X class="h-3.5 w-3.5" />
+            <X class="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
       </TransitionGroup>

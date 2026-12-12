@@ -26,6 +26,10 @@
     "system": "System ({lang})",
     "selectAria": "Interface language"
   },
+  "theme": {
+    "switchToLight": "Switch to light mode",
+    "switchToDark": "Switch to dark mode"
+  },
   "status": {
     "ONLINE": "ONLINE",
     "DEGRADED": "DEGRADED",
