@@ -141,7 +141,8 @@ const statusBanner = computed(() => {
           <div class="flex items-center gap-2">
             <span
               v-if="activeAlarms > 0"
-              class="rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-white"
+              class="rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums"
+              :class="alarmStore.siteActiveBadgeSolidClass(site.id)"
             >
               {{ t('operator.siteOverview.activeBadge', { count: activeAlarms }) }}
             </span>

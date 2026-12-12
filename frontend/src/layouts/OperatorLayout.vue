@@ -297,18 +297,16 @@ function siteInitials(name: string): string {
               <span v-if="!desktopCollapsed" class="truncate">{{ t('nav.operatorShell.globalAlarmCenter') }}</span>
             </span>
             <span
-              v-if="alarmStore.summary.activeCount > 0"
+              v-if="alarmStore.summary.unacknowledgedCount > 0"
               class="rounded-full font-semibold leading-none tabular-nums"
               :class="[
                 desktopCollapsed
                   ? 'absolute right-1 top-1 px-1 py-0.5 text-[9px]'
                   : 'px-1.5 py-0.5 text-[10px]',
-                alarmStore.summary.activeCritical > 0
-                  ? 'bg-rose-500 text-white'
-                  : 'bg-amber-500 text-slate-950',
+                alarmStore.globalUnackedBadgeSolidClass,
               ]"
             >
-              {{ alarmStore.summary.activeCount }}
+              {{ alarmStore.summary.unacknowledgedCount }}
             </span>
           </RouterLink>
 
@@ -477,15 +475,11 @@ function siteInitials(name: string): string {
                   {{ t('nav.operatorShell.globalAlarmCenter') }}
                 </span>
                 <span
-                  v-if="alarmStore.summary.activeCount > 0"
+                  v-if="alarmStore.summary.unacknowledgedCount > 0"
                   class="rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none tabular-nums"
-                  :class="
-                    alarmStore.summary.activeCritical > 0
-                      ? 'bg-rose-500 text-white'
-                      : 'bg-amber-500 text-slate-950'
-                  "
+                  :class="alarmStore.globalUnackedBadgeSolidClass"
                 >
-                  {{ alarmStore.summary.activeCount }}
+                  {{ alarmStore.summary.unacknowledgedCount }}
                 </span>
               </RouterLink>
               <RouterLink
@@ -576,13 +570,14 @@ function siteInitials(name: string): string {
               <span class="sm:hidden">{{ t('nav.operatorShell.manageShort') }}</span>
             </RouterLink>
             <RouterLink
-              v-else-if="siteStore.hasAnyAlarms && alarmStore.summary.activeCount > 0 && route.name !== 'global-alarms'"
+              v-else-if="siteStore.hasAnyAlarms && alarmStore.summary.unacknowledgedCount > 0 && route.name !== 'global-alarms'"
               to="/alarms"
               :aria-label="t('nav.operatorShell.activeAlarmsAria')"
-              class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 text-xs font-semibold leading-none text-rose-200"
+              class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold leading-none"
+              :class="alarmStore.globalUnackedBadgeSoftClass"
             >
               <Bell class="h-3.5 w-3.5" />
-              <span class="tabular-nums">{{ alarmStore.summary.activeCount }}</span>
+              <span class="tabular-nums">{{ alarmStore.summary.unacknowledgedCount }}</span>
             </RouterLink>
           </div>
         </div>
@@ -603,10 +598,11 @@ function siteInitials(name: string): string {
             <component :is="currentSiteSection.icon" class="h-4 w-4 text-sky-400" />
             <span>{{ currentSiteSection.label }}</span>
             <span
-              v-if="siteStore.canViewAlarms(activeSite) && alarmStore.siteActiveCount(activeSite.id) > 0 && route.name !== 'site-alarms'"
-              class="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-white"
+              v-if="siteStore.canViewAlarms(activeSite) && alarmStore.siteUnackedCount(activeSite.id) > 0 && route.name !== 'site-alarms'"
+              class="rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums"
+              :class="alarmStore.siteUnackedBadgeSolidClass(activeSite.id)"
             >
-              {{ alarmStore.siteActiveCount(activeSite.id) }}
+              {{ alarmStore.siteUnackedCount(activeSite.id) }}
             </span>
           </span>
           <ChevronDown
@@ -661,10 +657,11 @@ function siteInitials(name: string): string {
               <Bell class="h-4 w-4" /> {{ t('nav.operatorShell.sections.alarms') }}
             </span>
             <span
-              v-if="alarmStore.siteActiveCount(activeSite.id) > 0"
-              class="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-white"
+              v-if="alarmStore.siteUnackedCount(activeSite.id) > 0"
+              class="rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums"
+              :class="alarmStore.siteUnackedBadgeSolidClass(activeSite.id)"
             >
-              {{ alarmStore.siteActiveCount(activeSite.id) }}
+              {{ alarmStore.siteUnackedCount(activeSite.id) }}
             </span>
           </RouterLink>
         </nav>
@@ -727,10 +724,11 @@ function siteInitials(name: string): string {
             >
               <Bell class="h-3.5 w-3.5" /> {{ t('nav.operatorShell.sections.alarms') }}
               <span
-                v-if="alarmStore.siteActiveCount(activeSite.id) > 0"
-                class="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-white"
+                v-if="alarmStore.siteUnackedCount(activeSite.id) > 0"
+                class="rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums"
+                :class="alarmStore.siteUnackedBadgeSolidClass(activeSite.id)"
               >
-                {{ alarmStore.siteActiveCount(activeSite.id) }}
+                {{ alarmStore.siteUnackedCount(activeSite.id) }}
               </span>
             </RouterLink>
           </nav>

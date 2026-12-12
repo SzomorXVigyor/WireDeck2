@@ -43,3 +43,27 @@ func TestEmailRendersBothParts(t *testing.T) {
 		t.Errorf("empty sections must be omitted and the default colour applied:\n%s", bare)
 	}
 }
+
+func TestEmailBodyMultilineAndEscaping(t *testing.T) {
+	e := Email{
+		Subject: "Alert",
+		Title:   "Alarm Triggered",
+		Body:    "Line 1\nLine 2 with <b>html</b> & \"quotes\"",
+	}
+	text := e.Text()
+	if !strings.Contains(text, "Line 1\nLine 2 with <b>html</b> & \"quotes\"\n") {
+		t.Fatalf("plain text body altered unexpectedly:\n%s", text)
+	}
+	html := e.HTML()
+	for _, want := range []string{
+		"white-space:pre-line",
+		"Line 1\nLine 2 with &lt;b&gt;html&lt;/b&gt; &amp; &#34;quotes&#34;",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("html body missing %q:\n%s", want, html)
+		}
+	}
+	if strings.Contains(html, "<b>html</b>") {
+		t.Errorf("html body must escape user markup:\n%s", html)
+	}
+}

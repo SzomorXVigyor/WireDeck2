@@ -365,6 +365,7 @@ type emailJob struct {
 	eventID      uuid.UUID
 	ruleID       uuid.UUID
 	siteID       uuid.UUID
+	deviceID     uuid.UUID
 	recipients   []string
 	isClear      bool
 	severity     string
@@ -374,16 +375,21 @@ type emailJob struct {
 	threshold    float64
 	value        float64
 	unit         string
-	timestamp    time.Time
+	holdSeconds  int
+	occurredAt   time.Time
+	triggeredAt  time.Time
+	clearedAt    *time.Time
+	template     EmailTemplateConfig
 }
 
 // Engine evaluates incoming telemetry samples against active alarm rules using a
 // persistent latch/re-arm state machine with site-offline freeze semantics.
 type Engine struct {
-	repo       Repository
-	mailer     Mailer
-	siteNameFn func(siteID uuid.UUID) string
-	publishFn  func(siteID uuid.UUID, evt models.AlarmEvent)
+	repo         Repository
+	mailer       Mailer
+	siteNameFn   func(siteID uuid.UUID) string
+	deviceNameFn func(deviceID uuid.UUID) string
+	publishFn    func(siteID uuid.UUID, evt models.AlarmEvent)
 
 	mu             sync.RWMutex
 	rulesByID      map[uuid.UUID]models.AlarmRule
@@ -440,6 +446,13 @@ func (e *Engine) SetEmailRateLimits(ruleCooldown time.Duration, siteHourlyCap in
 	e.ruleEmailCooldown = ruleCooldown
 	e.siteEmailHourlyCap = siteHourlyCap
 	e.rateMu.Unlock()
+}
+
+// SetDeviceNameResolver registers an optional lookup for device names used in alarm email templates.
+func (e *Engine) SetDeviceNameResolver(fn func(deviceID uuid.UUID) string) {
+	e.mu.Lock()
+	e.deviceNameFn = fn
+	e.mu.Unlock()
 }
 
 // Start rehydrates active rules, active latched events, and pending hold timers from OLTP/Valkey,
@@ -679,7 +692,7 @@ func (e *Engine) EvaluateSample(ctx context.Context, mapping models.RegisterMapp
 	scaledVal := ScaleValue(*rawVal, prec)
 
 	for _, rule := range rules {
-		e.evaluateRuleSample(ctx, rule, mapping.Name, unit, scaledVal, ts.UTC())
+		e.evaluateRuleSample(ctx, rule, mapping.DeviceID, mapping.Name, unit, scaledVal, ts.UTC())
 	}
 }
 
@@ -710,7 +723,18 @@ func (e *Engine) handleBadSampleForRule(ctx context.Context, rule models.AlarmRu
 	}
 }
 
-func (e *Engine) evaluateRuleSample(ctx context.Context, rule models.AlarmRule, regName, unit string, val float64, ts time.Time) {
+func ruleTemplateConfig(r models.AlarmRule) EmailTemplateConfig {
+	return EmailTemplateConfig{
+		SubjectTemplate:      r.EmailSubjectTemplate,
+		BodyTemplate:         r.EmailBodyTemplate,
+		ClearSubjectTemplate: r.ClearEmailSubjectTemplate,
+		ClearBodyTemplate:    r.ClearEmailBodyTemplate,
+		Timezone:             r.EmailTimezone,
+		IncludeDetails:       r.EmailIncludeDetails,
+	}
+}
+
+func (e *Engine) evaluateRuleSample(ctx context.Context, rule models.AlarmRule, deviceID uuid.UUID, regName, unit string, val float64, ts time.Time) {
 	e.mu.Lock()
 	activeEvt, isActive := e.activeByRule[rule.ID]
 	pending, isPending := e.pendingByRule[rule.ID]
@@ -736,10 +760,16 @@ func (e *Engine) evaluateRuleSample(ctx context.Context, rule models.AlarmRule, 
 
 			e.emit(activeEvt.SiteID, activeEvt)
 			if rule.NotifyOnClear && len(rule.NotifyEmails) > 0 {
+				clearedAtCopy := ts
+				occurredAt := activeEvt.OccurredAt
+				if occurredAt.IsZero() {
+					occurredAt = activeEvt.TriggeredAt
+				}
 				e.enqueueEmail(emailJob{
 					eventID:      activeEvt.ID,
 					ruleID:       rule.ID,
 					siteID:       rule.SiteID,
+					deviceID:     deviceID,
 					recipients:   append([]string(nil), rule.NotifyEmails...),
 					isClear:      true,
 					severity:     rule.Severity,
@@ -749,7 +779,11 @@ func (e *Engine) evaluateRuleSample(ctx context.Context, rule models.AlarmRule, 
 					threshold:    rule.Threshold,
 					value:        val,
 					unit:         unit,
-					timestamp:    ts,
+					holdSeconds:  rule.HoldSeconds,
+					occurredAt:   occurredAt,
+					triggeredAt:  activeEvt.TriggeredAt,
+					clearedAt:    &clearedAtCopy,
+					template:     ruleTemplateConfig(rule),
 				})
 			}
 			return
@@ -843,6 +877,15 @@ func (e *Engine) evaluateRuleSample(ctx context.Context, rule models.AlarmRule, 
 		}
 	}
 
+	occurredAt := ts
+	if rule.HoldSeconds > 0 {
+		if isPending && !pending.SinceAt.IsZero() {
+			occurredAt = pending.SinceAt.UTC()
+		} else {
+			occurredAt = ts.Add(-time.Duration(rule.HoldSeconds) * time.Second)
+		}
+	}
+
 	ruleID := rule.ID
 	mapID := rule.RegisterMappingID
 	initLast := val
@@ -860,6 +903,7 @@ func (e *Engine) evaluateRuleSample(ctx context.Context, rule models.AlarmRule, 
 		Severity:          rule.Severity,
 		State:             models.AlarmStateActive,
 		IsStale:           false,
+		OccurredAt:        occurredAt,
 		TriggeredAt:       ts,
 		TriggeredValue:    val,
 		LastValue:         &initLast,
@@ -899,6 +943,7 @@ func (e *Engine) evaluateRuleSample(ctx context.Context, rule models.AlarmRule, 
 			eventID:      evt.ID,
 			ruleID:       rule.ID,
 			siteID:       rule.SiteID,
+			deviceID:     deviceID,
 			recipients:   append([]string(nil), rule.NotifyEmails...),
 			isClear:      false,
 			severity:     rule.Severity,
@@ -908,7 +953,10 @@ func (e *Engine) evaluateRuleSample(ctx context.Context, rule models.AlarmRule, 
 			threshold:    rule.Threshold,
 			value:        val,
 			unit:         unit,
-			timestamp:    ts,
+			holdSeconds:  rule.HoldSeconds,
+			occurredAt:   occurredAt,
+			triggeredAt:  ts,
+			template:     ruleTemplateConfig(rule),
 		})
 	}
 }
@@ -1133,25 +1181,31 @@ func (e *Engine) emailWorker() {
 		if e.siteNameFn != nil {
 			siteName = e.siteNameFn(job.siteID)
 		}
+		deviceName := ""
+		e.mu.RLock()
+		devFn := e.deviceNameFn
+		e.mu.RUnlock()
+		if devFn != nil && job.deviceID != uuid.Nil {
+			deviceName = devFn(job.deviceID)
+		}
 
-		tag, title, valueLabel, timeLabel, color := job.severity, "Alarm Triggered", "Triggered Value", "Triggered At (UTC)", severityColors[job.severity]
-		if job.isClear {
-			tag, title, valueLabel, timeLabel, color = "CLEARED", "Alarm Cleared", "Recovered Value", "Cleared At (UTC)", "#059669"
-		}
-		mail := mailgopher.Email{
-			Subject: fmt.Sprintf("[WireDeck][%s] %s - %s", tag, siteName, job.ruleName),
-			Title:   title,
-			Color:   color,
-			Fields: [][2]string{
-				{"Site", siteName},
-				{"Rule", job.ruleName},
-				{"Register", job.registerName},
-				{"Severity", job.severity},
-				{"Condition", ConditionSymbol(job.condition) + " " + formatVal(job.threshold, job.unit)},
-				{valueLabel, formatVal(job.value, job.unit)},
-				{timeLabel, job.timestamp.UTC().Format(time.RFC3339)},
-			},
-		}
+		mail := BuildAlarmEmail(EmailRenderInput{
+			SiteName:     siteName,
+			DeviceName:   deviceName,
+			RuleName:     job.ruleName,
+			RegisterName: job.registerName,
+			Severity:     job.severity,
+			Condition:    job.condition,
+			Threshold:    job.threshold,
+			Value:        job.value,
+			Unit:         job.unit,
+			HoldSeconds:  job.holdSeconds,
+			IsClear:      job.isClear,
+			OccurredAt:   job.occurredAt,
+			TriggeredAt:  job.triggeredAt,
+			ClearedAt:    job.clearedAt,
+			Template:     job.template,
+		})
 
 		var err error
 		for attempt := 0; attempt <= len(backoffs); attempt++ {

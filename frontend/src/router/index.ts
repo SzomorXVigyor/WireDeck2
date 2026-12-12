@@ -126,6 +126,23 @@ const router = createRouter({
           component: () => import('../modules/site-admin/SiteWebViewManageView.vue'),
         },
         {
+          path: 'webview/alarms/new',
+          name: 'site-operator-alarm-new',
+          component: () => import('../modules/site-admin/SiteAlarmRuleView.vue'),
+        },
+        {
+          path: 'webview/alarms/:ruleId',
+          name: 'site-operator-alarm-edit',
+          component: () => import('../modules/site-admin/SiteAlarmRuleView.vue'),
+        },
+        {
+          path: 'webview/alarms/:ruleId/email',
+          redirect: (to) => ({
+            path: `/sites/${to.params.siteId}/manage/webview/alarms/${to.params.ruleId}`,
+            query: { tab: 'email' },
+          }),
+        },
+        {
           path: 'metrics',
           name: 'site-operator-metrics',
           component: () => import('../modules/site-admin/SiteMetricsView.vue'),

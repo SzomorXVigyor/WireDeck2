@@ -76,7 +76,7 @@ var emailTmpl = template.Must(template.New("email").Parse(`<!doctype html>
 <tr><td style="padding:28px 32px 0;font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#64748b">WireDeck</td></tr>
 <tr><td style="padding:10px 32px 0;font-size:22px;line-height:1.3;font-weight:700;color:#0f172a">{{.Title}}</td></tr>
 {{- if .Body}}
-<tr><td style="padding:12px 32px 0;font-size:15px;line-height:1.6;color:#475569">{{.Body}}</td></tr>
+<tr><td style="padding:12px 32px 0;font-size:15px;line-height:1.6;color:#475569;white-space:pre-line">{{.Body}}</td></tr>
 {{- end}}
 {{- if .Fields}}
 <tr><td style="padding:20px 32px 0">

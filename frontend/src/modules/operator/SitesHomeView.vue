@@ -196,7 +196,8 @@ function siteIconTint(status: SiteStatus): string {
           <span
             v-if="siteStore.canViewAlarms(site) && alarmStore.siteActiveCount(site.id) > 0"
             :title="t('operator.sitesHome.activeAlarmTooltip', alarmStore.siteActiveCount(site.id))"
-            class="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/15 px-2 py-0.5 text-[11px] font-semibold leading-none tabular-nums text-rose-300"
+            class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold leading-none tabular-nums"
+            :class="alarmStore.siteActiveBadgeSoftClass(site.id)"
           >
             <Bell class="h-3 w-3 shrink-0" />
             {{ alarmStore.siteActiveCount(site.id) }}

@@ -14,6 +14,7 @@ import (
 
 	"wiredeck/pkg/api"
 	"wiredeck/pkg/internalclient"
+	"wiredeck/pkg/valkey"
 	"wiredeck/services/webview-engine/internal/alarm"
 	"wiredeck/services/webview-engine/internal/models"
 )
@@ -32,10 +33,16 @@ type AlarmRuleView struct {
 	ClearDeadband       float64   `json:"clearDeadband"`
 	HoldSeconds         int       `json:"holdSeconds"`
 	PollIntervalSeconds int       `json:"pollIntervalSeconds"`
-	Severity            string    `json:"severity"`
-	NotifyEmails        []string  `json:"notifyEmails"`
-	NotifyOnClear       bool      `json:"notifyOnClear"`
-	IsActive            bool      `json:"isActive"`
+	Severity                  string    `json:"severity"`
+	NotifyEmails              []string  `json:"notifyEmails"`
+	NotifyOnClear             bool      `json:"notifyOnClear"`
+	EmailSubjectTemplate      string    `json:"emailSubjectTemplate"`
+	EmailBodyTemplate         string    `json:"emailBodyTemplate"`
+	ClearEmailSubjectTemplate string    `json:"clearEmailSubjectTemplate"`
+	ClearEmailBodyTemplate    string    `json:"clearEmailBodyTemplate"`
+	EmailTimezone             string    `json:"emailTimezone"`
+	EmailIncludeDetails       bool      `json:"emailIncludeDetails"`
+	IsActive                  bool      `json:"isActive"`
 	RuntimeStatus       string    `json:"runtimeStatus"` // NORMAL | PENDING | ACTIVE
 	CreatedAt           time.Time `json:"createdAt"`
 	UpdatedAt           time.Time `json:"updatedAt"`
@@ -55,6 +62,7 @@ type AlarmEventView struct {
 	Severity             string     `json:"severity"`
 	State                string     `json:"state"`
 	IsStale              bool       `json:"isStale"`
+	OccurredAt           time.Time  `json:"occurredAt"`
 	TriggeredAt          time.Time  `json:"triggeredAt"`
 	TriggeredValue       float64    `json:"triggeredValue"`
 	CurrentValue         *float64   `json:"currentValue,omitempty"`
@@ -71,39 +79,71 @@ type AlarmEventView struct {
 }
 
 type AlarmSummary struct {
-	ActiveCount         int `json:"activeCount"`
-	ActiveCritical      int `json:"activeCritical"`
-	ActiveWarning       int `json:"activeWarning"`
-	ActiveInfo          int `json:"activeInfo"`
-	UnacknowledgedCount int `json:"unacknowledgedCount"`
+	ActiveCount            int `json:"activeCount"`
+	ActiveCritical         int `json:"activeCritical"`
+	ActiveWarning          int `json:"activeWarning"`
+	ActiveInfo             int `json:"activeInfo"`
+	UnacknowledgedCount    int `json:"unacknowledgedCount"`
+	UnacknowledgedCritical int `json:"unacknowledgedCritical"`
+	UnacknowledgedWarning  int `json:"unacknowledgedWarning"`
+	UnacknowledgedInfo     int `json:"unacknowledgedInfo"`
 }
 
 type CreateAlarmRuleInput struct {
-	RegisterMappingID   uuid.UUID
-	Name                string
-	Condition           string
-	Threshold           float64
-	ClearDeadband       float64
-	HoldSeconds         int
-	PollIntervalSeconds int
-	Severity            string
-	NotifyEmails        []string
-	NotifyOnClear       bool
-	IsActive            *bool
+	RegisterMappingID         uuid.UUID
+	Name                      string
+	Condition                 string
+	Threshold                 float64
+	ClearDeadband             float64
+	HoldSeconds               int
+	PollIntervalSeconds       int
+	Severity                  string
+	NotifyEmails              []string
+	NotifyOnClear             bool
+	EmailSubjectTemplate      string
+	EmailBodyTemplate         string
+	ClearEmailSubjectTemplate string
+	ClearEmailBodyTemplate    string
+	EmailTimezone             string
+	EmailIncludeDetails       *bool
+	IsActive                  *bool
 }
 
 type UpdateAlarmRuleInput struct {
-	RegisterMappingID   *uuid.UUID
-	Name                *string
-	Condition           *string
-	Threshold           *float64
-	ClearDeadband       *float64
-	HoldSeconds         *int
-	PollIntervalSeconds *int
-	Severity            *string
-	NotifyEmails        *[]string
-	NotifyOnClear       *bool
-	IsActive            *bool
+	RegisterMappingID         *uuid.UUID
+	Name                      *string
+	Condition                 *string
+	Threshold                 *float64
+	ClearDeadband             *float64
+	HoldSeconds               *int
+	PollIntervalSeconds       *int
+	Severity                  *string
+	NotifyEmails              *[]string
+	NotifyOnClear             *bool
+	EmailSubjectTemplate      *string
+	EmailBodyTemplate         *string
+	ClearEmailSubjectTemplate *string
+	ClearEmailBodyTemplate    *string
+	EmailTimezone             *string
+	EmailIncludeDetails       *bool
+	IsActive                  *bool
+}
+
+type SendTestAlarmEmailInput struct {
+	RegisterMappingID         uuid.UUID
+	RuleName                  string
+	Condition                 string
+	Threshold                 float64
+	HoldSeconds               int
+	Severity                  string
+	Mode                      string // TRIGGER | CLEAR
+	RecipientEmail            string // Optional; defaults to caller's email
+	EmailSubjectTemplate      string
+	EmailBodyTemplate         string
+	ClearEmailSubjectTemplate string
+	ClearEmailBodyTemplate    string
+	EmailTimezone             string
+	EmailIncludeDetails       *bool
 }
 
 type AlarmEventFilter struct {
@@ -131,6 +171,10 @@ func (s *Service) ToAlarmEventView(ev models.AlarmEvent) AlarmEventView {
 		d := ev.TriggeredValue - ev.Threshold
 		maxDelta = &d
 	}
+	occurredAt := ev.OccurredAt
+	if occurredAt.IsZero() {
+		occurredAt = ev.TriggeredAt
+	}
 	return AlarmEventView{
 		ID:                   ev.ID,
 		SiteID:               ev.SiteID,
@@ -145,6 +189,7 @@ func (s *Service) ToAlarmEventView(ev models.AlarmEvent) AlarmEventView {
 		Severity:             ev.Severity,
 		State:                ev.State,
 		IsStale:              ev.IsStale,
+		OccurredAt:           occurredAt,
 		TriggeredAt:          ev.TriggeredAt,
 		TriggeredValue:       ev.TriggeredValue,
 		CurrentValue:         curVal,
@@ -252,27 +297,37 @@ func (s *Service) enrichAlarmRules(ctx context.Context, siteID uuid.UUID, rules 
 		if s.alarmEng != nil {
 			rtStatus = s.alarmEng.RuleRuntimeStatus(r.ID)
 		}
+		tz := r.EmailTimezone
+		if tz == "" {
+			tz = alarm.DefaultEmailTimezone
+		}
 		out = append(out, AlarmRuleView{
-			ID:                  r.ID,
-			SiteID:              r.SiteID,
-			RegisterMappingID:   r.RegisterMappingID,
-			RegisterName:        regName,
-			DeviceName:          devName,
-			Unit:                unit,
-			Precision:           prec,
-			Name:                r.Name,
-			Condition:           r.Condition,
-			Threshold:           r.Threshold,
-			ClearDeadband:       r.ClearDeadband,
-			HoldSeconds:         r.HoldSeconds,
-			PollIntervalSeconds: r.PollIntervalSeconds,
-			Severity:            r.Severity,
-			NotifyEmails:        emails,
-			NotifyOnClear:       r.NotifyOnClear,
-			IsActive:            r.IsActive,
-			RuntimeStatus:       rtStatus,
-			CreatedAt:           r.CreatedAt,
-			UpdatedAt:           r.UpdatedAt,
+			ID:                        r.ID,
+			SiteID:                    r.SiteID,
+			RegisterMappingID:         r.RegisterMappingID,
+			RegisterName:              regName,
+			DeviceName:                devName,
+			Unit:                      unit,
+			Precision:                 prec,
+			Name:                      r.Name,
+			Condition:                 r.Condition,
+			Threshold:                 r.Threshold,
+			ClearDeadband:             r.ClearDeadband,
+			HoldSeconds:               r.HoldSeconds,
+			PollIntervalSeconds:       r.PollIntervalSeconds,
+			Severity:                  r.Severity,
+			NotifyEmails:              emails,
+			NotifyOnClear:             r.NotifyOnClear,
+			EmailSubjectTemplate:      r.EmailSubjectTemplate,
+			EmailBodyTemplate:         r.EmailBodyTemplate,
+			ClearEmailSubjectTemplate: r.ClearEmailSubjectTemplate,
+			ClearEmailBodyTemplate:    r.ClearEmailBodyTemplate,
+			EmailTimezone:             tz,
+			EmailIncludeDetails:       r.EmailIncludeDetails,
+			IsActive:                  r.IsActive,
+			RuntimeStatus:             rtStatus,
+			CreatedAt:                 r.CreatedAt,
+			UpdatedAt:                 r.UpdatedAt,
 		})
 	}
 	return out, nil
@@ -337,6 +392,22 @@ func (s *Service) CreateAlarmRule(ctx context.Context, siteID uuid.UUID, in Crea
 	if pollSec < 1 || pollSec > 3600 {
 		return nil, api.NewValidationError("poll interval must be between 1 and 3600 seconds")
 	}
+	if err := validateAlarmEmailTemplates(
+		in.EmailSubjectTemplate,
+		in.EmailBodyTemplate,
+		in.ClearEmailSubjectTemplate,
+		in.ClearEmailBodyTemplate,
+	); err != nil {
+		return nil, err
+	}
+	emailTZ, err := alarm.ValidateTimezone(in.EmailTimezone)
+	if err != nil {
+		return nil, api.NewValidationError(err.Error())
+	}
+	includeDetails := true
+	if in.EmailIncludeDetails != nil {
+		includeDetails = *in.EmailIncludeDetails
+	}
 	isActive := true
 	if in.IsActive != nil {
 		isActive = *in.IsActive
@@ -344,21 +415,27 @@ func (s *Service) CreateAlarmRule(ctx context.Context, siteID uuid.UUID, in Crea
 
 	now := time.Now().UTC()
 	rule := &models.AlarmRule{
-		ID:                  uuid.New(),
-		SiteID:              siteID,
-		RegisterMappingID:   in.RegisterMappingID,
-		Name:                name,
-		Condition:           cond,
-		Threshold:           in.Threshold,
-		ClearDeadband:       deadband,
-		HoldSeconds:         holdSec,
-		PollIntervalSeconds: pollSec,
-		Severity:            sev,
-		NotifyEmails:        emails,
-		NotifyOnClear:       in.NotifyOnClear,
-		IsActive:            isActive,
-		CreatedAt:           now,
-		UpdatedAt:           now,
+		ID:                        uuid.New(),
+		SiteID:                    siteID,
+		RegisterMappingID:         in.RegisterMappingID,
+		Name:                      name,
+		Condition:                 cond,
+		Threshold:                 in.Threshold,
+		ClearDeadband:             deadband,
+		HoldSeconds:               holdSec,
+		PollIntervalSeconds:       pollSec,
+		Severity:                  sev,
+		NotifyEmails:              emails,
+		NotifyOnClear:             in.NotifyOnClear,
+		EmailSubjectTemplate:      strings.TrimSpace(in.EmailSubjectTemplate),
+		EmailBodyTemplate:         strings.TrimSpace(in.EmailBodyTemplate),
+		ClearEmailSubjectTemplate: strings.TrimSpace(in.ClearEmailSubjectTemplate),
+		ClearEmailBodyTemplate:    strings.TrimSpace(in.ClearEmailBodyTemplate),
+		EmailTimezone:             emailTZ,
+		EmailIncludeDetails:       includeDetails,
+		IsActive:                  isActive,
+		CreatedAt:                 now,
+		UpdatedAt:                 now,
 	}
 	if _, err := s.db.NewInsert().Model(rule).Exec(ctx); err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
@@ -458,6 +535,47 @@ func (s *Service) UpdateAlarmRule(ctx context.Context, siteID, ruleID uuid.UUID,
 	if in.NotifyOnClear != nil {
 		rule.NotifyOnClear = *in.NotifyOnClear
 	}
+	if in.EmailSubjectTemplate != nil {
+		trimmed := strings.TrimSpace(*in.EmailSubjectTemplate)
+		if err := alarm.ValidateTemplate(trimmed, alarm.MaxEmailSubjectTemplateLen); err != nil {
+			return nil, api.ValidationErrorf("emailSubjectTemplate: %v", err)
+		}
+		rule.EmailSubjectTemplate = trimmed
+	}
+	if in.EmailBodyTemplate != nil {
+		trimmed := strings.TrimSpace(*in.EmailBodyTemplate)
+		if err := alarm.ValidateTemplate(trimmed, alarm.MaxEmailBodyTemplateLen); err != nil {
+			return nil, api.ValidationErrorf("emailBodyTemplate: %v", err)
+		}
+		rule.EmailBodyTemplate = trimmed
+	}
+	if in.ClearEmailSubjectTemplate != nil {
+		trimmed := strings.TrimSpace(*in.ClearEmailSubjectTemplate)
+		if err := alarm.ValidateTemplate(trimmed, alarm.MaxEmailSubjectTemplateLen); err != nil {
+			return nil, api.ValidationErrorf("clearEmailSubjectTemplate: %v", err)
+		}
+		rule.ClearEmailSubjectTemplate = trimmed
+	}
+	if in.ClearEmailBodyTemplate != nil {
+		trimmed := strings.TrimSpace(*in.ClearEmailBodyTemplate)
+		if err := alarm.ValidateTemplate(trimmed, alarm.MaxEmailBodyTemplateLen); err != nil {
+			return nil, api.ValidationErrorf("clearEmailBodyTemplate: %v", err)
+		}
+		rule.ClearEmailBodyTemplate = trimmed
+	}
+	if in.EmailTimezone != nil {
+		tz, err := alarm.ValidateTimezone(*in.EmailTimezone)
+		if err != nil {
+			return nil, api.NewValidationError(err.Error())
+		}
+		rule.EmailTimezone = tz
+	}
+	if in.EmailIncludeDetails != nil {
+		rule.EmailIncludeDetails = *in.EmailIncludeDetails
+	}
+	if rule.EmailTimezone == "" {
+		rule.EmailTimezone = alarm.DefaultEmailTimezone
+	}
 	if in.IsActive != nil {
 		rule.IsActive = *in.IsActive
 	}
@@ -537,6 +655,14 @@ func summarizeActiveAlarms(rows []activeAlarmRow) AlarmSummary {
 		}
 		if r.AcknowledgedAt == nil {
 			sum.UnacknowledgedCount++
+			switch r.Severity {
+			case models.AlarmSeverityCritical:
+				sum.UnacknowledgedCritical++
+			case models.AlarmSeverityWarning:
+				sum.UnacknowledgedWarning++
+			case models.AlarmSeverityInfo:
+				sum.UnacknowledgedInfo++
+			}
 		}
 	}
 	return sum
@@ -751,26 +877,37 @@ func (s *Service) ListGlobalAlarmEvents(ctx context.Context, userID uuid.UUID, f
 	return mergeAndPaginateAlarmViews(allEvents, offset, limit), summarizeActiveAlarms(allActive), nil
 }
 
-func (s *Service) GetGlobalAlarmSummary(ctx context.Context, userID uuid.UUID) (AlarmSummary, map[string]int, error) {
+func (s *Service) GetGlobalAlarmSummary(ctx context.Context, userID uuid.UUID) (AlarmSummary, map[string]int, map[string]AlarmSummary, error) {
 	allowed, err := s.cache.GetUserSites(ctx, userID)
 	if err != nil {
-		return AlarmSummary{}, nil, err
+		return AlarmSummary{}, nil, nil, err
 	}
 	if !allowed.Active {
-		return AlarmSummary{}, nil, ErrForbidden
+		return AlarmSummary{}, nil, nil, ErrForbidden
 	}
 
 	var allActive []activeAlarmRow
 	bySite := make(map[string]int)
+	bySiteSummary := make(map[string]AlarmSummary)
 
 	if len(allowed.SiteIDs) > 0 {
 		siteActive, err := s.querySiteActiveAlarmRows(ctx, allowed.SiteIDs)
 		if err != nil {
-			return AlarmSummary{}, nil, err
+			return AlarmSummary{}, nil, nil, err
 		}
 		allActive = append(allActive, siteActive...)
+		grouped := make(map[uuid.UUID][]activeAlarmRow)
 		for _, r := range siteActive {
-			bySite[r.SiteID.String()]++
+			grouped[r.SiteID] = append(grouped[r.SiteID], r)
+		}
+		for sid, rows := range grouped {
+			siteSum := summarizeActiveAlarms(rows)
+			if siteSum.ActiveCount > 0 {
+				bySiteSummary[sid.String()] = siteSum
+			}
+			if siteSum.UnacknowledgedCount > 0 {
+				bySite[sid.String()] = siteSum.UnacknowledgedCount
+			}
 		}
 	}
 
@@ -780,15 +917,19 @@ func (s *Service) GetGlobalAlarmSummary(ctx context.Context, userID uuid.UUID) (
 		}
 		pActive, err := s.queryPortalActiveAlarmRows(ctx, portalScopeToAlarmAuthz(ps))
 		if err != nil {
-			return AlarmSummary{}, nil, err
+			return AlarmSummary{}, nil, nil, err
 		}
-		if len(pActive) > 0 {
-			bySite[ps.PortalID.String()] = len(pActive)
+		pSum := summarizeActiveAlarms(pActive)
+		if pSum.ActiveCount > 0 {
+			bySiteSummary[ps.PortalID.String()] = pSum
+		}
+		if pSum.UnacknowledgedCount > 0 {
+			bySite[ps.PortalID.String()] = pSum.UnacknowledgedCount
 		}
 		allActive = append(allActive, pActive...)
 	}
 
-	return summarizeActiveAlarms(allActive), bySite, nil
+	return summarizeActiveAlarms(allActive), bySite, bySiteSummary, nil
 }
 
 func (s *Service) AcknowledgeAlarmEvent(ctx context.Context, siteID, eventID, userID uuid.UUID, userEmail, note string) (*AlarmEventView, error) {
@@ -822,4 +963,225 @@ func (s *Service) AcknowledgeAlarmEvent(ctx context.Context, siteID, eventID, us
 		s.hub.PublishAlarmEvent(siteID, view)
 	}
 	return &view, nil
+}
+
+func validateAlarmEmailTemplates(subj, body, clearSubj, clearBody string) error {
+	if err := alarm.ValidateTemplate(strings.TrimSpace(subj), alarm.MaxEmailSubjectTemplateLen); err != nil {
+		return api.ValidationErrorf("emailSubjectTemplate: %v", err)
+	}
+	if err := alarm.ValidateTemplate(strings.TrimSpace(body), alarm.MaxEmailBodyTemplateLen); err != nil {
+		return api.ValidationErrorf("emailBodyTemplate: %v", err)
+	}
+	if err := alarm.ValidateTemplate(strings.TrimSpace(clearSubj), alarm.MaxEmailSubjectTemplateLen); err != nil {
+		return api.ValidationErrorf("clearEmailSubjectTemplate: %v", err)
+	}
+	if err := alarm.ValidateTemplate(strings.TrimSpace(clearBody), alarm.MaxEmailBodyTemplateLen); err != nil {
+		return api.ValidationErrorf("clearEmailBodyTemplate: %v", err)
+	}
+	return nil
+}
+
+const alarmTestEmailCooldown = valkey.TTLAlarmTestEmail
+
+// acquireTestEmailSlot enforces a 1-per-30s cooldown per (siteID, userID) using Valkey SET NX
+// with an automatic in-memory fallback when Valkey is unavailable.
+func (s *Service) acquireTestEmailSlot(ctx context.Context, siteID, userID uuid.UUID, now time.Time) (int64, error) {
+	if s.vk != nil {
+		key := valkey.KeyAlarmTestEmailCooldown(siteID, userID)
+		ok, err := s.vk.SetNX(ctx, key, "1", alarmTestEmailCooldown)
+		if err == nil {
+			if ok {
+				return 0, nil
+			}
+			ttl, _ := s.vk.TTLSeconds(ctx, key)
+			if ttl < 1 {
+				ttl = 1
+			}
+			return ttl, fmt.Errorf("%w: wait %d seconds before sending another test email", ErrRateLimited, ttl)
+		}
+	}
+
+	s.testEmailMu.Lock()
+	defer s.testEmailMu.Unlock()
+	if s.testEmailLast == nil {
+		s.testEmailLast = make(map[string]time.Time)
+	}
+	memKey := siteID.String() + ":" + userID.String()
+	if last, ok := s.testEmailLast[memKey]; ok {
+		if rem := alarmTestEmailCooldown - now.Sub(last); rem > 0 {
+			secs := int64((rem + time.Second - 1) / time.Second)
+			if secs < 1 {
+				secs = 1
+			}
+			return secs, fmt.Errorf("%w: wait %d seconds before sending another test email", ErrRateLimited, secs)
+		}
+	}
+	s.testEmailLast[memKey] = now
+	return 0, nil
+}
+
+func syntheticSampleValue(cond string, threshold float64, isClear bool) float64 {
+	delta := 5.0
+	if threshold == 0 {
+		delta = 1.0
+	}
+	switch cond {
+	case models.AlarmCondGT, models.AlarmCondGTE:
+		if isClear {
+			return threshold - delta
+		}
+		return threshold + delta
+	case models.AlarmCondLT, models.AlarmCondLTE:
+		if isClear {
+			return threshold + delta
+		}
+		return threshold - delta
+	case models.AlarmCondEQ:
+		if isClear {
+			return threshold + 1
+		}
+		return threshold
+	case models.AlarmCondNEQ:
+		if isClear {
+			return threshold
+		}
+		return threshold + 1
+	default:
+		return threshold + delta
+	}
+}
+
+// SendTestAlarmEmail renders the supplied (possibly unsaved) alarm rule template using live or synthetic
+// register data and sends one test email, rate-limited to 1 per 30 seconds per operator and site.
+func (s *Service) SendTestAlarmEmail(ctx context.Context, siteID, userID uuid.UUID, callerEmail string, in SendTestAlarmEmailInput) (string, error) {
+	if s.mailer == nil {
+		return "", ErrMailerUnavailable
+	}
+	cond, err := validateCondition(in.Condition)
+	if err != nil {
+		return "", err
+	}
+	sev, err := validateSeverity(in.Severity)
+	if err != nil {
+		return "", err
+	}
+	if in.HoldSeconds < 0 || in.HoldSeconds > 86400 {
+		return "", api.NewValidationError("hold seconds must be between 0 and 86400")
+	}
+	if err := validateAlarmEmailTemplates(
+		in.EmailSubjectTemplate,
+		in.EmailBodyTemplate,
+		in.ClearEmailSubjectTemplate,
+		in.ClearEmailBodyTemplate,
+	); err != nil {
+		return "", err
+	}
+	emailTZ, err := alarm.ValidateTimezone(in.EmailTimezone)
+	if err != nil {
+		return "", api.NewValidationError(err.Error())
+	}
+	mode := strings.ToUpper(strings.TrimSpace(in.Mode))
+	if mode == "" {
+		mode = "TRIGGER"
+	}
+	if mode != "TRIGGER" && mode != "CLEAR" {
+		return "", api.ValidationErrorf("invalid test email mode %q (expected TRIGGER or CLEAR)", in.Mode)
+	}
+	isClear := mode == "CLEAR"
+
+	recipientRaw := strings.TrimSpace(in.RecipientEmail)
+	if recipientRaw == "" {
+		recipientRaw = strings.TrimSpace(callerEmail)
+	}
+	recipients, err := normalizeEmails([]string{recipientRaw})
+	if err != nil || len(recipients) != 1 {
+		if err != nil {
+			return "", err
+		}
+		return "", api.NewValidationError("a valid recipient email address is required")
+	}
+
+	mapping := new(models.RegisterMapping)
+	if err := s.db.NewSelect().Model(mapping).Where("id = ? AND site_id = ?", in.RegisterMappingID, siteID).Scan(ctx); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", ErrNotFound
+		}
+		return "", err
+	}
+	devName := s.ResolveDeviceName(mapping.DeviceID)
+	unit, prec := alarm.ExtractUnitAndPrecision(mapping.ProtocolAttributes)
+
+	// Enforce 1 per 30s cooldown only after inputs are validated so typos don't burn the operator's slot.
+	if _, err := s.acquireTestEmailSlot(ctx, siteID, userID, time.Now().UTC()); err != nil {
+		return "", err
+	}
+
+	sampleVal := syntheticSampleValue(cond, in.Threshold, isClear)
+	if s.hub != nil {
+		if latest, ok := s.hub.LatestSample(siteID, mapping.ID); ok && latest.Quality == "GOOD" && latest.Value != nil {
+			sampleVal = alarm.ScaleValue(*latest.Value, prec)
+		}
+	}
+
+	siteName := siteID.String()[:8]
+	if s.cache != nil {
+		siteName = s.cache.SiteName(siteID)
+	}
+	ruleName := strings.TrimSpace(in.RuleName)
+	if ruleName == "" {
+		ruleName = "Test Alarm Rule"
+	}
+	includeDetails := true
+	if in.EmailIncludeDetails != nil {
+		includeDetails = *in.EmailIncludeDetails
+	}
+
+	now := time.Now().UTC()
+	var occurredAt, triggeredAt time.Time
+	var clearedAt *time.Time
+	if isClear {
+		c := now
+		clearedAt = &c
+		triggeredAt = now.Add(-5 * time.Minute)
+		occurredAt = triggeredAt.Add(-time.Duration(in.HoldSeconds) * time.Second)
+	} else {
+		triggeredAt = now
+		occurredAt = triggeredAt.Add(-time.Duration(in.HoldSeconds) * time.Second)
+	}
+
+	mail := alarm.BuildAlarmEmail(alarm.EmailRenderInput{
+		SiteName:     siteName,
+		DeviceName:   devName,
+		RuleName:     ruleName,
+		RegisterName: mapping.Name,
+		Severity:     sev,
+		Condition:    cond,
+		Threshold:    in.Threshold,
+		Value:        sampleVal,
+		Unit:         unit,
+		HoldSeconds:  in.HoldSeconds,
+		IsClear:      isClear,
+		OccurredAt:   occurredAt,
+		TriggeredAt:  triggeredAt,
+		ClearedAt:    clearedAt,
+		Template: alarm.EmailTemplateConfig{
+			SubjectTemplate:      strings.TrimSpace(in.EmailSubjectTemplate),
+			BodyTemplate:         strings.TrimSpace(in.EmailBodyTemplate),
+			ClearSubjectTemplate: strings.TrimSpace(in.ClearEmailSubjectTemplate),
+			ClearBodyTemplate:    strings.TrimSpace(in.ClearEmailBodyTemplate),
+			Timezone:             emailTZ,
+			IncludeDetails:       includeDetails,
+		},
+	})
+	mail.Subject = "[TEST] " + mail.Subject
+	if mail.Note == "" {
+		mail.Note = "This is a test notification sent from the WireDeck alarm editor."
+	}
+
+	sendCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if err := s.mailer.Send(sendCtx, recipients, mail); err != nil {
+		return "", fmt.Errorf("send test email: %w", err)
+	}
+	return recipients[0], nil
 }

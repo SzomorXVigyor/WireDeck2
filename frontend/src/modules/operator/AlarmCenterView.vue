@@ -85,6 +85,9 @@ const summary = ref<AlarmSummary>({
   activeWarning: 0,
   activeInfo: 0,
   unacknowledgedCount: 0,
+  unacknowledgedCritical: 0,
+  unacknowledgedWarning: 0,
+  unacknowledgedInfo: 0,
 })
 
 // Filters
@@ -201,6 +204,9 @@ async function loadAlarms(silent = false) {
       activeWarning: 0,
       activeInfo: 0,
       unacknowledgedCount: 0,
+      unacknowledgedCritical: 0,
+      unacknowledgedWarning: 0,
+      unacknowledgedInfo: 0,
     }
   } catch (err) {
     if (!silent) {
@@ -262,12 +268,15 @@ function bindLiveUpdates() {
     unsubAlarmWS = webviewStore.subscribeAlarmEvents((ev) => {
       if (ev.siteId !== routeSiteId.value) return
       const idx = events.value.findIndex((e) => e.id === ev.id)
-      if (idx >= 0 && ev.state === events.value[idx].state) {
+      const prev = idx >= 0 ? events.value[idx] : undefined
+      const ackChanged = prev ? Boolean(prev.acknowledgedAt) !== Boolean(ev.acknowledgedAt) : true
+      if (idx >= 0 && prev && ev.state === prev.state && !ackChanged) {
         const next = [...events.value]
         next[idx] = ev
         events.value = next
       } else {
         void loadAlarms(true)
+        void alarmStore.fetchSummary()
       }
     })
   } else {
