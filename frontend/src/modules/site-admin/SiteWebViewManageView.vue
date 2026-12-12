@@ -35,7 +35,6 @@ import type {
   ModbusWordOrder,
   RegisterMapping,
   TelemetrySample,
-  TileDensity,
   TileSize,
   WebviewDashboard,
   WebviewDevice,
@@ -43,7 +42,6 @@ import type {
 } from '../../types/webview'
 import { formatBytes, subnetPlaceholderIp } from '../../utils/format'
 import { clampPrecision } from '../../utils/precision'
-import { resolveDashboardLayout } from '../../utils/tiles'
 import {
   firstError,
   validateIntegerRange,
@@ -151,15 +149,6 @@ const HIST_RETENTION_OPTIONS = computed<SelectOption<number>[]>(() => {
   }
   return filtered
 })
-
-const DASH_DENSITY_OPTIONS = computed(
-  () =>
-    [
-      { value: 'compact' as const, label: t('siteAdmin.dashboardOptions.density.compactLabel') },
-      { value: 'comfortable' as const, label: t('siteAdmin.dashboardOptions.density.comfortableLabel') },
-      { value: 'spacious' as const, label: t('siteAdmin.dashboardOptions.density.spaciousLabel') },
-    ] as const,
-)
 
 type TabKey = 'devices' | 'mappings' | 'dashboards' | 'history' | 'alarms'
 const VALID_TABS: TabKey[] = ['devices', 'mappings', 'dashboards', 'history', 'alarms']
@@ -533,8 +522,6 @@ const mappingsPag = usePagination(mappings)
 const historyPag = usePagination(historyEntries)
 const alarmsPag = usePagination(alarmRules)
 
-const selectedDashLayout = computed(() => resolveDashboardLayout(selectedDash.value?.layout))
-
 // Drag-to-reorder dashboard tabs
 const draggedDashId = ref<string | null>(null)
 const dragDashList = ref<WebviewDashboard[] | null>(null)
@@ -846,22 +833,6 @@ async function saveDashboard(payload: DashboardOptionsPayload) {
     await loadAll()
   } catch (err) {
     toast.error(err, t('siteAdmin.webviewManage.dashboards.toasts.saveFailed'))
-  }
-}
-
-async function updateSelectedDashLayout(patch: { density?: TileDensity }) {
-  const dash = selectedDash.value
-  if (!dash) return
-  const nextLayout = { ...resolveDashboardLayout(dash.layout), ...patch }
-  dash.layout = nextLayout
-  try {
-    await apiRequest(`/api/v1/webview/sites/${siteId.value}/operator/dashboards/${dash.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ layout: nextLayout }),
-    })
-  } catch (err) {
-    toast.error(err, t('siteAdmin.webviewManage.dashboards.toasts.layoutFailed'))
-    await loadAll()
   }
 }
 
@@ -1492,78 +1463,49 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
 
       <!-- Selected Dashboard WYSIWYG Studio (100% Full Horizontal Width) -->
       <div v-else class="space-y-4">
-        <!-- Studio Header & Live Layout Controls -->
-        <div class="flex flex-col gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 sm:p-4">
-          <div class="flex flex-wrap items-center justify-between gap-2.5">
-            <div class="flex min-w-0 flex-wrap items-center gap-2">
-              <h3 class="truncate text-base font-semibold tracking-tight text-white">
-                {{ selectedDash.name }}
-              </h3>
-              <span class="rounded bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-slate-400">
-                {{ selectedDash.pollIntervalMs || 1000 }} ms
-              </span>
-              <span
-                v-if="selectedDash.isDefault"
-                class="rounded-full border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-amber-200"
-              >
-                {{ t('siteAdmin.webviewManage.dashboards.defaultBadge') }}
-              </span>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
-                @click="openEditDashboard(selectedDash)"
-              >
-                <SlidersHorizontal class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.dashboards.settingsButton') }}
-              </button>
-              <RouterLink
-                :to="`/sites/${siteId}/webview/${selectedDash.id}`"
-                class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 text-xs font-medium text-sky-200 transition hover:bg-sky-500/25"
-              >
-                <ExternalLink class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.dashboards.liveViewButton') }}
-              </RouterLink>
-              <button
-                type="button"
-                :title="t('siteAdmin.webviewManage.dashboards.deleteAria')"
-                :aria-label="t('siteAdmin.webviewManage.dashboards.deleteAria')"
-                class="flex h-8 w-8 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20"
-                @click="confirmDeleteDashboard(selectedDash)"
-              >
-                <Trash2 class="h-3.5 w-3.5" />
-              </button>
-            </div>
+        <!-- Studio Header -->
+        <div class="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 sm:p-4">
+          <div class="flex min-w-0 flex-wrap items-center gap-2">
+            <h3 class="truncate text-base font-semibold tracking-tight text-white">
+              {{ selectedDash.name }}
+            </h3>
+            <span
+              v-if="selectedDash.isDefault"
+              class="rounded-full border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-amber-200"
+            >
+              {{ t('siteAdmin.webviewManage.dashboards.defaultBadge') }}
+            </span>
           </div>
 
-          <!-- Scale Quick Bar + Add Tile CTA -->
-          <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800/80 pt-3 text-xs">
-            <div class="flex items-center gap-1.5">
-              <span class="text-[11px] font-medium text-slate-400">{{ t('siteAdmin.webviewManage.dashboards.scaleLabel') }}</span>
-              <div class="inline-flex rounded-lg border border-slate-700/80 bg-slate-950/80 p-0.5 text-[11px]">
-                <button
-                  v-for="opt in DASH_DENSITY_OPTIONS"
-                  :key="opt.value"
-                  type="button"
-                  class="rounded-md px-2 py-1 font-medium transition"
-                  :class="
-                    selectedDashLayout.density === opt.value
-                      ? 'bg-amber-500 text-slate-950'
-                      : 'text-slate-300 hover:text-white'
-                  "
-                  @click="updateSelectedDashLayout({ density: opt.value })"
-                >
-                  {{ opt.label }}
-                </button>
-              </div>
-            </div>
-
+          <div class="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               class="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-amber-500 px-3 text-xs font-semibold text-slate-950 transition hover:bg-amber-400"
               @click="openCreateWidget"
             >
               <Plus class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.dashboards.addTileButton') }}
+            </button>
+            <button
+              type="button"
+              class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+              @click="openEditDashboard(selectedDash)"
+            >
+              <SlidersHorizontal class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.dashboards.settingsButton') }}
+            </button>
+            <RouterLink
+              :to="`/sites/${siteId}/webview/${selectedDash.id}`"
+              class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 text-xs font-medium text-sky-200 transition hover:bg-sky-500/25"
+            >
+              <ExternalLink class="h-3.5 w-3.5" /> {{ t('siteAdmin.webviewManage.dashboards.liveViewButton') }}
+            </RouterLink>
+            <button
+              type="button"
+              :title="t('siteAdmin.webviewManage.dashboards.deleteAria')"
+              :aria-label="t('siteAdmin.webviewManage.dashboards.deleteAria')"
+              class="flex h-8 w-8 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20"
+              @click="confirmDeleteDashboard(selectedDash)"
+            >
+              <Trash2 class="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
