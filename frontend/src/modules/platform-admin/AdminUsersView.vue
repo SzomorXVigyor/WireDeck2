@@ -2,12 +2,12 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Mail, Plus, ShieldCheck, Trash2, X } from 'lucide-vue-next'
+import { Mail, Plus, Share2, ShieldCheck, Trash2, X } from 'lucide-vue-next'
 import { ApiError, apiRequest } from '../../services/api'
 import { useAuthStore } from '../../stores/auth'
 import { useToastStore } from '../../stores/toast'
 import { validateEmail } from '../../utils/validation'
-import type { Site, SiteRole, User } from '../../types/iam'
+import type { Site, SiteRole, User, UserSiteMembership } from '../../types/iam'
 import StatusBadge from '../../components/StatusBadge.vue'
 import CustomSelect, { type SelectOption } from '../../components/CustomSelect.vue'
 import DeleteConfirmModal from '../../components/DeleteConfirmModal.vue'
@@ -62,6 +62,20 @@ const availableSiteOptions = computed<SelectOption<string>[]>(() => {
     .filter((s) => !chosen.has(s.id))
     .map((s) => ({ value: s.id, label: s.name }))
 })
+
+function membershipRoute(m: UserSiteMembership) {
+  if (m.scopeType === 'PORTAL' && m.parentSiteId) {
+    return { path: `/admin/sites/${m.parentSiteId}/sub-sites/${m.siteId}`, query: { tab: 'members' } }
+  }
+  return { path: `/admin/sites/${m.siteId}`, query: { tab: 'members' } }
+}
+
+function membershipLabel(m: UserSiteMembership): string {
+  if (m.scopeType === 'PORTAL' && m.parentSiteName) {
+    return `${m.parentSiteName} / ${m.siteName}`
+  }
+  return m.siteName
+}
 
 function openInviteModal() {
   inviteEmail.value = ''
@@ -352,11 +366,12 @@ async function confirmDeleteUser() {
               <div v-else-if="u.memberships && u.memberships.length > 0" class="flex flex-wrap gap-1.5">
                 <RouterLink
                   v-for="m in u.memberships"
-                  :key="m.siteId"
-                  :to="{ path: `/admin/sites/${m.siteId}`, query: { tab: 'members' } }"
+                  :key="`${m.scopeType || 'SITE'}-${m.siteId}`"
+                  :to="membershipRoute(m)"
                   class="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-slate-700/80 bg-slate-950/70 px-2 py-1 text-[11px] text-slate-200 transition hover:border-indigo-500/50 hover:text-white"
                 >
-                  <span class="truncate">{{ m.siteName }}</span>
+                  <Share2 v-if="m.scopeType === 'PORTAL'" class="h-3 w-3 shrink-0 text-indigo-400" aria-hidden="true" />
+                  <span class="truncate">{{ membershipLabel(m) }}</span>
                   <span
                     class="rounded px-1 py-0.5 font-mono text-[10px]"
                     :class="m.role === 'SITE_OPERATOR' ? 'bg-amber-500/15 text-amber-300' : 'bg-slate-800 text-slate-300'"
@@ -444,11 +459,12 @@ async function confirmDeleteUser() {
                   <div v-else-if="u.memberships && u.memberships.length > 0" class="flex flex-wrap gap-1.5">
                     <RouterLink
                       v-for="m in u.memberships"
-                      :key="m.siteId"
-                      :to="{ path: `/admin/sites/${m.siteId}`, query: { tab: 'members' } }"
+                      :key="`${m.scopeType || 'SITE'}-${m.siteId}`"
+                      :to="membershipRoute(m)"
                       class="inline-flex items-center gap-1.5 rounded-md border border-slate-700/80 bg-slate-950/70 px-2 py-0.5 text-[11px] text-slate-200 transition hover:border-indigo-500/50 hover:text-white"
                     >
-                      <span>{{ m.siteName }}</span>
+                      <Share2 v-if="m.scopeType === 'PORTAL'" class="h-3 w-3 shrink-0 text-indigo-400" aria-hidden="true" />
+                      <span>{{ membershipLabel(m) }}</span>
                       <span
                         class="rounded px-1 py-0.5 font-mono text-[10px]"
                         :class="m.role === 'SITE_OPERATOR' ? 'bg-amber-500/15 text-amber-300' : 'bg-slate-800 text-slate-300'"
