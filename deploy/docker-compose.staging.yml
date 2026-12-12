@@ -91,7 +91,7 @@ services:
     restart: "no"
 
   postgres-tsdb:
-    image: timescale/timescaledb:2.32.1-pg18
+    image: timescale/timescaledb:2.32.3-pg18
     container_name: wiredeck-staging-postgres-tsdb
     networks: [wiredeck-control]
     logging: *default-logging
@@ -160,7 +160,7 @@ services:
 
   # Pure in-memory runtime state, shared caches, and single-use WS tickets
   valkey:
-    image: valkey/valkey:8.1-alpine
+    image: valkey/valkey:9.2.2-alpine
     container_name: wiredeck-staging-valkey
     networks: [wiredeck-control]
     logging: *default-logging
@@ -190,7 +190,7 @@ services:
   # Internal HTTP Router (Upstream Proxy Terminates TLS on 443)
   # ---------------------------------------------------------------------------
   traefik:
-    image: traefik:v3.7
+    image: traefik:v3.8.2
     container_name: wiredeck-staging-traefik
     networks: [wiredeck-control, wiredeck-ingress]
     logging: *default-logging

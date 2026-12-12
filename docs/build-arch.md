@@ -143,8 +143,9 @@ How should admin actions be separated from normal users in the Vue 3 frontend? H
 | **Go** | `1.27.2` (`golang:1.27-alpine`, static `CGO_ENABLED=0` distroless/scratch binaries) |
 | **Go Libraries** | `uptrace/bun v1.3.0`, `jackc/pgx/v5 v5.13.0`, `go-chi/chi/v5`, `danielgtaylor/huma/v2`, `coder/websocket`, `lestrrat-go/jwx/v3`, `pressly/goose/v3`, `google.golang.org/grpc`, `prometheus/client_golang` |
 | **OLTP Database** | `postgres:18.7-alpine` |
-| **Time-Series Database** | `timescale/timescaledb:2.32.1-pg18` |
-| **Reverse Proxy** | `traefik:v3.7` (`v3.7.19`) |
+| **Time-Series Database** | `timescale/timescaledb:2.32.3-pg18` |
+| **In-Memory Cache** | `valkey/valkey:9.2.2-alpine` |
+| **Reverse Proxy** | `traefik:v3.8.2` |
 | **Frontend** | Vue `3.5.x`, Vite `8.3.x`, TypeScript `5.x`, Pinia, Vue Router, Tailwind CSS v4, ECharts, `@novnc/novnc`, `openapi-typescript`, served by `nginx:1.27-alpine` (built on `node:26-alpine` + `pnpm@10`) |
 
 ### Kubernetes-Readiness Seams Built Into v1

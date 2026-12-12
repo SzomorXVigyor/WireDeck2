@@ -48,7 +48,7 @@ services:
           path: ../db/oltp
 
   postgres-tsdb:
-    image: timescale/timescaledb:2.32.1-pg18
+    image: timescale/timescaledb:2.32.3-pg18
     container_name: wiredeck-local-postgres-tsdb
     networks: [wiredeck-control]
     environment:
@@ -84,7 +84,7 @@ services:
 
   # Pure in-memory runtime state, shared caches, and single-use WS tickets
   valkey:
-    image: valkey/valkey:8.1-alpine
+    image: valkey/valkey:9.2.2-alpine
     container_name: wiredeck-local-valkey
     networks: [wiredeck-control]
     command:
@@ -133,7 +133,7 @@ services:
 
   # Plain HTTP Traefik on localhost:${LOCAL_HTTP_PORT:-8080} (no TLS/certs/HSTS)
   traefik:
-    image: traefik:v3.7
+    image: traefik:v3.8.2
     container_name: wiredeck-local-traefik
     networks: [wiredeck-control, wiredeck-ingress]
     command:

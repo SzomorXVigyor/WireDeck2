@@ -6,7 +6,7 @@ Centralized, multi-site industrial telemetry, remote browser VNC, and alerting p
 
 - **Backend (100% Go):** `core-iam`, `runner-orchestrator`, `webvnc-proxy`, `webview-engine`, sharing a common `pkg/` layer (`uptrace/bun`, `pgx/v5`, `chi`, `huma/v2` OpenAPI 3.1 + strict JSON Schema validation).
 - **Frontend (Vue 3 + TypeScript + Vite):** Three-surface modular SPA (`OperatorLayout`, lazy-loaded `SiteAdminLayout`, lazy-loaded `PlatformAdminLayout`).
-- **Datastores:** Dedicated `postgres:18.7-alpine` (4 role-isolated OLTP schemas) + dedicated `timescale/timescaledb:2.32.1-pg18` (hypertables + continuous aggregates for sensor & register history).
+- **Datastores:** Dedicated `postgres:18.7-alpine` (4 role-isolated OLTP schemas) + dedicated `timescale/timescaledb:2.32.3-pg18` (hypertables + continuous aggregates for sensor & register history).
 - **In-Memory Caching:** `valkey` (in-memory key-value store) for shared caches and temporary data.
 - **gRPC Tunnels:** `wirerelay` (per-site gRPC tunnel runner) for secure, low-latency, bidirectional communication with remote sites.
 - **Email:** `mailgopher` a scalable gRCP email forwarder.
