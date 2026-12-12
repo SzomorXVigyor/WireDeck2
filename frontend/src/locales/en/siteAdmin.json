@@ -461,6 +461,7 @@
   "webviewManage": {
     "title": "WebView Configuration",
     "subtitle": "Manage devices, protocol-defined registers, dashboards, widgets, scheduled history keys, and alarm rules.",
+    "loadingAria": "Loading WebView configuration",
     "importFromParent": "Import from Parent",
     "edit": "Edit",
     "active": "Active",
