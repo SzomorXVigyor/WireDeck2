@@ -11,12 +11,13 @@ import type { SiteVpnDetails, VpnPeer } from '../types/iam'
 
 const props = withDefaults(
   defineProps<{
+    id?: string
     modelValue: string
     siteId: string
     placeholder?: string
     invalid?: boolean
   }>(),
-  { placeholder: '', invalid: false },
+  { id: undefined, placeholder: '', invalid: false },
 )
 
 const emit = defineEmits<{
@@ -168,6 +169,7 @@ onUnmounted(() => {
 <template>
   <div class="relative">
     <input
+      :id="id"
       ref="inputRef"
       :value="modelValue"
       :placeholder="placeholder"
@@ -179,7 +181,7 @@ onUnmounted(() => {
       autocomplete="off"
       autocapitalize="off"
       spellcheck="false"
-      class="w-full rounded-lg border bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:outline-none"
+      class="h-10 w-full rounded-lg border bg-slate-950 px-3 font-mono text-xs text-white sm:h-9"
       :class="[
         invalid ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-amber-500',
         peers.length > 0 ? 'pr-8' : '',
@@ -194,6 +196,7 @@ onUnmounted(() => {
       v-if="peers.length > 0"
       class="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 transition-transform duration-150"
       :class="showMenu ? 'rotate-180 text-amber-300' : ''"
+      aria-hidden="true"
     />
 
     <Teleport to="body">
@@ -216,7 +219,7 @@ onUnmounted(() => {
             role="option"
             tabindex="-1"
             :aria-selected="ipOf(p).toLowerCase() === current"
-            class="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-xs transition"
+            class="flex min-h-10 w-full items-center justify-between gap-3 px-3 py-2 text-left text-xs transition sm:min-h-0"
             :class="
               ipOf(p).toLowerCase() === current
                 ? 'bg-amber-500/15 font-medium text-amber-200'
@@ -232,9 +235,9 @@ onUnmounted(() => {
               <span class="block truncate">{{ p.name }}</span>
               <span class="block truncate text-[10px] font-normal text-slate-400">{{ typeLabel(p) }}</span>
             </span>
-            <span class="flex shrink-0 items-center gap-2 font-mono">
+            <span class="flex shrink-0 items-center gap-2 font-mono tabular-nums">
               {{ ipOf(p) }}
-              <Check v-if="ipOf(p).toLowerCase() === current" class="h-3.5 w-3.5 text-amber-300" />
+              <Check v-if="ipOf(p).toLowerCase() === current" class="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
             </span>
           </button>
         </div>

@@ -120,16 +120,17 @@ watch(siteId, async () => {
       </div>
       <button
         type="button"
-        class="hidden h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-slate-700 bg-slate-900 px-3.5 text-xs font-medium text-slate-200 hover:bg-slate-800 md:inline-flex sm:self-auto"
+        class="hidden h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-slate-700 bg-slate-900 px-3.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800 md:inline-flex sm:self-auto"
         @click="loadOperatorVpn(false)"
       >
-        <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingVpn }" />
+        <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingVpn }" aria-hidden="true" />
         {{ t('common.actions.refresh') }}
       </button>
     </div>
 
     <div
       v-if="site && site.vpnMode !== 'MANAGED'"
+      role="status"
       class="rounded-xl border border-slate-800 bg-slate-900/60 p-6 text-center text-xs text-slate-400"
     >
       {{ t('siteAdmin.vpn.externalServerNotice') }}
@@ -138,11 +139,11 @@ watch(siteId, async () => {
     <section v-else class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
       <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-4 py-3.5 sm:px-5">
         <div class="flex flex-wrap items-center gap-2">
-          <ShieldCheck class="h-4 w-4 text-amber-400" />
+          <ShieldCheck class="h-4 w-4 text-amber-400" aria-hidden="true" />
           <h2 class="text-sm font-semibold text-white">{{ t('siteAdmin.vpn.endpointsTitle') }}</h2>
           <StatusBadge v-if="vpnDetails" :status="(vpnDetails.server.status as any) || 'UNKNOWN'" size="sm" />
         </div>
-        <p v-if="vpnDetails" class="hidden font-mono text-[11px] text-slate-400 md:block">
+        <p v-if="vpnDetails" class="hidden font-mono text-[11px] tabular-nums text-slate-400 md:block">
           {{ vpnDetails.server.publicHost }}:{{ vpnDetails.server.listenPort }} | {{ vpnDetails.server.subnetCidr }} |
           {{
             t('siteAdmin.vpn.onlineCount', {
@@ -158,7 +159,8 @@ watch(siteId, async () => {
           v-for="tab in filterTabs"
           :key="tab.id"
           type="button"
-          class="shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition"
+          :aria-pressed="activeFilter === tab.id"
+          class="inline-flex h-9 shrink-0 items-center rounded-lg border px-2.5 text-[11px] font-medium transition sm:h-7"
           :class="
             activeFilter === tab.id
               ? 'border-amber-500/50 bg-amber-500/15 text-amber-200'
@@ -170,153 +172,168 @@ watch(siteId, async () => {
         </button>
       </div>
 
-      <!-- Mobile Cards -->
-      <div class="divide-y divide-slate-800/70 md:hidden">
-        <div
-          v-for="p in filteredPeers"
-          :key="p.id"
-          class="space-y-2.5 p-4 text-xs"
-          :class="{ 'bg-slate-950/35 pl-7': Boolean(p.parentPeerId) }"
-        >
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <CornerDownRight v-if="p.parentPeerId" class="h-3.5 w-3.5 shrink-0 text-slate-500" />
-                <span
-                  class="inline-block h-2 w-2 shrink-0 rounded-full"
-                  :class="!p.isEnabled ? 'bg-rose-500' : p.connected ? 'bg-emerald-400' : 'bg-slate-600'"
-                />
-                <span class="truncate text-sm font-semibold text-white">{{ p.name }}</span>
-              </div>
-              <p v-if="p.parentPeerId" class="mt-0.5 text-[11px] text-slate-400">
-                {{
-                  t('siteAdmin.vpn.interfaceOnRouter', {
-                    iface: p.wgInterfaceName || 'wg',
-                    router: p.parentPeerName || t('siteAdmin.vpn.routerFallback'),
-                  })
-                }}
-              </p>
-              <p v-if="p.notes" class="mt-0.5 break-words text-[11px] text-slate-400">{{ p.notes }}</p>
-            </div>
-            <span class="shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px]" :class="peerBadge(p.peerType).cls">
-              {{ peerBadge(p.peerType).label }}
-            </span>
+      <!-- Loading Skeleton -->
+      <div v-if="loadingVpn && !vpnDetails" aria-busy="true" class="divide-y divide-slate-800/70">
+        <div v-for="idx in 3" :key="idx" class="flex animate-pulse items-center justify-between gap-4 px-4 py-4 sm:px-5">
+          <div class="space-y-2">
+            <div class="h-4 w-40 rounded bg-slate-800" />
+            <div class="h-3 w-28 rounded bg-slate-800/70" />
           </div>
-
-          <div class="flex items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-slate-950/60 px-3 py-2 font-mono text-[11px]">
-            <span class="text-slate-200">{{ p.assignedIp }}</span>
-            <span v-if="!p.isEnabled" class="text-rose-400">{{ t('siteAdmin.vpn.statusDisabled') }}</span>
-            <span v-else-if="p.connected" class="text-emerald-300">
-              {{ t('siteAdmin.vpn.statusOnline', { duration: formatDurationSeconds(p.handshakeAgeSeconds || 0) }) }}
-            </span>
-            <span v-else class="text-slate-400">
-              {{
-                p.handshakeAgeSeconds !== undefined
-                  ? t('siteAdmin.vpn.statusAgo', { duration: formatDurationSeconds(p.handshakeAgeSeconds) })
-                  : t('siteAdmin.vpn.statusOffline')
-              }}
-            </span>
-          </div>
-
-          <button
-            v-if="p.canDownloadConfig"
-            type="button"
-            class="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-medium text-amber-200 transition hover:bg-amber-500/25"
-            @click="downloadConfig(p)"
-          >
-            <Download class="h-3.5 w-3.5" />
-            {{ t('siteAdmin.vpn.downloadConf') }}
-          </button>
-        </div>
-        <div v-if="!loadingVpn && filteredPeers.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
-          {{ t('siteAdmin.vpn.empty') }}
+          <div class="h-7 w-24 rounded-lg bg-slate-800/70" />
         </div>
       </div>
 
-      <!-- Desktop Table -->
-      <div class="hidden overflow-x-auto md:block">
-        <table class="w-full text-left text-xs">
-          <thead class="border-b border-slate-800 text-slate-400">
-            <tr>
-              <th class="px-4 py-2.5 sm:px-5">{{ t('siteAdmin.vpn.table.endpoint') }}</th>
-              <th class="px-4 py-2.5">{{ t('siteAdmin.vpn.table.type') }}</th>
-              <th class="px-4 py-2.5">{{ t('siteAdmin.vpn.table.vpnIp') }}</th>
-              <th class="px-4 py-2.5">{{ t('siteAdmin.vpn.table.status') }}</th>
-              <th class="px-4 py-2.5 text-right">{{ t('siteAdmin.vpn.table.rxTx') }}</th>
-              <th class="px-4 py-2.5 text-right sm:px-5">{{ t('siteAdmin.vpn.table.config') }}</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-slate-800/70">
-            <tr
-              v-for="p in filteredPeers"
-              :key="p.id"
-              class="hover:bg-slate-800/30"
-              :class="{ 'bg-slate-950/35': Boolean(p.parentPeerId) }"
-            >
-              <td class="px-4 py-3 sm:px-5" :class="{ 'pl-8 sm:pl-10': Boolean(p.parentPeerId) }">
+      <template v-else>
+        <!-- Mobile Cards -->
+        <div class="divide-y divide-slate-800/70 md:hidden">
+          <div
+            v-for="p in filteredPeers"
+            :key="p.id"
+            class="space-y-2.5 p-4 text-xs"
+            :class="{ 'bg-slate-950/35 pl-7': Boolean(p.parentPeerId) }"
+          >
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
                 <div class="flex items-center gap-2">
-                  <CornerDownRight v-if="p.parentPeerId" class="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                  <CornerDownRight v-if="p.parentPeerId" class="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
                   <span
                     class="inline-block h-2 w-2 shrink-0 rounded-full"
                     :class="!p.isEnabled ? 'bg-rose-500' : p.connected ? 'bg-emerald-400' : 'bg-slate-600'"
+                    aria-hidden="true"
                   />
-                  <span class="font-medium text-white">{{ p.name }}</span>
+                  <span class="truncate text-sm font-semibold text-white">{{ p.name }}</span>
                 </div>
                 <p v-if="p.parentPeerId" class="mt-0.5 text-[11px] text-slate-400">
                   {{
-                    t('siteAdmin.vpn.extraInterfaceOnRouter', {
+                    t('siteAdmin.vpn.interfaceOnRouter', {
                       iface: p.wgInterfaceName || 'wg',
                       router: p.parentPeerName || t('siteAdmin.vpn.routerFallback'),
                     })
                   }}
                 </p>
-                <p v-if="p.notes" class="mt-0.5 text-[11px] text-slate-500">{{ p.notes }}</p>
-              </td>
-              <td class="px-4 py-3">
-                <span class="rounded border px-1.5 py-0.5 font-mono text-[10px]" :class="peerBadge(p.peerType).cls">
-                  {{ peerBadge(p.peerType).label }}
-                </span>
-              </td>
-              <td class="whitespace-nowrap px-4 py-3 font-mono text-slate-200">{{ p.assignedIp }}</td>
-              <td class="px-4 py-3 font-mono text-[11px]">
-                <span v-if="!p.isEnabled" class="text-rose-400">{{ t('siteAdmin.vpn.statusDisabled') }}</span>
-                <span v-else-if="p.connected" class="text-emerald-300">
-                  {{ t('siteAdmin.vpn.statusOnline', { duration: formatDurationSeconds(p.handshakeAgeSeconds || 0) }) }}
-                </span>
-                <span v-else class="text-slate-400">
-                  {{
-                    p.handshakeAgeSeconds !== undefined
-                      ? t('siteAdmin.vpn.statusAgo', { duration: formatDurationSeconds(p.handshakeAgeSeconds) })
-                      : t('siteAdmin.vpn.statusOffline')
-                  }}
-                </span>
-              </td>
-              <td class="whitespace-nowrap px-4 py-3 text-right font-mono text-[11px] tabular-nums">
-                <span class="text-emerald-300">{{ formatBytes(p.rxBytes) }}</span>
-                <span class="mx-1 text-slate-600">/</span>
-                <span class="text-sky-300">{{ formatBytes(p.txBytes) }}</span>
-              </td>
-              <td class="px-4 py-3 text-right sm:px-5">
-                <button
-                  v-if="p.canDownloadConfig"
-                  type="button"
-                  class="inline-flex h-7 items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-2.5 text-[11px] font-medium text-amber-200 hover:bg-amber-500/25"
-                  @click="downloadConfig(p)"
-                >
-                  <Download class="h-3 w-3" />
-                  {{ t('siteAdmin.vpn.downloadConf') }}
-                </button>
-                <span v-else class="text-[11px] text-slate-500">{{ t('siteAdmin.vpn.readOnly') }}</span>
-              </td>
-            </tr>
-            <tr v-if="!loadingVpn && filteredPeers.length === 0">
-              <td colspan="6" class="px-4 py-6 text-center text-slate-500">
-                {{ t('siteAdmin.vpn.empty') }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+                <p v-if="p.notes" class="mt-0.5 break-words text-[11px] text-slate-400">{{ p.notes }}</p>
+              </div>
+              <span class="shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px]" :class="peerBadge(p.peerType).cls">
+                {{ peerBadge(p.peerType).label }}
+              </span>
+            </div>
+
+            <div class="flex items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-slate-950/60 px-3 py-2 font-mono text-[11px] tabular-nums">
+              <span class="text-slate-200">{{ p.assignedIp }}</span>
+              <span v-if="!p.isEnabled" class="text-rose-400">{{ t('siteAdmin.vpn.statusDisabled') }}</span>
+              <span v-else-if="p.connected" class="text-emerald-300">
+                {{ t('siteAdmin.vpn.statusOnline', { duration: formatDurationSeconds(p.handshakeAgeSeconds || 0) }) }}
+              </span>
+              <span v-else class="text-slate-400">
+                {{
+                  p.handshakeAgeSeconds !== undefined
+                    ? t('siteAdmin.vpn.statusAgo', { duration: formatDurationSeconds(p.handshakeAgeSeconds) })
+                    : t('siteAdmin.vpn.statusOffline')
+                }}
+              </span>
+            </div>
+
+            <button
+              v-if="p.canDownloadConfig"
+              type="button"
+              class="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-medium text-amber-200 transition hover:bg-amber-500/25 sm:h-9"
+              @click="downloadConfig(p)"
+            >
+              <Download class="h-3.5 w-3.5" aria-hidden="true" />
+              {{ t('siteAdmin.vpn.downloadConf') }}
+            </button>
+          </div>
+          <div v-if="!loadingVpn && filteredPeers.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
+            {{ t('siteAdmin.vpn.empty') }}
+          </div>
+        </div>
+
+        <!-- Desktop Table -->
+        <div class="hidden overflow-x-auto md:block">
+          <table class="w-full text-left text-xs">
+            <thead class="border-b border-slate-800 text-slate-400">
+              <tr>
+                <th class="whitespace-nowrap px-4 py-2.5 font-medium sm:px-5">{{ t('siteAdmin.vpn.table.endpoint') }}</th>
+                <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('siteAdmin.vpn.table.type') }}</th>
+                <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('siteAdmin.vpn.table.vpnIp') }}</th>
+                <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('siteAdmin.vpn.table.status') }}</th>
+                <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium">{{ t('siteAdmin.vpn.table.rxTx') }}</th>
+                <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium sm:px-5">{{ t('siteAdmin.vpn.table.config') }}</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800/70">
+              <tr
+                v-for="p in filteredPeers"
+                :key="p.id"
+                class="hover:bg-slate-800/30"
+                :class="{ 'bg-slate-950/35': Boolean(p.parentPeerId) }"
+              >
+                <td class="max-w-[260px] px-4 py-3 sm:px-5" :class="{ 'pl-8 sm:pl-10': Boolean(p.parentPeerId) }">
+                  <div class="flex items-center gap-2">
+                    <CornerDownRight v-if="p.parentPeerId" class="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
+                    <span
+                      class="inline-block h-2 w-2 shrink-0 rounded-full"
+                      :class="!p.isEnabled ? 'bg-rose-500' : p.connected ? 'bg-emerald-400' : 'bg-slate-600'"
+                      aria-hidden="true"
+                    />
+                    <span class="truncate font-medium text-white" :title="p.name">{{ p.name }}</span>
+                  </div>
+                  <p v-if="p.parentPeerId" class="mt-0.5 truncate text-[11px] text-slate-400">
+                    {{
+                      t('siteAdmin.vpn.extraInterfaceOnRouter', {
+                        iface: p.wgInterfaceName || 'wg',
+                        router: p.parentPeerName || t('siteAdmin.vpn.routerFallback'),
+                      })
+                    }}
+                  </p>
+                  <p v-if="p.notes" class="mt-0.5 truncate text-[11px] text-slate-500" :title="p.notes">{{ p.notes }}</p>
+                </td>
+                <td class="whitespace-nowrap px-4 py-3">
+                  <span class="rounded border px-1.5 py-0.5 font-mono text-[10px]" :class="peerBadge(p.peerType).cls">
+                    {{ peerBadge(p.peerType).label }}
+                  </span>
+                </td>
+                <td class="whitespace-nowrap px-4 py-3 font-mono tabular-nums text-slate-200">{{ p.assignedIp }}</td>
+                <td class="whitespace-nowrap px-4 py-3 font-mono text-[11px] tabular-nums">
+                  <span v-if="!p.isEnabled" class="text-rose-400">{{ t('siteAdmin.vpn.statusDisabled') }}</span>
+                  <span v-else-if="p.connected" class="text-emerald-300">
+                    {{ t('siteAdmin.vpn.statusOnline', { duration: formatDurationSeconds(p.handshakeAgeSeconds || 0) }) }}
+                  </span>
+                  <span v-else class="text-slate-400">
+                    {{
+                      p.handshakeAgeSeconds !== undefined
+                        ? t('siteAdmin.vpn.statusAgo', { duration: formatDurationSeconds(p.handshakeAgeSeconds) })
+                        : t('siteAdmin.vpn.statusOffline')
+                    }}
+                  </span>
+                </td>
+                <td class="whitespace-nowrap px-4 py-3 text-right font-mono text-[11px] tabular-nums">
+                  <span class="text-emerald-300">{{ formatBytes(p.rxBytes) }}</span>
+                  <span class="mx-1 text-slate-600">/</span>
+                  <span class="text-sky-300">{{ formatBytes(p.txBytes) }}</span>
+                </td>
+                <td class="whitespace-nowrap px-4 py-3 text-right sm:px-5">
+                  <button
+                    v-if="p.canDownloadConfig"
+                    type="button"
+                    class="inline-flex h-7 items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-2.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/25"
+                    @click="downloadConfig(p)"
+                  >
+                    <Download class="h-3 w-3" aria-hidden="true" />
+                    {{ t('siteAdmin.vpn.downloadConf') }}
+                  </button>
+                  <span v-else class="text-[11px] text-slate-500">{{ t('siteAdmin.vpn.readOnly') }}</span>
+                </td>
+              </tr>
+              <tr v-if="!loadingVpn && filteredPeers.length === 0">
+                <td colspan="6" class="px-4 py-6 text-center text-slate-500">
+                  {{ t('siteAdmin.vpn.empty') }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
     </section>
 
     <VpnConfigModal :config="activeConfig" @close="activeConfig = null" />

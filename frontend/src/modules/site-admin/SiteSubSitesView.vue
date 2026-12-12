@@ -71,15 +71,15 @@ watch(siteId, loadPortals)
       <RouterLink
         v-if="auth.isPlatformAdmin"
         :to="`/admin/sites/${siteId}?tab=sub-sites`"
-        class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3.5 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25 sm:self-auto"
+        class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3.5 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25 sm:h-9 sm:self-auto"
       >
         {{ t('siteAdmin.subSites.manageInAdminConsole') }}
-        <ArrowRight class="h-3.5 w-3.5" />
+        <ArrowRight class="h-3.5 w-3.5" aria-hidden="true" />
       </RouterLink>
     </div>
 
     <!-- Loading Skeleton -->
-    <div v-if="loading && portals.length === 0" class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+    <div v-if="loading && portals.length === 0" aria-busy="true" class="grid grid-cols-1 gap-4 xl:grid-cols-2">
       <div
         v-for="idx in 2"
         :key="idx"
@@ -94,7 +94,7 @@ watch(siteId, loadPortals)
       class="flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
     >
       <div class="flex items-start gap-2.5">
-        <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+        <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
         <div>
           <p class="font-semibold text-rose-100">{{ t('siteAdmin.subSites.loadErrorTitle') }}</p>
           <p class="mt-0.5 text-rose-300">{{ loadError }}</p>
@@ -102,7 +102,7 @@ watch(siteId, loadPortals)
       </div>
       <button
         type="button"
-        class="inline-flex h-8 shrink-0 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3 text-xs font-medium text-rose-100 hover:bg-rose-500/30"
+        class="inline-flex h-10 shrink-0 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3.5 text-xs font-medium text-rose-100 transition hover:bg-rose-500/30 sm:h-8"
         @click="loadPortals"
       >
         {{ t('common.actions.retry') }}
@@ -112,9 +112,10 @@ watch(siteId, loadPortals)
     <!-- Empty State -->
     <div
       v-else-if="portals.length === 0"
+      role="status"
       class="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-14 text-center"
     >
-      <Share2 class="h-9 w-9 text-slate-700" />
+      <Share2 class="h-9 w-9 text-slate-600" aria-hidden="true" />
       <p class="mt-3 text-sm font-medium text-slate-200">
         {{
           site?.name
@@ -122,7 +123,7 @@ watch(siteId, loadPortals)
             : t('siteAdmin.subSites.emptyTitleDefault')
         }}
       </p>
-      <p class="mt-1 max-w-md text-xs text-slate-500">
+      <p class="mt-1 max-w-md text-xs text-slate-400">
         {{ t('siteAdmin.subSites.emptyDesc') }}
       </p>
     </div>
@@ -161,17 +162,18 @@ watch(siteId, loadPortals)
               <RouterLink
                 :to="`/sites/${p.id}/overview`"
                 :title="t('siteAdmin.subSites.openLiveView')"
-                class="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-[11px] font-medium text-slate-200 transition hover:bg-slate-800"
+                :aria-label="t('siteAdmin.subSites.openLiveView')"
+                class="inline-flex h-10 items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-3 text-[11px] font-medium text-slate-200 transition hover:bg-slate-800 sm:h-8 sm:px-2.5"
               >
-                <ExternalLink class="h-3.5 w-3.5" />
+                <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
                 <span class="hidden sm:inline">{{ t('siteAdmin.subSites.liveView') }}</span>
               </RouterLink>
               <RouterLink
                 :to="`/sites/${p.id}/manage/members`"
-                class="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/25"
+                class="inline-flex h-10 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/25 sm:h-8 sm:px-2.5"
               >
                 {{ t('siteAdmin.subSites.manage') }}
-                <ArrowRight class="h-3.5 w-3.5" />
+                <ArrowRight class="h-3.5 w-3.5" aria-hidden="true" />
               </RouterLink>
             </div>
           </div>
@@ -180,38 +182,38 @@ watch(siteId, loadPortals)
           <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
             <RouterLink
               :to="`/sites/${p.id}/manage/members`"
-              class="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-950/60 px-2 py-1 text-slate-300 transition hover:border-amber-500/40 hover:text-white"
+              class="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-slate-700 bg-slate-950/60 px-2.5 py-1 text-slate-300 transition hover:border-amber-500/40 hover:text-white sm:min-h-0 sm:px-2"
             >
-              <Users class="h-3 w-3" />
+              <Users class="h-3 w-3" aria-hidden="true" />
               {{ t('siteAdmin.subSites.membersCount', { count: p.memberCount }) }}
             </RouterLink>
             <RouterLink
               v-if="p.vncEnabled"
               :to="`/sites/${p.id}/manage/vnc-targets`"
-              class="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-emerald-300 transition hover:bg-emerald-500/20"
+              class="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-300 transition hover:bg-emerald-500/20 sm:min-h-0 sm:px-2"
             >
-              <Monitor class="h-3 w-3" />
+              <Monitor class="h-3 w-3" aria-hidden="true" />
               {{ t('siteAdmin.subSites.vncEdgePoints') }}
             </RouterLink>
             <RouterLink
               v-if="p.webviewEnabled"
               :to="`/sites/${p.id}/manage/webview`"
-              class="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-1 text-sky-300 transition hover:bg-sky-500/20"
+              class="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-sky-300 transition hover:bg-sky-500/20 sm:min-h-0 sm:px-2"
             >
-              <Sliders class="h-3 w-3" />
+              <Sliders class="h-3 w-3" aria-hidden="true" />
               {{ t('siteAdmin.subSites.webviewAndHistory') }}
             </RouterLink>
           </div>
         </div>
 
         <div class="mt-4 flex flex-wrap items-center gap-4 border-t border-slate-800/80 pt-3 text-[11px] text-slate-400">
-          <span class="inline-flex items-center gap-1.5">
-            <Network class="h-3.5 w-3.5 text-slate-500" />
+          <span class="inline-flex items-center gap-1.5 tabular-nums">
+            <Network class="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
             <strong class="text-slate-200">{{ p.endpointCount }}</strong>
             {{ t('siteAdmin.subSites.attachedEndpoints', p.endpointCount) }}
           </span>
-          <span class="inline-flex items-center gap-1.5">
-            <Users class="h-3.5 w-3.5 text-slate-500" />
+          <span class="inline-flex items-center gap-1.5 tabular-nums">
+            <Users class="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
             <strong class="text-slate-200">{{ p.memberCount }}</strong>
             {{ t('siteAdmin.subSites.memberCountLabel', p.memberCount) }}
           </span>

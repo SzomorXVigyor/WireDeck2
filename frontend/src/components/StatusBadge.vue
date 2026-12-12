@@ -47,10 +47,10 @@ const style = computed(() => {
 
 <template>
   <span
-    class="inline-flex items-center gap-1.5 rounded-full border font-medium tracking-wide uppercase"
+    class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border font-medium tracking-wide uppercase"
     :class="[style.bg, size === 'sm' ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-0.5 text-xs']"
   >
-    <span class="h-1.5 w-1.5 rounded-full" :class="style.dot" />
+    <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="style.dot" aria-hidden="true" />
     {{ label }}
   </span>
 </template>

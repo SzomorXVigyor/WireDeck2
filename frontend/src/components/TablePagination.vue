@@ -109,7 +109,7 @@ function go(next: number) {
           class="inline-flex h-10 w-10 items-center justify-center rounded-md border border-slate-700 bg-slate-900 text-slate-300 transition hover:bg-slate-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 sm:h-7 sm:w-7"
           @click="go(page - 1)"
         >
-          <ChevronLeft class="h-3.5 w-3.5" />
+          <ChevronLeft class="h-3.5 w-3.5" aria-hidden="true" />
         </button>
 
         <!-- Compact page readout on mobile or when compact prop is enabled -->
@@ -127,6 +127,7 @@ function go(next: number) {
             <button
               v-else
               type="button"
+              :aria-current="item === page ? 'page' : undefined"
               class="inline-flex h-7 min-w-[28px] items-center justify-center rounded-md border px-2 text-xs font-medium tabular-nums transition"
               :class="
                 item === page
@@ -148,7 +149,7 @@ function go(next: number) {
           class="inline-flex h-10 w-10 items-center justify-center rounded-md border border-slate-700 bg-slate-900 text-slate-300 transition hover:bg-slate-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 sm:h-7 sm:w-7"
           @click="go(page + 1)"
         >
-          <ChevronRight class="h-3.5 w-3.5" />
+          <ChevronRight class="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </div>
     </div>

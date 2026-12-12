@@ -7,6 +7,7 @@ import { normalizeNumericText } from '../utils/precision'
 // and browser-inconsistent decimal or leading-minus handling.
 const props = withDefaults(
   defineProps<{
+    id?: string
     modelValue: string | number | null | undefined
     min?: number
     max?: number
@@ -19,6 +20,7 @@ const props = withDefaults(
     externalError?: string | null
   }>(),
   {
+    id: undefined,
     allowDecimal: false,
     allowNegative: false,
     required: false,
@@ -122,13 +124,14 @@ function onInput(e: Event) {
 <template>
   <div>
     <input
+      :id="id"
       :value="rawText"
       type="text"
       :inputmode="allowDecimal ? 'decimal' : 'numeric'"
       :placeholder="placeholder"
       :disabled="disabled"
       :required="required"
-      class="w-full rounded-lg border px-3 py-2 font-mono text-xs text-white focus:outline-none disabled:opacity-50"
+      class="h-10 w-full rounded-lg border px-3 font-mono text-xs tabular-nums text-white disabled:opacity-50 sm:h-9"
       :class="[
         inputClass || 'bg-slate-950',
         externalError || (touched && validationError)
@@ -139,7 +142,7 @@ function onInput(e: Event) {
       @input="onInput"
       @blur="touched = true; emit('blur')"
     />
-    <p v-if="externalError || (touched && validationError)" class="mt-1 text-[11px] text-rose-400">
+    <p v-if="externalError || (touched && validationError)" role="alert" class="mt-1 text-[11px] text-rose-400">
       {{ externalError || validationError }}
     </p>
   </div>

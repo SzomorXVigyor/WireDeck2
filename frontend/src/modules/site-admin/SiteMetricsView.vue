@@ -308,24 +308,38 @@ watch(siteId, () => {
         class="hidden h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-50 sm:inline-flex"
         @click="loadMetrics(true)"
       >
-        <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshing }" />
+        <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshing }" aria-hidden="true" />
         {{ t('siteAdmin.metrics.refresh') }}
       </button>
     </div>
 
     <div
       v-if="loading && !storageMetrics && capacityRows.length === 0"
-      class="rounded-xl border border-slate-800 bg-slate-900/60 p-8 text-center text-sm text-slate-400"
+      aria-busy="true"
+      class="space-y-4"
     >
-      {{ t('siteAdmin.metrics.loading') }}
+      <div class="h-36 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60" />
+      <div class="grid gap-3.5 sm:grid-cols-2">
+        <div v-for="idx in 4" :key="idx" class="h-20 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60" />
+      </div>
     </div>
 
     <div
       v-else-if="loadError && !storageMetrics && capacityRows.length === 0"
-      class="rounded-xl border border-rose-500/30 bg-rose-500/10 p-5 text-sm text-rose-200"
+      role="alert"
+      class="flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200 sm:flex-row sm:items-center sm:p-5"
     >
-      <p class="font-semibold">{{ t('siteAdmin.metrics.loadErrorTitle') }}</p>
-      <p class="mt-1 text-xs text-rose-200/80">{{ loadError }}</p>
+      <div>
+        <p class="font-semibold">{{ t('siteAdmin.metrics.loadErrorTitle') }}</p>
+        <p class="mt-1 text-xs text-rose-200/80">{{ loadError }}</p>
+      </div>
+      <button
+        type="button"
+        class="inline-flex h-10 shrink-0 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3.5 text-xs font-medium text-rose-100 transition hover:bg-rose-500/30 sm:h-8"
+        @click="loadMetrics(false)"
+      >
+        {{ t('common.actions.retry') }}
+      </button>
     </div>
 
     <template v-else>
@@ -336,9 +350,10 @@ watch(siteId, () => {
       >
         <div
           v-if="!storageMetrics.historyAvailable"
+          role="status"
           class="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
         >
-          <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
+          <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />
           <span>{{ t('siteAdmin.metrics.historyUnavailable') }}</span>
         </div>
 
@@ -382,7 +397,14 @@ watch(siteId, () => {
         </div>
 
         <!-- Wider layered horizontal slide chart -->
-        <div class="relative h-5 w-full overflow-hidden rounded-full bg-slate-950 ring-1 ring-slate-800">
+        <div
+          role="progressbar"
+          :aria-label="t('siteAdmin.metrics.storage.title')"
+          :aria-valuenow="Math.round(usedBarWidth)"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          class="relative h-5 w-full overflow-hidden rounded-full bg-slate-950 ring-1 ring-slate-800"
+        >
           <div
             class="absolute inset-y-0 left-0 rounded-full transition-all duration-300"
             :class="allocatedExceeded ? 'bg-amber-500/45' : 'bg-indigo-500/45'"
@@ -418,16 +440,18 @@ watch(siteId, () => {
 
         <div
           v-if="usedExceeded"
+          role="alert"
           class="flex items-start gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
         >
-          <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-300" />
+          <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-300" aria-hidden="true" />
           <span>{{ t('siteAdmin.metrics.storage.warningUsedExceeded') }}</span>
         </div>
         <div
           v-else-if="allocatedExceeded && storageMetrics.maxStorageBytes !== undefined"
+          role="status"
           class="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
         >
-          <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
+          <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />
           <span>
             {{
               t('siteAdmin.metrics.storage.warningAllocatedExceeded', {
@@ -456,7 +480,15 @@ watch(siteId, () => {
               <span class="text-xs font-medium text-slate-200">{{ row.label }}</span>
               <span class="font-mono text-xs font-semibold tabular-nums text-white">{{ row.valueLabel }}</span>
             </div>
-            <div v-if="row.pct !== null" class="h-2 w-full overflow-hidden rounded-full bg-slate-900 ring-1 ring-slate-800">
+            <div
+              v-if="row.pct !== null"
+              role="progressbar"
+              :aria-label="row.label"
+              :aria-valuenow="Math.round(row.pct)"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              class="h-2 w-full overflow-hidden rounded-full bg-slate-900 ring-1 ring-slate-800"
+            >
               <div
                 class="h-full rounded-full transition-all duration-300"
                 :class="barColorClass(row.pct)"

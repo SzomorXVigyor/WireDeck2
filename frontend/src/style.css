@@ -24,6 +24,17 @@
     outline-offset: 2px;
   }
 
+  /* Palette-matched browser surfaces (selection highlight and text input caret) */
+  ::selection {
+    background-color: rgba(56, 189, 248, 0.28);
+    color: inherit;
+  }
+
+  input,
+  textarea {
+    caret-color: var(--color-sky-400);
+  }
+
   /* Prevent iOS Safari auto-zoom on form focus on small touch screens */
   @media (max-width: 639px) {
     input:not([type="checkbox"]):not([type="radio"]),
@@ -138,6 +149,10 @@ html.dark {
 }
 
 /* Light theme semantic palette remap (system default or user-selected light mode) */
+html.light ::selection {
+  background-color: rgba(2, 132, 199, 0.18);
+}
+
 html.light {
   --color-slate-950: #f1f5f9;
   --color-slate-900: #ffffff;
