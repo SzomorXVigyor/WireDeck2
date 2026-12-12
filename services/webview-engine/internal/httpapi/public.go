@@ -368,15 +368,16 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 
 	type GlobalAlarmSummaryOutput struct {
 		Body struct {
-			Summary engine.AlarmSummary `json:"summary"`
-			BySite  map[string]int      `json:"bySite"`
+			Summary       engine.AlarmSummary            `json:"summary"`
+			BySite        map[string]int                 `json:"bySite"`
+			BySiteSummary map[string]engine.AlarmSummary `json:"bySiteSummary"`
 		}
 	}
 	huma.Register(userGroup, huma.Operation{
 		OperationID: "webviewGlobalAlarmSummary",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/webview/alarms/summary",
-		Summary:     "Lightweight active alarm counts globally and per site for sidebar badges",
+		Summary:     "Lightweight active and unacknowledged alarm counts globally and per site for navigation badges and site cards",
 		Tags:        []string{"WebView Alarms"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, _ *struct{}) (*GlobalAlarmSummaryOutput, error) {
@@ -385,13 +386,14 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		if err != nil {
 			return nil, huma.Error401Unauthorized("invalid token subject")
 		}
-		sum, bySite, err := svc.GetGlobalAlarmSummary(ctx, userID)
+		sum, bySite, bySiteSummary, err := svc.GetGlobalAlarmSummary(ctx, userID)
 		if err != nil {
 			return nil, mapError(err)
 		}
 		out := &GlobalAlarmSummaryOutput{}
 		out.Body.Summary = sum
 		out.Body.BySite = bySite
+		out.Body.BySiteSummary = bySiteSummary
 		return out, nil
 	})
 
@@ -1501,17 +1503,23 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 	type CreateAlarmRuleReq struct {
 		SiteID uuid.UUID `path:"siteId" format:"uuid"`
 		Body   struct {
-			RegisterMappingID   uuid.UUID `json:"registerMappingId" format:"uuid"`
-			Name                string    `json:"name" minLength:"1" maxLength:"120"`
-			Condition           string    `json:"condition" enum:"GT,GTE,LT,LTE,EQ,NEQ"`
-			Threshold           float64   `json:"threshold"`
-			ClearDeadband       float64   `json:"clearDeadband,omitempty" minimum:"0"`
-			HoldSeconds         int       `json:"holdSeconds,omitempty" minimum:"0" maximum:"86400"`
-			PollIntervalSeconds int       `json:"pollIntervalSeconds,omitempty" minimum:"1" maximum:"3600"`
-			Severity            string    `json:"severity,omitempty" enum:"INFO,WARNING,CRITICAL"`
-			NotifyEmails        []string  `json:"notifyEmails,omitempty" maxItems:"50"`
-			NotifyOnClear       bool      `json:"notifyOnClear,omitempty"`
-			IsActive            *bool     `json:"isActive,omitempty"`
+			RegisterMappingID         uuid.UUID `json:"registerMappingId" format:"uuid"`
+			Name                      string    `json:"name" minLength:"1" maxLength:"120"`
+			Condition                 string    `json:"condition" enum:"GT,GTE,LT,LTE,EQ,NEQ"`
+			Threshold                 float64   `json:"threshold"`
+			ClearDeadband             float64   `json:"clearDeadband,omitempty" minimum:"0"`
+			HoldSeconds               int       `json:"holdSeconds,omitempty" minimum:"0" maximum:"86400"`
+			PollIntervalSeconds       int       `json:"pollIntervalSeconds,omitempty" minimum:"1" maximum:"3600"`
+			Severity                  string    `json:"severity,omitempty" enum:"INFO,WARNING,CRITICAL"`
+			NotifyEmails              []string  `json:"notifyEmails,omitempty" maxItems:"50"`
+			NotifyOnClear             bool      `json:"notifyOnClear,omitempty"`
+			EmailSubjectTemplate      string    `json:"emailSubjectTemplate,omitempty" maxLength:"200"`
+			EmailBodyTemplate         string    `json:"emailBodyTemplate,omitempty" maxLength:"4000"`
+			ClearEmailSubjectTemplate string    `json:"clearEmailSubjectTemplate,omitempty" maxLength:"200"`
+			ClearEmailBodyTemplate    string    `json:"clearEmailBodyTemplate,omitempty" maxLength:"4000"`
+			EmailTimezone             string    `json:"emailTimezone,omitempty" maxLength:"64"`
+			EmailIncludeDetails       *bool     `json:"emailIncludeDetails,omitempty"`
+			IsActive                  *bool     `json:"isActive,omitempty"`
 		}
 	}
 	type AlarmRuleOutput struct {
@@ -1521,7 +1529,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		OperationID:   "webviewOperatorCreateAlarmRule",
 		Method:        http.MethodPost,
 		Path:          "/api/v1/webview/sites/{siteId}/operator/alarm-rules",
-		Summary:       "Create a latch/re-arm alarm rule evaluated in scaled engineering units (Site Operator)",
+		Summary:       "Create a latch/re-arm alarm rule evaluated in scaled units (Site Operator)",
 		Tags:          []string{"Site Operator - WebView"},
 		DefaultStatus: http.StatusCreated,
 		Security:      []map[string][]string{{"BearerAuth": {}}},
@@ -1533,17 +1541,23 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 			}
 		}
 		view, err := svc.CreateAlarmRule(ctx, physSiteID, engine.CreateAlarmRuleInput{
-			RegisterMappingID:   in.Body.RegisterMappingID,
-			Name:                in.Body.Name,
-			Condition:           in.Body.Condition,
-			Threshold:           in.Body.Threshold,
-			ClearDeadband:       in.Body.ClearDeadband,
-			HoldSeconds:         in.Body.HoldSeconds,
-			PollIntervalSeconds: in.Body.PollIntervalSeconds,
-			Severity:            in.Body.Severity,
-			NotifyEmails:        in.Body.NotifyEmails,
-			NotifyOnClear:       in.Body.NotifyOnClear,
-			IsActive:            in.Body.IsActive,
+			RegisterMappingID:         in.Body.RegisterMappingID,
+			Name:                      in.Body.Name,
+			Condition:                 in.Body.Condition,
+			Threshold:                 in.Body.Threshold,
+			ClearDeadband:             in.Body.ClearDeadband,
+			HoldSeconds:               in.Body.HoldSeconds,
+			PollIntervalSeconds:       in.Body.PollIntervalSeconds,
+			Severity:                  in.Body.Severity,
+			NotifyEmails:              in.Body.NotifyEmails,
+			NotifyOnClear:             in.Body.NotifyOnClear,
+			EmailSubjectTemplate:      in.Body.EmailSubjectTemplate,
+			EmailBodyTemplate:         in.Body.EmailBodyTemplate,
+			ClearEmailSubjectTemplate: in.Body.ClearEmailSubjectTemplate,
+			ClearEmailBodyTemplate:    in.Body.ClearEmailBodyTemplate,
+			EmailTimezone:             in.Body.EmailTimezone,
+			EmailIncludeDetails:       in.Body.EmailIncludeDetails,
+			IsActive:                  in.Body.IsActive,
 		})
 		if err != nil {
 			return nil, mapError(err)
@@ -1556,21 +1570,94 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		return &AlarmRuleOutput{Body: *view}, nil
 	})
 
+	type TestAlarmEmailReq struct {
+		SiteID uuid.UUID `path:"siteId" format:"uuid"`
+		Body   struct {
+			RegisterMappingID         uuid.UUID `json:"registerMappingId" format:"uuid"`
+			RuleName                  string    `json:"ruleName,omitempty" maxLength:"120"`
+			Condition                 string    `json:"condition" enum:"GT,GTE,LT,LTE,EQ,NEQ"`
+			Threshold                 float64   `json:"threshold"`
+			HoldSeconds               int       `json:"holdSeconds,omitempty" minimum:"0" maximum:"86400"`
+			Severity                  string    `json:"severity,omitempty" enum:"INFO,WARNING,CRITICAL"`
+			Mode                      string    `json:"mode,omitempty" enum:"TRIGGER,CLEAR"`
+			RecipientEmail            string    `json:"recipientEmail,omitempty" maxLength:"254"`
+			EmailSubjectTemplate      string    `json:"emailSubjectTemplate,omitempty" maxLength:"200"`
+			EmailBodyTemplate         string    `json:"emailBodyTemplate,omitempty" maxLength:"4000"`
+			ClearEmailSubjectTemplate string    `json:"clearEmailSubjectTemplate,omitempty" maxLength:"200"`
+			ClearEmailBodyTemplate    string    `json:"clearEmailBodyTemplate,omitempty" maxLength:"4000"`
+			EmailTimezone             string    `json:"emailTimezone,omitempty" maxLength:"64"`
+			EmailIncludeDetails       *bool     `json:"emailIncludeDetails,omitempty"`
+		}
+	}
+	type TestAlarmEmailOutput struct {
+		Body struct {
+			SentTo string `json:"sentTo"`
+		}
+	}
+	huma.Register(opGroup, huma.Operation{
+		OperationID: "webviewOperatorTestAlarmEmail",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/webview/sites/{siteId}/operator/alarm-rules/test-email",
+		Summary:     "Render and send a rate-limited (1 per 30s) test alarm email (Site Operator)",
+		Tags:        []string{"Site Operator - WebView"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *TestAlarmEmailReq) (*TestAlarmEmailOutput, error) {
+		claims, _ := auth.ClaimsFromContext(ctx)
+		userID, err := uuid.Parse(claims.Subject)
+		if err != nil {
+			return nil, huma.Error401Unauthorized("invalid token subject")
+		}
+		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
+		if portalID != nil {
+			if err := svc.VerifyPortalMappingLinked(ctx, physSiteID, *portalID, subnets, in.Body.RegisterMappingID); err != nil {
+				return nil, mapError(err)
+			}
+		}
+		sentTo, err := svc.SendTestAlarmEmail(ctx, physSiteID, userID, claims.Email, engine.SendTestAlarmEmailInput{
+			RegisterMappingID:         in.Body.RegisterMappingID,
+			RuleName:                  in.Body.RuleName,
+			Condition:                 in.Body.Condition,
+			Threshold:                 in.Body.Threshold,
+			HoldSeconds:               in.Body.HoldSeconds,
+			Severity:                  in.Body.Severity,
+			Mode:                      in.Body.Mode,
+			RecipientEmail:            in.Body.RecipientEmail,
+			EmailSubjectTemplate:      in.Body.EmailSubjectTemplate,
+			EmailBodyTemplate:         in.Body.EmailBodyTemplate,
+			ClearEmailSubjectTemplate: in.Body.ClearEmailSubjectTemplate,
+			ClearEmailBodyTemplate:    in.Body.ClearEmailBodyTemplate,
+			EmailTimezone:             in.Body.EmailTimezone,
+			EmailIncludeDetails:       in.Body.EmailIncludeDetails,
+		})
+		if err != nil {
+			return nil, mapError(err)
+		}
+		out := &TestAlarmEmailOutput{}
+		out.Body.SentTo = sentTo
+		return out, nil
+	})
+
 	type UpdateAlarmRuleReq struct {
 		SiteID uuid.UUID `path:"siteId" format:"uuid"`
 		RuleID uuid.UUID `path:"ruleId" format:"uuid"`
 		Body   struct {
-			RegisterMappingID   *uuid.UUID `json:"registerMappingId,omitempty" format:"uuid"`
-			Name                *string    `json:"name,omitempty" minLength:"1" maxLength:"120"`
-			Condition           *string    `json:"condition,omitempty" enum:"GT,GTE,LT,LTE,EQ,NEQ"`
-			Threshold           *float64   `json:"threshold,omitempty"`
-			ClearDeadband       *float64   `json:"clearDeadband,omitempty" minimum:"0"`
-			HoldSeconds         *int       `json:"holdSeconds,omitempty" minimum:"0" maximum:"86400"`
-			PollIntervalSeconds *int       `json:"pollIntervalSeconds,omitempty" minimum:"1" maximum:"3600"`
-			Severity            *string    `json:"severity,omitempty" enum:"INFO,WARNING,CRITICAL"`
-			NotifyEmails        *[]string  `json:"notifyEmails,omitempty" maxItems:"50"`
-			NotifyOnClear       *bool      `json:"notifyOnClear,omitempty"`
-			IsActive            *bool      `json:"isActive,omitempty"`
+			RegisterMappingID         *uuid.UUID `json:"registerMappingId,omitempty" format:"uuid"`
+			Name                      *string    `json:"name,omitempty" minLength:"1" maxLength:"120"`
+			Condition                 *string    `json:"condition,omitempty" enum:"GT,GTE,LT,LTE,EQ,NEQ"`
+			Threshold                 *float64   `json:"threshold,omitempty"`
+			ClearDeadband             *float64   `json:"clearDeadband,omitempty" minimum:"0"`
+			HoldSeconds               *int       `json:"holdSeconds,omitempty" minimum:"0" maximum:"86400"`
+			PollIntervalSeconds       *int       `json:"pollIntervalSeconds,omitempty" minimum:"1" maximum:"3600"`
+			Severity                  *string    `json:"severity,omitempty" enum:"INFO,WARNING,CRITICAL"`
+			NotifyEmails              *[]string  `json:"notifyEmails,omitempty" maxItems:"50"`
+			NotifyOnClear             *bool      `json:"notifyOnClear,omitempty"`
+			EmailSubjectTemplate      *string    `json:"emailSubjectTemplate,omitempty" maxLength:"200"`
+			EmailBodyTemplate         *string    `json:"emailBodyTemplate,omitempty" maxLength:"4000"`
+			ClearEmailSubjectTemplate *string    `json:"clearEmailSubjectTemplate,omitempty" maxLength:"200"`
+			ClearEmailBodyTemplate    *string    `json:"clearEmailBodyTemplate,omitempty" maxLength:"4000"`
+			EmailTimezone             *string    `json:"emailTimezone,omitempty" maxLength:"64"`
+			EmailIncludeDetails       *bool      `json:"emailIncludeDetails,omitempty"`
+			IsActive                  *bool      `json:"isActive,omitempty"`
 		}
 	}
 	huma.Register(opGroup, huma.Operation{
@@ -1593,17 +1680,23 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 			}
 		}
 		view, err := svc.UpdateAlarmRule(ctx, physSiteID, in.RuleID, engine.UpdateAlarmRuleInput{
-			RegisterMappingID:   in.Body.RegisterMappingID,
-			Name:                in.Body.Name,
-			Condition:           in.Body.Condition,
-			Threshold:           in.Body.Threshold,
-			ClearDeadband:       in.Body.ClearDeadband,
-			HoldSeconds:         in.Body.HoldSeconds,
-			PollIntervalSeconds: in.Body.PollIntervalSeconds,
-			Severity:            in.Body.Severity,
-			NotifyEmails:        in.Body.NotifyEmails,
-			NotifyOnClear:       in.Body.NotifyOnClear,
-			IsActive:            in.Body.IsActive,
+			RegisterMappingID:         in.Body.RegisterMappingID,
+			Name:                      in.Body.Name,
+			Condition:                 in.Body.Condition,
+			Threshold:                 in.Body.Threshold,
+			ClearDeadband:             in.Body.ClearDeadband,
+			HoldSeconds:               in.Body.HoldSeconds,
+			PollIntervalSeconds:       in.Body.PollIntervalSeconds,
+			Severity:                  in.Body.Severity,
+			NotifyEmails:              in.Body.NotifyEmails,
+			NotifyOnClear:             in.Body.NotifyOnClear,
+			EmailSubjectTemplate:      in.Body.EmailSubjectTemplate,
+			EmailBodyTemplate:         in.Body.EmailBodyTemplate,
+			ClearEmailSubjectTemplate: in.Body.ClearEmailSubjectTemplate,
+			ClearEmailBodyTemplate:    in.Body.ClearEmailBodyTemplate,
+			EmailTimezone:             in.Body.EmailTimezone,
+			EmailIncludeDetails:       in.Body.EmailIncludeDetails,
+			IsActive:                  in.Body.IsActive,
 		})
 		if err != nil {
 			return nil, mapError(err)
@@ -2133,8 +2226,10 @@ func parseHistoryQueryParams(rawIDs, rawFrom, rawTo string) ([]uuid.UUID, time.T
 
 func mapError(err error) error {
 	switch {
-	case errors.Is(err, history.ErrHistoryUnavailable), errors.Is(err, engine.ErrLimitsUnavailable):
+	case errors.Is(err, history.ErrHistoryUnavailable), errors.Is(err, engine.ErrLimitsUnavailable), errors.Is(err, engine.ErrMailerUnavailable):
 		return huma.Error503ServiceUnavailable(err.Error())
+	case errors.Is(err, engine.ErrRateLimited):
+		return huma.Error429TooManyRequests(err.Error())
 	case errors.Is(err, engine.ErrDeviceCommunication):
 		return huma.Error502BadGateway("failed to communicate with device")
 	case errors.Is(err, engine.ErrNotFound):

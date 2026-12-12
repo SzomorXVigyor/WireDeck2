@@ -179,6 +179,12 @@ export interface AlarmRule {
   severity: AlarmSeverity
   notifyEmails: string[]
   notifyOnClear: boolean
+  emailSubjectTemplate: string
+  emailBodyTemplate: string
+  clearEmailSubjectTemplate: string
+  clearEmailBodyTemplate: string
+  emailTimezone: string
+  emailIncludeDetails: boolean
   isActive: boolean
   runtimeStatus: AlarmRuntimeStatus
   createdAt: string
@@ -199,6 +205,7 @@ export interface AlarmEvent {
   severity: AlarmSeverity
   state: AlarmState
   isStale: boolean
+  occurredAt: string
   triggeredAt: string
   triggeredValue: number
   currentValue?: number
@@ -220,6 +227,9 @@ export interface AlarmSummary {
   activeWarning: number
   activeInfo: number
   unacknowledgedCount: number
+  unacknowledgedCritical: number
+  unacknowledgedWarning: number
+  unacknowledgedInfo: number
 }
 
 export interface AlarmEventsResponse {
@@ -230,6 +240,7 @@ export interface AlarmEventsResponse {
 export interface GlobalAlarmSummaryResponse {
   summary: AlarmSummary
   bySite: Record<string, number>
+  bySiteSummary?: Record<string, AlarmSummary>
 }
 
 export interface ImportableMapping extends RegisterMapping {

@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { AlertTriangle, ExternalLink, Eye, KeyRound, Lock, Monitor } from 'lucide-vue-next'
+import { AlertTriangle, ExternalLink, Eye, KeyRound, Lock, Monitor, Pencil } from 'lucide-vue-next'
 import StatusBadge from '../../components/StatusBadge.vue'
 import { apiRequest } from '../../services/api'
 import { useSiteStore } from '../../stores/sites'
@@ -14,6 +14,8 @@ const siteStore = useSiteStore()
 const siteId = computed(() => String(route.params.siteId || ''))
 const site = computed(() => siteStore.byId(siteId.value))
 const isPortal = computed(() => site.value?.scopeType === 'PORTAL')
+const canOperate = computed(() => siteStore.canOperateSite(siteId.value))
+const editVncRoute = computed(() => `/sites/${siteId.value}/manage/vnc-targets`)
 
 const statusBanner = computed(() => {
   const s = site.value
@@ -91,11 +93,23 @@ function sessionHref(targetId: string) {
       <StatusBadge :status="statusBanner.status" size="sm" class="shrink-0 self-start sm:self-center" />
     </section>
 
-    <div>
-      <h2 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('operator.vnc.title') }}</h2>
-      <p class="mt-0.5 text-xs text-slate-400">
-        {{ t('operator.vnc.subtitle') }}
-      </p>
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <h2 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('operator.vnc.title') }}</h2>
+        <p class="mt-0.5 text-xs text-slate-400">
+          {{ t('operator.vnc.subtitle') }}
+        </p>
+      </div>
+
+      <div v-if="canOperate" class="flex flex-wrap items-center gap-2 text-xs">
+        <RouterLink
+          :to="editVncRoute"
+          class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-amber-500/45 bg-amber-500/15 px-3 text-xs font-medium leading-none text-amber-200 transition hover:bg-amber-500/25"
+        >
+          <Pencil class="h-3.5 w-3.5" />
+          {{ t('operator.vnc.edit') }}
+        </RouterLink>
+      </div>
     </div>
 
     <div
@@ -117,6 +131,14 @@ function sessionHref(targetId: string) {
       <p v-else class="mt-1 max-w-md text-xs text-slate-500">
         {{ t('operator.vnc.emptyPortalHint') }}
       </p>
+      <RouterLink
+        v-if="canOperate"
+        :to="editVncRoute"
+        class="mt-4 inline-flex h-9 items-center gap-1.5 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400"
+      >
+        <Pencil class="h-3.5 w-3.5" />
+        {{ t('operator.vnc.configureEndpoints') }}
+      </RouterLink>
     </div>
 
     <div v-else class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 sm:gap-4">

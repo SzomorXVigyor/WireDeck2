@@ -3,6 +3,7 @@ package alarm
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -202,14 +203,16 @@ func (m *memRepo) UpdateEventNotification(_ context.Context, eventID uuid.UUID, 
 }
 
 type fakeMailer struct {
-	mu   sync.Mutex
-	sent []string
+	mu     sync.Mutex
+	sent   []string
+	emails []mailgopher.Email
 }
 
 func (f *fakeMailer) Send(_ context.Context, _ []string, e mailgopher.Email) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.sent = append(f.sent, e.Subject)
+	f.emails = append(f.emails, e)
 	return nil
 }
 
@@ -600,5 +603,114 @@ func TestAlarmDeactivateSyncAndEmailRateLimit(t *testing.T) {
 	mailer.mu.Unlock()
 	if sentCount != 1 {
 		t.Fatalf("expected 1 rate-limited email across 10 rapid flaps, got %d", sentCount)
+	}
+}
+
+func TestCustomEmailTemplatesAndOccurredAt(t *testing.T) {
+	ctx := context.Background()
+	siteID := uuid.New()
+	devID := uuid.New()
+	mapID := uuid.New()
+	ruleID := uuid.New()
+
+	rule := models.AlarmRule{
+		ID:                        ruleID,
+		SiteID:                    siteID,
+		RegisterMappingID:         mapID,
+		Name:                      "Kazán túlmelegedés",
+		Condition:                 models.AlarmCondGT,
+		Threshold:                 80.0,
+		ClearDeadband:             5.0,
+		HoldSeconds:               30,
+		Severity:                  models.AlarmSeverityCritical,
+		NotifyEmails:              []string{"ops@example.com"},
+		NotifyOnClear:             true,
+		EmailSubjectTemplate:      "[{{site_name}}] {{rule_name}} - {{value}}",
+		EmailBodyTemplate:         "Eszköz: {{device_name}}\nÉrték: {{value}}\nKezdet: {{occurred_at}}\nRiasztás: {{triggered_at}}",
+		ClearEmailSubjectTemplate: "[RENDBEN] {{rule_name}} ({{value}})",
+		ClearEmailBodyTemplate:    "Helyreállt: {{cleared_at}} (időtartam: {{duration}})",
+		EmailTimezone:             "Europe/Budapest",
+		EmailIncludeDetails:       false,
+		IsActive:                  true,
+	}
+	mapping := models.RegisterMapping{
+		ID:       mapID,
+		DeviceID: devID,
+		SiteID:   siteID,
+		Name:     "Előremenő hőfok",
+		ProtocolAttributes: map[string]any{
+			"unit":      "°C",
+			"precision": 1,
+		},
+	}
+
+	repo := newMemRepo(rule)
+	mailer := &fakeMailer{}
+	eng := NewEngine(repo, mailer, func(uuid.UUID) string { return "Északi Üzem" }, nil)
+	eng.SetDeviceNameResolver(func(id uuid.UUID) string {
+		if id == devID {
+			return "Kazán PLC #1"
+		}
+		return ""
+	})
+	if err := eng.Start(ctx); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+
+	t0 := time.Date(2026, 12, 11, 20, 0, 0, 0, time.UTC)  // 21:00:00 CET (occurred_at)
+	t1 := time.Date(2026, 12, 11, 20, 0, 35, 0, time.UTC) // 21:00:35 CET (triggered_at)
+	t2 := time.Date(2026, 12, 11, 20, 5, 30, 0, time.UTC) // 21:05:30 CET (cleared_at, 5m 30s from occurred_at)
+
+	// Raw 855 with precision 1 -> 85.5 °C
+	eng.EvaluateSample(ctx, mapping, "GOOD", ptr(855), t0)
+	eng.EvaluateSample(ctx, mapping, "GOOD", ptr(875), t1)
+	// Recover below threshold - deadband (75.0 °C): raw 720 -> 72 °C
+	eng.EvaluateSample(ctx, mapping, "GOOD", ptr(720), t2)
+
+	eng.Shutdown(ctx)
+
+	// Verify persisted event recorded occurred_at == t0 and triggered_at == t1
+	repo.mu.Lock()
+	var evs []models.AlarmEvent
+	for _, ev := range repo.events {
+		evs = append(evs, ev)
+	}
+	repo.mu.Unlock()
+	if len(evs) != 1 {
+		t.Fatalf("expected 1 persisted event, got %d", len(evs))
+	}
+	if !evs[0].OccurredAt.Equal(t0) || !evs[0].TriggeredAt.Equal(t1) {
+		t.Fatalf("event timestamps mismatch: occurred=%v (want %v), triggered=%v (want %v)", evs[0].OccurredAt, t0, evs[0].TriggeredAt, t1)
+	}
+
+	mailer.mu.Lock()
+	defer mailer.mu.Unlock()
+	if len(mailer.emails) != 2 {
+		t.Fatalf("expected 2 emails (trigger + clear), got %d", len(mailer.emails))
+	}
+	trig := mailer.emails[0]
+	if trig.Subject != "[Északi Üzem] Kazán túlmelegedés - 87.5 °C" {
+		t.Errorf("unexpected trigger subject: %q", trig.Subject)
+	}
+	for _, want := range []string{
+		"Eszköz: Kazán PLC #1",
+		"Érték: 87.5 °C",
+		"Kezdet: 2026-12-11 21:00:00 CET",
+		"Riasztás: 2026-12-11 21:00:35 CET",
+	} {
+		if !strings.Contains(trig.Body, want) {
+			t.Errorf("trigger body missing %q:\n%s", want, trig.Body)
+		}
+	}
+	if len(trig.Fields) != 0 {
+		t.Errorf("expected no Fields table when EmailIncludeDetails=false, got %v", trig.Fields)
+	}
+
+	clr := mailer.emails[1]
+	if clr.Subject != "[RENDBEN] Kazán túlmelegedés (72 °C)" {
+		t.Errorf("unexpected clear subject: %q", clr.Subject)
+	}
+	if clr.Body != "Helyreállt: 2026-12-11 21:05:30 CET (időtartam: 5m 30s)" {
+		t.Errorf("unexpected clear body: %q", clr.Body)
 	}
 }

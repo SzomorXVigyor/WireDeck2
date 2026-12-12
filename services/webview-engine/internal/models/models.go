@@ -166,9 +166,15 @@ type AlarmRule struct {
 	HoldSeconds         int       `bun:",notnull,default:0"`
 	PollIntervalSeconds int       `bun:",notnull,default:10"`
 	Severity            string    `bun:",notnull,default:'WARNING'"`
-	NotifyEmails        []string  `bun:",notnull,array"`
-	NotifyOnClear       bool      `bun:",notnull,default:false"`
-	IsActive            bool      `bun:",notnull,default:true"`
+	NotifyEmails              []string  `bun:",notnull,array"`
+	NotifyOnClear             bool      `bun:",notnull,default:false"`
+	EmailSubjectTemplate      string    `bun:",notnull,default:''"`
+	EmailBodyTemplate         string    `bun:",notnull,default:''"`
+	ClearEmailSubjectTemplate string    `bun:",notnull,default:''"`
+	ClearEmailBodyTemplate    string    `bun:",notnull,default:''"`
+	EmailTimezone             string    `bun:",notnull,default:'UTC'"`
+	EmailIncludeDetails       bool      `bun:",notnull,default:true"`
+	IsActive                  bool      `bun:",notnull,default:true"`
 	CreatedAt           time.Time `bun:",notnull,default:current_timestamp"`
 	UpdatedAt           time.Time `bun:",notnull,default:current_timestamp"`
 }
@@ -189,6 +195,7 @@ type AlarmEvent struct {
 	Severity             string     `bun:",notnull"`
 	State                string     `bun:",notnull"`
 	IsStale              bool       `bun:",notnull,default:false"`
+	OccurredAt           time.Time  `bun:",notnull,default:current_timestamp"`
 	TriggeredAt          time.Time  `bun:",notnull,default:current_timestamp"`
 	TriggeredValue       float64    `bun:",notnull"`
 	LastValue            *float64

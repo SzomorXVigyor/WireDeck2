@@ -18,6 +18,7 @@ const (
 	TTLWebviewRuntime = 60 * time.Second
 	TTLVncActive      = 60 * time.Second
 	TTLAlarmPending   = 25 * time.Hour // Exceeds max hold_seconds (86400s = 24h)
+	TTLAlarmTestEmail = 30 * time.Second
 	TTLLegalDocCache  = 5 * time.Minute
 	TTLTSDBUsageCache = 60 * time.Second
 	TTLVPNRuntime     = 2 * time.Minute
@@ -89,6 +90,10 @@ func KeyVncActiveSessions(siteID uuid.UUID) string {
 
 func KeyAlarmPending() string {
 	return "wd:alarm:pending"
+}
+
+func KeyAlarmTestEmailCooldown(siteID, userID uuid.UUID) string {
+	return fmt.Sprintf("wd:alarm:test_email:%s:%s", siteID.String(), userID.String())
 }
 
 func KeyLegalDocCache(doc string) string {

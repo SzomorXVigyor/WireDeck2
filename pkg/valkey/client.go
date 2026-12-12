@@ -85,6 +85,29 @@ func (c *Client) SetJSON(ctx context.Context, key string, val any, ttl time.Dura
 	return c.raw.Do(opCtx, c.raw.B().Set().Key(key).Value(string(b)).Build()).Error()
 }
 
+// SetNX atomically sets key to val with ttl only if key does not already exist.
+// Returns (true, nil) when acquired, (false, nil) when already set.
+func (c *Client) SetNX(ctx context.Context, key, val string, ttl time.Duration) (bool, error) {
+	if c == nil || c.raw == nil {
+		return false, nil
+	}
+	opCtx, cancel := withOpTimeout(ctx)
+	defer cancel()
+	var err error
+	if ttl > 0 {
+		err = c.raw.Do(opCtx, c.raw.B().Set().Key(key).Value(val).Nx().Px(ttl).Build()).Error()
+	} else {
+		err = c.raw.Do(opCtx, c.raw.B().Set().Key(key).Value(val).Nx().Build()).Error()
+	}
+	if err != nil {
+		if vk.IsValkeyNil(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
 // GetJSON reads and unmarshals a JSON value from key. Returns (zero, false, nil) on cache miss.
 func GetJSON[T any](ctx context.Context, c *Client, key string) (T, bool, error) {
 	var zero T

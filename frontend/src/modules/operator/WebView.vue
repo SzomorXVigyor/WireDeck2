@@ -155,43 +155,39 @@ onUnmounted(() => {
 
 <template>
   <div class="w-full space-y-5 sm:space-y-6">
-    <!-- Horizontal Dashboard Selector Bar (above the title) -->
-    <nav
+    <!-- Horizontal Dashboard Selector Bar + Edit CTA -->
+    <div
       v-if="workspace && workspace.dashboards.length > 0"
-      :aria-label="t('operator.webview.dashboardsAria')"
-      class="no-scrollbar -mx-4 flex items-center gap-2 overflow-x-auto border-b border-slate-800/80 px-4 pb-3 sm:mx-0 sm:px-0"
+      class="flex items-center justify-between gap-3 border-b border-slate-800/80 pb-3"
     >
-      <RouterLink
-        v-for="d in workspace.dashboards"
-        :key="d.id"
-        :to="`/sites/${siteId}/webview/${d.id}`"
-        class="inline-flex min-h-[38px] shrink-0 items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium transition"
-        :class="
-          activeDashboard?.id === d.id
-            ? 'border-sky-500/60 bg-sky-500/15 text-sky-200'
-            : 'border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700 hover:bg-slate-800/80 hover:text-white'
-        "
+      <nav
+        :aria-label="t('operator.webview.dashboardsAria')"
+        class="no-scrollbar flex min-w-0 flex-1 items-center gap-2 overflow-x-auto"
       >
-        <LayoutGrid class="h-3.5 w-3.5" />
-        <span>{{ d.name }}</span>
-      </RouterLink>
-    </nav>
-
-    <!-- Dashboard Title & Live Connection Header -->
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <h2 class="truncate text-lg font-semibold tracking-tight text-white sm:text-xl">
-        {{ activeDashboard?.name || 'WebView' }}
-      </h2>
-
-      <div v-if="canOperate" class="flex flex-wrap items-center gap-2 text-xs">
         <RouterLink
-          :to="editDashboardRoute"
-          class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-amber-500/45 bg-amber-500/15 px-3 text-xs font-medium leading-none text-amber-200 transition hover:bg-amber-500/25"
+          v-for="d in workspace.dashboards"
+          :key="d.id"
+          :to="`/sites/${siteId}/webview/${d.id}`"
+          class="inline-flex min-h-[38px] shrink-0 items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium transition"
+          :class="
+            activeDashboard?.id === d.id
+              ? 'border-sky-500/60 bg-sky-500/15 text-sky-200'
+              : 'border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700 hover:bg-slate-800/80 hover:text-white'
+          "
         >
-          <Pencil class="h-3.5 w-3.5" />
-          {{ t('operator.webview.edit') }}
+          <LayoutGrid class="h-3.5 w-3.5" />
+          <span>{{ d.name }}</span>
         </RouterLink>
-      </div>
+      </nav>
+
+      <RouterLink
+        v-if="canOperate"
+        :to="editDashboardRoute"
+        class="inline-flex h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-amber-500/45 bg-amber-500/15 px-3 text-xs font-medium leading-none text-amber-200 transition hover:bg-amber-500/25"
+      >
+        <Pencil class="h-3.5 w-3.5" />
+        {{ t('operator.webview.edit') }}
+      </RouterLink>
     </div>
 
     <!-- Empty State -->

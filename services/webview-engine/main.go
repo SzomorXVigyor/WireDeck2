@@ -11,6 +11,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	_ "time/tzdata" // Embed IANA tzdata for alarm email timezones inside FROM scratch image.
 
 	"wiredeck/pkg/env"
 
@@ -148,10 +149,12 @@ func main() {
 			hub.PublishAlarmEvent(siteID, svc.ToAlarmEventView(evt))
 		},
 	)
+	alarmEng.SetDeviceNameResolver(svc.ResolveDeviceName)
 	if err := alarmEng.Start(ctx); err != nil {
 		slog.Error("alarm_engine_start_failed", "error", err)
 		os.Exit(1)
 	}
+	svc.SetMailer(mailer)
 	svc.SetAlarmEngine(alarmEng)
 	scheduler.AddSampleHook(func(sample engine.ValueSample, mapping models.RegisterMapping, _ *models.HistoryEntry) {
 		alarmEng.EvaluateSample(ctx, mapping, sample.Quality, sample.Value, sample.Timestamp)

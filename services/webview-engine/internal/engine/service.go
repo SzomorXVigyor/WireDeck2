@@ -55,6 +55,8 @@ var (
 	ErrQuotaExceeded       = errors.New("site quota exceeded")
 	ErrLimitsUnavailable   = errors.New("site limits are temporarily unavailable, please retry")
 	ErrDeviceCommunication = errors.New("failed to communicate with device")
+	ErrRateLimited         = errors.New("too many requests")
+	ErrMailerUnavailable   = errors.New("email notifications are not configured on this server")
 )
 
 type Service struct {
@@ -71,8 +73,12 @@ type Service struct {
 	orphanSweep      sitesweep.Sweeper
 	histStore        history.Store
 	alarmEng         *alarm.Engine
+	mailer           alarm.Mailer
 	vk               *valkey.Client
 	devDirectDial    bool
+
+	testEmailMu   sync.Mutex
+	testEmailLast map[string]time.Time
 
 	pulseWG     sync.WaitGroup
 	pulseStopCh chan struct{}
@@ -96,8 +102,26 @@ func (s *Service) SetAlarmEngine(eng *alarm.Engine) {
 	s.alarmEng = eng
 }
 
+func (s *Service) SetMailer(m alarm.Mailer) {
+	s.mailer = m
+}
+
 func (s *Service) SetValkey(vk *valkey.Client) {
 	s.vk = vk
+}
+
+// ResolveDeviceName looks up a device's display name for alarm email templates (best-effort, short timeout).
+func (s *Service) ResolveDeviceName(deviceID uuid.UUID) string {
+	if s.db == nil || deviceID == uuid.Nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var name string
+	if err := s.db.NewSelect().Table("devices").Column("name").Where("id = ?", deviceID).Scan(ctx, &name); err != nil {
+		return ""
+	}
+	return name
 }
 
 func NewService(

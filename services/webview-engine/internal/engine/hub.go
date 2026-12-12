@@ -299,6 +299,17 @@ func (h *TelemetryHub) ActiveMappingIntervals() map[uuid.UUID]time.Duration {
 	return out
 }
 
+// LatestSample returns the most recently published sample for mappingID on siteID, if cached in memory.
+func (h *TelemetryHub) LatestSample(siteID, mappingID uuid.UUID) (ValueSample, bool) {
+	h.mu.RLock()
+	s, ok := h.latest[mappingID]
+	h.mu.RUnlock()
+	if !ok || s.SiteID != siteID {
+		return ValueSample{}, false
+	}
+	return s, true
+}
+
 // Publish stores the latest sample and fans it out to subscribed WebSocket clients.
 func (h *TelemetryHub) Publish(samples []ValueSample) {
 	if len(samples) == 0 {

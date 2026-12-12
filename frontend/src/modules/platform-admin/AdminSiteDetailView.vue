@@ -155,6 +155,9 @@ const alarmSummary = ref<AlarmSummary>({
   activeWarning: 0,
   activeInfo: 0,
   unacknowledgedCount: 0,
+  unacknowledgedCritical: 0,
+  unacknowledgedWarning: 0,
+  unacknowledgedInfo: 0,
 })
 const loading = ref(true)
 const refreshing = ref(false)
@@ -452,6 +455,9 @@ async function loadMetrics(silent = false) {
           activeWarning: 0,
           activeInfo: 0,
           unacknowledgedCount: 0,
+          unacknowledgedCritical: 0,
+          unacknowledgedWarning: 0,
+          unacknowledgedInfo: 0,
         }
       } catch {
         // Keep last summary on transient error
@@ -463,6 +469,9 @@ async function loadMetrics(silent = false) {
         activeWarning: 0,
         activeInfo: 0,
         unacknowledgedCount: 0,
+        unacknowledgedCritical: 0,
+        unacknowledgedWarning: 0,
+        unacknowledgedInfo: 0,
       }
     }
   } catch (err) {
