@@ -198,6 +198,7 @@ html.light .bg-rose-600.text-white,
 html.light .hover\:bg-rose-600.hover\:text-white:hover,
 html.light .bg-sky-500.text-white,
 html.light .bg-emerald-500.text-white,
+html.light .bg-emerald-600.text-white,
 html.light .bg-amber-500.text-white {
   color: #ffffff;
 }
