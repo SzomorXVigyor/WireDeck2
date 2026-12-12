@@ -20,6 +20,7 @@ const siteStore = useSiteStore()
 const alarmStore = useAlarmStore()
 const auth = useAuthStore()
 
+
 const searchQuery = ref('')
 
 const filteredSites = computed<Site[]>(() => {
@@ -49,16 +50,6 @@ function siteCardTone(site: Site): string {
   }
   if (site.status === 'DEGRADED') {
     return 'border-amber-500/35 bg-amber-500/[0.04] hover:border-amber-400/60 hover:bg-slate-900'
-  }
-  if (siteStore.canViewAlarms(site) && alarmStore.siteActiveCount(site.id) > 0) {
-    const s = alarmStore.siteSummary(site.id)
-    if (s.activeCritical > 0) {
-      return 'border-rose-500/35 bg-slate-900/75 hover:border-rose-400/60 hover:bg-slate-900'
-    }
-    if (s.activeWarning > 0) {
-      return 'border-amber-500/35 bg-slate-900/75 hover:border-amber-400/60 hover:bg-slate-900'
-    }
-    return 'border-sky-500/35 bg-slate-900/75 hover:border-sky-400/60 hover:bg-slate-900'
   }
   return 'border-slate-800 bg-slate-900/70 hover:border-sky-500/50 hover:bg-slate-900'
 }

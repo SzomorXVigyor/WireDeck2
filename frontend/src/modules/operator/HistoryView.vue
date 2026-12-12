@@ -25,7 +25,6 @@ const toast = useToastStore()
 const siteId = computed(() => String(route.params.siteId || ''))
 const site = computed(() => siteStore.byId(siteId.value))
 const isPortal = computed(() => site.value?.scopeType === 'PORTAL')
-const hideInternalMeta = computed(() => isPortal.value && !siteStore.canOperateSite(siteId.value))
 const canExport = computed(() => siteStore.canExportHistory(site.value))
 
 const SERIES_COLORS = [
@@ -83,7 +82,7 @@ const loadingKeys = ref(false)
 const loadingChart = ref(false)
 const exporting = ref(false)
 const result = ref<HistoryQueryResponse | null>(null)
-const keysPanelOpen = ref(typeof window !== 'undefined' ? window.innerWidth >= 1280 : true)
+const keysPanelOpen = ref(typeof window !== 'undefined' ? window.innerWidth >= 1024 : true)
 const autoRefresh = ref(true)
 const lastUpdatedAt = ref<Date | null>(null)
 
@@ -182,12 +181,6 @@ function clearSelection() {
 function colorForMapping(mappingId: string): string {
   const idx = keys.value.findIndex((k) => k.registerMappingId === mappingId)
   return SERIES_COLORS[(idx >= 0 ? idx : 0) % SERIES_COLORS.length]
-}
-
-function formatPoll(sec: number): string {
-  if (sec < 60) return `${sec}s`
-  if (sec < 3600) return `${Math.round(sec / 60)}m`
-  return `${Math.round(sec / 3600)}h`
 }
 
 interface SeriesSummary {
@@ -570,7 +563,7 @@ onUnmounted(() => {
         <button
           type="button"
           :aria-expanded="keysPanelOpen"
-          class="hidden h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 xl:inline-flex"
+          class="hidden h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 lg:inline-flex"
           @click="keysPanelOpen = !keysPanelOpen"
         >
           <PanelLeftClose v-if="keysPanelOpen" class="h-3.5 w-3.5" aria-hidden="true" />
@@ -598,9 +591,9 @@ onUnmounted(() => {
       class="space-y-4"
     >
       <div class="h-14 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60" />
-      <div class="grid gap-4 xl:grid-cols-[276px_minmax(0,1fr)]">
-        <div class="h-64 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60 xl:h-[420px]" />
-        <div class="h-[280px] animate-pulse rounded-xl border border-slate-800 bg-slate-900/60 sm:h-[380px] xl:h-[420px]" />
+      <div class="grid gap-4 lg:grid-cols-[276px_minmax(0,1fr)]">
+        <div class="h-64 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60 lg:h-[420px]" />
+        <div class="h-[280px] animate-pulse rounded-xl border border-slate-800 bg-slate-900/60 sm:h-[380px] lg:h-[420px]" />
       </div>
     </div>
 
@@ -624,7 +617,7 @@ onUnmounted(() => {
       <!-- Time Range Bar -->
       <div class="flex flex-col gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3 sm:px-4 sm:py-3">
         <div class="relative min-w-0">
-          <div class="no-scrollbar flex items-center gap-1.5 overflow-x-auto pr-5">
+          <div class="no-scrollbar flex items-center gap-1.5 overflow-x-auto pr-5 sm:pr-0">
             <Calendar class="mr-1 h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
             <button
               v-for="p in presets"
@@ -644,11 +637,11 @@ onUnmounted(() => {
           </div>
           <div
             aria-hidden="true"
-            class="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-slate-900 to-transparent"
+            class="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-slate-900 to-transparent sm:hidden"
           />
         </div>
 
-        <div v-if="preset === 'custom'" class="grid grid-cols-1 gap-2.5 border-t border-slate-800/80 pt-3 text-xs sm:flex sm:flex-wrap sm:items-end">
+        <div v-if="preset === 'custom'" class="flex flex-col gap-2.5 border-t border-slate-800/80 pt-3 text-xs sm:flex-row sm:flex-wrap sm:items-center">
           <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
             <label for="history-custom-from" class="text-[11px] font-medium text-slate-400 sm:sr-only">
               {{ t('operator.history.rangeFromLabel') }}
@@ -660,7 +653,7 @@ onUnmounted(() => {
               class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-xs text-white focus:border-sky-500 sm:h-8 sm:w-auto"
             />
           </div>
-          <span class="hidden self-center text-slate-500 sm:inline">{{ t('operator.history.rangeTo') }}</span>
+          <span class="hidden text-slate-500 sm:inline">{{ t('operator.history.rangeTo') }}</span>
           <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
             <label for="history-custom-to" class="text-[11px] font-medium text-slate-400 sm:sr-only">
               {{ t('operator.history.rangeToLabel') }}
@@ -683,75 +676,73 @@ onUnmounted(() => {
       </div>
 
       <!-- Main History Workspace -->
-      <div class="grid gap-4 sm:gap-5" :class="keysPanelOpen ? 'xl:grid-cols-[276px_minmax(0,1fr)]' : 'xl:grid-cols-1'">
+      <div class="grid gap-4 sm:gap-5" :class="keysPanelOpen ? 'lg:grid-cols-[276px_minmax(0,1fr)]' : 'lg:grid-cols-1'">
         <!-- Collapsible Series Selector -->
         <aside
-          class="flex min-w-0 flex-col rounded-xl border border-slate-800 bg-slate-900/60"
-          :class="keysPanelOpen ? '' : 'xl:hidden'"
+          class="flex min-w-0 flex-col rounded-xl border border-slate-800 bg-slate-900/60 lg:self-start"
+          :class="keysPanelOpen ? '' : 'lg:hidden'"
         >
-          <!-- Mobile/Tablet Accordion Trigger (< xl) -->
-          <button
-            type="button"
-            class="flex min-h-[44px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-slate-300 transition hover:bg-slate-800/30 xl:hidden"
-            :aria-expanded="keysPanelOpen"
-            @click="keysPanelOpen = !keysPanelOpen"
-          >
-            <span class="flex min-w-0 items-center gap-2">
+          <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 lg:px-4 lg:py-3">
+            <!-- Mobile/Tablet Accordion Trigger (< lg) -->
+            <button
+              type="button"
+              class="flex min-h-[36px] min-w-0 flex-1 items-center gap-2 text-left text-xs font-semibold uppercase tracking-wider text-slate-300 transition hover:text-white lg:hidden"
+              :aria-expanded="keysPanelOpen"
+              @click="keysPanelOpen = !keysPanelOpen"
+            >
               <ChevronDown
                 class="h-4 w-4 shrink-0 text-slate-400 transition-transform"
                 :class="keysPanelOpen ? '' : '-rotate-90'"
                 aria-hidden="true"
               />
               <span class="truncate">{{ t('operator.history.keysHeading', { selected: selectedIds.length, total: keys.length }) }}</span>
+            </button>
+
+            <!-- Desktop Static Panel Heading (lg+) -->
+            <span class="hidden min-w-0 flex-1 truncate text-xs font-semibold uppercase tracking-wider text-slate-300 lg:block">
+              {{ t('operator.history.keysHeading', { selected: selectedIds.length, total: keys.length }) }}
             </span>
-          </button>
 
-          <!-- Desktop Static Panel Heading (xl+) -->
-          <div class="hidden items-center justify-between gap-2 px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-300 xl:flex">
-            <span class="truncate">{{ t('operator.history.keysHeading', { selected: selectedIds.length, total: keys.length }) }}</span>
-          </div>
-
-          <div v-if="keysPanelOpen" class="space-y-2.5 border-t border-slate-800/80 p-3 sm:p-3.5">
-            <div class="flex items-center gap-2">
-              <div class="relative min-w-0 flex-1">
-                <Search class="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" aria-hidden="true" />
-                <input
-                  v-model="keySearch"
-                  type="text"
-                  :aria-label="t('operator.history.filterAria')"
-                  :placeholder="t('operator.history.filterPlaceholder')"
-                  class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 pl-8 pr-8 text-xs text-white placeholder-slate-500 focus:border-sky-500 sm:h-8"
-                />
-                <button
-                  v-if="keySearch"
-                  type="button"
-                  :aria-label="t('common.actions.clearSearch')"
-                  class="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:text-white sm:h-6 sm:w-6"
-                  @click="keySearch = ''"
-                >
-                  <X class="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-
-            <div class="flex items-center justify-end gap-1.5 text-[11px]">
+            <div class="flex shrink-0 items-center gap-1 text-[11px]">
               <button
                 type="button"
-                class="inline-flex h-8 items-center rounded-md px-2 font-medium text-sky-300 transition hover:bg-slate-800/80 sm:h-7"
+                class="inline-flex h-7 items-center rounded-md px-1.5 font-medium text-sky-300 transition hover:bg-slate-800/80"
                 @click="selectAllVisible"
               >
                 {{ t('operator.history.selectAll') }}
               </button>
               <button
                 type="button"
-                class="inline-flex h-8 items-center rounded-md px-2 font-medium text-slate-400 transition hover:bg-slate-800/80 hover:text-slate-200 sm:h-7"
+                class="inline-flex h-7 items-center rounded-md px-1.5 font-medium text-slate-400 transition hover:bg-slate-800/80 hover:text-slate-200"
                 @click="clearSelection"
               >
                 {{ t('operator.history.clearSelection') }}
               </button>
             </div>
+          </div>
 
-            <div class="max-h-[260px] space-y-1.5 overflow-y-auto pr-1 xl:max-h-[420px]">
+          <div v-if="keysPanelOpen" class="space-y-2.5 border-t border-slate-800/80 p-3 sm:p-3.5">
+            <div class="relative min-w-0">
+              <Search class="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" aria-hidden="true" />
+              <input
+                v-model="keySearch"
+                type="text"
+                :aria-label="t('operator.history.filterAria')"
+                :placeholder="t('operator.history.filterPlaceholder')"
+                class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 pl-8 pr-8 text-xs text-white placeholder-slate-500 focus:border-sky-500 sm:h-8"
+              />
+              <button
+                v-if="keySearch"
+                type="button"
+                :aria-label="t('common.actions.clearSearch')"
+                class="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:text-white sm:h-6 sm:w-6"
+                @click="keySearch = ''"
+              >
+                <X class="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div class="max-h-[260px] space-y-1.5 overflow-y-auto pr-1 lg:max-h-[420px]">
               <button
                 v-for="k in filteredKeys"
                 :key="k.registerMappingId"
@@ -774,13 +765,9 @@ onUnmounted(() => {
                 <div class="min-w-0 flex-1">
                   <p class="truncate font-medium text-white" :title="k.registerName">
                     {{ k.registerName }}
-                    <span v-if="!k.isActive && hideInternalMeta" class="ml-1 font-normal text-amber-400">{{ t('operator.history.keyPaused') }}</span>
+                    <span v-if="!k.isActive" class="ml-1 font-normal text-amber-400">{{ t('operator.history.keyPaused') }}</span>
                   </p>
                   <p v-if="k.deviceName" class="truncate text-[11px] text-slate-400" :title="k.deviceName">{{ k.deviceName }}</p>
-                  <p v-if="!hideInternalMeta" class="mt-0.5 font-mono text-[10px] text-slate-500">
-                    {{ t('operator.history.pollMeta', { poll: formatPoll(k.pollIntervalSeconds), days: k.retentionDays }) }}
-                    <span v-if="!k.isActive" class="ml-1 text-amber-400">{{ t('operator.history.keyPaused') }}</span>
-                  </p>
                 </div>
               </button>
               <p v-if="filteredKeys.length === 0" class="py-4 text-center text-xs text-slate-500">

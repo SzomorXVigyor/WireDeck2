@@ -143,85 +143,83 @@ async function onDeleteProfile() {
       <p class="mt-0.5 text-xs text-slate-400">{{ t('nav.profile.subtitle') }}</p>
     </div>
 
-    <div class="grid grid-cols-1 gap-5 xl:grid-cols-12">
-      <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5 xl:col-span-5 xl:self-start">
-        <h2 class="text-sm font-semibold text-white">{{ t('nav.profile.accountTitle') }}</h2>
-        <dl class="mt-4 space-y-3 text-sm">
-          <div class="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-            <dt class="shrink-0 text-xs text-slate-400 sm:text-sm">{{ t('nav.profile.email') }}</dt>
-            <dd class="min-w-0 break-all font-mono text-sm text-slate-200 sm:text-right">{{ auth.user?.email }}</dd>
-          </div>
-          <div class="flex flex-col gap-0.5 border-t border-slate-800/70 pt-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-            <dt class="shrink-0 text-xs text-slate-400 sm:text-sm">{{ t('nav.profile.platformRole') }}</dt>
-            <dd class="text-sm font-medium text-slate-200 sm:text-right">
-              {{ auth.isPlatformAdmin ? t('nav.profile.rolePlatformAdmin') : t('nav.profile.roleStandardUser') }}
-            </dd>
-          </div>
-        </dl>
-      </section>
-
-      <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5 xl:col-span-7">
-        <div class="mb-4 flex items-center gap-2">
-          <KeyRound class="h-4 w-4 text-sky-400" aria-hidden="true" />
-          <h2 class="text-sm font-semibold text-white">{{ t('nav.profile.changePasswordTitle') }}</h2>
+    <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+      <h2 class="text-sm font-semibold text-white">{{ t('nav.profile.accountTitle') }}</h2>
+      <dl class="mt-4 space-y-3 text-sm">
+        <div class="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+          <dt class="shrink-0 text-xs text-slate-400 sm:text-sm">{{ t('nav.profile.email') }}</dt>
+          <dd class="min-w-0 break-all font-mono text-sm text-slate-200 sm:text-right">{{ auth.user?.email }}</dd>
         </div>
-        <form class="space-y-4" @submit.prevent="onChangePassword">
+        <div class="flex flex-col gap-0.5 border-t border-slate-800/70 pt-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+          <dt class="shrink-0 text-xs text-slate-400 sm:text-sm">{{ t('nav.profile.platformRole') }}</dt>
+          <dd class="text-sm font-medium text-slate-200 sm:text-right">
+            {{ auth.isPlatformAdmin ? t('nav.profile.rolePlatformAdmin') : t('nav.profile.roleStandardUser') }}
+          </dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+      <div class="mb-4 flex items-center gap-2">
+        <KeyRound class="h-4 w-4 text-sky-400" aria-hidden="true" />
+        <h2 class="text-sm font-semibold text-white">{{ t('nav.profile.changePasswordTitle') }}</h2>
+      </div>
+      <form class="space-y-4" @submit.prevent="onChangePassword">
+        <div>
+          <label for="profile-current-password" class="mb-1.5 block text-xs font-medium text-slate-400">
+            {{ t('nav.profile.currentPassword') }}
+          </label>
+          <input
+            id="profile-current-password"
+            v-model="currentPassword"
+            type="password"
+            autocomplete="current-password"
+            required
+            class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white focus:border-sky-500 sm:h-9"
+          />
+        </div>
+        <div class="grid gap-4 sm:grid-cols-2">
           <div>
-            <label for="profile-current-password" class="mb-1.5 block text-xs font-medium text-slate-400">
-              {{ t('nav.profile.currentPassword') }}
+            <label for="profile-new-password" class="mb-1.5 block text-xs font-medium text-slate-400">
+              {{ t('nav.profile.newPassword') }}
             </label>
             <input
-              id="profile-current-password"
-              v-model="currentPassword"
+              id="profile-new-password"
+              v-model="newPassword"
               type="password"
-              autocomplete="current-password"
+              autocomplete="new-password"
+              minlength="8"
               required
               class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white focus:border-sky-500 sm:h-9"
             />
           </div>
-          <div class="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label for="profile-new-password" class="mb-1.5 block text-xs font-medium text-slate-400">
-                {{ t('nav.profile.newPassword') }}
-              </label>
-              <input
-                id="profile-new-password"
-                v-model="newPassword"
-                type="password"
-                autocomplete="new-password"
-                minlength="8"
-                required
-                class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white focus:border-sky-500 sm:h-9"
-              />
-            </div>
-            <div>
-              <label for="profile-confirm-password" class="mb-1.5 block text-xs font-medium text-slate-400">
-                {{ t('nav.profile.confirmNewPassword') }}
-              </label>
-              <input
-                id="profile-confirm-password"
-                v-model="confirmPassword"
-                type="password"
-                autocomplete="new-password"
-                minlength="8"
-                required
-                class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white focus:border-sky-500 sm:h-9"
-              />
-            </div>
+          <div>
+            <label for="profile-confirm-password" class="mb-1.5 block text-xs font-medium text-slate-400">
+              {{ t('nav.profile.confirmNewPassword') }}
+            </label>
+            <input
+              id="profile-confirm-password"
+              v-model="confirmPassword"
+              type="password"
+              autocomplete="new-password"
+              minlength="8"
+              required
+              class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white focus:border-sky-500 sm:h-9"
+            />
           </div>
-          <p v-if="error" role="alert" class="rounded-lg border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs text-rose-200">{{ error }}</p>
-          <div class="pt-1">
-            <button
-              type="submit"
-              :disabled="saving"
-              class="inline-flex h-10 w-full items-center justify-center rounded-lg bg-sky-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50 sm:h-9 sm:w-auto"
-            >
-              {{ saving ? t('nav.profile.updatingPassword') : t('nav.profile.updatePassword') }}
-            </button>
-          </div>
-        </form>
-      </section>
-    </div>
+        </div>
+        <p v-if="error" role="alert" class="rounded-lg border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs text-rose-200">{{ error }}</p>
+        <div class="pt-1">
+          <button
+            type="submit"
+            :disabled="saving"
+            class="inline-flex h-10 w-full items-center justify-center rounded-lg bg-sky-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50 sm:h-9 sm:w-auto"
+          >
+            {{ saving ? t('nav.profile.updatingPassword') : t('nav.profile.updatePassword') }}
+          </button>
+        </div>
+      </form>
+    </section>
 
     <!-- Self-Delete Danger Zone (Standard Users / Site Operators) -->
     <section

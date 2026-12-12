@@ -261,6 +261,9 @@ async function loadAlarms(silent = false) {
       unacknowledgedWarning: 0,
       unacknowledgedInfo: 0,
     }
+    if (!silent) {
+      void alarmStore.fetchSummary()
+    }
   } catch (err) {
     if (!silent) {
       toast.error(err, t('operator.alarms.loadError'))

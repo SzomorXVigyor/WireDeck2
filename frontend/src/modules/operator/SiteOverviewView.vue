@@ -42,20 +42,6 @@ const capabilityGridClass = computed(() => {
   }
 })
 
-const alarmCardTone = computed(() => {
-  if (!site.value || activeAlarms.value <= 0) {
-    return 'border-slate-800 bg-slate-900/60 hover:border-amber-500/40 hover:bg-slate-900'
-  }
-  const s = alarmStore.siteSummary(site.value.id)
-  if (s.activeCritical > 0) {
-    return 'border-rose-500/40 bg-rose-500/[0.04] hover:border-rose-400/60 hover:bg-slate-900'
-  }
-  if (s.activeWarning > 0) {
-    return 'border-amber-500/40 bg-amber-500/[0.04] hover:border-amber-400/60 hover:bg-slate-900'
-  }
-  return 'border-sky-500/40 bg-sky-500/[0.04] hover:border-sky-400/60 hover:bg-slate-900'
-})
-
 watchEffect(() => {
   if (site.value && siteStore.isVncOnly(site.value)) {
     void router.replace({ name: 'site-vnc', params: { siteId: site.value.id } })
@@ -201,8 +187,7 @@ const statusBanner = computed(() => {
       <RouterLink
         v-if="siteStore.canViewAlarms(site)"
         :to="`/sites/${site.id}/alarms`"
-        class="wd-card-interactive group flex flex-col justify-between rounded-xl border p-4 sm:p-5"
-        :class="alarmCardTone"
+        class="wd-card-interactive group flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-900/60 p-4 hover:border-amber-500/40 hover:bg-slate-900 sm:p-5"
       >
         <div class="flex items-center justify-between">
           <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400">

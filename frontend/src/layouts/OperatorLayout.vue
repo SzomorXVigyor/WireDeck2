@@ -6,7 +6,6 @@ import {
   Activity,
   Bell,
   ChevronDown,
-  LayoutGrid,
   LineChart,
   LogOut,
   Menu,
@@ -234,22 +233,6 @@ function siteInitials(name: string): string {
 
       <!-- Sidebar Body -->
       <div class="flex-1 overflow-y-auto px-3 py-4 space-y-4">
-        <RouterLink
-          to="/"
-          :title="t('nav.operatorShell.allSites')"
-          :aria-label="desktopCollapsed ? t('nav.operatorShell.allSites') : undefined"
-          class="flex items-center rounded-lg text-sm transition"
-          :class="[
-            desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-2.5 py-2',
-            route.name === 'home'
-              ? 'bg-sky-500/15 text-sky-300 font-medium'
-              : 'text-slate-300 hover:bg-slate-800/70 hover:text-white',
-          ]"
-        >
-          <LayoutGrid class="h-4 w-4 shrink-0" />
-          <span v-if="!desktopCollapsed" class="truncate">{{ t('nav.operatorShell.allSites') }}</span>
-        </RouterLink>
-
         <!-- Accessible Sites Section -->
         <div>
           <button
@@ -463,20 +446,6 @@ function siteInitials(name: string): string {
           </div>
 
           <div class="flex-1 overflow-y-auto px-3 py-4 space-y-4">
-            <RouterLink
-              to="/"
-              class="flex min-h-[44px] items-center gap-2.5 rounded-lg px-3 text-sm transition"
-              :class="
-                route.name === 'home'
-                  ? 'bg-sky-500/15 text-sky-300 font-medium'
-                  : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
-              "
-              @click="closeMobileDrawer"
-            >
-              <LayoutGrid class="h-4 w-4 shrink-0" />
-              <span class="truncate">{{ t('nav.operatorShell.allSites') }}</span>
-            </RouterLink>
-
             <div>
               <button
                 type="button"
