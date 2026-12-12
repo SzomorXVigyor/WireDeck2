@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import {
@@ -102,6 +102,59 @@ const ackModalOpen = ref(false)
 const ackTarget = ref<AlarmEvent | null>(null)
 const ackNote = ref('')
 const ackSubmitting = ref(false)
+const ackModalRef = ref<HTMLElement | null>(null)
+const ackNoteInputRef = ref<HTMLTextAreaElement | null>(null)
+let lastAckTriggerEl: HTMLElement | null = null
+
+const hasActiveFilters = computed(
+  () =>
+    stateFilter.value !== 'ACTIVE' ||
+    severityFilter.value !== 'ALL' ||
+    ackFilter.value !== 'ALL' ||
+    siteFilter.value !== '' ||
+    searchQuery.value.trim() !== '',
+)
+
+function resetFilters() {
+  stateFilter.value = 'ACTIVE'
+  severityFilter.value = 'ALL'
+  ackFilter.value = 'ALL'
+  siteFilter.value = ''
+  searchQuery.value = ''
+}
+
+const unackedKpiStyle = computed(() => {
+  if (summary.value.unacknowledgedCount <= 0) {
+    return {
+      card: 'border-slate-800 bg-slate-900/50',
+      label: 'text-slate-400',
+      icon: 'text-slate-500',
+      value: 'text-slate-300',
+    }
+  }
+  if (summary.value.unacknowledgedCritical > 0) {
+    return {
+      card: 'border-rose-500/40 bg-rose-500/10',
+      label: 'text-rose-200',
+      icon: 'text-rose-400',
+      value: 'text-white',
+    }
+  }
+  if (summary.value.unacknowledgedWarning > 0) {
+    return {
+      card: 'border-amber-500/40 bg-amber-500/10',
+      label: 'text-amber-200',
+      icon: 'text-amber-400',
+      value: 'text-white',
+    }
+  }
+  return {
+    card: 'border-sky-500/40 bg-sky-500/10',
+    label: 'text-sky-200',
+    icon: 'text-sky-400',
+    value: 'text-white',
+  }
+})
 
 let unsubAlarmWS: (() => void) | null = null
 let refreshTimer: number | null = null
@@ -218,10 +271,26 @@ async function loadAlarms(silent = false) {
 }
 
 function openAckModal(ev: AlarmEvent) {
+  lastAckTriggerEl = document.activeElement instanceof HTMLElement ? document.activeElement : null
   ackTarget.value = ev
   ackNote.value = ev.ackNote || ''
   ackModalOpen.value = true
 }
+
+function closeAckModal() {
+  ackModalOpen.value = false
+}
+
+watch(ackModalOpen, async (open) => {
+  if (open) {
+    await nextTick()
+    ackNoteInputRef.value?.focus()
+  } else {
+    await nextTick()
+    lastAckTriggerEl?.focus()
+    lastAckTriggerEl = null
+  }
+})
 
 async function submitAck() {
   if (!ackTarget.value) return
@@ -294,8 +363,27 @@ watch(routeSiteId, () => {
 })
 
 function onKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && ackModalOpen.value) {
-    ackModalOpen.value = false
+  if (!ackModalOpen.value) return
+  if (e.key === 'Escape') {
+    closeAckModal()
+    return
+  }
+  if (e.key === 'Tab' && ackModalRef.value) {
+    const focusables = Array.from(
+      ackModalRef.value.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((el) => el.offsetParent !== null)
+    if (focusables.length === 0) return
+    const first = focusables[0]
+    const last = focusables[focusables.length - 1]
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault()
+      last.focus()
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault()
+      first.focus()
+    }
   }
 }
 
@@ -322,13 +410,16 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="w-full space-y-5 sm:space-y-6">
+  <div class="w-full space-y-4 sm:space-y-5">
     <!-- Header -->
     <div>
-      <h2 class="flex items-center gap-2 text-lg font-semibold tracking-tight text-white sm:text-xl">
-        <Bell class="h-5 w-5 text-sky-400" />
+      <component
+        :is="isGlobal ? 'h1' : 'h2'"
+        class="flex items-center gap-2 text-lg font-semibold tracking-tight text-white sm:text-xl"
+      >
+        <Bell class="h-5 w-5 shrink-0 text-sky-400" />
         {{ isGlobal ? t('operator.alarms.globalTitle') : t('operator.alarms.siteTitle') }}
-      </h2>
+      </component>
       <p class="mt-0.5 text-xs text-slate-400">
         {{
           isGlobal
@@ -339,219 +430,347 @@ onUnmounted(() => {
     </div>
 
     <!-- Summary KPI Strip (2x2 on mobile, 4-up on desktop) -->
-    <div class="grid grid-cols-2 gap-3.5 sm:gap-4 lg:grid-cols-4">
-      <div class="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 sm:p-5">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-medium text-rose-200">{{ t('operator.alarms.kpi.activeCritical') }}</span>
-          <AlertOctagon class="h-4 w-4 shrink-0 text-rose-400" />
+    <div class="grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:grid-cols-4">
+      <div
+        class="flex flex-col justify-between gap-1.5 rounded-xl border p-3 sm:p-4"
+        :class="
+          summary.activeCritical > 0
+            ? 'border-rose-500/35 bg-rose-500/10'
+            : 'border-slate-800 bg-slate-900/50'
+        "
+      >
+        <div class="flex items-start justify-between gap-2">
+          <span
+            class="text-xs font-medium leading-snug"
+            :class="summary.activeCritical > 0 ? 'text-rose-200' : 'text-slate-400'"
+          >
+            {{ t('operator.alarms.kpi.activeCritical') }}
+          </span>
+          <AlertOctagon
+            class="h-4 w-4 shrink-0"
+            :class="summary.activeCritical > 0 ? 'text-rose-400' : 'text-rose-400/50'"
+          />
         </div>
-        <p class="mt-2 text-2xl font-bold tabular-nums text-white">{{ summary.activeCritical }}</p>
-      </div>
-      <div class="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 sm:p-5">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-medium text-amber-200">{{ t('operator.alarms.kpi.activeWarning') }}</span>
-          <AlertTriangle class="h-4 w-4 shrink-0 text-amber-400" />
-        </div>
-        <p class="mt-2 text-2xl font-bold tabular-nums text-white">{{ summary.activeWarning }}</p>
-      </div>
-      <div class="rounded-xl border border-sky-500/30 bg-sky-500/10 p-4 sm:p-5">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-medium text-sky-200">{{ t('operator.alarms.kpi.activeInfo') }}</span>
-          <Info class="h-4 w-4 shrink-0 text-sky-400" />
-        </div>
-        <p class="mt-2 text-2xl font-bold tabular-nums text-white">{{ summary.activeInfo }}</p>
-      </div>
-      <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-4 sm:p-5">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-medium text-slate-300">{{ t('operator.alarms.kpi.unackedActive') }}</span>
-          <CheckCircle2 class="h-4 w-4 shrink-0 text-slate-400" />
-        </div>
-        <p class="mt-2 text-2xl font-bold tabular-nums text-white">{{ summary.unacknowledgedCount }}</p>
-      </div>
-    </div>
-
-    <!-- Filters -->
-    <div class="grid grid-cols-1 gap-2.5 rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 sm:flex sm:flex-wrap sm:items-center sm:gap-3 sm:p-4">
-      <!-- State segmented pills -->
-      <div class="grid grid-cols-3 rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs sm:inline-flex">
-        <button
-          v-for="st in (['ACTIVE', 'CLEARED', 'ALL'] as const)"
-          :key="st"
-          type="button"
-          class="rounded-md px-3 py-1.5 font-medium transition sm:py-1"
-          :class="stateFilter === st ? 'bg-sky-500/20 text-sky-200' : 'text-slate-400 hover:text-white'"
-          @click="stateFilter = st"
+        <p
+          class="text-xl font-bold leading-none tabular-nums sm:text-2xl"
+          :class="summary.activeCritical > 0 ? 'text-white' : 'text-slate-400'"
         >
-          {{ st === 'ACTIVE' ? t('operator.alarms.filters.active') : st === 'CLEARED' ? t('operator.alarms.filters.cleared') : t('operator.alarms.filters.all') }}
-        </button>
+          {{ summary.activeCritical }}
+        </p>
       </div>
 
-      <div class="grid grid-cols-2 gap-2 sm:contents">
-        <CustomSelect
-          v-model="severityFilter"
-          :options="severityOptions"
-          size="sm"
-          :aria-label="t('operator.alarms.filters.severityAria')"
-          class="sm:w-36"
-        />
-
-        <CustomSelect
-          v-model="ackFilter"
-          :options="ackOptions"
-          size="sm"
-          :aria-label="t('operator.alarms.filters.ackAria')"
-          class="sm:w-40"
-        />
+      <div
+        class="flex flex-col justify-between gap-1.5 rounded-xl border p-3 sm:p-4"
+        :class="
+          summary.activeWarning > 0
+            ? 'border-amber-500/35 bg-amber-500/10'
+            : 'border-slate-800 bg-slate-900/50'
+        "
+      >
+        <div class="flex items-start justify-between gap-2">
+          <span
+            class="text-xs font-medium leading-snug"
+            :class="summary.activeWarning > 0 ? 'text-amber-200' : 'text-slate-400'"
+          >
+            {{ t('operator.alarms.kpi.activeWarning') }}
+          </span>
+          <AlertTriangle
+            class="h-4 w-4 shrink-0"
+            :class="summary.activeWarning > 0 ? 'text-amber-400' : 'text-amber-400/50'"
+          />
+        </div>
+        <p
+          class="text-xl font-bold leading-none tabular-nums sm:text-2xl"
+          :class="summary.activeWarning > 0 ? 'text-white' : 'text-slate-400'"
+        >
+          {{ summary.activeWarning }}
+        </p>
       </div>
 
-      <CustomSelect
-        v-if="isGlobal"
-        v-model="siteFilter"
-        :options="siteFilterOptions"
-        size="sm"
-        :aria-label="t('operator.alarms.filters.siteAria')"
-        class="w-full sm:w-48"
-      />
+      <div
+        class="flex flex-col justify-between gap-1.5 rounded-xl border p-3 sm:p-4"
+        :class="
+          summary.activeInfo > 0
+            ? 'border-sky-500/35 bg-sky-500/10'
+            : 'border-slate-800 bg-slate-900/50'
+        "
+      >
+        <div class="flex items-start justify-between gap-2">
+          <span
+            class="text-xs font-medium leading-snug"
+            :class="summary.activeInfo > 0 ? 'text-sky-200' : 'text-slate-400'"
+          >
+            {{ t('operator.alarms.kpi.activeInfo') }}
+          </span>
+          <Info
+            class="h-4 w-4 shrink-0"
+            :class="summary.activeInfo > 0 ? 'text-sky-400' : 'text-sky-400/50'"
+          />
+        </div>
+        <p
+          class="text-xl font-bold leading-none tabular-nums sm:text-2xl"
+          :class="summary.activeInfo > 0 ? 'text-white' : 'text-slate-400'"
+        >
+          {{ summary.activeInfo }}
+        </p>
+      </div>
 
-      <div class="relative w-full sm:ml-auto sm:min-w-[200px] sm:w-auto sm:flex-initial">
-        <Search class="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
-        <input
-          v-model="searchQuery"
-          type="text"
-          :placeholder="t('operator.alarms.filters.searchPlaceholder')"
-          class="w-full rounded-lg border border-slate-700 bg-slate-950 py-2 pl-8 pr-3 text-xs text-white placeholder-slate-500 sm:py-1.5"
-        />
+      <div
+        class="flex flex-col justify-between gap-1.5 rounded-xl border p-3 sm:p-4"
+        :class="unackedKpiStyle.card"
+      >
+        <div class="flex items-start justify-between gap-2">
+          <span class="text-xs font-medium leading-snug" :class="unackedKpiStyle.label">
+            {{ t('operator.alarms.kpi.unackedActive') }}
+          </span>
+          <CheckCircle2 class="h-4 w-4 shrink-0" :class="unackedKpiStyle.icon" />
+        </div>
+        <p
+          class="text-xl font-bold leading-none tabular-nums sm:text-2xl"
+          :class="unackedKpiStyle.value"
+        >
+          {{ summary.unacknowledgedCount }}
+        </p>
       </div>
     </div>
 
-    <!-- Events Container (Mobile Cards + Desktop Table) -->
+    <!-- Unified Filters + Events Panel -->
     <div class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-      <!-- Mobile Stacked Alarm Cards -->
-      <div class="divide-y divide-slate-800/70 md:hidden">
+      <!-- Integrated Filter Toolbar -->
+      <div class="grid grid-cols-1 gap-2 border-b border-slate-800/80 bg-slate-900/40 p-3 sm:flex sm:flex-wrap sm:items-center sm:gap-2.5 sm:px-4 sm:py-3">
+        <!-- State segmented pills -->
+        <div class="grid h-10 grid-cols-3 rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs sm:inline-flex sm:h-8">
+          <button
+            v-for="st in (['ACTIVE', 'CLEARED', 'ALL'] as const)"
+            :key="st"
+            type="button"
+            class="inline-flex items-center justify-center rounded-md px-3 font-medium transition"
+            :class="stateFilter === st ? 'bg-sky-500/20 text-sky-200' : 'text-slate-400 hover:text-white'"
+            @click="stateFilter = st"
+          >
+            {{ st === 'ACTIVE' ? t('operator.alarms.filters.active') : st === 'CLEARED' ? t('operator.alarms.filters.cleared') : t('operator.alarms.filters.all') }}
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 sm:contents">
+          <CustomSelect
+            v-model="severityFilter"
+            :options="severityOptions"
+            size="sm"
+            :aria-label="t('operator.alarms.filters.severityAria')"
+            trigger-class="!h-10 sm:!h-8"
+            class="sm:w-44"
+          />
+
+          <CustomSelect
+            v-model="ackFilter"
+            :options="ackOptions"
+            size="sm"
+            :aria-label="t('operator.alarms.filters.ackAria')"
+            trigger-class="!h-10 sm:!h-8"
+            class="sm:w-44"
+          />
+        </div>
+
+        <CustomSelect
+          v-if="isGlobal"
+          v-model="siteFilter"
+          :options="siteFilterOptions"
+          size="sm"
+          :aria-label="t('operator.alarms.filters.siteAria')"
+          trigger-class="!h-10 sm:!h-8"
+          class="w-full sm:w-56"
+        />
+
+        <div class="relative w-full sm:min-w-[200px] sm:flex-1">
+          <Search class="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+          <input
+            v-model="searchQuery"
+            type="text"
+            :placeholder="t('operator.alarms.filters.searchPlaceholder')"
+            class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 pl-8 pr-9 text-xs text-white placeholder-slate-500 focus:border-sky-500 sm:h-8"
+          />
+          <button
+            v-if="searchQuery"
+            type="button"
+            :aria-label="t('common.actions.clearSearch')"
+            class="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:text-white sm:h-6 sm:w-6"
+            @click="searchQuery = ''"
+          >
+            <X class="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      <!-- Loading Skeleton -->
+      <div
+        v-if="loading && events.length === 0"
+        aria-busy="true"
+        :aria-label="t('operator.alarms.loadingAria')"
+        class="divide-y divide-slate-800/70"
+      >
         <div
+          v-for="idx in 4"
+          :key="idx"
+          class="flex animate-pulse items-center justify-between gap-4 p-4"
+        >
+          <div class="min-w-0 flex-1 space-y-2">
+            <div class="flex items-center gap-2">
+              <div class="h-4 w-16 rounded-full bg-slate-800" />
+              <div class="h-4 w-14 rounded-full bg-slate-800" />
+            </div>
+            <div class="h-4 w-48 max-w-full rounded bg-slate-800" />
+            <div class="h-3 w-32 rounded bg-slate-800/70" />
+          </div>
+          <div class="h-8 w-24 shrink-0 rounded-lg bg-slate-800" />
+        </div>
+      </div>
+
+      <!-- Mobile & Tablet Alarm Feed (< xl) -->
+      <div v-else class="divide-y divide-slate-800/70 xl:hidden">
+        <article
           v-for="ev in eventsPag.paginatedItems.value"
           :key="ev.id"
-          class="space-y-3 p-4 text-xs"
-          :class="ev.state === 'ACTIVE' && !ev.acknowledgedAt ? 'bg-rose-500/[0.04]' : ''"
+          class="p-3.5 text-xs sm:p-4"
+          :class="ev.state === 'ACTIVE' && !ev.acknowledgedAt ? 'bg-rose-500/[0.06]' : ''"
         >
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <span
-                class="inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
-                :class="severityClasses(ev.severity)"
-              >
-                {{ severityLabel(ev.severity) }}
-              </span>
-              <span
-                class="inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
-                :class="
-                  ev.state === 'ACTIVE'
-                    ? 'border-rose-500/40 bg-rose-500/20 text-rose-200'
-                    : 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
-                "
-              >
-                {{ stateLabel(ev.state) }}
-              </span>
-              <span
-                v-if="ev.isStale"
-                class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200"
-              >
-                <WifiOff class="h-2.5 w-2.5" /> {{ t('operator.alarms.staleBadge') }}
-              </span>
-            </div>
+          <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between md:gap-5">
+            <div class="min-w-0 flex-1 space-y-2">
+              <!-- Badges + Email Notify -->
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span
+                    class="inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
+                    :class="severityClasses(ev.severity)"
+                  >
+                    {{ severityLabel(ev.severity) }}
+                  </span>
+                  <span
+                    class="inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
+                    :class="
+                      ev.state === 'ACTIVE'
+                        ? 'border-rose-500/40 bg-rose-500/20 text-rose-200'
+                        : 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
+                    "
+                  >
+                    {{ stateLabel(ev.state) }}
+                  </span>
+                  <span
+                    v-if="ev.isStale"
+                    class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200"
+                  >
+                    <WifiOff class="h-2.5 w-2.5" /> {{ t('operator.alarms.staleBadge') }}
+                  </span>
+                </div>
 
-            <span v-if="showNotifyColumn && ev.notifyFailed" class="inline-flex items-center gap-1 text-[11px] text-rose-300">
-              <MailWarning class="h-3.5 w-3.5" /> {{ t('operator.alarms.notifyFailed') }}
-            </span>
-            <span v-else-if="showNotifyColumn && ev.notifiedAt" class="inline-flex items-center gap-1 text-[11px] text-emerald-300">
-              <Mail class="h-3.5 w-3.5" /> {{ t('operator.alarms.notifySent') }}
-            </span>
-          </div>
-
-          <div>
-            <p class="text-sm font-semibold text-white">{{ ev.ruleName }}</p>
-            <p class="mt-0.5 text-[11px] text-slate-400">
-              <RouterLink v-if="isGlobal" :to="`/sites/${ev.siteId}/alarms`" class="font-medium text-sky-300 hover:underline">
-                {{ ev.siteName }}
-              </RouterLink>
-              <span v-if="isGlobal"> / </span>
-              {{ ev.registerName }}
-            </p>
-          </div>
-
-          <div class="rounded-lg border border-slate-800/80 bg-slate-950/60 px-3 py-2 font-mono text-[11px] space-y-1.5">
-            <div class="flex items-start justify-between gap-3">
-              <div class="space-y-0.5">
-                <p>
-                  <span class="font-sans text-[10px] text-slate-500">{{ t('operator.alarms.triggered') }}: </span>
-                  <span class="text-slate-200">{{ formatNumber(ev.triggeredValue, ev.unit) }}</span>
-                </p>
-                <p v-if="ev.state === 'ACTIVE'">
-                  <span class="font-sans text-[10px] text-slate-500">{{ t('operator.alarms.current') }}: </span>
-                  <span class="font-semibold text-white">{{ formatNumber(eventCurrentValue(ev), ev.unit) }}</span>
-                </p>
-                <p v-else-if="ev.clearedValue !== undefined">
-                  <span class="font-sans text-[10px] text-slate-500">{{ t('operator.alarms.cleared') }}: </span>
-                  <span class="text-emerald-300">{{ formatNumber(ev.clearedValue, ev.unit) }}</span>
-                </p>
-              </div>
-              <div class="shrink-0 text-right">
-                <span class="block font-sans text-[10px] text-slate-500">{{ t('operator.alarms.maxDelta') }}</span>
-                <span
-                  class="font-semibold"
-                  :class="ev.state === 'ACTIVE' ? 'text-rose-300' : 'text-slate-300'"
-                >
-                  {{ formatDelta(eventMaxDelta(ev), ev.unit) }}
+                <span v-if="showNotifyColumn && ev.notifyFailed" class="inline-flex items-center gap-1 text-[11px] text-rose-300">
+                  <MailWarning class="h-3.5 w-3.5" /> {{ t('operator.alarms.notifyFailed') }}
+                </span>
+                <span v-else-if="showNotifyColumn && ev.notifiedAt" class="inline-flex items-center gap-1 text-[11px] text-emerald-300">
+                  <Mail class="h-3.5 w-3.5" /> {{ t('operator.alarms.notifySent') }}
                 </span>
               </div>
-            </div>
-            <div class="border-t border-slate-800/70 pt-1 text-[10px] text-slate-400">
-              <p>{{ t('operator.alarms.triggered') }}: {{ formatTime(ev.triggeredAt) }}</p>
-              <p v-if="ev.clearedAt" class="text-slate-500">{{ t('operator.alarms.cleared') }}: {{ formatTime(ev.clearedAt) }}</p>
-            </div>
-          </div>
 
-          <div class="pt-0.5">
-            <div v-if="ev.acknowledgedAt" class="space-y-0.5 text-[11px]">
-              <span class="inline-flex items-center gap-1 font-medium text-emerald-300">
+              <!-- Rule & Register -->
+              <div class="min-w-0">
+                <p class="break-words text-sm font-semibold text-white">{{ ev.ruleName }}</p>
+                <p class="mt-0.5 break-words text-[11px] text-slate-400">
+                  <RouterLink v-if="isGlobal" :to="`/sites/${ev.siteId}/alarms`" class="font-medium text-sky-300 hover:underline">
+                    {{ ev.siteName }}
+                  </RouterLink>
+                  <span v-if="isGlobal"> / </span>
+                  {{ ev.registerName }}
+                </p>
+              </div>
+
+              <!-- Flattened Telemetry Strip (no nested card border) -->
+              <div class="grid grid-cols-3 gap-2 border-t border-slate-800/60 pt-2 font-mono text-[11px] tabular-nums">
+                <div class="min-w-0">
+                  <span class="block font-sans text-[10px] text-slate-500">{{ t('operator.alarms.triggered') }}</span>
+                  <span class="block truncate text-slate-200">{{ formatNumber(ev.triggeredValue, ev.unit) }}</span>
+                </div>
+                <div class="min-w-0">
+                  <template v-if="ev.state === 'ACTIVE'">
+                    <span class="block font-sans text-[10px] text-slate-500">{{ t('operator.alarms.current') }}</span>
+                    <span class="block truncate font-semibold text-white">{{ formatNumber(eventCurrentValue(ev), ev.unit) }}</span>
+                  </template>
+                  <template v-else-if="ev.clearedValue !== undefined">
+                    <span class="block font-sans text-[10px] text-slate-500">{{ t('operator.alarms.cleared') }}</span>
+                    <span class="block truncate text-emerald-300">{{ formatNumber(ev.clearedValue, ev.unit) }}</span>
+                  </template>
+                  <template v-else>
+                    <span class="block font-sans text-[10px] text-slate-500">{{ t('operator.alarms.current') }}</span>
+                    <span class="block text-slate-500">-</span>
+                  </template>
+                </div>
+                <div class="min-w-0 text-right">
+                  <span class="block font-sans text-[10px] text-slate-500">{{ t('operator.alarms.maxDelta') }}</span>
+                  <span
+                    class="block truncate font-semibold"
+                    :class="ev.state === 'ACTIVE' ? 'text-rose-300' : 'text-slate-300'"
+                  >
+                    {{ formatDelta(eventMaxDelta(ev), ev.unit) }}
+                  </span>
+                </div>
+              </div>
+
+              <!-- Timestamps -->
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-0.5 text-[11px] tabular-nums text-slate-400">
+                <span>{{ t('operator.alarms.triggered') }}: {{ formatTime(ev.triggeredAt) }}</span>
+                <span v-if="ev.clearedAt" class="text-slate-500">{{ t('operator.alarms.cleared') }}: {{ formatTime(ev.clearedAt) }}</span>
+              </div>
+            </div>
+
+            <!-- Ack Status / Action -->
+            <div class="shrink-0 md:w-52 md:text-right">
+              <div v-if="ev.acknowledgedAt" class="space-y-0.5 text-[11px]">
+                <span class="inline-flex max-w-full items-center gap-1 break-all font-medium text-emerald-300">
+                  <CheckCircle2 class="h-3.5 w-3.5 shrink-0" />
+                  <span>{{ ev.acknowledgedByEmail || t('operator.alarms.acknowledged') }}</span>
+                </span>
+                <p class="text-[10px] tabular-nums text-slate-500">{{ formatTime(ev.acknowledgedAt) }}</p>
+                <p v-if="ev.ackNote" class="break-words text-slate-300">"{{ ev.ackNote }}"</p>
+              </div>
+              <button
+                v-else-if="canAckEvent(ev)"
+                type="button"
+                class="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 text-xs font-medium text-sky-200 transition hover:bg-sky-500/25 md:h-9 md:w-auto"
+                @click="openAckModal(ev)"
+              >
                 <CheckCircle2 class="h-3.5 w-3.5" />
-                {{ ev.acknowledgedByEmail || t('operator.alarms.acknowledged') }}
-              </span>
-              <p class="text-[10px] text-slate-500">{{ formatTime(ev.acknowledgedAt) }}</p>
-              <p v-if="ev.ackNote" class="text-slate-300">"{{ ev.ackNote }}"</p>
+                {{ t('operator.alarms.acknowledgeAlarm') }}
+              </button>
+              <span v-else class="text-[11px] text-slate-500">{{ t('operator.alarms.unacknowledged') }}</span>
             </div>
-            <button
-              v-else-if="canAckEvent(ev)"
-              type="button"
-              class="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 text-xs font-medium text-sky-200 transition hover:bg-sky-500/25"
-              @click="openAckModal(ev)"
-            >
-              <CheckCircle2 class="h-3.5 w-3.5" />
-              {{ t('operator.alarms.acknowledgeAlarm') }}
-            </button>
-            <span v-else class="text-[11px] text-slate-500">{{ t('operator.alarms.unacknowledged') }}</span>
           </div>
-        </div>
+        </article>
 
-        <div v-if="!loading && filteredEvents.length === 0" class="px-4 py-10 text-center text-xs text-slate-500">
-          {{ t('operator.alarms.emptyMatches') }}
+        <div v-if="!loading && filteredEvents.length === 0" class="flex flex-col items-center px-4 py-10 text-center text-xs text-slate-500">
+          <p>{{ t('operator.alarms.emptyMatches') }}</p>
+          <button
+            v-if="hasActiveFilters"
+            type="button"
+            class="mt-3 inline-flex h-10 items-center rounded-lg border border-slate-700 bg-slate-900 px-3.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800 sm:h-8 sm:px-3"
+            @click="resetFilters"
+          >
+            {{ t('operator.alarms.filters.reset') }}
+          </button>
         </div>
       </div>
 
-      <!-- Desktop Table -->
-      <div class="hidden overflow-x-auto md:block">
+      <!-- Desktop Table (xl+) -->
+      <div v-if="!(loading && events.length === 0)" class="hidden overflow-x-auto xl:block">
         <table class="w-full text-left text-xs">
-          <thead class="border-b border-slate-800 text-slate-400">
+          <thead class="sticky top-0 z-10 border-b border-slate-800 bg-slate-900/95 text-slate-400 backdrop-blur-xs">
             <tr>
-              <th class="px-4 py-3">{{ t('operator.alarms.table.severity') }}</th>
-              <th class="px-4 py-3">{{ t('operator.alarms.table.state') }}</th>
-              <th v-if="isGlobal" class="px-4 py-3">{{ t('operator.alarms.table.site') }}</th>
-              <th class="px-4 py-3">{{ t('operator.alarms.table.ruleAndRegister') }}</th>
-              <th class="px-4 py-3">{{ t('operator.alarms.table.triggeredCurrent') }}</th>
-              <th class="px-4 py-3">{{ t('operator.alarms.table.maxDelta') }}</th>
-              <th class="px-4 py-3">{{ t('operator.alarms.table.time') }}</th>
-              <th v-if="showNotifyColumn" class="px-4 py-3">{{ t('operator.alarms.table.notify') }}</th>
-              <th class="px-4 py-3 text-right">{{ t('operator.alarms.table.acknowledgement') }}</th>
+              <th class="px-3.5 py-2.5 font-medium">{{ t('operator.alarms.table.status') }}</th>
+              <th v-if="isGlobal" class="px-3.5 py-2.5 font-medium">{{ t('operator.alarms.table.site') }}</th>
+              <th class="px-3.5 py-2.5 font-medium">{{ t('operator.alarms.table.ruleAndRegister') }}</th>
+              <th class="px-3.5 py-2.5 font-medium">{{ t('operator.alarms.table.triggeredCurrent') }}</th>
+              <th class="px-3.5 py-2.5 font-medium">{{ t('operator.alarms.table.maxDelta') }}</th>
+              <th class="px-3.5 py-2.5 font-medium">{{ t('operator.alarms.table.time') }}</th>
+              <th v-if="showNotifyColumn" class="px-3.5 py-2.5 font-medium">{{ t('operator.alarms.table.notify') }}</th>
+              <th class="px-3.5 py-2.5 text-right font-medium">{{ t('operator.alarms.table.acknowledgement') }}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-800/70">
@@ -559,18 +778,16 @@ onUnmounted(() => {
               v-for="ev in eventsPag.paginatedItems.value"
               :key="ev.id"
               class="hover:bg-slate-800/30"
-              :class="ev.state === 'ACTIVE' && !ev.acknowledgedAt ? 'bg-rose-500/[0.03]' : ''"
+              :class="ev.state === 'ACTIVE' && !ev.acknowledgedAt ? 'bg-rose-500/[0.06]' : ''"
             >
-              <td class="whitespace-nowrap px-4 py-3">
-                <span
-                  class="inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
-                  :class="severityClasses(ev.severity)"
-                >
-                  {{ severityLabel(ev.severity) }}
-                </span>
-              </td>
-              <td class="whitespace-nowrap px-4 py-3">
-                <div class="flex items-center gap-1.5">
+              <td class="px-3.5 py-3">
+                <div class="flex flex-wrap items-center gap-1">
+                  <span
+                    class="inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
+                    :class="severityClasses(ev.severity)"
+                  >
+                    {{ severityLabel(ev.severity) }}
+                  </span>
                   <span
                     class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
                     :class="
@@ -590,19 +807,20 @@ onUnmounted(() => {
                   </span>
                 </div>
               </td>
-              <td v-if="isGlobal" class="whitespace-nowrap px-4 py-3">
+              <td v-if="isGlobal" class="max-w-[160px] px-3.5 py-3">
                 <RouterLink
                   :to="`/sites/${ev.siteId}/alarms`"
-                  class="font-medium text-sky-300 hover:underline"
+                  class="block truncate font-medium text-sky-300 hover:underline"
+                  :title="ev.siteName"
                 >
                   {{ ev.siteName }}
                 </RouterLink>
               </td>
-              <td class="px-4 py-3">
-                <p class="font-medium text-white">{{ ev.ruleName }}</p>
-                <p class="text-[11px] text-slate-400">{{ ev.registerName }}</p>
+              <td class="max-w-[260px] px-3.5 py-3">
+                <p class="break-words font-medium text-white">{{ ev.ruleName }}</p>
+                <p class="break-words text-[11px] text-slate-400">{{ ev.registerName }}</p>
               </td>
-              <td class="whitespace-nowrap px-4 py-3 font-mono text-[11px] tabular-nums">
+              <td class="whitespace-nowrap px-3.5 py-3 font-mono text-[11px] tabular-nums">
                 <p>
                   <span class="font-sans text-[10px] text-slate-500">{{ t('operator.alarms.triggered') }}: </span>
                   <span class="text-slate-200">{{ formatNumber(ev.triggeredValue, ev.unit) }}</span>
@@ -616,7 +834,7 @@ onUnmounted(() => {
                   <span class="text-emerald-300">{{ formatNumber(ev.clearedValue, ev.unit) }}</span>
                 </p>
               </td>
-              <td class="whitespace-nowrap px-4 py-3 font-mono text-[11px] tabular-nums">
+              <td class="whitespace-nowrap px-3.5 py-3 font-mono text-[11px] tabular-nums">
                 <span
                   class="font-semibold"
                   :class="ev.state === 'ACTIVE' ? 'text-rose-300' : 'text-slate-300'"
@@ -624,11 +842,11 @@ onUnmounted(() => {
                   {{ formatDelta(eventMaxDelta(ev), ev.unit) }}
                 </span>
               </td>
-              <td class="whitespace-nowrap px-4 py-3 text-[11px] tabular-nums text-slate-300">
+              <td class="whitespace-nowrap px-3.5 py-3 text-[11px] tabular-nums text-slate-300">
                 <p>{{ formatTime(ev.triggeredAt) }}</p>
                 <p v-if="ev.clearedAt" class="text-slate-500">{{ t('operator.alarms.cleared') }}: {{ formatTime(ev.clearedAt) }}</p>
               </td>
-              <td v-if="showNotifyColumn" class="whitespace-nowrap px-4 py-3">
+              <td v-if="showNotifyColumn" class="whitespace-nowrap px-3.5 py-3">
                 <span
                   v-if="ev.notifyFailed"
                   class="inline-flex items-center gap-1 text-rose-300"
@@ -645,21 +863,24 @@ onUnmounted(() => {
                 </span>
                 <span v-else class="text-slate-500">-</span>
               </td>
-              <td class="px-4 py-3 text-right">
+              <td class="px-3.5 py-3 text-right">
                 <div v-if="ev.acknowledgedAt" class="space-y-0.5 text-right">
-                  <span class="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-300">
-                    <CheckCircle2 class="h-3.5 w-3.5" />
-                    {{ ev.acknowledgedByEmail || t('operator.alarms.acknowledged') }}
+                  <span
+                    class="inline-flex max-w-[200px] items-center justify-end gap-1 text-[11px] font-medium text-emerald-300"
+                    :title="ev.acknowledgedByEmail || t('operator.alarms.acknowledged')"
+                  >
+                    <CheckCircle2 class="h-3.5 w-3.5 shrink-0" />
+                    <span class="truncate">{{ ev.acknowledgedByEmail || t('operator.alarms.acknowledged') }}</span>
                   </span>
-                  <p class="text-[10px] text-slate-500">{{ formatTime(ev.acknowledgedAt) }}</p>
-                  <p v-if="ev.ackNote" class="ml-auto max-w-xs truncate text-[11px] text-slate-300" :title="ev.ackNote">
+                  <p class="text-[10px] tabular-nums text-slate-500">{{ formatTime(ev.acknowledgedAt) }}</p>
+                  <p v-if="ev.ackNote" class="ml-auto max-w-[200px] truncate text-[11px] text-slate-300" :title="ev.ackNote">
                     "{{ ev.ackNote }}"
                   </p>
                 </div>
                 <button
                   v-else-if="canAckEvent(ev)"
                   type="button"
-                  class="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-medium text-sky-200 transition hover:bg-sky-500/25"
+                  class="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 text-[11px] font-medium text-sky-200 transition hover:bg-sky-500/25"
                   @click="openAckModal(ev)"
                 >
                   <CheckCircle2 class="h-3.5 w-3.5" />
@@ -669,8 +890,16 @@ onUnmounted(() => {
               </td>
             </tr>
             <tr v-if="!loading && filteredEvents.length === 0">
-              <td :colspan="(isGlobal ? 8 : 7) + (showNotifyColumn ? 1 : 0)" class="px-4 py-10 text-center text-slate-500">
-                {{ t('operator.alarms.emptyMatches') }}
+              <td :colspan="(isGlobal ? 7 : 6) + (showNotifyColumn ? 1 : 0)" class="px-4 py-10 text-center text-slate-500">
+                <p>{{ t('operator.alarms.emptyMatches') }}</p>
+                <button
+                  v-if="hasActiveFilters"
+                  type="button"
+                  class="mt-3 inline-flex h-8 items-center rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+                  @click="resetFilters"
+                >
+                  {{ t('operator.alarms.filters.reset') }}
+                </button>
               </td>
             </tr>
           </tbody>
@@ -687,32 +916,36 @@ onUnmounted(() => {
     <Teleport to="body">
       <div
         v-if="ackModalOpen && ackTarget"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
-        @click.self="ackModalOpen = false"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ack-modal-title"
+        class="safe-top safe-bottom fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+        @click.self="closeAckModal"
       >
         <form
+          ref="ackModalRef"
           class="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl space-y-4 sm:p-6"
           @submit.prevent="submitAck"
         >
-          <div class="flex items-center justify-between">
-            <h3 class="text-sm font-semibold text-white">{{ t('operator.alarms.ackModal.title') }}</h3>
+          <div class="flex items-center justify-between gap-2">
+            <h3 id="ack-modal-title" class="text-sm font-semibold text-white">{{ t('operator.alarms.ackModal.title') }}</h3>
             <button
               type="button"
               :aria-label="t('common.actions.closeModal')"
-              class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
-              @click="ackModalOpen = false"
+              class="-mr-1 flex h-10 w-10 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white sm:h-8 sm:w-8"
+              @click="closeAckModal"
             >
               <X class="h-4 w-4" />
             </button>
           </div>
 
           <div class="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs space-y-1.5">
-            <p class="font-medium text-white">{{ ackTarget.ruleName }}</p>
-            <p class="text-slate-400">
+            <p class="break-words font-medium text-white">{{ ackTarget.ruleName }}</p>
+            <p class="break-words text-slate-400">
               {{ ackTarget.siteName }} / {{ ackTarget.registerName }}
             </p>
             <div class="flex items-start justify-between gap-3 pt-0.5 font-mono text-[11px]">
-              <div class="space-y-0.5">
+              <div class="min-w-0 space-y-0.5">
                 <p class="text-slate-200">
                   <span class="font-sans text-[10px] text-slate-500">{{ t('operator.alarms.triggered') }}: </span>
                   {{ formatNumber(ackTarget.triggeredValue, ackTarget.unit) }}
@@ -739,8 +972,10 @@ onUnmounted(() => {
           </div>
 
           <div>
-            <label class="mb-1 block text-xs text-slate-400">{{ t('operator.alarms.ackModal.noteLabel') }}</label>
+            <label for="ack-note-input" class="mb-1 block text-xs text-slate-400">{{ t('operator.alarms.ackModal.noteLabel') }}</label>
             <textarea
+              id="ack-note-input"
+              ref="ackNoteInputRef"
               v-model="ackNote"
               rows="3"
               maxlength="500"
@@ -756,15 +991,15 @@ onUnmounted(() => {
           <div class="flex items-center justify-end gap-2 pt-1">
             <button
               type="button"
-              class="inline-flex h-9 items-center justify-center rounded-lg border border-slate-700 px-3.5 text-xs font-medium leading-none text-slate-300 transition hover:bg-slate-800"
-              @click="ackModalOpen = false"
+              class="inline-flex h-10 items-center justify-center rounded-lg border border-slate-700 px-3.5 text-xs font-medium leading-none text-slate-300 transition hover:bg-slate-800 sm:h-9"
+              @click="closeAckModal"
             >
               {{ t('common.actions.cancel') }}
             </button>
             <button
               type="submit"
               :disabled="ackSubmitting"
-              class="inline-flex h-9 items-center justify-center rounded-lg bg-sky-500 px-4 text-xs font-semibold leading-none text-slate-950 transition hover:bg-sky-400 disabled:opacity-40"
+              class="inline-flex h-10 items-center justify-center rounded-lg bg-sky-500 px-4 text-xs font-semibold leading-none text-slate-950 transition hover:bg-sky-400 disabled:opacity-40 sm:h-9"
             >
               {{ ackSubmitting ? t('common.actions.saving') : t('operator.alarms.ackModal.confirm') }}
             </button>

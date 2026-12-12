@@ -17,6 +17,7 @@
   },
   "operatorShell": {
     "operations": "Operations",
+    "skipToMain": "Skip to main content",
     "allSites": "All Sites",
     "expandSidebar": "Expand sidebar",
     "collapseSidebar": "Collapse sidebar",
@@ -104,6 +105,7 @@
     "deleteModalPasswordPlaceholder": "Enter your current password",
     "deleteSuccessToast": "Your profile has been permanently deleted.",
     "deleteFailed": "Failed to delete profile",
-    "deleteConfirmButton": "Permanently Delete Profile"
+    "deleteConfirmButton": "Permanently Delete Profile",
+    "moreSites": "+{count} more"
   }
 }

@@ -69,7 +69,8 @@ onUnmounted(() => {
     :model-value="localeStore.mode"
     :options="options"
     :aria-label="t('common.language.selectAria')"
-    class="w-full sm:w-48"
+    trigger-class="min-h-[44px] sm:min-h-[36px]"
+    class="w-full shrink-0 sm:w-52"
     @change="onSelect"
   />
 

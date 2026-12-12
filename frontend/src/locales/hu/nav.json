@@ -17,6 +17,7 @@
   },
   "operatorShell": {
     "operations": "Üzemeltetés",
+    "skipToMain": "Ugrás a fő tartalomhoz",
     "allSites": "Összes telephely",
     "expandSidebar": "Oldalsáv kinyitása",
     "collapseSidebar": "Oldalsáv összecsukása",
@@ -104,6 +105,7 @@
     "deleteModalPasswordPlaceholder": "Adja meg a jelenlegi jelszavát",
     "deleteSuccessToast": "A profilját véglegesen töröltük.",
     "deleteFailed": "A profil törlése sikertelen",
-    "deleteConfirmButton": "Profil végleges törlése"
+    "deleteConfirmButton": "Profil végleges törlése",
+    "moreSites": "+{count} további"
   }
 }
