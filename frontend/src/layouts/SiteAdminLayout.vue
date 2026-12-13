@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -45,11 +45,52 @@ const workspaceTitle = computed(() => {
   return s ? siteStore.displayName(s) : siteId.value
 })
 const liveViewRoute = computed(() => siteStore.defaultSiteRoute(site.value, siteId.value))
+const isWebviewRoute = computed(() => route.path.startsWith(`/sites/${siteId.value}/manage/webview`))
+
+const mobileMenuBtnRef = ref<HTMLButtonElement | null>(null)
+const mobileDrawerRef = ref<HTMLElement | null>(null)
+const mobileCloseBtnRef = ref<HTMLButtonElement | null>(null)
+
+function onKeydown(e: KeyboardEvent) {
+  if (!mobileDrawerOpen.value) return
+  if (e.key === 'Tab' && mobileDrawerRef.value) {
+    const focusables = Array.from(
+      mobileDrawerRef.value.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((el) => el.offsetParent !== null)
+    if (focusables.length === 0) return
+    const first = focusables[0]
+    const last = focusables[focusables.length - 1]
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault()
+      last.focus()
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault()
+      first.focus()
+    }
+  }
+}
+
+watch(mobileDrawerOpen, async (open) => {
+  if (open) {
+    await nextTick()
+    mobileCloseBtnRef.value?.focus()
+  } else {
+    await nextTick()
+    mobileMenuBtnRef.value?.focus()
+  }
+})
 
 onMounted(() => {
+  document.addEventListener('keydown', onKeydown)
   if (siteStore.sites.length === 0) {
     void siteStore.fetchSites()
   }
+})
+
+onUnmounted(() => {
+  document.removeEventListener('keydown', onKeydown)
 })
 
 async function handleLogout() {
@@ -60,6 +101,12 @@ async function handleLogout() {
 
 <template>
   <div class="flex h-dvh w-full overflow-hidden bg-slate-950 text-slate-100">
+    <a
+      href="#site-admin-main"
+      class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[80] focus:rounded-lg focus:bg-amber-500 focus:px-3.5 focus:py-2 focus:text-xs focus:font-semibold focus:text-slate-950 focus:shadow-lg"
+    >
+      {{ t('nav.operatorShell.skipToMain') }}
+    </a>
     <!-- Desktop Collapsible Site Operator Sidebar -->
     <aside
       class="hidden shrink-0 flex-col border-r border-amber-500/25 bg-slate-900/80 transition-[width] duration-200 lg:flex"
@@ -99,6 +146,7 @@ async function handleLogout() {
         <RouterLink
           :to="`/sites/${siteId}/manage/members`"
           :title="t('nav.siteAdminShell.members')"
+          :aria-label="desktopCollapsed ? t('nav.siteAdminShell.members') : undefined"
           class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
           :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
           active-class="bg-amber-500/15 text-amber-200 font-medium"
@@ -110,6 +158,7 @@ async function handleLogout() {
           v-if="!isSubSite"
           :to="`/sites/${siteId}/manage/sub-sites`"
           :title="t('nav.siteAdminShell.subSites')"
+          :aria-label="desktopCollapsed ? t('nav.siteAdminShell.subSites') : undefined"
           class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
           :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
           active-class="bg-amber-500/15 text-amber-200 font-medium"
@@ -121,6 +170,7 @@ async function handleLogout() {
           v-if="site?.vncEnabled"
           :to="`/sites/${siteId}/manage/vnc-targets`"
           :title="t('nav.siteAdminShell.vncTargets')"
+          :aria-label="desktopCollapsed ? t('nav.siteAdminShell.vncTargets') : undefined"
           class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
           :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
           active-class="bg-amber-500/15 text-amber-200 font-medium"
@@ -132,9 +182,12 @@ async function handleLogout() {
           v-if="site?.webviewEnabled"
           :to="`/sites/${siteId}/manage/webview`"
           :title="t('nav.siteAdminShell.webviewAndHistory')"
-          class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
-          :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
-          active-class="bg-amber-500/15 text-amber-200 font-medium"
+          :aria-label="desktopCollapsed ? t('nav.siteAdminShell.webviewAndHistory') : undefined"
+          class="flex items-center rounded-lg text-sm transition hover:bg-slate-800 hover:text-white"
+          :class="[
+            desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2',
+            isWebviewRoute ? 'bg-amber-500/15 text-amber-200 font-medium' : 'text-slate-300',
+          ]"
         >
           <Sliders class="h-4 w-4 shrink-0" />
           <span v-if="!desktopCollapsed" class="truncate">{{ t('nav.siteAdminShell.webviewAndHistory') }}</span>
@@ -148,6 +201,7 @@ async function handleLogout() {
             v-if="!isSubSite && site?.vpnMode === 'MANAGED'"
             :to="`/sites/${siteId}/manage/vpn`"
             :title="t('nav.siteAdminShell.vpnEndpoints')"
+            :aria-label="desktopCollapsed ? t('nav.siteAdminShell.vpnEndpoints') : undefined"
             class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
             :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
             active-class="bg-amber-500/15 text-amber-200 font-medium"
@@ -158,6 +212,7 @@ async function handleLogout() {
           <RouterLink
             :to="`/sites/${siteId}/manage/tunnel`"
             :title="t('nav.siteAdminShell.tunnelDetails')"
+            :aria-label="desktopCollapsed ? t('nav.siteAdminShell.tunnelDetails') : undefined"
             class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
             :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
             active-class="bg-amber-500/15 text-amber-200 font-medium"
@@ -174,6 +229,7 @@ async function handleLogout() {
           <RouterLink
             :to="`/sites/${siteId}/manage/metrics`"
             :title="t('nav.siteAdminShell.siteMetrics')"
+            :aria-label="desktopCollapsed ? t('nav.siteAdminShell.siteMetrics') : undefined"
             class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
             :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
             active-class="bg-amber-500/15 text-amber-200 font-medium"
@@ -233,7 +289,10 @@ async function handleLogout() {
         :aria-label="t('nav.siteAdminShell.menuAria')"
       >
         <div class="fixed inset-0 bg-black/65 backdrop-blur-xs" @click="closeMobileDrawer" />
-        <aside class="safe-top safe-bottom relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r border-amber-500/25 bg-slate-900 text-slate-100 shadow-2xl">
+        <aside
+          ref="mobileDrawerRef"
+          class="safe-top safe-bottom relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r border-amber-500/25 bg-slate-900 text-slate-100 shadow-2xl"
+        >
           <div class="flex h-14 shrink-0 items-center justify-between border-b border-amber-500/25 bg-amber-950/30 px-4">
             <RouterLink
               to="/"
@@ -250,9 +309,10 @@ async function handleLogout() {
               </div>
             </RouterLink>
             <button
+              ref="mobileCloseBtnRef"
               type="button"
               :aria-label="t('nav.siteAdminShell.closeMenu')"
-              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
+              class="-mr-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
               @click="closeMobileDrawer"
             >
               <X class="h-5 w-5" />
@@ -262,38 +322,38 @@ async function handleLogout() {
           <nav class="flex-1 overflow-y-auto p-3 space-y-1">
             <RouterLink
               :to="`/sites/${siteId}/manage/members`"
-              class="flex min-h-[42px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
+              class="flex min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
               active-class="bg-amber-500/15 text-amber-200 font-medium"
             >
-              <Users class="h-4 w-4" />
-              {{ t('nav.siteAdminShell.members') }}
+              <Users class="h-4 w-4 shrink-0" />
+              <span class="truncate">{{ t('nav.siteAdminShell.members') }}</span>
             </RouterLink>
             <RouterLink
               v-if="!isSubSite"
               :to="`/sites/${siteId}/manage/sub-sites`"
-              class="flex min-h-[42px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
+              class="flex min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
               active-class="bg-amber-500/15 text-amber-200 font-medium"
             >
-              <Share2 class="h-4 w-4" />
-              {{ t('nav.siteAdminShell.subSites') }}
+              <Share2 class="h-4 w-4 shrink-0" />
+              <span class="truncate">{{ t('nav.siteAdminShell.subSites') }}</span>
             </RouterLink>
             <RouterLink
               v-if="site?.vncEnabled"
               :to="`/sites/${siteId}/manage/vnc-targets`"
-              class="flex min-h-[42px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
+              class="flex min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
               active-class="bg-amber-500/15 text-amber-200 font-medium"
             >
-              <Monitor class="h-4 w-4" />
-              {{ t('nav.siteAdminShell.vncTargets') }}
+              <Monitor class="h-4 w-4 shrink-0" />
+              <span class="truncate">{{ t('nav.siteAdminShell.vncTargets') }}</span>
             </RouterLink>
             <RouterLink
               v-if="site?.webviewEnabled"
               :to="`/sites/${siteId}/manage/webview`"
-              class="flex min-h-[42px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
-              active-class="bg-amber-500/15 text-amber-200 font-medium"
+              class="flex min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm hover:bg-slate-800 hover:text-white"
+              :class="isWebviewRoute ? 'bg-amber-500/15 text-amber-200 font-medium' : 'text-slate-300'"
             >
-              <Sliders class="h-4 w-4" />
-              {{ t('nav.siteAdminShell.webviewAndHistory') }}
+              <Sliders class="h-4 w-4 shrink-0" />
+              <span class="truncate">{{ t('nav.siteAdminShell.webviewAndHistory') }}</span>
             </RouterLink>
 
             <div class="mt-3 border-t border-slate-800/80 pt-3 space-y-1">
@@ -303,19 +363,19 @@ async function handleLogout() {
               <RouterLink
                 v-if="!isSubSite && site?.vpnMode === 'MANAGED'"
                 :to="`/sites/${siteId}/manage/vpn`"
-                class="flex min-h-[42px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
+                class="flex min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
                 active-class="bg-amber-500/15 text-amber-200 font-medium"
               >
-                <KeyRound class="h-4 w-4" />
-                {{ t('nav.siteAdminShell.vpnEndpoints') }}
+                <KeyRound class="h-4 w-4 shrink-0" />
+                <span class="truncate">{{ t('nav.siteAdminShell.vpnEndpoints') }}</span>
               </RouterLink>
               <RouterLink
                 :to="`/sites/${siteId}/manage/tunnel`"
-                class="flex min-h-[42px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
+                class="flex min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
                 active-class="bg-amber-500/15 text-amber-200 font-medium"
               >
-                <ShieldCheck class="h-4 w-4" />
-                {{ t('nav.siteAdminShell.tunnelDetails') }}
+                <ShieldCheck class="h-4 w-4 shrink-0" />
+                <span class="truncate">{{ t('nav.siteAdminShell.tunnelDetails') }}</span>
               </RouterLink>
             </div>
 
@@ -325,11 +385,11 @@ async function handleLogout() {
               </p>
               <RouterLink
                 :to="`/sites/${siteId}/manage/metrics`"
-                class="flex min-h-[42px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
+                class="flex min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
                 active-class="bg-amber-500/15 text-amber-200 font-medium"
               >
-                <Database class="h-4 w-4" />
-                {{ t('nav.siteAdminShell.siteMetrics') }}
+                <Database class="h-4 w-4 shrink-0" />
+                <span class="truncate">{{ t('nav.siteAdminShell.siteMetrics') }}</span>
               </RouterLink>
             </div>
           </nav>
@@ -337,16 +397,16 @@ async function handleLogout() {
           <div class="border-t border-slate-800 p-3 space-y-2.5">
             <RouterLink
               :to="liveViewRoute"
-              class="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
+              class="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
             >
-              <ArrowLeft class="h-4 w-4" />
-              {{ t('nav.siteAdminShell.backToLiveView') }}
+              <ArrowLeft class="h-4 w-4 shrink-0" />
+              <span class="truncate">{{ t('nav.siteAdminShell.backToLiveView') }}</span>
             </RouterLink>
             <div class="flex items-center justify-between gap-2 px-1">
               <span class="truncate text-xs text-slate-400">{{ auth.user?.email }}</span>
               <button
                 type="button"
-                class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-rose-300"
+                class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-rose-300"
                 :title="t('common.actions.signOut')"
                 :aria-label="t('common.actions.signOut')"
                 @click="handleLogout"
@@ -366,13 +426,14 @@ async function handleLogout() {
     <!-- Main Workspace Area -->
     <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
       <!-- Top Context Header (Mobile + Desktop bar for unambiguous Site Operator workspace banner) -->
-      <header class="safe-top shrink-0 border-b border-amber-500/30 bg-amber-950/30">
-        <div class="flex h-14 items-center justify-between gap-3 px-3 lg:px-6">
+      <header class="safe-top safe-x shrink-0 border-b border-amber-500/30 bg-amber-950/30">
+        <div class="flex h-14 items-center justify-between gap-3 px-4 sm:px-6">
           <div class="flex min-w-0 items-center gap-2.5">
             <button
+              ref="mobileMenuBtnRef"
               type="button"
               :aria-label="t('nav.siteAdminShell.openMenu')"
-              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-200 transition hover:bg-slate-800/80 lg:hidden"
+              class="-ml-2.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-200 transition hover:bg-slate-800/80 lg:hidden"
               @click="openMobileDrawer"
             >
               <Menu class="h-5 w-5" />
@@ -388,7 +449,7 @@ async function handleLogout() {
 
           <RouterLink
             :to="liveViewRoute"
-            class="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium leading-none text-slate-200 transition hover:bg-slate-800"
+            class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium leading-none text-slate-200 transition hover:bg-slate-800 sm:h-8"
           >
             <ArrowLeft class="h-3.5 w-3.5" />
             <span class="hidden sm:inline">{{ t('nav.siteAdminShell.backToLiveView') }}</span>
@@ -397,7 +458,7 @@ async function handleLogout() {
         </div>
       </header>
 
-      <main class="safe-bottom flex-1 overflow-y-auto p-4 sm:p-6 lg:px-7 lg:py-6">
+      <main id="site-admin-main" tabindex="-1" class="safe-main-pad flex-1 overflow-y-auto focus:outline-none">
         <RouterView v-slot="{ Component, route: currentRoute }">
           <Transition name="wd-view" mode="out-in">
             <component :is="Component" :key="currentRoute.path" />

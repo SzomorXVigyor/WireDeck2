@@ -461,6 +461,7 @@
   "webviewManage": {
     "title": "WebView konfiguráció",
     "subtitle": "Eszközök, protokoll-regiszterek, adatpanelek, csempék, időzített előzménykulcsok és riasztási szabályok kezelése.",
+    "loadingAria": "WebView beállítások betöltése",
     "importFromParent": "Importálás a szülő telephelyről",
     "edit": "Szerkesztés",
     "active": "Aktív",

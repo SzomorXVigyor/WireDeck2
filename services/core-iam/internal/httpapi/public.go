@@ -49,10 +49,13 @@ func toUserDTO(u models.User) UserDTO {
 }
 
 type UserSiteMembershipDTO struct {
-	SiteID   uuid.UUID `json:"siteId"`
-	SiteName string    `json:"siteName"`
-	SiteSlug string    `json:"siteSlug"`
-	Role     string    `json:"role"`
+	SiteID         uuid.UUID  `json:"siteId"`
+	SiteName       string     `json:"siteName"`
+	SiteSlug       string     `json:"siteSlug"`
+	Role           string     `json:"role"`
+	ScopeType      string     `json:"scopeType,omitempty"`
+	ParentSiteID   *uuid.UUID `json:"parentSiteId,omitempty"`
+	ParentSiteName string     `json:"parentSiteName,omitempty"`
 }
 
 type AdminUserDTO struct {
@@ -65,10 +68,13 @@ func toAdminUserDTO(u models.User, mems []service.UserSiteMembershipView) AdminU
 	if !u.IsPlatformAdmin {
 		for _, m := range mems {
 			out = append(out, UserSiteMembershipDTO{
-				SiteID:   m.SiteID,
-				SiteName: m.SiteName,
-				SiteSlug: m.SiteSlug,
-				Role:     m.Role,
+				SiteID:         m.SiteID,
+				SiteName:       m.SiteName,
+				SiteSlug:       m.SiteSlug,
+				Role:           m.Role,
+				ScopeType:      m.ScopeType,
+				ParentSiteID:   m.ParentSiteID,
+				ParentSiteName: m.ParentSiteName,
 			})
 		}
 	}

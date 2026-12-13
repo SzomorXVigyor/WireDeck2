@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ChevronRight, Minus, Plus, Server, Share2, ShieldCheck, X } from 'lucide-vue-next'
@@ -50,8 +50,14 @@ const portals = ref<PortalSummary[]>([])
 const vpnNodes = ref<VpnNode[]>([])
 const sitesPag = usePagination(sites)
 const portalsPag = usePagination(portals)
-const loading = ref(false)
+const loading = ref(true)
 const loadError = ref<string | null>(null)
+
+const createSiteModalRef = ref<HTMLElement | null>(null)
+const createSiteNameInput = ref<HTMLInputElement | null>(null)
+const createSubSiteModalRef = ref<HTMLElement | null>(null)
+const createSubSiteNameInput = ref<HTMLInputElement | null>(null)
+let previouslyFocused: HTMLElement | null = null
 
 // Create Sub-Site modal state
 const showCreateSubSite = ref(false)
@@ -273,10 +279,58 @@ async function loadSites() {
   }
 }
 
+function trapFocusIn(container: HTMLElement | null, e: KeyboardEvent) {
+  if (!container) return
+  const focusables = Array.from(
+    container.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ),
+  )
+  if (focusables.length === 0) return
+  const first = focusables[0]
+  const last = focusables[focusables.length - 1]
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault()
+    last.focus()
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault()
+    first.focus()
+  }
+}
+
+watch(showCreate, async (isOpen) => {
+  if (isOpen) {
+    previouslyFocused = document.activeElement as HTMLElement | null
+    await nextTick()
+    createSiteNameInput.value?.focus()
+  } else if (!showCreateSubSite.value && previouslyFocused) {
+    previouslyFocused.focus()
+    previouslyFocused = null
+  }
+})
+
+watch(showCreateSubSite, async (isOpen) => {
+  if (isOpen) {
+    previouslyFocused = document.activeElement as HTMLElement | null
+    await nextTick()
+    createSubSiteNameInput.value?.focus()
+  } else if (!showCreate.value && previouslyFocused) {
+    previouslyFocused.focus()
+    previouslyFocused = null
+  }
+})
+
 function onKeydown(e: KeyboardEvent) {
+  if (!showCreate.value && !showCreateSubSite.value) return
   if (e.key === 'Escape') {
+    if (document.querySelector('[role="listbox"]')) return
     if (showCreate.value) showCreate.value = false
     if (showCreateSubSite.value) showCreateSubSite.value = false
+    return
+  }
+  if (e.key === 'Tab') {
+    if (showCreate.value) trapFocusIn(createSiteModalRef.value, e)
+    else if (showCreateSubSite.value) trapFocusIn(createSubSiteModalRef.value, e)
   }
 }
 
@@ -376,18 +430,18 @@ async function createSite() {
         <button
           v-if="sites.length > 0"
           type="button"
-          class="inline-flex h-9 w-full shrink-0 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3.5 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/25 sm:w-auto"
+          class="inline-flex h-10 w-full shrink-0 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3.5 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/25 sm:h-9 sm:w-auto"
           @click="openCreateSubSiteModal"
         >
-          <Share2 class="h-3.5 w-3.5" />
+          <Share2 class="h-3.5 w-3.5" aria-hidden="true" />
           {{ t('platformAdmin.sites.createSubSite') }}
         </button>
         <button
           type="button"
-          class="inline-flex h-9 w-full shrink-0 items-center justify-center gap-1.5 rounded-lg bg-indigo-500 px-3.5 text-xs font-semibold text-white transition hover:bg-indigo-400 sm:w-auto"
+          class="inline-flex h-10 w-full shrink-0 items-center justify-center gap-1.5 rounded-lg bg-indigo-500 px-3.5 text-xs font-semibold text-white transition hover:bg-indigo-400 sm:h-9 sm:w-auto"
           @click="openCreateModal"
         >
-          <Plus class="h-4 w-4" />
+          <Plus class="h-4 w-4" aria-hidden="true" />
           {{ t('platformAdmin.sites.onboardSite') }}
         </button>
       </div>
@@ -395,12 +449,13 @@ async function createSite() {
 
     <div
       v-if="loadError && sites.length === 0"
+      role="alert"
       class="flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
     >
       <span>{{ loadError }}</span>
       <button
         type="button"
-        class="inline-flex h-8 shrink-0 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3 text-xs font-medium text-rose-100 hover:bg-rose-500/30"
+        class="inline-flex h-10 shrink-0 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3.5 text-xs font-medium text-rose-100 transition hover:bg-rose-500/30 sm:h-8"
         @click="loadSites"
       >
         {{ t('common.actions.retry') }}
@@ -408,137 +463,151 @@ async function createSite() {
     </div>
 
     <div class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-      <!-- Mobile Cards -->
-      <div class="divide-y divide-slate-800/70 md:hidden">
-        <div v-for="s in sitesPag.paginatedItems.value" :key="s.id" class="space-y-2.5 p-4 text-xs">
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <RouterLink
-                  :to="`/admin/sites/${s.id}`"
-                  class="truncate text-sm font-semibold text-white transition hover:text-indigo-300"
-                >
-                  {{ s.name }}
-                </RouterLink>
-                <span
-                  class="rounded px-1.5 py-0.5 font-mono text-[10px]"
-                  :class="s.vpnMode === 'MANAGED' ? 'bg-indigo-500/20 text-indigo-300' : 'bg-slate-800 text-slate-400'"
-                >
-                  {{ s.vpnMode === 'MANAGED' ? t('platformAdmin.sites.mode.managed') : t('platformAdmin.sites.mode.external') }}
-                </span>
-              </div>
-              <p v-if="s.wireguard" class="mt-0.5 truncate font-mono text-[11px] text-slate-400">
-                {{ s.wireguard.endpointHost }}:{{ s.wireguard.endpointPort }}
-              </p>
-            </div>
-            <StatusBadge :status="s.status" size="sm" class="shrink-0" />
+      <!-- Loading Skeleton -->
+      <div v-if="loading && sites.length === 0" aria-busy="true" class="divide-y divide-slate-800/70">
+        <div v-for="idx in 3" :key="idx" class="flex animate-pulse items-center justify-between gap-4 px-4 py-4">
+          <div class="space-y-2">
+            <div class="h-4 w-44 rounded bg-slate-800" />
+            <div class="h-3 w-52 rounded bg-slate-800/70" />
           </div>
-
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-            <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-              <template v-for="svc in platformServices" :key="svc.key">
-                <span v-if="s[svc.key]" class="rounded px-2 py-0.5 font-medium" :class="svc.badgeClass">
-                  {{ svc.name }}
-                </span>
-              </template>
-              <span v-if="!platformServices.some((svc) => s[svc.key])" class="text-slate-500">
-                {{ t('platformAdmin.sites.noServices') }}
-              </span>
-            </div>
-            <RouterLink
-              :to="`/admin/sites/${s.id}`"
-              class="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/25"
-            >
-              {{ t('platformAdmin.sites.manage') }}
-              <ChevronRight class="h-3.5 w-3.5" />
-            </RouterLink>
-          </div>
-        </div>
-        <div v-if="!loading && sites.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
-          {{ t('platformAdmin.sites.emptySites') }}
+          <div class="h-7 w-24 rounded-lg bg-slate-800/70" />
         </div>
       </div>
 
-      <!-- Desktop Table -->
-      <div class="hidden overflow-x-auto md:block">
-        <table class="w-full text-left text-xs">
-          <thead class="border-b border-slate-800 text-slate-400">
-            <tr>
-              <th class="px-4 py-3">{{ t('platformAdmin.sites.table.site') }}</th>
-              <th class="px-4 py-3">{{ t('platformAdmin.sites.table.vpnModeEndpoint') }}</th>
-              <th class="px-4 py-3">{{ t('platformAdmin.sites.table.status') }}</th>
-              <th class="px-4 py-3">{{ t('platformAdmin.sites.table.attachedServices') }}</th>
-              <th class="px-4 py-3 text-right">{{ t('platformAdmin.sites.table.actions') }}</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-slate-800/70">
-            <tr v-for="s in sitesPag.paginatedItems.value" :key="s.id" class="hover:bg-slate-800/30">
-              <td class="px-4 py-3">
-                <RouterLink
-                  :to="`/admin/sites/${s.id}`"
-                  class="font-medium text-white transition hover:text-indigo-300"
-                >
-                  {{ s.name }}
-                </RouterLink>
-                <p class="font-mono text-[11px] text-slate-500">{{ s.slug }}</p>
-              </td>
-              <td class="px-4 py-3 font-mono text-[11px] text-slate-300">
+      <template v-else>
+        <!-- Mobile & Tablet Cards (< lg) -->
+        <div class="divide-y divide-slate-800/70 lg:hidden">
+          <div v-for="s in sitesPag.paginatedItems.value" :key="s.id" class="space-y-2.5 p-4 text-xs">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-1.5">
+                  <RouterLink
+                    :to="`/admin/sites/${s.id}`"
+                    class="truncate text-sm font-semibold text-white transition hover:text-indigo-300"
+                  >
+                    {{ s.name }}
+                  </RouterLink>
                   <span
-                    class="rounded px-1.5 py-0.5 text-[10px]"
+                    class="rounded px-1.5 py-0.5 font-mono text-[10px]"
                     :class="s.vpnMode === 'MANAGED' ? 'bg-indigo-500/20 text-indigo-300' : 'bg-slate-800 text-slate-400'"
                   >
                     {{ s.vpnMode === 'MANAGED' ? t('platformAdmin.sites.mode.managed') : t('platformAdmin.sites.mode.external') }}
                   </span>
-                  <span v-if="s.wireguard">{{ s.wireguard.endpointHost }}:{{ s.wireguard.endpointPort }}</span>
                 </div>
-              </td>
-              <td class="space-y-1 px-4 py-3">
-                <StatusBadge :status="s.status" size="sm" />
-                <p class="font-mono text-[10px] text-slate-500">
-                  {{ s.isActive ? t('common.status.ACTIVE') : t('common.status.STOPPED') }} | {{ formatHandshakeState(s.handshakeState) }}
+                <p v-if="s.wireguard" class="mt-0.5 truncate font-mono text-[11px] text-slate-400">
+                  {{ s.wireguard.endpointHost }}:{{ s.wireguard.endpointPort }}
                 </p>
-              </td>
-              <td class="px-4 py-3 text-[11px]">
-                <div class="flex flex-wrap gap-1.5">
-                  <template v-for="svc in platformServices" :key="svc.key">
-                    <span v-if="s[svc.key]" class="rounded px-1.5 py-0.5 font-medium" :class="svc.badgeClass">
-                      {{ svc.name }}
-                    </span>
-                  </template>
-                  <span v-if="!platformServices.some((svc) => s[svc.key])" class="text-slate-500">
-                    {{ t('platformAdmin.sites.none') }}
+              </div>
+              <StatusBadge :status="s.status" size="sm" class="shrink-0" />
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <template v-for="svc in platformServices" :key="svc.key">
+                  <span v-if="s[svc.key]" class="rounded px-2 py-0.5 font-medium" :class="svc.badgeClass">
+                    {{ svc.name }}
                   </span>
-                </div>
-              </td>
-              <td class="px-4 py-3 text-right">
-                <RouterLink
-                  :to="`/admin/sites/${s.id}`"
-                  class="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 py-1.5 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/25"
-                >
-                  {{ t('platformAdmin.sites.manage') }}
-                  <ChevronRight class="h-3.5 w-3.5" />
-                </RouterLink>
-              </td>
-            </tr>
-            <tr v-if="!loading && sites.length === 0">
-              <td colspan="5" class="px-4 py-8 text-center text-slate-500">{{ t('platformAdmin.sites.emptySites') }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <TablePagination
-        v-model:page="sitesPag.page.value"
-        v-model:page-size="sitesPag.pageSize.value"
-        :total-items="sitesPag.totalItems.value"
-      />
+                </template>
+                <span v-if="!platformServices.some((svc) => s[svc.key])" class="text-slate-500">
+                  {{ t('platformAdmin.sites.noServices') }}
+                </span>
+              </div>
+              <RouterLink
+                :to="`/admin/sites/${s.id}`"
+                class="inline-flex h-10 shrink-0 items-center justify-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3.5 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25 sm:h-8 sm:text-[11px]"
+              >
+                {{ t('platformAdmin.sites.manage') }}
+                <ChevronRight class="h-3.5 w-3.5" aria-hidden="true" />
+              </RouterLink>
+            </div>
+          </div>
+          <div v-if="sites.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
+            {{ t('platformAdmin.sites.emptySites') }}
+          </div>
+        </div>
+
+        <!-- Desktop Table (lg+) -->
+        <div class="hidden overflow-x-auto lg:block">
+          <table class="w-full text-left text-xs">
+            <thead class="border-b border-slate-800 text-slate-400">
+              <tr>
+                <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('platformAdmin.sites.table.site') }}</th>
+                <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('platformAdmin.sites.table.vpnModeEndpoint') }}</th>
+                <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('platformAdmin.sites.table.status') }}</th>
+                <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('platformAdmin.sites.table.attachedServices') }}</th>
+                <th class="whitespace-nowrap px-4 py-3 text-right font-medium">{{ t('platformAdmin.sites.table.actions') }}</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800/70">
+              <tr v-for="s in sitesPag.paginatedItems.value" :key="s.id" class="hover:bg-slate-800/30">
+                <td class="max-w-[240px] px-4 py-3">
+                  <RouterLink
+                    :to="`/admin/sites/${s.id}`"
+                    class="block truncate font-medium text-white transition hover:text-indigo-300"
+                    :title="s.name"
+                  >
+                    {{ s.name }}
+                  </RouterLink>
+                  <p class="truncate font-mono text-[11px] text-slate-500">{{ s.slug }}</p>
+                </td>
+                <td class="max-w-[240px] px-4 py-3 font-mono text-[11px] text-slate-300">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span
+                      class="shrink-0 rounded px-1.5 py-0.5 text-[10px]"
+                      :class="s.vpnMode === 'MANAGED' ? 'bg-indigo-500/20 text-indigo-300' : 'bg-slate-800 text-slate-400'"
+                    >
+                      {{ s.vpnMode === 'MANAGED' ? t('platformAdmin.sites.mode.managed') : t('platformAdmin.sites.mode.external') }}
+                    </span>
+                    <span v-if="s.wireguard" class="truncate">{{ s.wireguard.endpointHost }}:{{ s.wireguard.endpointPort }}</span>
+                  </div>
+                </td>
+                <td class="space-y-1 whitespace-nowrap px-4 py-3">
+                  <StatusBadge :status="s.status" size="sm" />
+                  <p class="font-mono text-[10px] text-slate-500">
+                    {{ s.isActive ? t('common.status.ACTIVE') : t('common.status.STOPPED') }} | {{ formatHandshakeState(s.handshakeState) }}
+                  </p>
+                </td>
+                <td class="px-4 py-3 text-[11px]">
+                  <div class="flex flex-wrap gap-1.5">
+                    <template v-for="svc in platformServices" :key="svc.key">
+                      <span v-if="s[svc.key]" class="rounded px-1.5 py-0.5 font-medium" :class="svc.badgeClass">
+                        {{ svc.name }}
+                      </span>
+                    </template>
+                    <span v-if="!platformServices.some((svc) => s[svc.key])" class="text-slate-500">
+                      {{ t('platformAdmin.sites.none') }}
+                    </span>
+                  </div>
+                </td>
+                <td class="whitespace-nowrap px-4 py-3 text-right">
+                  <RouterLink
+                    :to="`/admin/sites/${s.id}`"
+                    class="inline-flex h-8 items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/25"
+                  >
+                    {{ t('platformAdmin.sites.manage') }}
+                    <ChevronRight class="h-3.5 w-3.5" aria-hidden="true" />
+                  </RouterLink>
+                </td>
+              </tr>
+              <tr v-if="sites.length === 0">
+                <td colspan="5" class="px-4 py-8 text-center text-slate-500">{{ t('platformAdmin.sites.emptySites') }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <TablePagination
+          v-model:page="sitesPag.page.value"
+          v-model:page-size="sitesPag.pageSize.value"
+          :total-items="sitesPag.totalItems.value"
+        />
+      </template>
     </div>
 
     <!-- Sub-Sites Section -->
     <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3 sm:px-5">
         <div class="flex items-center gap-2">
-          <Share2 class="h-4 w-4 text-indigo-400" />
+          <Share2 class="h-4 w-4 text-indigo-400" aria-hidden="true" />
           <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.sites.subSitesTitle') }}</h2>
         </div>
         <span class="font-mono text-[11px] tabular-nums text-slate-500">
@@ -546,328 +615,367 @@ async function createSite() {
         </span>
       </div>
 
-      <!-- Mobile Cards -->
-      <div class="divide-y divide-slate-800/70 md:hidden">
-        <div v-for="p in portalsPag.paginatedItems.value" :key="p.id" class="space-y-2.5 p-4 text-xs">
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <RouterLink
-                  :to="`/admin/sites/${p.siteId}/sub-sites/${p.id}`"
-                  class="truncate text-sm font-semibold text-white transition hover:text-indigo-300"
-                >
-                  {{ p.name }}
-                </RouterLink>
-              </div>
-              <p class="mt-0.5 truncate text-[11px] text-slate-400">
-                {{ t('platformAdmin.sites.parentLabel') }}
-                <RouterLink
-                  :to="`/admin/sites/${p.siteId}`"
-                  class="text-slate-300 transition hover:text-indigo-300 hover:underline"
-                >
-                  {{ p.parentSiteName || p.siteId }}
-                </RouterLink>
-              </p>
-            </div>
-            <StatusBadge :status="p.status" size="sm" class="shrink-0" />
+      <!-- Loading Skeleton -->
+      <div v-if="loading && portals.length === 0" aria-busy="true" class="divide-y divide-slate-800/70">
+        <div v-for="idx in 2" :key="idx" class="flex animate-pulse items-center justify-between gap-4 px-4 py-4">
+          <div class="space-y-2">
+            <div class="h-4 w-40 rounded bg-slate-800" />
+            <div class="h-3 w-48 rounded bg-slate-800/70" />
           </div>
-
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-            <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-              <template v-for="svc in platformServices" :key="svc.key">
-                <span v-if="p[svc.key]" class="rounded px-2 py-0.5 font-medium" :class="svc.badgeClass">
-                  {{ svc.name }}
-                </span>
-              </template>
-              <span v-if="!platformServices.some((svc) => p[svc.key])" class="text-slate-500">
-                {{ t('platformAdmin.sites.noServices') }}
-              </span>
-            </div>
-            <RouterLink
-              :to="`/admin/sites/${p.siteId}/sub-sites/${p.id}`"
-              class="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/25"
-            >
-              {{ t('platformAdmin.sites.manage') }}
-              <ChevronRight class="h-3.5 w-3.5" />
-            </RouterLink>
-          </div>
-        </div>
-        <div v-if="!loading && portals.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
-          {{ t('platformAdmin.sites.emptySubSites') }}
+          <div class="h-7 w-24 rounded-lg bg-slate-800/70" />
         </div>
       </div>
 
-      <!-- Desktop Table -->
-      <div class="hidden overflow-x-auto md:block">
-        <table class="w-full text-left text-xs">
-          <thead class="border-b border-slate-800 text-slate-400">
-            <tr>
-              <th class="px-4 py-3">{{ t('platformAdmin.sites.table.site') }}</th>
-              <th class="px-4 py-3">{{ t('platformAdmin.sites.table.parentSite') }}</th>
-              <th class="px-4 py-3">{{ t('platformAdmin.sites.table.status') }}</th>
-              <th class="px-4 py-3">{{ t('platformAdmin.sites.table.attachedServices') }}</th>
-              <th class="px-4 py-3 text-right">{{ t('platformAdmin.sites.table.actions') }}</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-slate-800/70">
-            <tr v-for="p in portalsPag.paginatedItems.value" :key="p.id" class="hover:bg-slate-800/30">
-              <td class="px-4 py-3">
-                <RouterLink
-                  :to="`/admin/sites/${p.siteId}/sub-sites/${p.id}`"
-                  class="font-medium text-white transition hover:text-indigo-300"
-                >
-                  {{ p.name }}
-                </RouterLink>
-                <p class="font-mono text-[11px] text-slate-500">{{ p.slug }}</p>
-              </td>
-              <td class="px-4 py-3 text-xs text-slate-300">
-                <RouterLink
-                  :to="`/admin/sites/${p.siteId}`"
-                  class="transition hover:text-indigo-300 hover:underline"
-                >
-                  {{ p.parentSiteName || p.siteId }}
-                </RouterLink>
-              </td>
-              <td class="space-y-1 px-4 py-3">
-                <StatusBadge :status="p.status" size="sm" />
-                <p class="font-mono text-[10px] text-slate-500">
-                  {{ p.isActive ? t('common.status.ACTIVE') : t('common.status.STOPPED') }}
-                </p>
-              </td>
-              <td class="px-4 py-3 text-[11px]">
-                <div class="flex flex-wrap gap-1.5">
-                  <template v-for="svc in platformServices" :key="svc.key">
-                    <span v-if="p[svc.key]" class="rounded px-1.5 py-0.5 font-medium" :class="svc.badgeClass">
-                      {{ svc.name }}
-                    </span>
-                  </template>
-                  <span v-if="!platformServices.some((svc) => p[svc.key])" class="text-slate-500">
-                    {{ t('platformAdmin.sites.none') }}
-                  </span>
+      <template v-else>
+        <!-- Mobile & Tablet Cards (< lg) -->
+        <div class="divide-y divide-slate-800/70 lg:hidden">
+          <div v-for="p in portalsPag.paginatedItems.value" :key="p.id" class="space-y-2.5 p-4 text-xs">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <RouterLink
+                    :to="`/admin/sites/${p.siteId}/sub-sites/${p.id}`"
+                    class="truncate text-sm font-semibold text-white transition hover:text-indigo-300"
+                  >
+                    {{ p.name }}
+                  </RouterLink>
                 </div>
-              </td>
-              <td class="px-4 py-3 text-right">
-                <RouterLink
-                  :to="`/admin/sites/${p.siteId}/sub-sites/${p.id}`"
-                  class="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 py-1.5 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/25"
-                >
-                  {{ t('platformAdmin.sites.manage') }}
-                  <ChevronRight class="h-3.5 w-3.5" />
-                </RouterLink>
-              </td>
-            </tr>
-            <tr v-if="!loading && portals.length === 0">
-              <td colspan="5" class="px-4 py-8 text-center text-slate-500">{{ t('platformAdmin.sites.emptySubSites') }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <TablePagination
-        v-model:page="portalsPag.page.value"
-        v-model:page-size="portalsPag.pageSize.value"
-        :total-items="portalsPag.totalItems.value"
-      />
+                <p class="mt-0.5 truncate text-[11px] text-slate-400">
+                  {{ t('platformAdmin.sites.parentLabel') }}
+                  <RouterLink
+                    :to="`/admin/sites/${p.siteId}`"
+                    class="text-slate-300 transition hover:text-indigo-300 hover:underline"
+                  >
+                    {{ p.parentSiteName || p.siteId }}
+                  </RouterLink>
+                </p>
+              </div>
+              <StatusBadge :status="p.status" size="sm" class="shrink-0" />
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <template v-for="svc in platformServices" :key="svc.key">
+                  <span v-if="p[svc.key]" class="rounded px-2 py-0.5 font-medium" :class="svc.badgeClass">
+                    {{ svc.name }}
+                  </span>
+                </template>
+                <span v-if="!platformServices.some((svc) => p[svc.key])" class="text-slate-500">
+                  {{ t('platformAdmin.sites.noServices') }}
+                </span>
+              </div>
+              <RouterLink
+                :to="`/admin/sites/${p.siteId}/sub-sites/${p.id}`"
+                class="inline-flex h-10 shrink-0 items-center justify-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3.5 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25 sm:h-8 sm:text-[11px]"
+              >
+                {{ t('platformAdmin.sites.manage') }}
+                <ChevronRight class="h-3.5 w-3.5" aria-hidden="true" />
+              </RouterLink>
+            </div>
+          </div>
+          <div v-if="portals.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
+            {{ t('platformAdmin.sites.emptySubSites') }}
+          </div>
+        </div>
+
+        <!-- Desktop Table (lg+) -->
+        <div class="hidden overflow-x-auto lg:block">
+          <table class="w-full text-left text-xs">
+            <thead class="border-b border-slate-800 text-slate-400">
+              <tr>
+                <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('platformAdmin.sites.table.site') }}</th>
+                <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('platformAdmin.sites.table.parentSite') }}</th>
+                <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('platformAdmin.sites.table.status') }}</th>
+                <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('platformAdmin.sites.table.attachedServices') }}</th>
+                <th class="whitespace-nowrap px-4 py-3 text-right font-medium">{{ t('platformAdmin.sites.table.actions') }}</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800/70">
+              <tr v-for="p in portalsPag.paginatedItems.value" :key="p.id" class="hover:bg-slate-800/30">
+                <td class="max-w-[240px] px-4 py-3">
+                  <RouterLink
+                    :to="`/admin/sites/${p.siteId}/sub-sites/${p.id}`"
+                    class="block truncate font-medium text-white transition hover:text-indigo-300"
+                    :title="p.name"
+                  >
+                    {{ p.name }}
+                  </RouterLink>
+                  <p class="truncate font-mono text-[11px] text-slate-500">{{ p.slug }}</p>
+                </td>
+                <td class="max-w-[200px] px-4 py-3 text-xs text-slate-300">
+                  <RouterLink
+                    :to="`/admin/sites/${p.siteId}`"
+                    class="block truncate transition hover:text-indigo-300 hover:underline"
+                    :title="p.parentSiteName || p.siteId"
+                  >
+                    {{ p.parentSiteName || p.siteId }}
+                  </RouterLink>
+                </td>
+                <td class="space-y-1 whitespace-nowrap px-4 py-3">
+                  <StatusBadge :status="p.status" size="sm" />
+                  <p class="font-mono text-[10px] text-slate-500">
+                    {{ p.isActive ? t('common.status.ACTIVE') : t('common.status.STOPPED') }}
+                  </p>
+                </td>
+                <td class="px-4 py-3 text-[11px]">
+                  <div class="flex flex-wrap gap-1.5">
+                    <template v-for="svc in platformServices" :key="svc.key">
+                      <span v-if="p[svc.key]" class="rounded px-1.5 py-0.5 font-medium" :class="svc.badgeClass">
+                        {{ svc.name }}
+                      </span>
+                    </template>
+                    <span v-if="!platformServices.some((svc) => p[svc.key])" class="text-slate-500">
+                      {{ t('platformAdmin.sites.none') }}
+                    </span>
+                  </div>
+                </td>
+                <td class="whitespace-nowrap px-4 py-3 text-right">
+                  <RouterLink
+                    :to="`/admin/sites/${p.siteId}/sub-sites/${p.id}`"
+                    class="inline-flex h-8 items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/25"
+                  >
+                    {{ t('platformAdmin.sites.manage') }}
+                    <ChevronRight class="h-3.5 w-3.5" aria-hidden="true" />
+                  </RouterLink>
+                </td>
+              </tr>
+              <tr v-if="portals.length === 0">
+                <td colspan="5" class="px-4 py-8 text-center text-slate-500">{{ t('platformAdmin.sites.emptySubSites') }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <TablePagination
+          v-model:page="portalsPag.page.value"
+          v-model:page-size="portalsPag.pageSize.value"
+          :total-items="portalsPag.totalItems.value"
+        />
+      </template>
     </section>
 
     <!-- Create Site Modal -->
     <Teleport to="body">
       <div
         v-if="showCreate"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+        class="safe-top safe-bottom safe-x fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs"
         @click.self="showCreate = false"
       >
-        <div class="max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl sm:p-6">
-          <div class="flex items-center justify-between gap-2">
-            <h2 class="text-base font-semibold text-white">{{ t('platformAdmin.sites.createSiteModal.title') }}</h2>
-            <button
-              type="button"
-              :aria-label="t('common.actions.closeModal')"
-              class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
-              @click="showCreate = false"
-            >
-              <X class="h-4 w-4" />
-            </button>
-          </div>
-          <form novalidate class="mt-4 space-y-4" @submit.prevent="createSite">
-            <div class="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.sites.createSiteModal.siteName') }}</label>
-                <input
-                  v-model="newName"
-                  :placeholder="t('platformAdmin.sites.createSiteModal.siteNamePlaceholder')"
-                  class="w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none"
-                  :class="showCreateErr('name') ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-indigo-500'"
-                  @blur="createTouched.name = true"
-                />
-                <p v-if="showCreateErr('name')" class="mt-1 text-[11px] text-rose-400">{{ showCreateErr('name') }}</p>
-              </div>
-              <div>
-                <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.sites.createSiteModal.slugOptional') }}</label>
-                <input
-                  v-model="newSlug"
-                  :placeholder="t('platformAdmin.sites.createSiteModal.slugPlaceholder')"
-                  class="w-full rounded-lg border bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:outline-none"
-                  :class="showCreateErr('slug') ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-indigo-500'"
-                  @blur="createTouched.slug = true"
-                />
-                <p v-if="showCreateErr('slug')" class="mt-1 text-[11px] text-rose-400">{{ showCreateErr('slug') }}</p>
-              </div>
-            </div>
-
-            <!-- VPN Provisioning Mode Switcher -->
-            <div>
-              <label class="mb-1.5 block text-xs text-slate-400">{{ t('platformAdmin.sites.createSiteModal.provisioningMode') }}</label>
-              <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <button
-                  type="button"
-                  class="flex items-start gap-2.5 rounded-xl border p-3 text-left transition"
-                  :class="
-                    newVpnMode === 'MANAGED'
-                      ? 'border-indigo-500 bg-indigo-500/15 text-white'
-                      : 'border-slate-800 bg-slate-950/70 text-slate-400 hover:text-slate-200'
-                  "
-                  @click="newVpnMode = 'MANAGED'"
-                >
-                  <Server class="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
-                  <div>
-                    <p class="text-xs font-semibold">{{ t('platformAdmin.sites.createSiteModal.managedTitle') }}</p>
-                    <p class="mt-0.5 text-[11px] text-slate-400">{{ t('platformAdmin.sites.createSiteModal.managedDesc') }}</p>
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  class="flex items-start gap-2.5 rounded-xl border p-3 text-left transition"
-                  :class="
-                    newVpnMode === 'EXTERNAL'
-                      ? 'border-indigo-500 bg-indigo-500/15 text-white'
-                      : 'border-slate-800 bg-slate-950/70 text-slate-400 hover:text-slate-200'
-                  "
-                  @click="newVpnMode = 'EXTERNAL'"
-                >
-                  <ShieldCheck class="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
-                  <div>
-                    <p class="text-xs font-semibold">{{ t('platformAdmin.sites.createSiteModal.externalTitle') }}</p>
-                    <p class="mt-0.5 text-[11px] text-slate-400">{{ t('platformAdmin.sites.createSiteModal.externalDesc') }}</p>
-                  </div>
-                </button>
-              </div>
-            </div>
-
-            <!-- Orchestrator Placement (separate VPN server & tunnel selection) -->
-            <div class="grid gap-3" :class="newVpnMode === 'MANAGED' ? 'sm:grid-cols-2' : 'grid-cols-1'">
-              <div v-if="newVpnMode === 'MANAGED'">
-                <label class="mb-1 block text-xs text-slate-300">{{ t('platformAdmin.sites.createSiteModal.vpnOrchestrator') }}</label>
-                <CustomSelect
-                  v-model="newVpnNodeId"
-                  :options="vpnNodeOptions"
-                  :placeholder="t('platformAdmin.sites.createSiteModal.vpnOrchestratorPlaceholder')"
-                  :aria-label="t('platformAdmin.sites.createSiteModal.vpnOrchestrator')"
-                />
-              </div>
-              <div>
-                <label class="mb-1 block text-xs text-slate-300">{{ t('platformAdmin.sites.createSiteModal.tunnelOrchestrator') }}</label>
-                <CustomSelect
-                  v-model="newTunnelNodeId"
-                  :options="tunnelNodeOptions"
-                  :placeholder="t('platformAdmin.sites.createSiteModal.tunnelOrchestratorPlaceholder')"
-                  :aria-label="t('platformAdmin.sites.createSiteModal.tunnelOrchestrator')"
-                />
-              </div>
-            </div>
-
-            <!-- Managed VPN Options -->
-            <div v-if="newVpnMode === 'MANAGED'" class="space-y-3 rounded-xl border border-indigo-500/25 bg-indigo-950/15 p-3.5">
-              <div class="grid gap-3 sm:grid-cols-3">
-                <div class="sm:col-span-2">
-                  <label class="mb-1 block text-xs text-slate-300">{{ t('platformAdmin.sites.createSiteModal.vpnSubnet') }}</label>
-                  <CustomSelect
-                    v-model="newVpnSubnet"
-                    :options="VPN_SUBNET_OPTIONS"
-                    :invalid="Boolean(showCreateErr('subnet'))"
-                    :placeholder="t('platformAdmin.sites.createSiteModal.vpnSubnetPlaceholder')"
-                    :aria-label="t('platformAdmin.sites.createSiteModal.vpnSubnetAria')"
-                  />
-                  <p v-if="showCreateErr('subnet')" class="mt-1 text-[11px] text-rose-400">{{ showCreateErr('subnet') }}</p>
-                </div>
-                <div>
-                  <label class="mb-1 block text-xs text-slate-300">{{ t('platformAdmin.sites.createSiteModal.udpPortAuto') }}</label>
-                  <input
-                    v-model="newVpnPort"
-                    type="number"
-                    :placeholder="t('platformAdmin.sites.createSiteModal.autoPlaceholder')"
-                    class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-indigo-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <!-- External WireGuard Upload -->
-            <template v-else>
-              <WireguardConfEditor
-                v-model="newConf"
-                v-model:override-subnets="newOverrideSubnets"
-                :needs-narrowing="needsNarrowing"
-                :warnings="createWarnings"
-              />
-              <p v-if="showCreateErr('conf')" class="text-[11px] text-rose-400">{{ showCreateErr('conf') }}</p>
-              <p v-if="showCreateErr('subnets')" class="text-[11px] text-rose-400">{{ showCreateErr('subnets') }}</p>
-            </template>
-
-            <!-- Dynamic Service List -->
-            <div class="space-y-2">
-              <p class="text-xs font-medium uppercase tracking-wider text-slate-400">
-                {{ t('platformAdmin.sites.createSiteModal.siteServices') }}
-              </p>
-              <div class="divide-y divide-slate-800 rounded-xl border border-slate-800 bg-slate-950/70">
-                <div
-                  v-for="svc in platformServices"
-                  :key="svc.key"
-                  class="flex items-center justify-between gap-3 px-3.5 py-2.5"
-                >
-                  <div class="min-w-0">
-                    <p class="text-xs font-medium text-white">{{ svc.name }}</p>
-                    <p class="text-[11px] text-slate-400">{{ svc.description }}</p>
-                  </div>
-                  <button
-                    type="button"
-                    class="inline-flex shrink-0 items-center gap-1 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition"
-                    :class="
-                      newServices[svc.key]
-                        ? 'border-rose-500/40 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20'
-                        : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20'
-                    "
-                    @click="toggleNewService(svc.key)"
-                  >
-                    <Minus v-if="newServices[svc.key]" class="h-3 w-3" />
-                    <Plus v-else class="h-3 w-3" />
-                    {{ newServices[svc.key] ? t('platformAdmin.sites.createSiteModal.remove') : t('platformAdmin.sites.createSiteModal.add') }}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <label class="inline-flex items-center gap-2 text-xs text-slate-200">
-              <input v-model="newActivate" type="checkbox" />
-              {{ t('platformAdmin.sites.createSiteModal.activateRunner') }}
-            </label>
-
-            <div class="flex items-center justify-end gap-2 pt-2">
+        <div class="w-full max-w-xl px-4 py-4">
+          <div
+            ref="createSiteModalRef"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-site-modal-title"
+            class="flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl"
+          >
+            <div class="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800 px-5 py-4 sm:px-6">
+              <h2 id="create-site-modal-title" class="text-base font-semibold text-white">
+                {{ t('platformAdmin.sites.createSiteModal.title') }}
+              </h2>
               <button
                 type="button"
-                class="inline-flex h-9 items-center justify-center rounded-lg border border-slate-700 px-3.5 text-xs font-medium leading-none text-slate-300 hover:bg-slate-800"
+                :aria-label="t('common.actions.closeModal')"
+                class="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white sm:h-8 sm:w-8"
                 @click="showCreate = false"
               >
-                {{ t('common.actions.cancel') }}
-              </button>
-              <button
-                type="submit"
-                :disabled="creating"
-                class="inline-flex h-9 items-center justify-center rounded-lg bg-indigo-500 px-4 text-xs font-semibold leading-none text-white hover:bg-indigo-400 disabled:opacity-50"
-              >
-                {{ creating ? t('platformAdmin.sites.createSiteModal.provisioning') : t('platformAdmin.sites.createSiteModal.createSite') }}
+                <X class="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
-          </form>
+            <form novalidate class="flex min-h-0 flex-1 flex-col" @submit.prevent="createSite">
+              <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label for="create-site-name" class="mb-1 block text-xs text-slate-400">
+                      {{ t('platformAdmin.sites.createSiteModal.siteName') }}
+                    </label>
+                    <input
+                      id="create-site-name"
+                      ref="createSiteNameInput"
+                      v-model="newName"
+                      :placeholder="t('platformAdmin.sites.createSiteModal.siteNamePlaceholder')"
+                      class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white sm:h-9"
+                      :class="showCreateErr('name') ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-indigo-500'"
+                      @blur="createTouched.name = true"
+                    />
+                    <p v-if="showCreateErr('name')" role="alert" class="mt-1 text-[11px] text-rose-400">{{ showCreateErr('name') }}</p>
+                  </div>
+                  <div>
+                    <label for="create-site-slug" class="mb-1 block text-xs text-slate-400">
+                      {{ t('platformAdmin.sites.createSiteModal.slugOptional') }}
+                    </label>
+                    <input
+                      id="create-site-slug"
+                      v-model="newSlug"
+                      :placeholder="t('platformAdmin.sites.createSiteModal.slugPlaceholder')"
+                      class="h-10 w-full rounded-lg border bg-slate-950 px-3 font-mono text-xs text-white sm:h-9"
+                      :class="showCreateErr('slug') ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-indigo-500'"
+                      @blur="createTouched.slug = true"
+                    />
+                    <p v-if="showCreateErr('slug')" role="alert" class="mt-1 text-[11px] text-rose-400">{{ showCreateErr('slug') }}</p>
+                  </div>
+                </div>
+
+                <!-- VPN Provisioning Mode Switcher -->
+                <div>
+                  <p class="mb-1.5 text-xs text-slate-400">{{ t('platformAdmin.sites.createSiteModal.provisioningMode') }}</p>
+                  <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      :aria-pressed="newVpnMode === 'MANAGED'"
+                      class="flex items-start gap-2.5 rounded-xl border p-3 text-left transition"
+                      :class="
+                        newVpnMode === 'MANAGED'
+                          ? 'border-indigo-500 bg-indigo-500/15 text-white'
+                          : 'border-slate-800 bg-slate-950/70 text-slate-400 hover:text-slate-200'
+                      "
+                      @click="newVpnMode = 'MANAGED'"
+                    >
+                      <Server class="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" aria-hidden="true" />
+                      <div>
+                        <p class="text-xs font-semibold">{{ t('platformAdmin.sites.createSiteModal.managedTitle') }}</p>
+                        <p class="mt-0.5 text-[11px] text-slate-400">{{ t('platformAdmin.sites.createSiteModal.managedDesc') }}</p>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      :aria-pressed="newVpnMode === 'EXTERNAL'"
+                      class="flex items-start gap-2.5 rounded-xl border p-3 text-left transition"
+                      :class="
+                        newVpnMode === 'EXTERNAL'
+                          ? 'border-indigo-500 bg-indigo-500/15 text-white'
+                          : 'border-slate-800 bg-slate-950/70 text-slate-400 hover:text-slate-200'
+                      "
+                      @click="newVpnMode = 'EXTERNAL'"
+                    >
+                      <ShieldCheck class="mt-0.5 h-4 w-4 shrink-0 text-sky-400" aria-hidden="true" />
+                      <div>
+                        <p class="text-xs font-semibold">{{ t('platformAdmin.sites.createSiteModal.externalTitle') }}</p>
+                        <p class="mt-0.5 text-[11px] text-slate-400">{{ t('platformAdmin.sites.createSiteModal.externalDesc') }}</p>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Orchestrator Placement (separate VPN server & tunnel selection) -->
+                <div class="grid gap-3" :class="newVpnMode === 'MANAGED' ? 'sm:grid-cols-2' : 'grid-cols-1'">
+                  <div v-if="newVpnMode === 'MANAGED'">
+                    <p class="mb-1 text-xs text-slate-300">{{ t('platformAdmin.sites.createSiteModal.vpnOrchestrator') }}</p>
+                    <CustomSelect
+                      v-model="newVpnNodeId"
+                      :options="vpnNodeOptions"
+                      :placeholder="t('platformAdmin.sites.createSiteModal.vpnOrchestratorPlaceholder')"
+                      :aria-label="t('platformAdmin.sites.createSiteModal.vpnOrchestrator')"
+                    />
+                  </div>
+                  <div>
+                    <p class="mb-1 text-xs text-slate-300">{{ t('platformAdmin.sites.createSiteModal.tunnelOrchestrator') }}</p>
+                    <CustomSelect
+                      v-model="newTunnelNodeId"
+                      :options="tunnelNodeOptions"
+                      :placeholder="t('platformAdmin.sites.createSiteModal.tunnelOrchestratorPlaceholder')"
+                      :aria-label="t('platformAdmin.sites.createSiteModal.tunnelOrchestrator')"
+                    />
+                  </div>
+                </div>
+
+                <!-- Managed VPN Options -->
+                <div v-if="newVpnMode === 'MANAGED'" class="border-t border-slate-800/80 pt-3.5">
+                  <div class="grid gap-3 sm:grid-cols-3">
+                    <div class="sm:col-span-2">
+                      <p class="mb-1 text-xs text-slate-300">{{ t('platformAdmin.sites.createSiteModal.vpnSubnet') }}</p>
+                      <CustomSelect
+                        v-model="newVpnSubnet"
+                        :options="VPN_SUBNET_OPTIONS"
+                        :invalid="Boolean(showCreateErr('subnet'))"
+                        :placeholder="t('platformAdmin.sites.createSiteModal.vpnSubnetPlaceholder')"
+                        :aria-label="t('platformAdmin.sites.createSiteModal.vpnSubnetAria')"
+                      />
+                      <p v-if="showCreateErr('subnet')" role="alert" class="mt-1 text-[11px] text-rose-400">{{ showCreateErr('subnet') }}</p>
+                    </div>
+                    <div>
+                      <label for="create-site-udp-port" class="mb-1 block text-xs text-slate-300">
+                        {{ t('platformAdmin.sites.createSiteModal.udpPortAuto') }}
+                      </label>
+                      <input
+                        id="create-site-udp-port"
+                        v-model="newVpnPort"
+                        type="number"
+                        :placeholder="t('platformAdmin.sites.createSiteModal.autoPlaceholder')"
+                        class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 font-mono text-xs text-white focus:border-indigo-500 sm:h-9"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <!-- External WireGuard Upload -->
+                <template v-else>
+                  <WireguardConfEditor
+                    v-model="newConf"
+                    v-model:override-subnets="newOverrideSubnets"
+                    :needs-narrowing="needsNarrowing"
+                    :warnings="createWarnings"
+                  />
+                  <p v-if="showCreateErr('conf')" role="alert" class="text-[11px] text-rose-400">{{ showCreateErr('conf') }}</p>
+                  <p v-if="showCreateErr('subnets')" role="alert" class="text-[11px] text-rose-400">{{ showCreateErr('subnets') }}</p>
+                </template>
+
+                <!-- Dynamic Service List -->
+                <div class="space-y-2 border-t border-slate-800/80 pt-3.5">
+                  <p class="text-xs font-medium uppercase tracking-wider text-slate-400">
+                    {{ t('platformAdmin.sites.createSiteModal.siteServices') }}
+                  </p>
+                  <div class="divide-y divide-slate-800/80">
+                    <div
+                      v-for="svc in platformServices"
+                      :key="svc.key"
+                      class="flex items-center justify-between gap-3 py-2.5"
+                    >
+                      <div class="min-w-0">
+                        <p class="text-xs font-medium text-white">{{ svc.name }}</p>
+                        <p class="text-[11px] text-slate-400">{{ svc.description }}</p>
+                      </div>
+                      <button
+                        type="button"
+                        class="inline-flex h-9 shrink-0 items-center gap-1 rounded-md border px-3 text-[11px] font-medium transition sm:h-8"
+                        :class="
+                          newServices[svc.key]
+                            ? 'border-rose-500/40 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20'
+                            : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20'
+                        "
+                        @click="toggleNewService(svc.key)"
+                      >
+                        <Minus v-if="newServices[svc.key]" class="h-3 w-3" aria-hidden="true" />
+                        <Plus v-else class="h-3 w-3" aria-hidden="true" />
+                        {{ newServices[svc.key] ? t('platformAdmin.sites.createSiteModal.remove') : t('platformAdmin.sites.createSiteModal.add') }}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <label class="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-200">
+                  <input v-model="newActivate" type="checkbox" class="h-4 w-4 rounded border-slate-600 bg-slate-950 accent-indigo-500" />
+                  {{ t('platformAdmin.sites.createSiteModal.activateRunner') }}
+                </label>
+              </div>
+
+              <div class="flex shrink-0 items-center justify-end gap-2 border-t border-slate-800 px-5 py-3.5 sm:px-6">
+                <button
+                  type="button"
+                  class="inline-flex h-10 items-center justify-center rounded-lg border border-slate-700 px-3.5 text-xs font-medium leading-none text-slate-300 transition hover:bg-slate-800 sm:h-9"
+                  @click="showCreate = false"
+                >
+                  {{ t('common.actions.cancel') }}
+                </button>
+                <button
+                  type="submit"
+                  :disabled="creating"
+                  class="inline-flex h-10 items-center justify-center rounded-lg bg-indigo-500 px-4 text-xs font-semibold leading-none text-white transition hover:bg-indigo-400 disabled:opacity-50 sm:h-9"
+                >
+                  {{ creating ? t('platformAdmin.sites.createSiteModal.provisioning') : t('platformAdmin.sites.createSiteModal.createSite') }}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       </div>
     </Teleport>
@@ -876,134 +984,153 @@ async function createSite() {
     <Teleport to="body">
       <div
         v-if="showCreateSubSite"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+        class="safe-top safe-bottom safe-x fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs"
         @click.self="showCreateSubSite = false"
       >
-        <div class="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl sm:p-6">
-          <div class="flex items-center justify-between gap-2">
-            <h2 class="text-base font-semibold text-white">{{ t('platformAdmin.sites.createSubSiteModal.title') }}</h2>
-            <button
-              type="button"
-              :aria-label="t('common.actions.closeModal')"
-              class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
-              @click="showCreateSubSite = false"
-            >
-              <X class="h-4 w-4" />
-            </button>
-          </div>
-
-          <form novalidate class="mt-4 space-y-4" @submit.prevent="createSubSite">
-            <div>
-              <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.sites.createSubSiteModal.parentSite') }}</label>
-              <CustomSelect
-                v-model="newSubSiteParentId"
-                :options="parentSiteOptions"
-                :invalid="Boolean(createSubSiteSubmitted && createSubSiteErrors.parent)"
-                :placeholder="t('platformAdmin.sites.createSubSiteModal.parentSitePlaceholder')"
-                :aria-label="t('platformAdmin.sites.createSubSiteModal.parentSite')"
-              />
-              <p v-if="createSubSiteSubmitted && createSubSiteErrors.parent" class="mt-1 text-[11px] text-rose-400">
-                {{ createSubSiteErrors.parent }}
-              </p>
-            </div>
-
-            <div>
-              <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.sites.createSubSiteModal.subSiteName') }}</label>
-              <input
-                v-model="newSubSiteName"
-                :placeholder="t('platformAdmin.sites.createSubSiteModal.subSiteNamePlaceholder')"
-                class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white focus:outline-none"
-                :class="
-                  createSubSiteSubmitted && createSubSiteErrors.name
-                    ? 'border-rose-500 focus:border-rose-400'
-                    : 'border-slate-700 focus:border-indigo-500'
-                "
-              />
-              <p v-if="createSubSiteSubmitted && createSubSiteErrors.name" class="mt-1 text-[11px] text-rose-400">
-                {{ createSubSiteErrors.name }}
-              </p>
-            </div>
-
-            <div>
-              <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.sites.createSubSiteModal.descriptionOptional') }}</label>
-              <input
-                v-model="newSubSiteDesc"
-                :placeholder="t('platformAdmin.sites.createSubSiteModal.descriptionPlaceholder')"
-                class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white focus:outline-none"
-                :class="
-                  createSubSiteSubmitted && createSubSiteErrors.desc
-                    ? 'border-rose-500 focus:border-rose-400'
-                    : 'border-slate-700 focus:border-indigo-500'
-                "
-              />
-              <p v-if="createSubSiteSubmitted && createSubSiteErrors.desc" class="mt-1 text-[11px] text-rose-400">
-                {{ createSubSiteErrors.desc }}
-              </p>
-            </div>
-
-            <div class="space-y-2">
-              <p class="text-xs font-medium uppercase tracking-wider text-slate-400">
-                {{ t('platformAdmin.sites.createSubSiteModal.subSiteServices') }}
-              </p>
-              <div class="divide-y divide-slate-800 rounded-xl border border-slate-800 bg-slate-950/70">
-                <div
-                  v-for="svc in platformServices"
-                  :key="svc.key"
-                  class="flex items-center justify-between gap-3 px-3.5 py-2.5"
-                >
-                  <div class="min-w-0">
-                    <div class="flex flex-wrap items-center gap-1.5">
-                      <p class="text-xs font-medium text-white">{{ svc.name }}</p>
-                      <span
-                        v-if="selectedParentSite && !selectedParentSite[svc.key]"
-                        class="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-300"
-                      >
-                        {{ t('platformAdmin.sites.createSubSiteModal.disabledOnParent') }}
-                      </span>
-                    </div>
-                    <p class="text-[11px] text-slate-400">{{ svc.description }}</p>
-                  </div>
-                  <button
-                    type="button"
-                    :disabled="!selectedParentSite || !selectedParentSite[svc.key]"
-                    class="inline-flex shrink-0 items-center gap-1 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40"
-                    :class="
-                      selectedParentSite?.[svc.key] && newSubSiteServices[svc.key]
-                        ? 'border-rose-500/40 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20'
-                        : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20'
-                    "
-                    @click="toggleNewSubSiteService(svc.key)"
-                  >
-                    <Minus v-if="selectedParentSite?.[svc.key] && newSubSiteServices[svc.key]" class="h-3 w-3" />
-                    <Plus v-else class="h-3 w-3" />
-                    {{ selectedParentSite?.[svc.key] && newSubSiteServices[svc.key] ? t('platformAdmin.sites.createSiteModal.remove') : t('platformAdmin.sites.createSiteModal.add') }}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <label class="inline-flex items-center gap-2 text-xs text-slate-200">
-              <input v-model="newSubSiteActive" type="checkbox" />
-              {{ t('platformAdmin.sites.createSubSiteModal.activateImmediately') }}
-            </label>
-
-            <div class="flex items-center justify-end gap-2 pt-2">
+        <div class="w-full max-w-lg px-4 py-4">
+          <div
+            ref="createSubSiteModalRef"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-subsite-modal-title"
+            class="flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl"
+          >
+            <div class="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800 px-5 py-4 sm:px-6">
+              <h2 id="create-subsite-modal-title" class="text-base font-semibold text-white">
+                {{ t('platformAdmin.sites.createSubSiteModal.title') }}
+              </h2>
               <button
                 type="button"
-                class="inline-flex h-9 items-center justify-center rounded-lg border border-slate-700 px-3.5 text-xs font-medium leading-none text-slate-300 hover:bg-slate-800"
+                :aria-label="t('common.actions.closeModal')"
+                class="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white sm:h-8 sm:w-8"
                 @click="showCreateSubSite = false"
               >
-                {{ t('common.actions.cancel') }}
-              </button>
-              <button
-                type="submit"
-                :disabled="creatingSubSite"
-                class="inline-flex h-9 items-center justify-center rounded-lg bg-indigo-500 px-4 text-xs font-semibold leading-none text-white hover:bg-indigo-400 disabled:opacity-50"
-              >
-                {{ creatingSubSite ? t('platformAdmin.sites.createSubSiteModal.creating') : t('platformAdmin.sites.createSubSite') }}
+                <X class="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
-          </form>
+
+            <form novalidate class="flex min-h-0 flex-1 flex-col" @submit.prevent="createSubSite">
+              <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
+                <div>
+                  <p class="mb-1 text-xs text-slate-400">{{ t('platformAdmin.sites.createSubSiteModal.parentSite') }}</p>
+                  <CustomSelect
+                    v-model="newSubSiteParentId"
+                    :options="parentSiteOptions"
+                    :invalid="Boolean(createSubSiteSubmitted && createSubSiteErrors.parent)"
+                    :placeholder="t('platformAdmin.sites.createSubSiteModal.parentSitePlaceholder')"
+                    :aria-label="t('platformAdmin.sites.createSubSiteModal.parentSite')"
+                  />
+                  <p v-if="createSubSiteSubmitted && createSubSiteErrors.parent" role="alert" class="mt-1 text-[11px] text-rose-400">
+                    {{ createSubSiteErrors.parent }}
+                  </p>
+                </div>
+
+                <div>
+                  <label for="create-subsite-name" class="mb-1 block text-xs text-slate-400">
+                    {{ t('platformAdmin.sites.createSubSiteModal.subSiteName') }}
+                  </label>
+                  <input
+                    id="create-subsite-name"
+                    ref="createSubSiteNameInput"
+                    v-model="newSubSiteName"
+                    :placeholder="t('platformAdmin.sites.createSubSiteModal.subSiteNamePlaceholder')"
+                    class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white sm:h-9"
+                    :class="
+                      createSubSiteSubmitted && createSubSiteErrors.name
+                        ? 'border-rose-500 focus:border-rose-400'
+                        : 'border-slate-700 focus:border-indigo-500'
+                    "
+                  />
+                  <p v-if="createSubSiteSubmitted && createSubSiteErrors.name" role="alert" class="mt-1 text-[11px] text-rose-400">
+                    {{ createSubSiteErrors.name }}
+                  </p>
+                </div>
+
+                <div>
+                  <label for="create-subsite-desc" class="mb-1 block text-xs text-slate-400">
+                    {{ t('platformAdmin.sites.createSubSiteModal.descriptionOptional') }}
+                  </label>
+                  <input
+                    id="create-subsite-desc"
+                    v-model="newSubSiteDesc"
+                    :placeholder="t('platformAdmin.sites.createSubSiteModal.descriptionPlaceholder')"
+                    class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white sm:h-9"
+                    :class="
+                      createSubSiteSubmitted && createSubSiteErrors.desc
+                        ? 'border-rose-500 focus:border-rose-400'
+                        : 'border-slate-700 focus:border-indigo-500'
+                    "
+                  />
+                  <p v-if="createSubSiteSubmitted && createSubSiteErrors.desc" role="alert" class="mt-1 text-[11px] text-rose-400">
+                    {{ createSubSiteErrors.desc }}
+                  </p>
+                </div>
+
+                <div class="space-y-2 border-t border-slate-800/80 pt-3.5">
+                  <p class="text-xs font-medium uppercase tracking-wider text-slate-400">
+                    {{ t('platformAdmin.sites.createSubSiteModal.subSiteServices') }}
+                  </p>
+                  <div class="divide-y divide-slate-800/80">
+                    <div
+                      v-for="svc in platformServices"
+                      :key="svc.key"
+                      class="flex items-center justify-between gap-3 py-2.5"
+                    >
+                      <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          <p class="text-xs font-medium text-white">{{ svc.name }}</p>
+                          <span
+                            v-if="selectedParentSite && !selectedParentSite[svc.key]"
+                            class="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-300"
+                          >
+                            {{ t('platformAdmin.sites.createSubSiteModal.disabledOnParent') }}
+                          </span>
+                        </div>
+                        <p class="text-[11px] text-slate-400">{{ svc.description }}</p>
+                      </div>
+                      <button
+                        type="button"
+                        :disabled="!selectedParentSite || !selectedParentSite[svc.key]"
+                        class="inline-flex h-9 shrink-0 items-center gap-1 rounded-md border px-3 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40 sm:h-8"
+                        :class="
+                          selectedParentSite?.[svc.key] && newSubSiteServices[svc.key]
+                            ? 'border-rose-500/40 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20'
+                            : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20'
+                        "
+                        @click="toggleNewSubSiteService(svc.key)"
+                      >
+                        <Minus v-if="selectedParentSite?.[svc.key] && newSubSiteServices[svc.key]" class="h-3 w-3" aria-hidden="true" />
+                        <Plus v-else class="h-3 w-3" aria-hidden="true" />
+                        {{ selectedParentSite?.[svc.key] && newSubSiteServices[svc.key] ? t('platformAdmin.sites.createSiteModal.remove') : t('platformAdmin.sites.createSiteModal.add') }}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <label class="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-200">
+                  <input v-model="newSubSiteActive" type="checkbox" class="h-4 w-4 rounded border-slate-600 bg-slate-950 accent-indigo-500" />
+                  {{ t('platformAdmin.sites.createSubSiteModal.activateImmediately') }}
+                </label>
+              </div>
+
+              <div class="flex shrink-0 items-center justify-end gap-2 border-t border-slate-800 px-5 py-3.5 sm:px-6">
+                <button
+                  type="button"
+                  class="inline-flex h-10 items-center justify-center rounded-lg border border-slate-700 px-3.5 text-xs font-medium leading-none text-slate-300 transition hover:bg-slate-800 sm:h-9"
+                  @click="showCreateSubSite = false"
+                >
+                  {{ t('common.actions.cancel') }}
+                </button>
+                <button
+                  type="submit"
+                  :disabled="creatingSubSite"
+                  class="inline-flex h-10 items-center justify-center rounded-lg bg-indigo-500 px-4 text-xs font-semibold leading-none text-white transition hover:bg-indigo-400 disabled:opacity-50 sm:h-9"
+                >
+                  {{ creatingSubSite ? t('platformAdmin.sites.createSubSiteModal.creating') : t('platformAdmin.sites.createSubSite') }}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       </div>
     </Teleport>

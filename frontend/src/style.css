@@ -24,6 +24,17 @@
     outline-offset: 2px;
   }
 
+  /* Palette-matched browser surfaces (selection highlight and text input caret) */
+  ::selection {
+    background-color: rgba(56, 189, 248, 0.28);
+    color: inherit;
+  }
+
+  input,
+  textarea {
+    caret-color: var(--color-sky-400);
+  }
+
   /* Prevent iOS Safari auto-zoom on form focus on small touch screens */
   @media (max-width: 639px) {
     input:not([type="checkbox"]):not([type="radio"]),
@@ -77,22 +88,47 @@
   }
 }
 
-/* Utility helpers for horizontal scroll strips and mobile safe areas */
-.no-scrollbar {
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
+/* Utility helpers for horizontal scroll strips and mobile safe areas.
+ * Placed in @layer utilities so Tailwind spacing utilities work predictably,
+ * and paired with additive safe-area helpers so <main> keeps its base padding. */
+@layer utilities {
+  .no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
 
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
 
-.safe-top {
-  padding-top: env(safe-area-inset-top);
-}
+  .safe-top {
+    padding-top: env(safe-area-inset-top);
+  }
 
-.safe-bottom {
-  padding-bottom: env(safe-area-inset-bottom);
+  .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .safe-x {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+
+  .safe-main-pad {
+    padding-top: 1rem;
+    padding-right: calc(1rem + env(safe-area-inset-right));
+    padding-bottom: calc(1.25rem + env(safe-area-inset-bottom));
+    padding-left: calc(1rem + env(safe-area-inset-left));
+  }
+
+  @media (min-width: 640px) {
+    .safe-main-pad {
+      padding-top: 1.5rem;
+      padding-right: calc(1.5rem + env(safe-area-inset-right));
+      padding-bottom: calc(1.5rem + env(safe-area-inset-bottom));
+      padding-left: calc(1.5rem + env(safe-area-inset-left));
+    }
+  }
 }
 
 /* Hide noVNC local/fallback mouse pointer canvas when interacting via touchscreen */
@@ -113,6 +149,10 @@ html.dark {
 }
 
 /* Light theme semantic palette remap (system default or user-selected light mode) */
+html.light ::selection {
+  background-color: rgba(2, 132, 199, 0.18);
+}
+
 html.light {
   --color-slate-950: #f1f5f9;
   --color-slate-900: #ffffff;
@@ -170,8 +210,10 @@ html.light .text-slate-950 {
 html.light .bg-indigo-500.text-white,
 html.light .bg-rose-500.text-white,
 html.light .bg-rose-600.text-white,
+html.light .hover\:bg-rose-600.hover\:text-white:hover,
 html.light .bg-sky-500.text-white,
 html.light .bg-emerald-500.text-white,
+html.light .bg-emerald-600.text-white,
 html.light .bg-amber-500.text-white {
   color: #ffffff;
 }
@@ -181,11 +223,56 @@ html.light .bg-slate-700.text-white {
   color: #ffffff;
 }
 
-/* Form controls get crisp white interior in light mode */
-html.light input:not([type="checkbox"]):not([type="radio"]),
-html.light select,
-html.light textarea {
+/* Form controls get crisp white interior in light mode; disabled controls stay subtly tinted */
+html.light input:not([type="checkbox"]):not([type="radio"]):not(:disabled),
+html.light select:not(:disabled),
+html.light textarea:not(:disabled),
+html.light button[role="combobox"]:not(:disabled) {
   background-color: #ffffff;
+}
+
+html.light input:disabled,
+html.light select:disabled,
+html.light textarea:disabled {
+  background-color: #f1f5f9;
+}
+
+/* Keep the WebVNC framebuffer stage dark even when the shell uses light mode */
+.vnc-stage-canvas {
+  background-color: #020617;
+}
+
+html.light .vnc-stage-overlay {
+  background-color: rgba(2, 6, 23, 0.92);
+  color: #f8fafc;
+}
+
+html.light .vnc-stage-overlay .vnc-overlay-title {
+  color: #ffffff;
+}
+
+html.light .vnc-stage-overlay .vnc-overlay-muted {
+  color: #cbd5e1;
+}
+
+html.light .vnc-stage-overlay .vnc-overlay-icon {
+  color: #94a3b8;
+}
+
+html.light .vnc-reveal-pill {
+  border-color: rgba(51, 65, 85, 0.9);
+  background-color: rgba(15, 23, 42, 0.9);
+  color: #f1f5f9;
+}
+
+html.light .vnc-reveal-pill:hover {
+  background-color: #0f172a;
+}
+
+html.light .vnc-reveal-pill-accent {
+  border-color: rgba(16, 185, 129, 0.55);
+  background-color: rgba(15, 23, 42, 0.92);
+  color: #6ee7b7;
 }
 
 /* WebView container-driven tile canvas: even column counts (2/4/6/8/10) pack 1x1..2x2 tiles cleanly. */

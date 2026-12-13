@@ -175,9 +175,9 @@ onUnmounted(stopPolling)
       <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
         <RouterLink
           :to="`/admin/sites/${siteId}`"
-          class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+          class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 sm:h-9"
         >
-          <Server class="h-3.5 w-3.5 text-indigo-400" />
+          <Server class="h-3.5 w-3.5 text-indigo-400" aria-hidden="true" />
           {{ t('platformAdmin.runnerDetail.siteMetricsButton') }}
         </RouterLink>
         <button
@@ -186,23 +186,23 @@ onUnmounted(stopPolling)
           :disabled="refreshing"
           @click="loadRunner(true)"
         >
-          <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshing }" />
+          <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshing }" aria-hidden="true" />
           {{ t('common.actions.refresh') }}
         </button>
         <button
           type="button"
-          class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25 disabled:opacity-50"
+          class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25 disabled:opacity-50 sm:h-9"
           :disabled="restarting || !runner"
           @click="showRestartConfirm = true"
         >
-          <RotateCw class="h-3.5 w-3.5" :class="{ 'animate-spin': restarting }" />
+          <RotateCw class="h-3.5 w-3.5" :class="{ 'animate-spin': restarting }" aria-hidden="true" />
           {{ t('platformAdmin.runnerDetail.restartRunnerButton') }}
         </button>
       </div>
     </div>
 
     <!-- Loading skeleton -->
-    <div v-if="loading && !runner" class="space-y-4">
+    <div v-if="loading && !runner" aria-busy="true" class="space-y-4">
       <div class="h-28 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60" />
       <div class="h-44 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60" />
     </div>
@@ -210,10 +210,11 @@ onUnmounted(stopPolling)
     <!-- Fatal load error -->
     <div
       v-else-if="loadError && !runner"
+      role="alert"
       class="flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
     >
       <div class="flex items-start gap-2.5">
-        <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+        <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
         <div>
           <p class="font-semibold text-rose-100">{{ t('platformAdmin.runnerDetail.loadErrorTitle') }}</p>
           <p class="mt-0.5 text-rose-300">{{ loadError }}</p>
@@ -221,7 +222,7 @@ onUnmounted(stopPolling)
       </div>
       <button
         type="button"
-        class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/20 px-3 text-xs font-medium text-rose-100 hover:bg-rose-500/30"
+        class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/20 px-3.5 text-xs font-medium text-rose-100 transition hover:bg-rose-500/30 sm:h-8"
         @click="loadRunner(false)"
       >
         {{ t('common.actions.retry') }}
@@ -232,10 +233,11 @@ onUnmounted(stopPolling)
       <!-- Runner error alert -->
       <div
         v-if="runner.lastError"
+        role="alert"
         class="flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs sm:flex-row sm:items-center"
       >
         <div class="flex items-start gap-2.5">
-          <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+          <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
           <div class="min-w-0">
             <p class="font-semibold text-rose-200">{{ t('platformAdmin.runnerDetail.lastErrorTitle') }}</p>
             <p class="mt-0.5 break-words font-mono text-[11px] text-rose-300">{{ runner.lastError }}</p>
@@ -243,51 +245,51 @@ onUnmounted(stopPolling)
         </div>
         <button
           type="button"
-          class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/20 px-3 text-xs font-medium text-rose-100 hover:bg-rose-500/30"
+          class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/20 px-3.5 text-xs font-medium text-rose-100 transition hover:bg-rose-500/30 sm:h-8"
           :disabled="restarting"
           @click="showRestartConfirm = true"
         >
-          <RotateCw class="h-3.5 w-3.5" :class="{ 'animate-spin': restarting }" />
+          <RotateCw class="h-3.5 w-3.5" :class="{ 'animate-spin': restarting }" aria-hidden="true" />
           {{ t('platformAdmin.runnerDetail.restartRunnerButton') }}
         </button>
       </div>
 
-      <!-- Unified Live Tunnel Telemetry Strip -->
+      <!-- Unified Live Tunnel Telemetry Strip (2-col mobile, 3-col tablet/laptop, 6-col xl+) -->
       <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-        <div class="grid grid-cols-2 lg:grid-cols-6 lg:divide-x lg:divide-slate-800/80">
+        <div class="grid grid-cols-2 divide-slate-800/80 sm:grid-cols-3 xl:grid-cols-6 xl:divide-x">
           <!-- RX Throughput -->
           <div class="p-3.5 sm:p-4">
             <div class="flex items-center gap-1.5 text-[11px] text-slate-400">
-              <ArrowDownLeft class="h-3.5 w-3.5 text-emerald-400" />
-              <span>{{ t('platformAdmin.runnerDetail.inboundRx') }}</span>
+              <ArrowDownLeft class="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
+              <span class="truncate">{{ t('platformAdmin.runnerDetail.inboundRx') }}</span>
             </div>
             <p class="mt-1.5 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
               {{ stats ? formatByteRate(stats.rxBytesPerSec) : '-' }}
             </p>
-            <p class="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">
+            <p class="mt-0.5 truncate font-mono text-[11px] tabular-nums text-slate-500">
               {{ t('platformAdmin.runnerDetail.totalPrefix', { value: stats ? formatBytes(stats.rxBytes) : '-' }) }}
             </p>
           </div>
 
           <!-- TX Throughput -->
-          <div class="border-l border-slate-800/80 p-3.5 sm:p-4 lg:border-l-0">
+          <div class="border-l border-slate-800/80 p-3.5 sm:p-4 xl:border-l-0">
             <div class="flex items-center gap-1.5 text-[11px] text-slate-400">
-              <ArrowUpRight class="h-3.5 w-3.5 text-sky-400" />
-              <span>{{ t('platformAdmin.runnerDetail.outboundTx') }}</span>
+              <ArrowUpRight class="h-3.5 w-3.5 shrink-0 text-sky-400" aria-hidden="true" />
+              <span class="truncate">{{ t('platformAdmin.runnerDetail.outboundTx') }}</span>
             </div>
             <p class="mt-1.5 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
               {{ stats ? formatByteRate(stats.txBytesPerSec) : '-' }}
             </p>
-            <p class="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">
+            <p class="mt-0.5 truncate font-mono text-[11px] tabular-nums text-slate-500">
               {{ t('platformAdmin.runnerDetail.totalPrefix', { value: stats ? formatBytes(stats.txBytes) : '-' }) }}
             </p>
           </div>
 
           <!-- Active Streams -->
-          <div class="border-t border-slate-800/80 p-3.5 sm:p-4 lg:border-t-0">
-            <div class="flex items-center justify-between text-[11px] text-slate-400">
-              <span>{{ t('platformAdmin.runnerDetail.activeStreams') }}</span>
-              <span v-if="stats" class="font-mono tabular-nums text-slate-500">{{ streamUtilizationPct }}%</span>
+          <div class="border-t border-slate-800/80 p-3.5 sm:border-l sm:border-t-0 sm:p-4 xl:border-l-0">
+            <div class="flex items-center justify-between gap-1 text-[11px] text-slate-400">
+              <span class="truncate">{{ t('platformAdmin.runnerDetail.activeStreams') }}</span>
+              <span v-if="stats" class="shrink-0 font-mono tabular-nums text-slate-500">{{ streamUtilizationPct }}%</span>
             </div>
             <p class="mt-1.5 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
               <template v-if="stats">
@@ -296,7 +298,14 @@ onUnmounted(stopPolling)
               </template>
               <template v-else>-</template>
             </p>
-            <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <div
+              role="progressbar"
+              :aria-valuenow="streamUtilizationPct"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              :aria-label="t('platformAdmin.runnerDetail.activeStreams')"
+              class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800"
+            >
               <div
                 class="h-full rounded-full transition-[width] duration-200"
                 :class="streamBarClass"
@@ -306,8 +315,8 @@ onUnmounted(stopPolling)
           </div>
 
           <!-- Relay Uptime -->
-          <div class="border-l border-t border-slate-800/80 p-3.5 sm:p-4 lg:border-l-0 lg:border-t-0">
-            <p class="text-[11px] text-slate-400">{{ t('platformAdmin.runnerDetail.relayUptime') }}</p>
+          <div class="border-l border-t border-slate-800/80 p-3.5 sm:border-l-0 sm:p-4 xl:border-t-0">
+            <p class="truncate text-[11px] text-slate-400">{{ t('platformAdmin.runnerDetail.relayUptime') }}</p>
             <p class="mt-1.5 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
               {{ stats ? formatDurationSeconds(stats.uptimeSeconds) : '-' }}
             </p>
@@ -317,8 +326,8 @@ onUnmounted(stopPolling)
           </div>
 
           <!-- Handshake Age -->
-          <div class="border-t border-slate-800/80 p-3.5 sm:p-4 lg:border-t-0">
-            <p class="text-[11px] text-slate-400">{{ t('platformAdmin.runnerDetail.handshakeAge') }}</p>
+          <div class="border-t border-slate-800/80 p-3.5 sm:border-l sm:p-4 xl:border-l-0 xl:border-t-0">
+            <p class="truncate text-[11px] text-slate-400">{{ t('platformAdmin.runnerDetail.handshakeAge') }}</p>
             <p class="mt-1.5 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
               {{ runner.handshakeAgeSeconds !== undefined ? formatDurationSeconds(runner.handshakeAgeSeconds) : '-' }}
             </p>
@@ -328,8 +337,8 @@ onUnmounted(stopPolling)
           </div>
 
           <!-- Dial Errors & Rejected Streams -->
-          <div class="border-l border-t border-slate-800/80 p-3.5 sm:p-4 lg:border-l-0 lg:border-t-0">
-            <p class="text-[11px] text-slate-400">{{ t('platformAdmin.runnerDetail.errorsRejected') }}</p>
+          <div class="border-l border-t border-slate-800/80 p-3.5 sm:p-4 xl:border-l-0 xl:border-t-0">
+            <p class="truncate text-[11px] text-slate-400">{{ t('platformAdmin.runnerDetail.errorsRejected') }}</p>
             <p
               class="mt-1.5 font-mono text-base font-semibold tabular-nums sm:text-lg"
               :class="totalErrors > 0 ? 'text-amber-300' : 'text-white'"
@@ -349,11 +358,11 @@ onUnmounted(stopPolling)
 
       <!-- Container Runtime & WireGuard Metadata -->
       <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
-        <div class="mb-4 flex items-center gap-2 text-sm font-semibold text-white">
-          <ShieldCheck class="h-4 w-4 text-indigo-400" />
+        <h2 class="mb-4 flex items-center gap-2 text-sm font-semibold text-white">
+          <ShieldCheck class="h-4 w-4 text-indigo-400" aria-hidden="true" />
           {{ t('platformAdmin.runnerDetail.configSectionTitle') }}
-        </div>
-        <dl class="grid gap-x-6 gap-y-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
+        </h2>
+        <dl class="grid gap-x-6 gap-y-4 text-xs sm:grid-cols-2 xl:grid-cols-4">
           <div class="min-w-0">
             <dt class="text-slate-500">{{ t('platformAdmin.runnerDetail.containerName') }}</dt>
             <dd class="mt-1 break-all font-mono text-slate-200">{{ runner.containerName }}</dd>

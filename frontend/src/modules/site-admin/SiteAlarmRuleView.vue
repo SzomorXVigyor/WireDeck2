@@ -837,17 +837,17 @@ onUnmounted(() => {
 <template>
   <div class="w-full space-y-5 sm:space-y-6">
     <!-- Top Header + Unified Tab Switcher -->
-    <div class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5 space-y-4">
-      <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div class="min-w-0 space-y-1.5">
+    <div class="space-y-3 border-b border-slate-800 pb-4">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div class="min-w-0 space-y-1">
           <RouterLink
             :to="backRoute"
-            class="inline-flex items-center gap-1.5 text-xs font-medium text-amber-300 transition hover:text-amber-200"
+            class="inline-flex min-h-[36px] items-center gap-1.5 py-1 text-xs font-medium text-amber-300 transition hover:text-amber-200 sm:min-h-0 sm:py-0"
           >
-            <ArrowLeft class="h-3.5 w-3.5" />
+            <ArrowLeft class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             {{ t('siteAdmin.webviewManage.alarms.emailTemplate.backToAlarms') }}
           </RouterLink>
-          <h1 class="truncate text-lg font-semibold text-white">
+          <h1 class="truncate text-lg font-semibold tracking-tight text-white sm:text-xl">
             {{
               isCreateMode
                 ? alarmName.trim() || t('siteAdmin.webviewManage.alarms.modal.addTitle')
@@ -858,12 +858,13 @@ onUnmounted(() => {
 
         <div v-if="!loading && !notFound" class="flex shrink-0 flex-wrap items-center gap-2">
           <button
-            type="button"
+            :type="mainTab === 'trigger' ? 'submit' : 'button'"
+            :form="mainTab === 'trigger' ? 'alarm-rule-form' : undefined"
             :disabled="saving"
-            class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45"
-            @click="saveRule"
+            class="inline-flex h-10 items-center gap-1.5 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45 sm:h-9"
+            @click="mainTab !== 'trigger' && saveRule()"
           >
-            <Save class="h-3.5 w-3.5" />
+            <Save class="h-3.5 w-3.5" aria-hidden="true" />
             {{
               saving
                 ? t('siteAdmin.webviewManage.alarms.emailTemplate.saving')
@@ -878,26 +879,27 @@ onUnmounted(() => {
       <!-- Top Tab Switch: Trigger & Rule | Email Content -->
       <div
         v-if="!loading && !notFound"
-        class="flex flex-wrap gap-1.5 border-t border-slate-800 pt-3"
+        class="flex flex-wrap gap-1.5 pt-1"
         role="tablist"
       >
         <button
           type="button"
           role="tab"
           :aria-selected="mainTab === 'trigger'"
-          class="inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium transition"
+          class="inline-flex min-h-[40px] items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium transition sm:min-h-0 sm:py-1.5"
           :class="
             mainTab === 'trigger'
-              ? 'bg-amber-500/20 text-amber-200 border border-amber-500/35'
+              ? 'border border-amber-500/35 bg-amber-500/20 text-amber-200'
               : 'border border-transparent text-slate-400 hover:bg-slate-800 hover:text-white'
           "
           @click="switchMainTab('trigger')"
         >
-          <Bell class="h-3.5 w-3.5" />
+          <Bell class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           {{ t('siteAdmin.webviewManage.alarms.emailTemplate.tabTrigger') }}
           <span
             v-if="submitted && hasTriggerErrors"
             class="h-1.5 w-1.5 rounded-full bg-rose-400"
+            aria-hidden="true"
           />
         </button>
 
@@ -905,35 +907,40 @@ onUnmounted(() => {
           type="button"
           role="tab"
           :aria-selected="mainTab === 'email'"
-          class="inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium transition"
+          class="inline-flex min-h-[40px] items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium transition sm:min-h-0 sm:py-1.5"
           :class="
             mainTab === 'email'
-              ? 'bg-sky-500/20 text-sky-200 border border-sky-500/35'
+              ? 'border border-sky-500/35 bg-sky-500/20 text-sky-200'
               : 'border border-transparent text-slate-400 hover:bg-slate-800 hover:text-white'
           "
           @click="switchMainTab('email')"
         >
-          <Mail class="h-3.5 w-3.5" />
+          <Mail class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           {{ t('siteAdmin.webviewManage.alarms.emailTemplate.tabEmail') }}
           <span
             v-if="firstEmailError"
             class="h-1.5 w-1.5 rounded-full bg-rose-400"
+            aria-hidden="true"
           />
         </button>
       </div>
     </div>
 
-    <!-- Loading -->
+    <!-- Loading Skeleton -->
     <div
       v-if="loading"
-      class="rounded-xl border border-slate-800 bg-slate-900/60 p-8 text-center text-xs text-slate-400"
+      aria-busy="true"
+      :aria-label="t('siteAdmin.webviewManage.alarms.emailTemplate.loading')"
+      class="grid gap-5 xl:grid-cols-12"
     >
-      {{ t('siteAdmin.webviewManage.alarms.emailTemplate.loading') }}
+      <div class="h-80 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60 xl:col-span-7" />
+      <div class="h-72 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60 xl:col-span-5" />
     </div>
 
     <!-- Not Found -->
     <div
       v-else-if="notFound"
+      role="status"
       class="rounded-xl border border-slate-800 bg-slate-900/60 p-8 text-center space-y-3"
     >
       <p class="text-sm font-medium text-slate-200">
@@ -941,10 +948,10 @@ onUnmounted(() => {
       </p>
       <button
         type="button"
-        class="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs text-slate-200 hover:bg-slate-700"
+        class="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 text-xs text-slate-200 hover:bg-slate-700 sm:h-9"
         @click="router.push(backRoute)"
       >
-        <ArrowLeft class="h-3.5 w-3.5" />
+        <ArrowLeft class="h-3.5 w-3.5" aria-hidden="true" />
         {{ t('siteAdmin.webviewManage.alarms.emailTemplate.backToAlarms') }}
       </button>
     </div>
@@ -952,26 +959,28 @@ onUnmounted(() => {
     <!-- TAB 1: Alarm Trigger & Rule Configuration -->
     <form
       v-else-if="mainTab === 'trigger'"
+      id="alarm-rule-form"
       novalidate
       class="grid gap-5 xl:grid-cols-12"
       @submit.prevent="saveRule"
     >
       <!-- Left: Condition & Threshold -->
       <section class="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5 xl:col-span-7">
-        <div class="grid gap-3 sm:grid-cols-2">
+        <div class="grid items-end gap-3 sm:grid-cols-2">
           <div>
-            <label class="mb-1 block text-xs text-slate-400">
+            <label for="alarm-rule-name" class="mb-1 block text-xs text-slate-400">
               {{ t('siteAdmin.webviewManage.alarms.modal.ruleNameLabel') }}
             </label>
             <input
+              id="alarm-rule-name"
               v-model="alarmName"
               maxlength="120"
               :placeholder="t('siteAdmin.webviewManage.alarms.modal.ruleNamePlaceholder')"
-              class="w-full rounded-lg border bg-slate-950 px-3 py-2 text-xs text-white focus:outline-none"
+              class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-xs text-white sm:h-9"
               :class="showTriggerErr('name') ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-amber-500'"
               @blur="touched.name = true"
             />
-            <p v-if="showTriggerErr('name')" class="mt-1 text-[11px] text-rose-400">{{ showTriggerErr('name') }}</p>
+            <p v-if="showTriggerErr('name')" role="alert" class="mt-1 text-[11px] text-rose-400">{{ showTriggerErr('name') }}</p>
           </div>
           <div>
             <label class="mb-1 block text-xs text-slate-400">
@@ -981,6 +990,7 @@ onUnmounted(() => {
               v-model="alarmSeverity"
               :options="ALARM_SEVERITY_OPTIONS"
               :aria-label="t('siteAdmin.webviewManage.alarms.modal.severityAria')"
+              trigger-class="min-h-[40px] sm:min-h-[36px]"
             />
           </div>
         </div>
@@ -993,7 +1003,7 @@ onUnmounted(() => {
             :register-label="t('siteAdmin.webviewManage.alarms.modal.monitoredRegisterLabel')"
             :placeholder="t('siteAdmin.webviewManage.alarms.modal.monitoredRegisterPlaceholder')"
           />
-          <p v-if="showTriggerErr('mappingId')" class="mt-1 text-[11px] text-rose-400">
+          <p v-if="showTriggerErr('mappingId')" role="alert" class="mt-1 text-[11px] text-rose-400">
             {{ showTriggerErr('mappingId') }}
           </p>
           <i18n-t
@@ -1011,7 +1021,7 @@ onUnmounted(() => {
           </i18n-t>
         </div>
 
-        <div class="grid gap-3 sm:grid-cols-3">
+        <div class="grid items-end gap-3 md:grid-cols-3">
           <div>
             <label class="mb-1 block text-xs text-slate-400">
               {{ t('siteAdmin.webviewManage.alarms.modal.conditionLabel') }}
@@ -1020,6 +1030,7 @@ onUnmounted(() => {
               v-model="alarmCondition"
               :options="ALARM_CONDITION_OPTIONS"
               :aria-label="t('siteAdmin.webviewManage.alarms.modal.conditionAria')"
+              trigger-class="min-h-[40px] sm:min-h-[36px]"
             />
           </div>
           <div>
@@ -1032,7 +1043,7 @@ onUnmounted(() => {
               allow-negative
               required
               placeholder="80.0"
-              input-class="bg-slate-950"
+              input-class="h-10 bg-slate-950 sm:h-9"
               :external-error="showTriggerErr('threshold')"
               @blur="touched.threshold = true"
             />
@@ -1046,14 +1057,14 @@ onUnmounted(() => {
               allow-decimal
               :min="0"
               placeholder="0"
-              input-class="bg-slate-950"
+              input-class="h-10 bg-slate-950 sm:h-9"
               :external-error="showTriggerErr('deadband')"
               @blur="touched.deadband = true"
             />
           </div>
         </div>
 
-        <div class="grid gap-3 sm:grid-cols-2">
+        <div class="grid items-end gap-3 sm:grid-cols-2">
           <div>
             <label class="mb-1 block text-xs text-slate-400">
               {{ t('siteAdmin.webviewManage.alarms.modal.holdTimeLabel') }}
@@ -1063,7 +1074,7 @@ onUnmounted(() => {
               :min="0"
               :max="86400"
               placeholder="0"
-              input-class="bg-slate-950"
+              input-class="h-10 bg-slate-950 sm:h-9"
               :external-error="showTriggerErr('holdSec')"
               @blur="touched.holdSec = true"
             />
@@ -1078,46 +1089,47 @@ onUnmounted(() => {
               :max="3600"
               required
               placeholder="10"
-              input-class="bg-slate-950"
+              input-class="h-10 bg-slate-950 sm:h-9"
               :external-error="showTriggerErr('pollSec')"
               @blur="touched.pollSec = true"
             />
           </div>
         </div>
 
-        <label v-if="!isCreateMode" class="inline-flex items-center gap-2 pt-1 text-xs text-slate-300">
+        <label v-if="!isCreateMode" class="inline-flex min-h-[36px] items-center gap-2 pt-1 text-xs text-slate-300 sm:min-h-0">
           <input v-model="alarmActive" type="checkbox" />
           {{ t('siteAdmin.webviewManage.alarms.modal.ruleActive') }}
         </label>
       </section>
 
       <!-- Right: Notification Recipients -->
-      <section class="space-y-3 rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5 xl:col-span-5">
-        <div class="flex items-center justify-between">
-          <label class="text-xs font-medium text-slate-200">
+      <section class="space-y-3 rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5 xl:col-span-5 xl:self-start">
+        <div class="flex items-center justify-between gap-2">
+          <label for="alarm-email-draft" class="text-xs font-medium text-slate-200">
             {{ t('siteAdmin.webviewManage.alarms.modal.emailRecipientsLabel') }}
           </label>
-          <span class="text-[11px] text-slate-500">{{ alarmEmails.length }} / 50</span>
+          <span class="shrink-0 font-mono text-[11px] tabular-nums text-slate-500">{{ alarmEmails.length }} / 50</span>
         </div>
 
-        <div class="flex gap-2">
+        <div class="flex items-center gap-2">
           <input
+            id="alarm-email-draft"
             v-model="alarmEmailDraft"
             type="text"
             :placeholder="t('siteAdmin.webviewManage.alarms.modal.emailInputPlaceholder')"
-            class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+            class="h-10 min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 text-xs text-white placeholder-slate-500 focus:border-sky-500 sm:h-9"
             @keydown.enter.prevent="addAlarmEmailsFromDraft"
           />
           <button
             type="button"
-            class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
+            class="inline-flex h-10 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-700 sm:h-9"
             @click="addAlarmEmailsFromDraft"
           >
             {{ t('siteAdmin.webviewManage.alarms.modal.addEmailButton') }}
           </button>
         </div>
 
-        <p v-if="alarmEmailErr" class="text-[11px] text-rose-300">{{ alarmEmailErr }}</p>
+        <p v-if="alarmEmailErr" role="alert" class="text-[11px] text-rose-300">{{ alarmEmailErr }}</p>
 
         <ul
           v-if="alarmEmails.length > 0"
@@ -1129,12 +1141,12 @@ onUnmounted(() => {
             class="flex items-center justify-between gap-2 px-3 py-2 text-xs"
           >
             <span class="flex min-w-0 items-center gap-2 text-slate-200">
-              <Mail class="h-3.5 w-3.5 shrink-0 text-sky-400" />
-              <span class="truncate font-mono">{{ email }}</span>
+              <Mail class="h-3.5 w-3.5 shrink-0 text-sky-400" aria-hidden="true" />
+              <span class="truncate font-mono" :title="email">{{ email }}</span>
             </span>
             <button
               type="button"
-              class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-300"
+              class="-mr-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-300 sm:mr-0 sm:h-7 sm:w-7"
               :title="t('siteAdmin.webviewManage.alarms.modal.removeEmailTitle', { email })"
               :aria-label="t('siteAdmin.webviewManage.alarms.modal.removeEmailTitle', { email })"
               @click="removeAlarmEmail(email)"
@@ -1156,21 +1168,40 @@ onUnmounted(() => {
               v-for="m in availableMembers"
               :key="m.userId"
               type="button"
-              class="rounded-md border border-slate-700 bg-slate-950 px-2 py-0.5 text-[11px] text-slate-300 transition hover:border-sky-500/40 hover:bg-slate-800 hover:text-white"
+              :title="m.email"
+              class="inline-flex min-h-[34px] max-w-full items-center truncate rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1 text-[11px] text-slate-300 transition hover:border-sky-500/40 hover:bg-slate-800 hover:text-white sm:min-h-0 sm:px-2 sm:py-0.5"
               @click="addMemberEmailQuick(m.email)"
             >
-              + {{ m.email }}
+              <span class="truncate">+ {{ m.email }}</span>
             </button>
           </div>
         </div>
 
         <div class="border-t border-slate-800 pt-3">
-          <label class="inline-flex items-center gap-2 text-xs text-slate-300">
+          <label class="inline-flex min-h-[36px] items-center gap-2 text-xs text-slate-300 sm:min-h-0">
             <input v-model="alarmNotifyOnClear" type="checkbox" />
             {{ t('siteAdmin.webviewManage.alarms.modal.notifyOnClear') }}
           </label>
         </div>
       </section>
+
+      <!-- Mobile / Stacked Save Bar -->
+      <div class="flex justify-end xl:hidden">
+        <button
+          type="submit"
+          :disabled="saving"
+          class="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45 sm:h-9 sm:w-auto"
+        >
+          <Save class="h-3.5 w-3.5" aria-hidden="true" />
+          {{
+            saving
+              ? t('siteAdmin.webviewManage.alarms.emailTemplate.saving')
+              : isCreateMode
+                ? t('siteAdmin.webviewManage.alarms.addButton')
+                : t('siteAdmin.webviewManage.saveChanges')
+          }}
+        </button>
+      </div>
     </form>
 
     <!-- TAB 2: Email Content, Variables, Live Preview & Test Send -->
@@ -1182,14 +1213,17 @@ onUnmounted(() => {
         </p>
 
         <!-- Trigger / Clear Sub-Tabs (only when Notify on Clear is enabled) + Europe Timezone Selector -->
-        <div class="flex flex-wrap items-end justify-between gap-3">
+        <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
           <div
             v-if="alarmNotifyOnClear"
-            class="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-0.5"
+            role="tablist"
+            class="inline-flex self-start rounded-lg border border-slate-800 bg-slate-950 p-0.5"
           >
             <button
               type="button"
-              class="rounded-md px-3 py-1.5 text-xs font-medium transition"
+              role="tab"
+              :aria-selected="emailTab === 'TRIGGER'"
+              class="inline-flex h-9 items-center rounded-md px-3 text-xs font-medium transition sm:h-8"
               :class="
                 emailTab === 'TRIGGER'
                   ? 'bg-amber-500/20 text-amber-200'
@@ -1201,7 +1235,9 @@ onUnmounted(() => {
             </button>
             <button
               type="button"
-              class="rounded-md px-3 py-1.5 text-xs font-medium transition"
+              role="tab"
+              :aria-selected="emailTab === 'CLEAR'"
+              class="inline-flex h-9 items-center rounded-md px-3 text-xs font-medium transition sm:h-8"
               :class="
                 emailTab === 'CLEAR'
                   ? 'bg-emerald-500/20 text-emerald-200'
@@ -1213,7 +1249,7 @@ onUnmounted(() => {
             </button>
           </div>
 
-          <div class="w-56">
+          <div class="w-full sm:w-56">
             <label class="mb-1 block text-xs text-slate-400">
               {{ t('siteAdmin.webviewManage.alarms.emailTemplate.timezoneLabel') }}
             </label>
@@ -1221,23 +1257,25 @@ onUnmounted(() => {
               v-model="timezone"
               :options="timezoneOptions"
               :aria-label="t('siteAdmin.webviewManage.alarms.emailTemplate.timezoneAria')"
+              trigger-class="min-h-[40px] sm:min-h-[36px]"
             />
           </div>
         </div>
 
         <!-- Subject -->
         <div>
-          <div class="mb-1 flex items-center justify-between">
-            <label class="text-xs font-medium text-slate-300">
+          <div class="mb-1 flex items-center justify-between gap-2">
+            <label for="alarm-email-subject" class="min-w-0 text-xs font-medium text-slate-300">
               {{
                 emailTab === 'CLEAR'
                   ? t('siteAdmin.webviewManage.alarms.emailTemplate.clearSubjectLabel')
                   : t('siteAdmin.webviewManage.alarms.emailTemplate.subjectLabel')
               }}
             </label>
-            <span class="font-mono text-[10px] text-slate-500">{{ currentSubject.length }} / 200</span>
+            <span class="shrink-0 font-mono text-[10px] tabular-nums text-slate-500">{{ currentSubject.length }} / 200</span>
           </div>
           <input
+            id="alarm-email-subject"
             ref="subjectInputRef"
             v-model="currentSubject"
             maxlength="200"
@@ -1246,26 +1284,27 @@ onUnmounted(() => {
                 ? t('siteAdmin.webviewManage.alarms.emailTemplate.clearSubjectPlaceholder')
                 : t('siteAdmin.webviewManage.alarms.emailTemplate.subjectPlaceholder')
             "
-            class="w-full rounded-lg border bg-slate-950 px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none"
+            class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-xs text-white placeholder-slate-500 sm:h-9"
             :class="subjectError ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-amber-500'"
             @focus="activeField = 'subject'"
           />
-          <p v-if="subjectError" class="mt-1 text-[11px] text-rose-400">{{ subjectError }}</p>
+          <p v-if="subjectError" role="alert" class="mt-1 text-[11px] text-rose-400">{{ subjectError }}</p>
         </div>
 
         <!-- Body -->
         <div>
-          <div class="mb-1 flex items-center justify-between">
-            <label class="text-xs font-medium text-slate-300">
+          <div class="mb-1 flex items-center justify-between gap-2">
+            <label for="alarm-email-body" class="min-w-0 text-xs font-medium text-slate-300">
               {{
                 emailTab === 'CLEAR'
                   ? t('siteAdmin.webviewManage.alarms.emailTemplate.clearBodyLabel')
                   : t('siteAdmin.webviewManage.alarms.emailTemplate.bodyLabel')
               }}
             </label>
-            <span class="font-mono text-[10px] text-slate-500">{{ currentBody.length }} / 4000</span>
+            <span class="shrink-0 font-mono text-[10px] tabular-nums text-slate-500">{{ currentBody.length }} / 4000</span>
           </div>
           <textarea
+            id="alarm-email-body"
             ref="bodyInputRef"
             v-model="currentBody"
             rows="8"
@@ -1275,11 +1314,11 @@ onUnmounted(() => {
                 ? t('siteAdmin.webviewManage.alarms.emailTemplate.clearBodyPlaceholder')
                 : t('siteAdmin.webviewManage.alarms.emailTemplate.bodyPlaceholder')
             "
-            class="w-full rounded-lg border bg-slate-950 px-3 py-2.5 font-mono text-xs leading-relaxed text-white placeholder-slate-500 focus:outline-none"
+            class="w-full rounded-lg border bg-slate-950 px-3 py-2.5 font-mono text-xs leading-relaxed text-white placeholder-slate-500"
             :class="bodyError ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-amber-500'"
             @focus="activeField = 'body'"
           />
-          <p v-if="bodyError" class="mt-1 text-[11px] text-rose-400">{{ bodyError }}</p>
+          <p v-if="bodyError" role="alert" class="mt-1 text-[11px] text-rose-400">{{ bodyError }}</p>
         </div>
 
         <!-- Grouped Variable Chips -->
@@ -1287,7 +1326,7 @@ onUnmounted(() => {
           <p class="text-[11px] font-medium text-slate-300">
             {{ t('siteAdmin.webviewManage.alarms.emailTemplate.variablesHint') }}
           </p>
-          <div v-for="grp in variableGroups" :key="grp.id" class="space-y-1">
+          <div v-for="grp in variableGroups" :key="grp.id" class="space-y-1.5">
             <p class="text-[10px] uppercase tracking-wider text-slate-500">
               {{ t(`siteAdmin.webviewManage.alarms.emailTemplate.varGroups.${grp.id}`) }}
             </p>
@@ -1297,7 +1336,7 @@ onUnmounted(() => {
                 :key="v"
                 type="button"
                 :title="t(`siteAdmin.webviewManage.alarms.emailTemplate.vars.${v}`)"
-                class="rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[11px] text-sky-300 transition hover:border-sky-500/50 hover:bg-sky-500/10 hover:text-sky-200"
+                class="inline-flex min-h-[32px] items-center rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono text-[11px] text-sky-300 transition hover:border-sky-500/50 hover:bg-sky-500/10 hover:text-sky-200 sm:min-h-0 sm:px-2 sm:py-0.5"
                 @mousedown.prevent
                 @click="insertVariable(v)"
               >
@@ -1309,7 +1348,7 @@ onUnmounted(() => {
 
         <!-- Options -->
         <div class="pt-1">
-          <label class="inline-flex items-center gap-2 text-xs text-slate-300">
+          <label class="inline-flex min-h-[36px] items-center gap-2 text-xs text-slate-300 sm:min-h-0">
             <input v-model="includeDetails" type="checkbox" />
             {{ t('siteAdmin.webviewManage.alarms.emailTemplate.includeDetailsLabel') }}
           </label>
@@ -1317,43 +1356,44 @@ onUnmounted(() => {
       </section>
 
       <!-- Right: Live Email Preview & Send Test -->
-      <aside class="space-y-4 xl:col-span-5">
+      <aside class="space-y-4 xl:sticky xl:top-0 xl:col-span-5 xl:self-start">
         <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5 space-y-3">
-          <div class="flex items-center justify-between">
-            <h2 class="text-sm font-semibold text-white">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="min-w-0 truncate text-sm font-semibold text-white">
               {{ t('siteAdmin.webviewManage.alarms.emailTemplate.previewTitle') }}
             </h2>
-            <span class="font-mono text-[11px] text-slate-400">{{ timezone }}</span>
+            <span class="shrink-0 font-mono text-[11px] text-slate-400">{{ timezone }}</span>
           </div>
 
           <div class="rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-xs">
             <span class="text-[10px] uppercase tracking-wider text-slate-500">
               {{ t('siteAdmin.webviewManage.alarms.emailTemplate.previewSubject') }}
             </span>
-            <p class="mt-0.5 font-medium text-white break-words">{{ preview.subject }}</p>
+            <p class="mt-0.5 break-words font-medium text-white">{{ preview.subject }}</p>
           </div>
 
-          <div class="overflow-hidden rounded-xl border border-slate-700 bg-white text-slate-900 shadow-lg">
+          <!-- Email client preview isolated from html.light slate inversion via explicit hex tokens -->
+          <div class="overflow-hidden rounded-xl border border-[#cbd5e1] bg-[#ffffff] text-[#0f172a] shadow-lg">
             <div class="h-1.5 w-full" :style="{ backgroundColor: preview.color }" />
             <div class="space-y-3 p-4 sm:p-5">
-              <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">WireDeck</p>
-              <p class="text-base font-bold text-slate-900">{{ preview.title }}</p>
+              <p class="text-[11px] font-bold uppercase tracking-wider text-[#64748b]">WireDeck</p>
+              <p class="break-words text-base font-bold text-[#0f172a]">{{ preview.title }}</p>
 
               <p
                 v-if="preview.body"
-                class="whitespace-pre-line text-xs leading-relaxed text-slate-700 break-words"
+                class="whitespace-pre-line break-words text-xs leading-relaxed text-[#334155]"
               >
                 {{ preview.body }}
               </p>
 
-              <div v-if="preview.fields.length > 0" class="rounded-lg bg-slate-50 px-3 py-2">
+              <div v-if="preview.fields.length > 0" class="rounded-lg border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2">
                 <div
                   v-for="([k, v], idx) in preview.fields"
                   :key="idx"
-                  class="flex items-start justify-between gap-3 py-1 text-xs"
+                  class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-1 text-xs"
                 >
-                  <span class="shrink-0 text-slate-500">{{ k }}</span>
-                  <span class="text-right font-semibold text-slate-900 break-words">{{ v }}</span>
+                  <span class="min-w-0 text-[#64748b]">{{ k }}</span>
+                  <span class="ml-auto min-w-0 break-words text-right font-semibold text-[#0f172a]">{{ v }}</span>
                 </div>
               </div>
             </div>
@@ -1375,20 +1415,21 @@ onUnmounted(() => {
               v-model="testRecipient"
               type="email"
               maxlength="254"
+              :aria-label="t('siteAdmin.webviewManage.alarms.emailTemplate.testSectionTitle')"
               :placeholder="
                 t('siteAdmin.webviewManage.alarms.emailTemplate.testRecipientPlaceholder', {
                   email: auth.user?.email || '',
                 })
               "
-              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+              class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-xs text-white placeholder-slate-500 focus:border-sky-500 sm:h-9"
             />
             <button
               type="button"
               :disabled="!canSendTest"
-              class="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 text-xs font-medium text-sky-200 transition hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-45"
+              class="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 text-xs font-medium text-sky-200 transition hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-45 sm:h-9"
               @click="sendTestEmail"
             >
-              <Send class="h-3.5 w-3.5" />
+              <Send class="h-3.5 w-3.5" aria-hidden="true" />
               <template v-if="sendingTest">
                 {{ t('siteAdmin.webviewManage.alarms.emailTemplate.sendingTest') }}
               </template>
@@ -1402,6 +1443,25 @@ onUnmounted(() => {
           </div>
         </section>
       </aside>
+
+      <!-- Mobile / Stacked Save Bar -->
+      <div class="flex justify-end xl:hidden">
+        <button
+          type="button"
+          :disabled="saving"
+          class="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45 sm:h-9 sm:w-auto"
+          @click="saveRule"
+        >
+          <Save class="h-3.5 w-3.5" aria-hidden="true" />
+          {{
+            saving
+              ? t('siteAdmin.webviewManage.alarms.emailTemplate.saving')
+              : isCreateMode
+                ? t('siteAdmin.webviewManage.alarms.addButton')
+                : t('siteAdmin.webviewManage.saveChanges')
+          }}
+        </button>
+      </div>
     </div>
   </div>
 </template>

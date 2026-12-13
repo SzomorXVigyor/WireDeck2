@@ -662,16 +662,16 @@ onMounted(() => {
       <div v-if="portal" class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
         <RouterLink
           :to="`/sites/${portal.id}/manage/members`"
-          class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25"
+          class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25 sm:h-9"
         >
-          <SlidersHorizontal class="h-3.5 w-3.5" />
+          <SlidersHorizontal class="h-3.5 w-3.5" aria-hidden="true" />
           {{ t('platformAdmin.subSiteDetail.manageSite') }}
         </RouterLink>
         <RouterLink
           :to="`/sites/${portal.id}/overview`"
-          class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+          class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 sm:h-9"
         >
-          <ExternalLink class="h-3.5 w-3.5" />
+          <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
           {{ t('platformAdmin.subSiteDetail.operatorView') }}
         </RouterLink>
       </div>
@@ -686,7 +686,7 @@ onMounted(() => {
           type="button"
           role="tab"
           :aria-selected="activeTab === tab.id"
-          class="inline-flex items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-xs font-medium transition"
+          class="inline-flex min-h-11 items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-xs font-medium transition sm:min-h-10"
           :class="
             activeTab === tab.id
               ? 'border-indigo-400 text-white'
@@ -694,14 +694,14 @@ onMounted(() => {
           "
           @click="setTab(tab.id)"
         >
-          <component :is="tab.icon" class="h-3.5 w-3.5" />
+          <component :is="tab.icon" class="h-3.5 w-3.5" aria-hidden="true" />
           {{ tab.label }}
         </button>
       </div>
     </div>
 
     <!-- Loading skeleton -->
-    <div v-if="loading && !portal" class="space-y-4">
+    <div v-if="loading && !portal" aria-busy="true" class="space-y-4">
       <div class="h-24 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60" />
       <div class="h-44 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60" />
     </div>
@@ -709,10 +709,11 @@ onMounted(() => {
     <!-- Load error -->
     <div
       v-else-if="loadError && !portal"
+      role="alert"
       class="flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
     >
       <div class="flex items-start gap-2.5">
-        <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+        <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
         <div>
           <p class="font-semibold text-rose-100">{{ t('platformAdmin.subSiteDetail.unableToLoad') }}</p>
           <p class="mt-0.5 text-rose-300">{{ loadError }}</p>
@@ -720,7 +721,7 @@ onMounted(() => {
       </div>
       <button
         type="button"
-        class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/20 px-3 text-xs font-medium text-rose-100 hover:bg-rose-500/30"
+        class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/20 px-3.5 text-xs font-medium text-rose-100 transition hover:bg-rose-500/30 sm:h-8"
         @click="loadPortal"
       >
         {{ t('common.actions.retry') }}
@@ -764,7 +765,7 @@ onMounted(() => {
               <button
                 type="button"
                 :disabled="savingSettings || (!portal[svc.parentKey] && !portal[svc.key])"
-                class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border px-3.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 sm:self-auto"
+                class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border px-3.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 sm:h-9 sm:self-auto"
                 :class="
                   portal[svc.key]
                     ? 'border-rose-500/40 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20'
@@ -772,8 +773,8 @@ onMounted(() => {
                 "
                 @click="requestToggleService(svc)"
               >
-                <Minus v-if="portal[svc.key]" class="h-3.5 w-3.5" />
-                <Plus v-else class="h-3.5 w-3.5" />
+                <Minus v-if="portal[svc.key]" class="h-3.5 w-3.5" aria-hidden="true" />
+                <Plus v-else class="h-3.5 w-3.5" aria-hidden="true" />
                 {{ portal[svc.key] ? t('platformAdmin.subSiteDetail.services.disableService') : t('platformAdmin.subSiteDetail.services.enableService') }}
               </button>
             </div>
@@ -828,17 +829,18 @@ onMounted(() => {
               </div>
               <button
                 type="button"
-                class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+                class="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 sm:h-8"
                 :disabled="loadingVpn"
                 @click="loadParentVpnPeers"
               >
-                <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingVpn }" />
+                <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingVpn }" aria-hidden="true" />
                 {{ t('platformAdmin.subSiteDetail.endpoints.refreshPeers') }}
               </button>
             </div>
 
             <div
               v-if="vpnLoadError"
+              role="alert"
               class="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
             >
               {{ vpnLoadError }}
@@ -901,7 +903,7 @@ onMounted(() => {
             </div>
 
             <div v-else>
-              <div class="divide-y divide-slate-800/70 md:hidden">
+              <div class="divide-y divide-slate-800/70 lg:hidden">
                 <div
                   v-for="ep in portal.endpoints"
                   :key="ep.id"
@@ -914,7 +916,7 @@ onMounted(() => {
                   <button
                     type="button"
                     :disabled="savingEndpoints"
-                    class="inline-flex h-8 shrink-0 items-center rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 text-[11px] font-medium text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-50"
+                    class="inline-flex h-10 shrink-0 items-center rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-50 sm:h-8 sm:text-[11px]"
                     @click="removeManagedPeer(ep.id, ep.label)"
                   >
                     {{ t('platformAdmin.subSiteDetail.endpoints.detach') }}
@@ -922,14 +924,14 @@ onMounted(() => {
                 </div>
               </div>
 
-              <div class="hidden overflow-x-auto md:block">
+              <div class="hidden overflow-x-auto lg:block">
                 <table class="w-full text-left text-xs">
                   <thead class="border-b border-slate-800 text-slate-400">
                     <tr>
-                      <th class="px-4 py-2.5 sm:px-5">{{ t('platformAdmin.subSiteDetail.endpoints.colEndpoint') }}</th>
-                      <th class="px-4 py-2.5">{{ t('platformAdmin.subSiteDetail.endpoints.colAllowedIp') }}</th>
-                      <th class="px-4 py-2.5 text-right">{{ t('platformAdmin.subSiteDetail.endpoints.colAttached') }}</th>
-                      <th class="px-4 py-2.5 text-right sm:px-5">{{ t('platformAdmin.sites.table.actions') }}</th>
+                      <th class="whitespace-nowrap px-4 py-2.5 font-medium sm:px-5">{{ t('platformAdmin.subSiteDetail.endpoints.colEndpoint') }}</th>
+                      <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('platformAdmin.subSiteDetail.endpoints.colAllowedIp') }}</th>
+                      <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium">{{ t('platformAdmin.subSiteDetail.endpoints.colAttached') }}</th>
+                      <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium sm:px-5">{{ t('platformAdmin.sites.table.actions') }}</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-slate-800/70">
@@ -937,11 +939,11 @@ onMounted(() => {
                       <td class="px-4 py-2.5 font-medium text-white sm:px-5">
                         {{ ep.label }}
                       </td>
-                      <td class="px-4 py-2.5 font-mono text-slate-200">{{ ep.cidr }}</td>
+                      <td class="whitespace-nowrap px-4 py-2.5 font-mono text-slate-200">{{ ep.cidr }}</td>
                       <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-400">
                         {{ formatDateTime(ep.createdAt) }}
                       </td>
-                      <td class="px-4 py-2.5 text-right sm:px-5">
+                      <td class="whitespace-nowrap px-4 py-2.5 text-right sm:px-5">
                         <button
                           type="button"
                           :disabled="savingEndpoints"
@@ -979,21 +981,27 @@ onMounted(() => {
               @submit.prevent="addManualCidr"
             >
               <div class="w-full sm:flex-1">
-                <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.subSiteDetail.endpoints.ipv4OrCidrLabel') }}</label>
+                <label for="subsite-new-cidr" class="mb-1 block text-xs text-slate-400">
+                  {{ t('platformAdmin.subSiteDetail.endpoints.ipv4OrCidrLabel') }}
+                </label>
                 <input
+                  id="subsite-new-cidr"
                   v-model="newCidr"
                   :placeholder="cidrPlaceholder"
-                  class="h-10 w-full rounded-lg border bg-slate-950 px-3 font-mono text-xs text-white focus:outline-none"
+                  class="h-10 w-full rounded-lg border bg-slate-950 px-3 font-mono text-xs text-white"
                   :class="newCidrErr ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-indigo-500'"
                 />
-                <p v-if="newCidrErr" class="mt-1 text-[11px] text-rose-400">{{ newCidrErr }}</p>
+                <p v-if="newCidrErr" role="alert" class="mt-1 text-[11px] text-rose-400">{{ newCidrErr }}</p>
               </div>
               <div class="w-full sm:w-56">
-                <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.subSiteDetail.endpoints.labelOptional') }}</label>
+                <label for="subsite-new-cidr-label" class="mb-1 block text-xs text-slate-400">
+                  {{ t('platformAdmin.subSiteDetail.endpoints.labelOptional') }}
+                </label>
                 <input
+                  id="subsite-new-cidr-label"
                   v-model="newCidrLabel"
                   :placeholder="t('platformAdmin.subSiteDetail.endpoints.labelPlaceholder')"
-                  class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                  class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-xs text-white focus:border-indigo-500"
                 />
               </div>
               <div class="sm:pt-5">
@@ -1002,7 +1010,7 @@ onMounted(() => {
                   :disabled="savingEndpoints"
                   class="inline-flex h-10 w-full shrink-0 items-center justify-center gap-1.5 rounded-lg bg-indigo-500 px-4 text-xs font-semibold text-white transition hover:bg-indigo-400 disabled:opacity-50 sm:w-auto"
                 >
-                  <Plus class="h-3.5 w-3.5" />
+                  <Plus class="h-3.5 w-3.5" aria-hidden="true" />
                   {{ t('platformAdmin.subSiteDetail.endpoints.addEndpointBtn') }}
                 </button>
               </div>
@@ -1022,7 +1030,7 @@ onMounted(() => {
             </div>
 
             <div v-else>
-              <div class="divide-y divide-slate-800/70 md:hidden">
+              <div class="divide-y divide-slate-800/70 lg:hidden">
                 <div
                   v-for="ep in portal.endpoints"
                   :key="ep.id"
@@ -1035,7 +1043,7 @@ onMounted(() => {
                   <button
                     type="button"
                     :disabled="savingEndpoints"
-                    class="inline-flex h-8 shrink-0 items-center rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 text-[11px] font-medium text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-50"
+                    class="inline-flex h-10 shrink-0 items-center rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-50 sm:h-8 sm:text-[11px]"
                     @click="removeManualCidr(ep.id, ep.cidr)"
                   >
                     {{ t('platformAdmin.sites.createSiteModal.remove') }}
@@ -1043,24 +1051,24 @@ onMounted(() => {
                 </div>
               </div>
 
-              <div class="hidden overflow-x-auto md:block">
+              <div class="hidden overflow-x-auto lg:block">
                 <table class="w-full text-left text-xs">
                   <thead class="border-b border-slate-800 text-slate-400">
                     <tr>
-                      <th class="px-4 py-2.5 sm:px-5">{{ t('platformAdmin.subSiteDetail.endpoints.colLabel') }}</th>
-                      <th class="px-4 py-2.5">{{ t('platformAdmin.subSiteDetail.endpoints.colAllowedIp') }}</th>
-                      <th class="px-4 py-2.5 text-right">{{ t('platformAdmin.subSiteDetail.endpoints.colAdded') }}</th>
-                      <th class="px-4 py-2.5 text-right sm:px-5">{{ t('platformAdmin.sites.table.actions') }}</th>
+                      <th class="whitespace-nowrap px-4 py-2.5 font-medium sm:px-5">{{ t('platformAdmin.subSiteDetail.endpoints.colLabel') }}</th>
+                      <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('platformAdmin.subSiteDetail.endpoints.colAllowedIp') }}</th>
+                      <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium">{{ t('platformAdmin.subSiteDetail.endpoints.colAdded') }}</th>
+                      <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium sm:px-5">{{ t('platformAdmin.sites.table.actions') }}</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-slate-800/70">
                     <tr v-for="ep in portal.endpoints" :key="ep.id" class="hover:bg-slate-800/30">
                       <td class="px-4 py-2.5 font-medium text-white sm:px-5">{{ ep.label }}</td>
-                      <td class="px-4 py-2.5 font-mono text-slate-200">{{ ep.cidr }}</td>
+                      <td class="whitespace-nowrap px-4 py-2.5 font-mono text-slate-200">{{ ep.cidr }}</td>
                       <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-400">
                         {{ formatDateTime(ep.createdAt) }}
                       </td>
-                      <td class="px-4 py-2.5 text-right sm:px-5">
+                      <td class="whitespace-nowrap px-4 py-2.5 text-right sm:px-5">
                         <button
                           type="button"
                           :disabled="savingEndpoints"
@@ -1118,8 +1126,8 @@ onMounted(() => {
           </div>
 
           <div v-else>
-            <!-- Mobile Cards -->
-            <div class="divide-y divide-slate-800/70 md:hidden">
+            <!-- Mobile & Tablet Cards (< lg) -->
+            <div class="divide-y divide-slate-800/70 lg:hidden">
               <div
                 v-for="m in membersPag.paginatedItems.value"
                 :key="m.userId"
@@ -1135,7 +1143,7 @@ onMounted(() => {
                 </div>
                 <button
                   type="button"
-                  class="inline-flex h-8 shrink-0 items-center rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 text-[11px] font-medium text-rose-300 transition hover:bg-rose-500/20"
+                  class="inline-flex h-10 shrink-0 items-center rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20 sm:h-8 sm:text-[11px]"
                   @click="removeMember(m.userId)"
                 >
                   {{ t('platformAdmin.sites.createSiteModal.remove') }}
@@ -1143,31 +1151,33 @@ onMounted(() => {
               </div>
             </div>
 
-            <!-- Desktop Table -->
-            <div class="hidden overflow-x-auto md:block">
+            <!-- Desktop Table (lg+) -->
+            <div class="hidden overflow-x-auto lg:block">
               <table class="w-full text-left text-xs">
                 <thead class="border-b border-slate-800 text-slate-400">
                   <tr>
-                    <th class="px-4 py-2.5 sm:px-5">{{ t('platformAdmin.subSiteDetail.members.colEmail') }}</th>
-                    <th class="px-4 py-2.5">{{ t('platformAdmin.subSiteDetail.members.colRole') }}</th>
-                    <th class="px-4 py-2.5">{{ t('platformAdmin.subSiteDetail.members.colAccountStatus') }}</th>
-                    <th class="px-4 py-2.5 text-right">{{ t('platformAdmin.subSiteDetail.members.colAssigned') }}</th>
-                    <th class="px-4 py-2.5 text-right sm:px-5">{{ t('platformAdmin.sites.table.actions') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2.5 font-medium sm:px-5">{{ t('platformAdmin.subSiteDetail.members.colEmail') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('platformAdmin.subSiteDetail.members.colRole') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('platformAdmin.subSiteDetail.members.colAccountStatus') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium">{{ t('platformAdmin.subSiteDetail.members.colAssigned') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium sm:px-5">{{ t('platformAdmin.sites.table.actions') }}</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-800/70">
                   <tr v-for="m in membersPag.paginatedItems.value" :key="m.userId" class="hover:bg-slate-800/30">
-                    <td class="px-4 py-2.5 font-mono text-slate-100 sm:px-5">{{ m.email }}</td>
-                    <td class="px-4 py-2.5">
+                    <td class="max-w-[260px] px-4 py-2.5 font-mono text-slate-100 sm:px-5">
+                      <span class="block truncate" :title="m.email">{{ m.email }}</span>
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-2.5">
                       <span class="inline-flex rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-300">
                         SITE_MEMBER
                       </span>
                     </td>
-                    <td class="px-4 py-2.5 font-mono text-[11px] text-slate-400">{{ formatAccountStatus(m.status) }}</td>
+                    <td class="whitespace-nowrap px-4 py-2.5 font-mono text-[11px] text-slate-400">{{ formatAccountStatus(m.status) }}</td>
                     <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-400">
                       {{ formatDateTime(m.createdAt) }}
                     </td>
-                    <td class="px-4 py-2.5 text-right sm:px-5">
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right sm:px-5">
                       <button
                         type="button"
                         class="text-xs font-medium text-rose-400 transition hover:text-rose-300 hover:underline"
@@ -1202,39 +1212,45 @@ onMounted(() => {
           <form novalidate class="space-y-3" @submit.prevent="saveGeneralSettings">
             <div class="grid gap-3 sm:grid-cols-2">
               <div>
-                <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.sites.createSubSiteModal.subSiteName') }}</label>
+                <label for="subsite-edit-name" class="mb-1 block text-xs text-slate-400">
+                  {{ t('platformAdmin.sites.createSubSiteModal.subSiteName') }}
+                </label>
                 <input
+                  id="subsite-edit-name"
                   v-model="editName"
-                  class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white focus:outline-none"
+                  class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white"
                   :class="editNameErr ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-indigo-500'"
                   @blur="editTouched = true"
                 />
-                <p v-if="editNameErr" class="mt-1 text-[11px] text-rose-400">{{ editNameErr }}</p>
+                <p v-if="editNameErr" role="alert" class="mt-1 text-[11px] text-rose-400">{{ editNameErr }}</p>
               </div>
               <div>
-                <label class="mb-1 block text-xs text-slate-400">{{ t('platformAdmin.sites.createSubSiteModal.descriptionOptional') }}</label>
+                <label for="subsite-edit-desc" class="mb-1 block text-xs text-slate-400">
+                  {{ t('platformAdmin.sites.createSubSiteModal.descriptionOptional') }}
+                </label>
                 <input
+                  id="subsite-edit-desc"
                   v-model="editDescription"
                   :placeholder="t('platformAdmin.subSiteDetail.settings.descPlaceholder')"
-                  class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white focus:outline-none"
+                  class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white"
                   :class="editDescErr ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-indigo-500'"
                   @blur="editTouched = true"
                 />
-                <p v-if="editDescErr" class="mt-1 text-[11px] text-rose-400">{{ editDescErr }}</p>
+                <p v-if="editDescErr" role="alert" class="mt-1 text-[11px] text-rose-400">{{ editDescErr }}</p>
               </div>
             </div>
             <div>
               <button
                 type="submit"
                 :disabled="savingSettings"
-                class="inline-flex h-10 items-center justify-center rounded-lg bg-indigo-500 px-4 text-xs font-semibold leading-none text-white transition hover:bg-indigo-400 disabled:opacity-50"
+                class="inline-flex h-10 items-center justify-center rounded-lg bg-indigo-500 px-4 text-xs font-semibold leading-none text-white transition hover:bg-indigo-400 disabled:opacity-50 sm:h-9"
               >
                 {{ t('platformAdmin.subSiteDetail.settings.saveSettings') }}
               </button>
             </div>
           </form>
 
-          <dl class="grid gap-4 border-t border-slate-800 pt-4 text-xs sm:grid-cols-4">
+          <dl class="grid grid-cols-1 gap-4 border-t border-slate-800 pt-4 text-xs sm:grid-cols-2 xl:grid-cols-4">
             <div class="min-w-0">
               <dt class="text-slate-500">{{ t('platformAdmin.subSiteDetail.settings.subSiteId') }}</dt>
               <dd class="mt-1 break-all font-mono text-slate-200">{{ portal.id }}</dd>
@@ -1278,7 +1294,7 @@ onMounted(() => {
           <button
             type="button"
             :disabled="togglingActive"
-            class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border px-3.5 text-xs font-medium transition disabled:opacity-50 sm:self-auto"
+            class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border px-3.5 text-xs font-medium transition disabled:opacity-50 sm:h-9 sm:self-auto"
             :class="
               portal.isActive
                 ? 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
@@ -1286,7 +1302,7 @@ onMounted(() => {
             "
             @click="requestToggleActive"
           >
-            <Power class="h-3.5 w-3.5" />
+            <Power class="h-3.5 w-3.5" aria-hidden="true" />
             {{ portal.isActive ? t('platformAdmin.subSiteDetail.settings.deactivateTitle') : t('platformAdmin.subSiteDetail.settings.activateTitle') }}
           </button>
         </section>
@@ -1301,10 +1317,10 @@ onMounted(() => {
           </div>
           <button
             type="button"
-            class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-rose-500/40 bg-rose-500/15 px-3.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25 sm:self-auto"
+            class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-rose-500/40 bg-rose-500/15 px-3.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25 sm:h-9 sm:self-auto"
             @click="showDeleteModal = true"
           >
-            <Trash2 class="h-3.5 w-3.5" />
+            <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
             {{ t('platformAdmin.subSiteDetail.settings.deleteTitle') }}
           </button>
         </section>

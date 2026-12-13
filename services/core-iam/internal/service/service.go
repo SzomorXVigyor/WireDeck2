@@ -867,12 +867,15 @@ type InitialMembership struct {
 	Role   string
 }
 
-// UserSiteMembershipView describes a user's explicit site role for Platform Admin listings.
+// UserSiteMembershipView describes a user's explicit site or sub-site role for Platform Admin listings.
 type UserSiteMembershipView struct {
-	SiteID   uuid.UUID
-	SiteName string
-	SiteSlug string
-	Role     string
+	SiteID         uuid.UUID
+	SiteName       string
+	SiteSlug       string
+	Role           string
+	ScopeType      string // "SITE" | "PORTAL"
+	ParentSiteID   *uuid.UUID
+	ParentSiteName string
 }
 
 // AdminUserView pairs a user record with their explicit site memberships.
@@ -921,6 +924,7 @@ func (s *IAMService) ListUsers(ctx context.Context) ([]models.User, error) {
 
 // ListUsersWithMemberships returns all platform users along with their assigned sites and roles.
 // Platform Administrators always have an empty membership list because they implicitly have access to all sites.
+// Sub-site (portal) assignments are included when the user does not already hold direct membership on the parent site.
 func (s *IAMService) ListUsersWithMemberships(ctx context.Context) ([]AdminUserView, error) {
 	users, err := s.ListUsers(ctx)
 	if err != nil {
@@ -935,16 +939,51 @@ func (s *IAMService) ListUsersWithMemberships(ctx context.Context) ([]AdminUserV
 		return nil, err
 	}
 
+	var allPortalMemberships []models.SitePortalMember
+	if err := s.db.NewSelect().
+		Model(&allPortalMemberships).
+		Relation("Portal").
+		Relation("Portal.Site").
+		Order("portal.name ASC").
+		Scan(ctx); err != nil {
+		return nil, err
+	}
+
 	byUser := make(map[uuid.UUID][]UserSiteMembershipView, len(users))
+	directSitesByUser := make(map[uuid.UUID]map[uuid.UUID]struct{}, len(users))
 	for _, m := range allMemberships {
 		if m.Site == nil {
 			continue
 		}
+		if directSitesByUser[m.UserID] == nil {
+			directSitesByUser[m.UserID] = make(map[uuid.UUID]struct{})
+		}
+		directSitesByUser[m.UserID][m.SiteID] = struct{}{}
 		byUser[m.UserID] = append(byUser[m.UserID], UserSiteMembershipView{
-			SiteID:   m.SiteID,
-			SiteName: m.Site.Name,
-			SiteSlug: m.Site.Slug,
-			Role:     m.Role,
+			SiteID:    m.SiteID,
+			SiteName:  m.Site.Name,
+			SiteSlug:  m.Site.Slug,
+			Role:      m.Role,
+			ScopeType: "SITE",
+		})
+	}
+
+	for _, pm := range allPortalMemberships {
+		if pm.Portal == nil || pm.Portal.Site == nil {
+			continue
+		}
+		if _, hasParent := directSitesByUser[pm.UserID][pm.Portal.SiteID]; hasParent {
+			continue
+		}
+		parentID := pm.Portal.SiteID
+		byUser[pm.UserID] = append(byUser[pm.UserID], UserSiteMembershipView{
+			SiteID:         pm.Portal.ID,
+			SiteName:       pm.Portal.Name,
+			SiteSlug:       pm.Portal.Slug,
+			Role:           models.RoleSiteMember,
+			ScopeType:      "PORTAL",
+			ParentSiteID:   &parentID,
+			ParentSiteName: pm.Portal.Site.Name,
 		})
 	}
 
@@ -965,7 +1004,8 @@ func (s *IAMService) ListUsersWithMemberships(ctx context.Context) ([]AdminUserV
 	return out, nil
 }
 
-// GetUserMemberships returns the explicit site memberships for a non-admin user, ordered by site name.
+// GetUserMemberships returns the explicit site and sub-site memberships for a non-admin user.
+// Sub-site memberships are included only when the user does not already have direct access on the parent site.
 func (s *IAMService) GetUserMemberships(ctx context.Context, userID uuid.UUID, isPlatformAdmin bool) ([]UserSiteMembershipView, error) {
 	if isPlatformAdmin {
 		return []UserSiteMembershipView{}, nil
@@ -979,16 +1019,48 @@ func (s *IAMService) GetUserMemberships(ctx context.Context, userID uuid.UUID, i
 		Scan(ctx); err != nil {
 		return nil, err
 	}
-	out := make([]UserSiteMembershipView, 0, len(memberships))
+	var portalMemberships []models.SitePortalMember
+	if err := s.db.NewSelect().
+		Model(&portalMemberships).
+		Relation("Portal").
+		Relation("Portal.Site").
+		Where("spm.user_id = ?", userID).
+		Order("portal.name ASC").
+		Scan(ctx); err != nil {
+		return nil, err
+	}
+
+	directSites := make(map[uuid.UUID]struct{}, len(memberships))
+	out := make([]UserSiteMembershipView, 0, len(memberships)+len(portalMemberships))
 	for _, m := range memberships {
 		if m.Site == nil {
 			continue
 		}
+		directSites[m.SiteID] = struct{}{}
 		out = append(out, UserSiteMembershipView{
-			SiteID:   m.SiteID,
-			SiteName: m.Site.Name,
-			SiteSlug: m.Site.Slug,
-			Role:     m.Role,
+			SiteID:    m.SiteID,
+			SiteName:  m.Site.Name,
+			SiteSlug:  m.Site.Slug,
+			Role:      m.Role,
+			ScopeType: "SITE",
+		})
+	}
+	for _, pm := range portalMemberships {
+		if pm.Portal == nil || pm.Portal.Site == nil {
+			continue
+		}
+		if _, hasParent := directSites[pm.Portal.SiteID]; hasParent {
+			continue
+		}
+		parentID := pm.Portal.SiteID
+		out = append(out, UserSiteMembershipView{
+			SiteID:         pm.Portal.ID,
+			SiteName:       pm.Portal.Name,
+			SiteSlug:       pm.Portal.Slug,
+			Role:           models.RoleSiteMember,
+			ScopeType:      "PORTAL",
+			ParentSiteID:   &parentID,
+			ParentSiteName: pm.Portal.Site.Name,
 		})
 	}
 	return out, nil

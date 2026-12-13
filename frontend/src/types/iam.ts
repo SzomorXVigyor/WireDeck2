@@ -63,6 +63,9 @@ export interface UserSiteMembership {
   siteName: string
   siteSlug: string
   role: SiteRole
+  scopeType?: SiteScopeType
+  parentSiteId?: string
+  parentSiteName?: string
 }
 
 export interface User {

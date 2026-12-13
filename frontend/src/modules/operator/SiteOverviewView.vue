@@ -16,6 +16,31 @@ const alarmStore = useAlarmStore()
 const siteId = computed(() => String(route.params.siteId || ''))
 const site = computed(() => siteStore.byId(siteId.value))
 const activeAlarms = computed(() => (site.value ? alarmStore.siteActiveCount(site.value.id) : 0))
+const showSkeleton = computed(() => !site.value && (!siteStore.loaded || siteStore.loading))
+
+const enabledCapabilityCount = computed(() => {
+  const s = site.value
+  if (!s) return 0
+  return [
+    siteStore.canViewVnc(s),
+    siteStore.canViewWebview(s),
+    siteStore.canViewHistory(s),
+    siteStore.canViewAlarms(s),
+  ].filter(Boolean).length
+})
+
+const capabilityGridClass = computed(() => {
+  switch (enabledCapabilityCount.value) {
+    case 1:
+      return 'grid-cols-1 sm:grid-cols-2'
+    case 2:
+      return 'grid-cols-1 sm:grid-cols-2'
+    case 3:
+      return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+    default:
+      return 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4'
+  }
+})
 
 watchEffect(() => {
   if (site.value && siteStore.isVncOnly(site.value)) {
@@ -61,7 +86,26 @@ const statusBanner = computed(() => {
 </script>
 
 <template>
-  <div v-if="site" class="w-full space-y-5 sm:space-y-6">
+  <div v-if="showSkeleton" class="w-full space-y-5 sm:space-y-6" aria-busy="true" :aria-label="t('operator.siteOverview.loadingAria')">
+    <div class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4 sm:gap-4">
+      <div
+        v-for="idx in 4"
+        :key="idx"
+        class="animate-pulse rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5 space-y-4"
+      >
+        <div class="flex items-center justify-between">
+          <div class="h-9 w-9 rounded-lg bg-slate-800" />
+          <div class="h-4 w-4 rounded bg-slate-800" />
+        </div>
+        <div class="space-y-2">
+          <div class="h-4 w-28 rounded bg-slate-800" />
+          <div class="h-3 w-40 rounded bg-slate-800/80" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div v-else-if="site" class="w-full space-y-5 sm:space-y-6">
     <!-- Non-Online Status Banner -->
     <section
       v-if="statusBanner"
@@ -76,8 +120,19 @@ const statusBanner = computed(() => {
       <StatusBadge :status="statusBanner.status" size="sm" class="shrink-0 self-start sm:self-center" />
     </section>
 
+    <!-- Empty State: No Capabilities Enabled -->
+    <div
+      v-if="enabledCapabilityCount === 0"
+      role="status"
+      class="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-14 text-center"
+    >
+      <Sliders class="h-8 w-8 text-slate-600" aria-hidden="true" />
+      <p class="mt-3 text-sm font-medium text-slate-200">{{ t('operator.siteOverview.noServicesTitle') }}</p>
+      <p class="mt-1 max-w-md text-xs text-slate-400">{{ t('operator.siteOverview.noServicesHint') }}</p>
+    </div>
+
     <!-- Enabled Capability Cards (VNC before WebView) -->
-    <div class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4 sm:gap-4">
+    <div v-else class="grid gap-3.5 sm:gap-4" :class="capabilityGridClass">
       <RouterLink
         v-if="siteStore.canViewVnc(site)"
         :to="`/sites/${site.id}/vnc`"

@@ -27,7 +27,10 @@
     "historySubtitle": "Historical sensor trends",
     "alarmsTitle": "Alarm Center",
     "alarmsSubtitle": "Latched alerts & acknowledgements",
-    "activeBadge": "{count} active"
+    "activeBadge": "{count} active",
+    "loadingAria": "Loading site overview",
+    "noServicesTitle": "No services enabled for this site",
+    "noServicesHint": "Contact your site operator or support to enable remote services."
   },
   "vnc": {
     "title": "WebVNC Endpoints",
@@ -45,7 +48,8 @@
     "promptOnConnect": "Prompt on connect",
     "openConsole": "Open console",
     "edit": "Edit",
-    "configureEndpoints": "Configure Endpoints"
+    "configureEndpoints": "Configure Endpoints",
+    "loadingAria": "Loading VNC endpoints"
   },
   "vncSession": {
     "defaultTitle": "WebVNC Session",
@@ -119,6 +123,7 @@
   },
   "webview": {
     "dashboardsAria": "Site dashboards",
+    "loadingAria": "Loading dashboards",
     "loadError": "Failed to load WebView",
     "writeNamedFailed": "Write to {name} failed",
     "writeFailed": "Write command failed",
@@ -157,7 +162,10 @@
       "custom": "Custom"
     },
     "rangeTo": "to",
+    "rangeFromLabel": "From",
+    "rangeToLabel": "To",
     "applyRange": "Apply Range",
+    "loadingAria": "Loading history",
     "emptyTitle": "No history keys configured for this site",
     "emptyOperatorHint": "Ask a Site Operator to select registers for archival under Manage Site -> WebView & History -> History.",
     "emptyPortalHint": "No historical telemetry series are currently published to this workspace.",
@@ -165,6 +173,7 @@
     "selectAll": "All",
     "clearSelection": "Clear",
     "filterPlaceholder": "Filter keys...",
+    "filterAria": "Filter history keys",
     "pollMeta": "poll {poll} | keep {days}d",
     "keyPaused": "(paused)",
     "noMatchingKeys": "No matching keys.",
@@ -208,7 +217,8 @@
       "severityAria": "Filter by severity",
       "ackAria": "Filter by acknowledge state",
       "siteAria": "Filter by site",
-      "searchPlaceholder": "Search rule, register, note..."
+      "searchPlaceholder": "Search rule, register, note...",
+      "reset": "Reset filters"
     },
     "severity": {
       "CRITICAL": "CRITICAL",
@@ -230,10 +240,12 @@
     "acknowledge": "Acknowledge",
     "acknowledgeAlarm": "Acknowledge Alarm",
     "emptyMatches": "No alarms match the current filters.",
+    "loadingAria": "Loading alarms",
     "loadError": "Failed to load alarms",
     "ackSuccess": "Alarm acknowledged.",
     "ackError": "Failed to acknowledge alarm",
     "table": {
+      "status": "Status",
       "severity": "Severity",
       "state": "State",
       "site": "Site",

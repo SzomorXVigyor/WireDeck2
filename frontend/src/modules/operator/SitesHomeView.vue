@@ -20,6 +20,7 @@ const siteStore = useSiteStore()
 const alarmStore = useAlarmStore()
 const auth = useAuthStore()
 
+
 const searchQuery = ref('')
 
 const filteredSites = computed<Site[]>(() => {
@@ -42,6 +43,16 @@ function siteIconTint(status: SiteStatus): string {
       return 'bg-slate-800 text-slate-400'
   }
 }
+
+function siteCardTone(site: Site): string {
+  if (site.status === 'OFFLINE') {
+    return 'border-rose-500/35 bg-rose-500/[0.04] hover:border-rose-400/60 hover:bg-slate-900'
+  }
+  if (site.status === 'DEGRADED') {
+    return 'border-amber-500/35 bg-amber-500/[0.04] hover:border-amber-400/60 hover:bg-slate-900'
+  }
+  return 'border-slate-800 bg-slate-900/70 hover:border-sky-500/50 hover:bg-slate-900'
+}
 </script>
 
 <template>
@@ -62,13 +73,13 @@ function siteIconTint(status: SiteStatus): string {
           type="text"
           :aria-label="t('operator.sitesHome.searchAria')"
           :placeholder="t('operator.sitesHome.searchPlaceholder')"
-          class="h-10 w-full rounded-lg border border-slate-800 bg-slate-900/80 pl-8 pr-9 text-xs text-white placeholder-slate-500 focus:border-sky-500 sm:h-9"
+          class="h-11 w-full rounded-lg border border-slate-800 bg-slate-900/80 pl-8 pr-10 text-xs text-white placeholder-slate-500 focus:border-sky-500 sm:h-9 sm:pr-9"
         />
         <button
           v-if="searchQuery"
           type="button"
           :aria-label="t('common.actions.clearSearch')"
-          class="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:text-white"
+          class="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:bg-slate-800/70 hover:text-white sm:right-1.5 sm:h-7 sm:w-7"
           @click="searchQuery = ''"
         >
           <X class="h-3.5 w-3.5" aria-hidden="true" />
@@ -88,7 +99,7 @@ function siteIconTint(status: SiteStatus): string {
       </div>
       <button
         type="button"
-        class="inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 font-medium text-rose-200 transition hover:bg-rose-500/25"
+        class="inline-flex h-10 shrink-0 items-center justify-center rounded-lg border border-rose-500/40 bg-rose-500/15 px-3.5 font-medium text-rose-200 transition hover:bg-rose-500/25 sm:h-8 sm:px-3"
         @click="siteStore.fetchSites()"
       >
         {{ t('common.actions.retry') }}
@@ -151,7 +162,7 @@ function siteIconTint(status: SiteStatus): string {
       <button
         v-if="searchQuery.trim().length > 0"
         type="button"
-        class="mt-4 inline-flex h-8 items-center rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+        class="mt-4 inline-flex h-10 items-center rounded-lg border border-slate-700 bg-slate-900 px-3.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800 sm:h-8 sm:px-3"
         @click="searchQuery = ''"
       >
         {{ t('common.actions.clearSearch') }}
@@ -167,32 +178,31 @@ function siteIconTint(status: SiteStatus): string {
         v-for="site in filteredSites"
         :key="site.id"
         :to="siteStore.defaultSiteRoute(site)"
-        class="wd-card-interactive group flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-4 hover:border-sky-500/50 hover:bg-slate-900 sm:p-5"
+        class="wd-card-interactive group flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5 rounded-xl border p-4 sm:p-5"
+        :class="siteCardTone(site)"
       >
-        <div class="flex min-w-0 items-center gap-3">
+        <div class="flex min-w-[160px] flex-1 items-center gap-3">
           <div
             class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition"
             :class="siteIconTint(site.status)"
           >
             <Server class="h-5 w-5" />
           </div>
-          <div class="flex min-w-0 items-center gap-2">
-            <h2
-              class="truncate text-sm font-semibold text-white transition group-hover:text-sky-300"
-              :title="siteStore.displayName(site)"
-            >
-              {{ siteStore.displayName(site) }}
-            </h2>
-            <span
-              v-if="!site.isActive"
-              class="shrink-0 rounded-full border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium uppercase text-slate-400"
-            >
-              {{ t('operator.sitesHome.inactiveBadge') }}
-            </span>
-          </div>
+          <h2
+            class="min-w-0 truncate text-sm font-semibold text-white transition group-hover:text-sky-300"
+            :title="siteStore.displayName(site)"
+          >
+            {{ siteStore.displayName(site) }}
+          </h2>
         </div>
 
-        <div class="flex shrink-0 items-center gap-2">
+        <div class="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+          <span
+            v-if="!site.isActive"
+            class="shrink-0 rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] font-medium uppercase leading-none text-slate-400"
+          >
+            {{ t('operator.sitesHome.inactiveBadge') }}
+          </span>
           <span
             v-if="siteStore.canViewAlarms(site) && alarmStore.siteActiveCount(site.id) > 0"
             :title="t('operator.sitesHome.activeAlarmTooltip', alarmStore.siteActiveCount(site.id))"

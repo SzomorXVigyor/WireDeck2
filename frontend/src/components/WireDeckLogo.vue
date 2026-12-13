@@ -5,10 +5,12 @@ const props = withDefaults(
   defineProps<{
     size?: 'sm' | 'md' | 'lg'
     variant?: 'default' | 'admin' | 'operator'
+    decorative?: boolean
   }>(),
   {
     size: 'md',
     variant: 'default',
+    decorative: false,
   },
 )
 
@@ -72,8 +74,9 @@ const palette = computed(() => {
     :class="[sizeClass, 'shrink-0 select-none']"
     viewBox="0 0 64 64"
     fill="none"
-    role="img"
-    aria-label="WireDeck logo"
+    :role="decorative ? undefined : 'img'"
+    :aria-label="decorative ? undefined : 'WireDeck logo'"
+    :aria-hidden="decorative ? 'true' : undefined"
   >
     <defs>
       <linearGradient :id="baseId" x1="8" y1="36" x2="56" y2="56" gradientUnits="userSpaceOnUse">

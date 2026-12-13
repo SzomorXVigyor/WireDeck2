@@ -27,7 +27,10 @@
     "historySubtitle": "Korábbi szenzoradat-trendek",
     "alarmsTitle": "Riasztási központ",
     "alarmsSubtitle": "Aktív riasztások és nyugtázások",
-    "activeBadge": "{count} aktív"
+    "activeBadge": "{count} aktív",
+    "loadingAria": "Telephely áttekintés betöltése",
+    "noServicesTitle": "Nincs engedélyezett szolgáltatás ezen a telephelyen",
+    "noServicesHint": "Szolgáltatások engedélyezéséhez forduljon a telephely-operátorhoz vagy az ügyfélszolgálathoz."
   },
   "vnc": {
     "title": "WebVNC végpontok",
@@ -45,7 +48,8 @@
     "promptOnConnect": "Jelszó kérése csatlakozáskor",
     "openConsole": "Konzol megnyitása",
     "edit": "Szerkesztés",
-    "configureEndpoints": "Végpontok beállítása"
+    "configureEndpoints": "Végpontok beállítása",
+    "loadingAria": "VNC végpontok betöltése"
   },
   "vncSession": {
     "defaultTitle": "WebVNC munkamenet",
@@ -119,6 +123,7 @@
   },
   "webview": {
     "dashboardsAria": "Telephely adatpaneljei",
+    "loadingAria": "Adatpanelek betöltése",
     "loadError": "A WebView betöltése sikertelen",
     "writeNamedFailed": "A(z) {name} írása sikertelen",
     "writeFailed": "Az írási parancs sikertelen",
@@ -157,7 +162,10 @@
       "custom": "Egyéni"
     },
     "rangeTo": "-",
+    "rangeFromLabel": "Kezdet",
+    "rangeToLabel": "Vég",
     "applyRange": "Időszak alkalmazása",
+    "loadingAria": "Előzmények betöltése",
     "emptyTitle": "Nincsenek előzménykulcsok beállítva ehhez a telephelyhez",
     "emptyOperatorHint": "Kérje meg a telephely-operátort a naplózandó regiszterek kiválasztására a Telephely kezelése -> WebView és előzmények -> Előzmények menüben.",
     "emptyPortalHint": "Jelenleg nincs közzétett előzmény-adatsor ehhez a munkaterülethez.",
@@ -165,6 +173,7 @@
     "selectAll": "Mind",
     "clearSelection": "Törlés",
     "filterPlaceholder": "Kulcsok szűrése...",
+    "filterAria": "Előzménykulcsok szűrése",
     "pollMeta": "lekérdezés {poll} | megőrzés {days} n",
     "keyPaused": "(szüneteltetve)",
     "noMatchingKeys": "Nincs egyező kulcs.",
@@ -208,7 +217,8 @@
       "severityAria": "Szűrés súlyosság szerint",
       "ackAria": "Szűrés nyugtázási állapot szerint",
       "siteAria": "Szűrés telephely szerint",
-      "searchPlaceholder": "Szabály, regiszter, megjegyzés..."
+      "searchPlaceholder": "Szabály, regiszter, megjegyzés...",
+      "reset": "Szűrők visszaállítása"
     },
     "severity": {
       "CRITICAL": "KRITIKUS",
@@ -230,10 +240,12 @@
     "acknowledge": "Nyugtázás",
     "acknowledgeAlarm": "Riasztás nyugtázása",
     "emptyMatches": "Nincs a szűrőknek megfelelő riasztás.",
+    "loadingAria": "Riasztások betöltése",
     "loadError": "A riasztások betöltése sikertelen",
     "ackSuccess": "Riasztás nyugtázva.",
     "ackError": "A riasztás nyugtázása sikertelen",
     "table": {
+      "status": "Állapot",
       "severity": "Súlyosság",
       "state": "Állapot",
       "site": "Telephely",

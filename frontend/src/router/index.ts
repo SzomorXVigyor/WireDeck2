@@ -215,7 +215,7 @@ const router = createRouter({
 })
 
 // Enforces auth, platform-admin, site-operator, and per-site feature flags; hydrates siteStore on direct deep links.
-router.beforeEach(async (to) => {
+router.beforeEach(async (to, from) => {
   const auth = useAuthStore()
   if (!auth.initialized) {
     await auth.init()
@@ -234,6 +234,17 @@ router.beforeEach(async (to) => {
 
   if (to.meta.requiresPlatformAdmin && !auth.isPlatformAdmin) {
     return { name: 'home' }
+  }
+
+  // Land directly on the only site after sign-in or a fresh page load; the All Sites menu stays reachable.
+  if (to.name === 'home' && (!from.name || from.name === 'login')) {
+    const sites = useSiteStore()
+    if (!sites.loaded) {
+      await sites.fetchSites()
+    }
+    if (sites.sites.length === 1) {
+      return { path: sites.defaultSiteRoute(sites.sites[0]), replace: true }
+    }
   }
 
   const siteId = typeof to.params.siteId === 'string' ? to.params.siteId : undefined
