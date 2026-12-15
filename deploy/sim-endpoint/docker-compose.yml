@@ -1,0 +1,39 @@
+name: wiredeck-sim-endpoint
+
+# =============================================================================
+# Simulated VPN endpoint for staging. Fully separate from the WireDeck stacks.
+#   routeros       - plain RouterOS CHR (QEMU in Docker), disk persisted in a volume.
+#   modbus-device  - Modbus TCP HVAC simulator that joins the WireGuard network
+#                    itself from the bind-mounted config; serves :502 on its WG IP.
+#
+#   docker compose -f deploy/sim-endpoint/docker-compose.yml up -d --build
+# =============================================================================
+
+services:
+  routeros:
+    image: evilfreelancer/docker-routeros:7.24.8
+    container_name: wiredeck-sim-routeros
+    cap_add: [NET_ADMIN]
+    devices:
+      - /dev/net/tun
+      - /dev/kvm   # drop this line on hosts without KVM (slow emulation)
+    ports:
+      - "127.0.0.1:${SIM_ROUTEROS_WEBFIG_PORT:-18090}:80"
+      - "127.0.0.1:${SIM_ROUTEROS_WINBOX_PORT:-18291}:8291"
+    volumes:
+      - routeros_data:/data
+    restart: unless-stopped
+
+  modbus-device:
+    build: ./modbus-sim
+    image: wiredeck-sim-modbus:local
+    container_name: wiredeck-sim-modbus
+    cap_add: [NET_ADMIN]
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"   # wg-quick sets it for full-tunnel configs
+    volumes:
+      - ${SIM_WG_CONF:-./wireguard/wg0.conf}:/config/wg0.conf:ro
+    restart: unless-stopped
+
+volumes:
+  routeros_data:
