@@ -231,22 +231,18 @@ func (s *IAMService) pushPortalTokenPolicy(ctx context.Context, site *models.Sit
 	if client == nil || client.BaseURL == "" {
 		return ""
 	}
-	_, fp, err := s.buildSiteTokenPolicies(ctx, site)
-	if err != nil {
-		return "failed to compute token fingerprint: " + err.Error()
-	}
 
 	shouldExist := portal != nil && portal.IsActive && len(cidrs) > 0
 	pCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 
+	// Do not pass a whole-site TokensFingerprint on single-portal pushes: runner-orchestrator
+	// computes and persists the fingerprint strictly from its own accepted runner_tokens rows.
 	if !shouldExist {
 		if portal == nil {
 			return ""
 		}
-		_, err = client.DoJSON(pCtx, http.MethodDelete, "/runners/"+site.ID.String()+"/tokens/"+portal.ID.String(), internalclient.DeleteRunnerTokenRequest{
-			TokensFingerprint: fp,
-		}, nil)
+		_, err := client.DoJSON(pCtx, http.MethodDelete, "/runners/"+site.ID.String()+"/tokens/"+portal.ID.String(), internalclient.DeleteRunnerTokenRequest{}, nil)
 		if err != nil {
 			slog.Warn("push_delete_portal_token_failed", "site_id", site.ID, "portal_id", portal.ID, "error", err)
 			return "tunnel policy removal will converge on next node reconcile"
@@ -258,8 +254,7 @@ func (s *IAMService) pushPortalTokenPolicy(ctx context.Context, site *models.Sit
 	if maxStreams < 1 {
 		maxStreams = 16
 	}
-	_, err = client.DoJSON(pCtx, http.MethodPut, "/runners/"+site.ID.String()+"/tokens/"+portal.ID.String(), internalclient.UpsertRunnerTokenRequest{
-		TokensFingerprint: fp,
+	_, err := client.DoJSON(pCtx, http.MethodPut, "/runners/"+site.ID.String()+"/tokens/"+portal.ID.String(), internalclient.UpsertRunnerTokenRequest{
 		Policy: internalclient.RunnerTokenPolicySpec{
 			TokenID:              portal.ID.String(),
 			ScopeType:            "PORTAL",
