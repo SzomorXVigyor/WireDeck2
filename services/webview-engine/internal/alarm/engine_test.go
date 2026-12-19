@@ -714,3 +714,151 @@ func TestCustomEmailTemplatesAndOccurredAt(t *testing.T) {
 		t.Errorf("unexpected clear body: %q", clr.Body)
 	}
 }
+
+func TestAlarmClearEmailsRateLimitedAndCriticalReserved(t *testing.T) {
+	ctx := context.Background()
+	siteID := uuid.New()
+	mapWarn1 := uuid.New()
+	mapWarn2 := uuid.New()
+	mapCrit := uuid.New()
+
+	warnRule1 := models.AlarmRule{
+		ID:                uuid.New(),
+		SiteID:            siteID,
+		RegisterMappingID: mapWarn1,
+		Name:              "Flapping Warning 1",
+		Condition:         models.AlarmCondGT,
+		Threshold:         10,
+		Severity:          models.AlarmSeverityWarning,
+		NotifyEmails:      []string{"ops@example.com"},
+		NotifyOnClear:     true,
+		IsActive:          true,
+	}
+	warnRule2 := models.AlarmRule{
+		ID:                uuid.New(),
+		SiteID:            siteID,
+		RegisterMappingID: mapWarn2,
+		Name:              "Flapping Warning 2",
+		Condition:         models.AlarmCondGT,
+		Threshold:         10,
+		Severity:          models.AlarmSeverityWarning,
+		NotifyEmails:      []string{"ops@example.com"},
+		NotifyOnClear:     true,
+		IsActive:          true,
+	}
+	critRule := models.AlarmRule{
+		ID:                uuid.New(),
+		SiteID:            siteID,
+		RegisterMappingID: mapCrit,
+		Name:              "Critical Boiler Overtemp",
+		Condition:         models.AlarmCondGT,
+		Threshold:         100,
+		Severity:          models.AlarmSeverityCritical,
+		NotifyEmails:      []string{"ops@example.com"},
+		NotifyOnClear:     false,
+		IsActive:          true,
+	}
+
+	repo := newMemRepo(warnRule1, warnRule2, critRule)
+	mailer := &fakeMailer{}
+	eng := NewEngine(repo, mailer, nil, nil)
+	// Site cap 5, CRITICAL reserve 2 (so non-critical capped at 3), per-rule cap 2, cooldown 60s.
+	eng.SetEmailRateLimitsDetailed(60*time.Second, 2, 5, 2)
+	if err := eng.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	m1 := models.RegisterMapping{ID: mapWarn1, SiteID: siteID, Name: "W1"}
+	m2 := models.RegisterMapping{ID: mapWarn2, SiteID: siteID, Name: "W2"}
+	mCrit := models.RegisterMapping{ID: mapCrit, SiteID: siteID, Name: "Boiler"}
+	t0 := time.Now().UTC()
+
+	// Rapidly flap warnRule1 20 times with NotifyOnClear=true: previously sent 1 trigger + 20 clears.
+	// Now capped at 1 trigger + 1 clear due to per-rule clear cooldown & per-rule hourly cap=2.
+	for i := 0; i < 20; i++ {
+		eng.EvaluateSample(ctx, m1, "GOOD", ptr(20), t0.Add(time.Duration(i*2)*time.Millisecond))
+		eng.EvaluateSample(ctx, m1, "GOOD", ptr(0), t0.Add(time.Duration(i*2+1)*time.Millisecond))
+	}
+	// Trigger warnRule2 to consume the remaining non-critical slot (total non-critical = 3 = siteCap - reserve).
+	eng.EvaluateSample(ctx, m2, "GOOD", ptr(20), t0.Add(100*time.Millisecond))
+	eng.EvaluateSample(ctx, m2, "GOOD", ptr(0), t0.Add(101*time.Millisecond))
+
+	// Now CRITICAL alarm fires: must still send immediately using reserved CRITICAL capacity!
+	eng.EvaluateSample(ctx, mCrit, "GOOD", ptr(150), t0.Add(200*time.Millisecond))
+
+	eng.Shutdown(ctx)
+
+	mailer.mu.Lock()
+	defer mailer.mu.Unlock()
+
+	var critSent, warnSent int
+	for _, em := range mailer.emails {
+		if strings.Contains(em.Subject, "Critical Boiler Overtemp") {
+			critSent++
+		} else {
+			warnSent++
+		}
+	}
+	if critSent != 1 {
+		t.Fatalf("expected CRITICAL alarm email to be delivered despite non-critical saturation, got %d", critSent)
+	}
+	if warnSent > 3 {
+		t.Fatalf("expected non-critical emails to stay within shared budget (<=3), got %d", warnSent)
+	}
+}
+
+func TestAlarmRetriggerWithinCooldownDelayedNotDropped(t *testing.T) {
+	ctx := context.Background()
+	siteID := uuid.New()
+	mapID := uuid.New()
+	rule := models.AlarmRule{
+		ID:                uuid.New(),
+		SiteID:            siteID,
+		RegisterMappingID: mapID,
+		Name:              "Re-trigger Rule",
+		Condition:         models.AlarmCondGT,
+		Threshold:         50,
+		Severity:          models.AlarmSeverityCritical,
+		NotifyEmails:      []string{"ops@example.com"},
+		NotifyOnClear:     false,
+		IsActive:          true,
+	}
+
+	repo := newMemRepo(rule)
+	mailer := &fakeMailer{}
+	eng := NewEngine(repo, mailer, nil, nil)
+	eng.SetEmailRateLimitsDetailed(80*time.Millisecond, 10, 60, 20)
+	if err := eng.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	m := models.RegisterMapping{ID: mapID, SiteID: siteID, Name: "Temp"}
+	t0 := time.Now().UTC()
+
+	// 1st trigger -> sent immediately.
+	eng.EvaluateSample(ctx, m, "GOOD", ptr(70), t0)
+	// Clears quickly.
+	eng.EvaluateSample(ctx, m, "GOOD", ptr(20), t0.Add(5*time.Millisecond))
+	// Re-triggers within the 80ms cooldown and stays ACTIVE -> must be delayed and then delivered!
+	eng.EvaluateSample(ctx, m, "GOOD", ptr(75), t0.Add(10*time.Millisecond))
+
+	deadline := time.Now().Add(1 * time.Second)
+	for time.Now().Before(deadline) {
+		mailer.mu.Lock()
+		n := len(mailer.emails)
+		mailer.mu.Unlock()
+		if n >= 2 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	eng.Shutdown(ctx)
+
+	mailer.mu.Lock()
+	sentCount := len(mailer.emails)
+	mailer.mu.Unlock()
+	if sentCount != 2 {
+		t.Fatalf("expected 2 trigger emails (1 immediate + 1 delayed after cooldown), got %d", sentCount)
+	}
+}
