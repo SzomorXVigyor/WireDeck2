@@ -13,10 +13,10 @@ const props = defineProps<{
   isSubSite: boolean
   alarmRules: AlarmRule[]
   hasMappings: boolean
+  onReload?: () => void | Promise<void>
 }>()
 
 const emit = defineEmits<{
-  reload: []
   'open-import': [entity: 'alarms']
   'request-delete': [req: WebviewDeleteRequest]
 }>()
@@ -99,7 +99,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
             ? t('siteAdmin.webviewManage.alarms.toasts.removedSubSite', { name: r.name })
             : t('siteAdmin.webviewManage.alarms.toasts.deleted', { name: r.name }),
         )
-        emit('reload')
+        void props.onReload?.()
       } catch (err) {
         toast.error(
           err,

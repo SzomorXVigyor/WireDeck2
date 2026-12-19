@@ -14,6 +14,9 @@ import SiteOverviewView from '../modules/operator/SiteOverviewView.vue'
 import ProfileView from '../modules/operator/ProfileView.vue'
 import PreferencesView from '../modules/operator/PreferencesView.vue'
 
+// Restrict ID route parameters to canonical UUIDs so crafted links cannot traverse API paths.
+const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
+
 const router = createRouter({
   history: createWebHistory(),
   routes: [
@@ -45,33 +48,33 @@ const router = createRouter({
           name: 'global-alarms',
           component: () => import('../modules/operator/alarms/AlarmCenterView.vue'),
         },
-        { path: 'sites/:siteId/overview', name: 'site-overview', component: SiteOverviewView },
+        { path: `sites/:siteId(${UUID})/overview`, name: 'site-overview', component: SiteOverviewView },
         {
-          path: 'sites/:siteId/webview',
+          path: `sites/:siteId(${UUID})/webview`,
           name: 'site-webview',
           component: () => import('../modules/operator/WebView.vue'),
           meta: { requireCap: 'webview' },
         },
         {
-          path: 'sites/:siteId/webview/:dashboardId',
+          path: `sites/:siteId(${UUID})/webview/:dashboardId(${UUID})`,
           name: 'site-webview-dashboard',
           component: () => import('../modules/operator/WebView.vue'),
           meta: { requireCap: 'webview' },
         },
         {
-          path: 'sites/:siteId/vnc',
+          path: `sites/:siteId(${UUID})/vnc`,
           name: 'site-vnc',
           component: () => import('../modules/operator/VncView.vue'),
           meta: { requireCap: 'vnc' },
         },
         {
-          path: 'sites/:siteId/history',
+          path: `sites/:siteId(${UUID})/history`,
           name: 'site-history',
           component: () => import('../modules/operator/history/HistoryView.vue'),
           meta: { requireCap: 'history' },
         },
         {
-          path: 'sites/:siteId/alarms',
+          path: `sites/:siteId(${UUID})/alarms`,
           name: 'site-alarms',
           component: () => import('../modules/operator/alarms/AlarmCenterView.vue'),
           meta: { requireCap: 'alarms' },
@@ -81,7 +84,7 @@ const router = createRouter({
 
     // Standalone full-viewport VNC console tab (opened in a new tab from VNC cards)
     {
-      path: '/sites/:siteId/vnc/:targetId',
+      path: `/sites/:siteId(${UUID})/vnc/:targetId(${UUID})`,
       name: 'site-vnc-session',
       component: () => import('../modules/operator/VncSessionView.vue'),
       meta: { requiresAuth: true, requireCap: 'vnc' },
@@ -90,7 +93,7 @@ const router = createRouter({
     // Surface 2: Site Operator Workspace (lazy-loaded chunk - Members, VNC edge points, WebView pages, Sub-Sites)
     // Never exposes WireGuard config or site-level feature flags.
     {
-      path: '/sites/:siteId/manage',
+      path: `/sites/:siteId(${UUID})/manage`,
       component: () => import('../layouts/SiteAdminLayout.vue'),
       meta: { requiresAuth: true, requiresSiteOperator: true },
       children: [
@@ -135,12 +138,12 @@ const router = createRouter({
           component: () => import('../modules/site-admin/alarms/SiteAlarmRuleView.vue'),
         },
         {
-          path: 'webview/alarms/:ruleId',
+          path: `webview/alarms/:ruleId(${UUID})`,
           name: 'site-operator-alarm-edit',
           component: () => import('../modules/site-admin/alarms/SiteAlarmRuleView.vue'),
         },
         {
-          path: 'webview/alarms/:ruleId/email',
+          path: `webview/alarms/:ruleId(${UUID})/email`,
           redirect: (to) => ({
             path: `/sites/${to.params.siteId}/manage/webview/alarms/${to.params.ruleId}`,
             query: { tab: 'email' },
@@ -167,12 +170,12 @@ const router = createRouter({
           component: () => import('../modules/platform-admin/AdminSitesView.vue'),
         },
         {
-          path: 'sites/:siteId',
+          path: `sites/:siteId(${UUID})`,
           name: 'admin-site-detail',
           component: () => import('../modules/platform-admin/AdminSiteDetailView.vue'),
         },
         {
-          path: 'sites/:siteId/sub-sites/:portalId',
+          path: `sites/:siteId(${UUID})/sub-sites/:portalId(${UUID})`,
           name: 'admin-sub-site-detail',
           component: () => import('../modules/platform-admin/AdminSubSiteDetailView.vue'),
         },
@@ -187,7 +190,7 @@ const router = createRouter({
           component: () => import('../modules/platform-admin/AdminRunnersView.vue'),
         },
         {
-          path: 'runners/:siteId',
+          path: `runners/:siteId(${UUID})`,
           name: 'admin-runner-detail',
           component: () => import('../modules/platform-admin/AdminRunnerDetailView.vue'),
         },

@@ -34,10 +34,12 @@ const props = defineProps<{
   mappings: RegisterMapping[]
   deviceMap: Record<string, WebviewDevice>
   maxRegisters?: number
+  testResults: Record<string, TelemetrySample>
+  onReload?: () => void | Promise<void>
+  onTestResult?: (mappingId: string, sample: TelemetrySample) => void
 }>()
 
 const emit = defineEmits<{
-  reload: []
   'open-import': [entity: 'mappings']
   'request-delete': [req: WebviewDeleteRequest]
 }>()
@@ -76,7 +78,6 @@ const deviceSelectOptions = computed<SelectOption<string>[]>(() =>
 )
 
 const mappingsPag = usePagination(() => props.mappings)
-const testResults = ref<Record<string, TelemetrySample>>({})
 const testingId = ref<string | null>(null)
 
 const regModalOpen = ref(false)
@@ -192,7 +193,7 @@ async function saveRegister() {
       toast.success(t('siteAdmin.webviewManage.registers.toasts.added', { name: regName.value.trim() }))
     }
     regModalOpen.value = false
-    emit('reload')
+    void props.onReload?.()
   } catch (err) {
     toast.error(err, t('siteAdmin.webviewManage.registers.toasts.saveFailed'))
   }
@@ -217,7 +218,7 @@ function confirmDeleteRegister(m: RegisterMapping) {
             ? t('siteAdmin.webviewManage.registers.toasts.removedSubSite', { name: m.name })
             : t('siteAdmin.webviewManage.registers.toasts.deleted', { name: m.name }),
         )
-        emit('reload')
+        void props.onReload?.()
       } catch (err) {
         toast.error(
           err,
@@ -237,7 +238,7 @@ async function testRead(m: RegisterMapping) {
       `/api/v1/webview/sites/${props.siteId}/operator/mappings/${m.id}/test-read`,
       { method: 'POST' },
     )
-    testResults.value = { ...testResults.value, [m.id]: sample }
+    props.onTestResult?.(m.id, sample)
     if (sample.quality !== 'GOOD' && sample.error) {
       toast.warning(`${m.name}: ${sample.error}`, t('siteAdmin.webviewManage.registers.toasts.testReadFailedTitle'))
     }

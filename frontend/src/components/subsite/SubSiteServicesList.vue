@@ -1,3 +1,10 @@
+<script lang="ts">
+import { reactive } from 'vue'
+
+// Survives tab unmount/remount so an in-flight service PATCH cannot be double-submitted.
+const savingServicePortals = reactive(new Set<string>())
+</script>
+
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -22,17 +29,14 @@ const props = defineProps<{
   parentSiteId: string
   apiScope: 'operator' | 'admin'
   itemTitle?: string
-}>()
-
-const emit = defineEmits<{
-  updated: [portal: PortalDetail]
+  onUpdated?: (portal: PortalDetail) => void
 }>()
 
 const { t } = useI18n()
 const siteStore = useSiteStore()
 const toast = useToastStore()
 
-const saving = ref(false)
+const saving = computed(() => savingServicePortals.has(props.portal.id))
 const pendingService = ref<ServiceDef | null>(null)
 
 const services = computed<ServiceDef[]>(() => [
@@ -68,8 +72,9 @@ function requestToggle(svc: ServiceDef) {
 
 async function confirmToggle() {
   const svc = pendingService.value
-  if (!svc || saving.value) return
-  saving.value = true
+  const portalId = props.portal.id
+  if (!svc || savingServicePortals.has(portalId)) return
+  savingServicePortals.add(portalId)
   try {
     const updated = await apiRequest<PortalDetail>(apiUrl.value, {
       method: 'PATCH',
@@ -78,13 +83,13 @@ async function confirmToggle() {
       }),
     })
     pendingService.value = null
-    emit('updated', updated)
+    props.onUpdated?.(updated)
     toast.success(t('siteAdmin.settings.subSite.toasts.servicesUpdated', { name: updated.name }))
     void siteStore.fetchSites()
   } catch (err) {
     toast.error(err, t('siteAdmin.settings.subSite.toasts.servicesUpdateFailed'))
   } finally {
-    saving.value = false
+    savingServicePortals.delete(portalId)
   }
 }
 </script>
@@ -153,8 +158,18 @@ async function confirmToggle() {
       :description="
         pendingService
           ? pendingEnabling
-            ? t('siteAdmin.settings.subSite.services.confirmEnableDesc', { service: pendingService.name })
-            : t('siteAdmin.settings.subSite.services.confirmDisableDesc', { service: pendingService.name })
+            ? t(
+                apiScope === 'admin'
+                  ? 'platformAdmin.subSiteDetail.services.confirmEnableDesc'
+                  : 'siteAdmin.settings.subSite.services.confirmEnableDesc',
+                { service: pendingService.name },
+              )
+            : t(
+                apiScope === 'admin'
+                  ? 'platformAdmin.subSiteDetail.services.confirmDisableDesc'
+                  : 'siteAdmin.settings.subSite.services.confirmDisableDesc',
+                { service: pendingService.name },
+              )
           : ''
       "
       :confirm-label="

@@ -382,7 +382,7 @@ onMounted(() => {
           :parent-site-id="siteId"
           api-scope="admin"
           :item-title="headerTitle"
-          @updated="handlePortalUpdated"
+          :on-updated="handlePortalUpdated"
         />
       </div>
 
@@ -393,7 +393,7 @@ onMounted(() => {
           :parent-site-id="siteId"
           api-scope="admin"
           accent="indigo"
-          @updated="handlePortalUpdated"
+          :on-updated="handlePortalUpdated"
         >
           <template #empty-peers-action>
             <RouterLink
@@ -599,8 +599,8 @@ onMounted(() => {
           :parent-site-id="siteId"
           api-scope="admin"
           :item-title="headerTitle"
-          @updated="handlePortalUpdated"
-          @deleted="handlePortalDeleted"
+          :on-updated="handlePortalUpdated"
+          :on-deleted="handlePortalDeleted"
         />
       </div>
     </template>

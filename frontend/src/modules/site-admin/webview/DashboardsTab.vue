@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   ExternalLink,
@@ -31,11 +31,13 @@ const props = defineProps<{
   dashboards: WebviewDashboard[]
   mappingMap: Record<string, RegisterMapping>
   selectedDashId: string
+  onReload?: () => void | Promise<void>
+  onSelectDashId?: (id: string) => void
+  onDashboardsReordered?: (ordered: WebviewDashboard[]) => void
+  onDashboardWidgetsUpdated?: (dashId: string, widgets: WebviewWidget[]) => void
 }>()
 
 const emit = defineEmits<{
-  'update:selectedDashId': [id: string]
-  reload: []
   'request-delete': [req: WebviewDeleteRequest]
 }>()
 
@@ -47,32 +49,15 @@ const editingDash = ref<WebviewDashboard | null>(null)
 const widgetModalOpen = ref(false)
 const editingWidget = ref<WebviewWidget | null>(null)
 
-// Drag-to-reorder dashboard tabs + optimistic order override until parent reloads
+// Drag-to-reorder dashboard tabs
 const draggedDashId = ref<string | null>(null)
 const dragDashList = ref<WebviewDashboard[] | null>(null)
-const optimisticDashOrder = ref<WebviewDashboard[] | null>(null)
 
-watch(
-  () => props.dashboards,
-  () => {
-    optimisticDashOrder.value = null
-  },
-)
-
-const orderedDashboards = computed(() => dragDashList.value ?? optimisticDashOrder.value ?? props.dashboards)
+const orderedDashboards = computed(() => dragDashList.value ?? props.dashboards)
 const selectedDash = computed(
   () => orderedDashboards.value.find((d) => d.id === props.selectedDashId) ?? orderedDashboards.value[0] ?? null,
 )
-
-// Optimistic widget list for instant drag/resize feedback without mutating props directly
-const optimisticWidgets = ref<WebviewWidget[] | null>(null)
-watch(
-  () => [selectedDash.value?.id, selectedDash.value?.widgets],
-  () => {
-    optimisticWidgets.value = null
-  },
-)
-const renderedWidgets = computed(() => optimisticWidgets.value ?? selectedDash.value?.widgets ?? [])
+const renderedWidgets = computed(() => selectedDash.value?.widgets ?? [])
 
 function openCreateDashboard() {
   editingDash.value = null
@@ -120,22 +105,19 @@ async function finishDashDrag() {
   draggedDashId.value = null
   dragDashList.value = null
   if (!finalOrder) return
-  const baseline = optimisticDashOrder.value ?? props.dashboards
   const changed =
-    finalOrder.length === baseline.length &&
-    finalOrder.some((d, i) => d.id !== baseline[i]?.id)
+    finalOrder.length === props.dashboards.length &&
+    finalOrder.some((d, i) => d.id !== props.dashboards[i]?.id)
   if (!changed) return
-  optimisticDashOrder.value = finalOrder
+  props.onDashboardsReordered?.(finalOrder)
   try {
     await apiRequest(`/api/v1/webview/sites/${props.siteId}/operator/dashboards/reorder`, {
       method: 'POST',
       body: JSON.stringify({ dashboardIds: finalOrder.map((d) => d.id) }),
     })
-    emit('reload')
   } catch (err) {
     toast.error(err, t('siteAdmin.webviewManage.dashboards.toasts.reorderFailed'))
-    optimisticDashOrder.value = null
-    emit('reload')
+    void props.onReload?.()
   }
 }
 
@@ -162,12 +144,12 @@ async function saveDashboard(payload: DashboardOptionsPayload) {
           layout: payload.layout,
         }),
       })
-      emit('update:selectedDashId', created.id)
+      props.onSelectDashId?.(created.id)
       toast.success(t('siteAdmin.webviewManage.dashboards.toasts.created', { name: payload.name }))
     }
     dashModalOpen.value = false
     editingDash.value = null
-    emit('reload')
+    void props.onReload?.()
   } catch (err) {
     toast.error(err, t('siteAdmin.webviewManage.dashboards.toasts.saveFailed'))
   }
@@ -181,9 +163,9 @@ function confirmDeleteDashboard(d: WebviewDashboard) {
     onConfirm: async () => {
       try {
         await apiRequest(`/api/v1/webview/sites/${props.siteId}/operator/dashboards/${d.id}`, { method: 'DELETE' })
-        emit('update:selectedDashId', '')
+        props.onSelectDashId?.('')
         toast.success(t('siteAdmin.webviewManage.dashboards.toasts.deleted', { name: d.name }))
-        emit('reload')
+        void props.onReload?.()
       } catch (err) {
         toast.error(err, t('siteAdmin.webviewManage.dashboards.toasts.deleteFailed'))
       }
@@ -222,44 +204,44 @@ async function saveWidget(payload: WidgetDraftPayload) {
     }
     widgetModalOpen.value = false
     editingWidget.value = null
-    emit('reload')
+    void props.onReload?.()
   } catch (err) {
     toast.error(err, t('siteAdmin.webviewManage.dashboards.toasts.tileSaveFailed'))
   }
 }
 
 async function resizeWidgetOnCanvas(w: WebviewWidget, nextSize: TileSize) {
-  if (!selectedDash.value) return
+  const dash = selectedDash.value
+  if (!dash) return
   const nextStyle = { ...(w.style || {}), tileSize: nextSize }
-  optimisticWidgets.value = renderedWidgets.value.map((item) =>
+  const nextWidgets = dash.widgets.map((item) =>
     item.id === w.id ? { ...item, style: nextStyle } : item,
   )
+  props.onDashboardWidgetsUpdated?.(dash.id, nextWidgets)
   try {
     await apiRequest(`/api/v1/webview/sites/${props.siteId}/operator/widgets/${w.id}`, {
       method: 'PATCH',
       body: JSON.stringify({ style: nextStyle }),
     })
-    emit('reload')
   } catch (err) {
     toast.error(err, t('siteAdmin.webviewManage.dashboards.toasts.tileResizeFailed'))
-    optimisticWidgets.value = null
-    emit('reload')
+    void props.onReload?.()
   }
 }
 
 async function reorderWidgetsOnCanvas(orderedWidgets: WebviewWidget[]) {
-  if (!selectedDash.value) return
-  optimisticWidgets.value = orderedWidgets.map((w, idx) => ({ ...w, sortOrder: idx }))
+  const dash = selectedDash.value
+  if (!dash) return
+  const nextWidgets = orderedWidgets.map((w, idx) => ({ ...w, sortOrder: idx }))
+  props.onDashboardWidgetsUpdated?.(dash.id, nextWidgets)
   try {
-    await apiRequest(`/api/v1/webview/sites/${props.siteId}/operator/dashboards/${selectedDash.value.id}/widgets/reorder`, {
+    await apiRequest(`/api/v1/webview/sites/${props.siteId}/operator/dashboards/${dash.id}/widgets/reorder`, {
       method: 'POST',
       body: JSON.stringify({ widgetIds: orderedWidgets.map((w) => w.id) }),
     })
-    emit('reload')
   } catch (err) {
     toast.error(err, t('siteAdmin.webviewManage.dashboards.toasts.tileReorderFailed'))
-    optimisticWidgets.value = null
-    emit('reload')
+    void props.onReload?.()
   }
 }
 
@@ -273,7 +255,7 @@ function confirmDeleteWidget(w: WebviewWidget) {
       try {
         await apiRequest(`/api/v1/webview/sites/${props.siteId}/operator/widgets/${w.id}`, { method: 'DELETE' })
         toast.success(t('siteAdmin.webviewManage.dashboards.toasts.tileRemoved', { name: w.name }))
-        emit('reload')
+        void props.onReload?.()
       } catch (err) {
         toast.error(err, t('siteAdmin.webviewManage.dashboards.toasts.tileRemoveFailed'))
       }
@@ -308,7 +290,7 @@ function confirmDeleteWidget(w: WebviewWidget) {
             @dragover.prevent="onDashDragOver(d.id)"
             @drop.prevent="finishDashDrag"
             @dragend="finishDashDrag"
-            @click="emit('update:selectedDashId', d.id)"
+            @click="props.onSelectDashId?.(d.id)"
           >
             <GripVertical class="h-3.5 w-3.5 shrink-0 opacity-45" aria-hidden="true" />
             <Star v-if="d.isDefault" class="h-3 w-3 shrink-0 text-amber-400" :title="t('siteAdmin.webviewManage.dashboards.defaultTooltip')" />

@@ -363,8 +363,8 @@ onMounted(() => {
           :portal="portal"
           :parent-site-id="parentSiteId"
           api-scope="operator"
-          @updated="handlePortalUpdated"
-          @deleted="handlePortalDeleted"
+          :on-updated="handlePortalUpdated"
+          :on-deleted="handlePortalDeleted"
         />
       </div>
 
@@ -374,7 +374,7 @@ onMounted(() => {
           :portal="portal"
           :parent-site-id="parentSiteId"
           api-scope="operator"
-          @updated="handlePortalUpdated"
+          :on-updated="handlePortalUpdated"
         />
       </div>
 
@@ -385,7 +385,7 @@ onMounted(() => {
           :parent-site-id="parentSiteId"
           api-scope="operator"
           accent="amber"
-          @updated="handlePortalUpdated"
+          :on-updated="handlePortalUpdated"
         />
       </div>
     </template>

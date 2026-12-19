@@ -17,21 +17,14 @@ interface ServiceDef {
   description: string
 }
 
-const props = withDefaults(
-  defineProps<{
-    open: boolean
-    site: Site | null | undefined
-    apiScope: 'operator' | 'admin'
-    accent?: 'amber' | 'indigo'
-  }>(),
-  {
-    accent: 'amber',
-  },
-)
+const props = defineProps<{
+  open: boolean
+  site: Site | null | undefined
+  onCreated?: (portal: PortalDetail) => void | Promise<void>
+}>()
 
 const emit = defineEmits<{
   close: []
-  created: [portal: PortalDetail]
 }>()
 
 const { t } = useI18n()
@@ -73,20 +66,6 @@ const descErr = computed(() =>
     : null,
 )
 
-const focusBorderClass = computed(() =>
-  props.accent === 'indigo' ? 'focus:border-indigo-500' : 'focus:border-amber-400',
-)
-const primaryBtnClass = computed(() =>
-  props.accent === 'indigo'
-    ? 'bg-indigo-500 text-white hover:bg-indigo-400'
-    : 'bg-amber-500 text-slate-950 hover:bg-amber-400',
-)
-const checkboxClass = computed(() =>
-  props.accent === 'indigo'
-    ? 'text-indigo-500 focus:ring-indigo-500'
-    : 'text-amber-500 focus:ring-amber-500',
-)
-
 watch(
   () => props.open,
   (isOpen) => {
@@ -121,11 +100,7 @@ async function submit() {
   }
   creating.value = true
   try {
-    const url =
-      props.apiScope === 'admin'
-        ? `/api/v1/iam/admin/sites/${props.site.id}/portals`
-        : `/api/v1/iam/sites/${props.site.id}/operator/portals`
-    const created = await apiRequest<PortalDetail>(url, {
+    const created = await apiRequest<PortalDetail>(`/api/v1/iam/sites/${props.site.id}/operator/portals`, {
       method: 'POST',
       body: JSON.stringify({
         name: newName.value.trim(),
@@ -137,7 +112,7 @@ async function submit() {
     })
     toast.success(t('siteAdmin.subSites.createModal.createdToast', { name: created.name }))
     await siteStore.fetchSites()
-    emit('created', created)
+    await props.onCreated?.(created)
   } catch (err) {
     toast.error(err, t('siteAdmin.subSites.createModal.createFailedToast'))
   } finally {
@@ -171,7 +146,7 @@ async function submit() {
             maxlength="120"
             :placeholder="t('siteAdmin.subSites.createModal.namePlaceholder')"
             class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white"
-            :class="nameErr ? 'border-rose-500 focus:border-rose-400' : ['border-slate-700', focusBorderClass]"
+            :class="nameErr ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-amber-400'"
           />
           <p v-if="nameErr" role="alert" class="mt-1 text-[11px] text-rose-400">{{ nameErr }}</p>
         </div>
@@ -187,7 +162,7 @@ async function submit() {
             maxlength="500"
             :placeholder="t('siteAdmin.settings.subSite.descriptionPlaceholder')"
             class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white"
-            :class="descErr ? 'border-rose-500 focus:border-rose-400' : ['border-slate-700', focusBorderClass]"
+            :class="descErr ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-amber-400'"
           />
           <p v-if="descErr" role="alert" class="mt-1 text-[11px] text-rose-400">{{ descErr }}</p>
         </div>
@@ -242,8 +217,7 @@ async function submit() {
           <input
             v-model="newActive"
             type="checkbox"
-            class="h-4 w-4 rounded border-slate-600 bg-slate-950"
-            :class="checkboxClass"
+            class="h-4 w-4 rounded border-slate-600 bg-slate-950 text-amber-500 focus:ring-amber-500"
           />
           <span>{{ t('siteAdmin.subSites.createModal.activeImmediately') }}</span>
         </label>
@@ -261,8 +235,7 @@ async function submit() {
         <button
           type="submit"
           :disabled="creating"
-          class="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 sm:h-9 sm:w-auto"
-          :class="primaryBtnClass"
+          class="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-50 sm:h-9 sm:w-auto"
         >
           {{ creating ? t('siteAdmin.subSites.createModal.creating') : t('siteAdmin.subSites.createButton') }}
         </button>

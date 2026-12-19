@@ -10,8 +10,10 @@ import type {
   AlarmRule,
   HistoryEntry,
   RegisterMapping,
+  TelemetrySample,
   WebviewDashboard,
   WebviewDevice,
+  WebviewWidget,
 } from '../../../types/webview'
 import { subnetPlaceholderIp } from '../../../utils/format'
 import DeleteConfirmModal from '../../../components/DeleteConfirmModal.vue'
@@ -61,6 +63,23 @@ const mappings = ref<RegisterMapping[]>([])
 const dashboards = ref<WebviewDashboard[]>([])
 const historyEntries = ref<HistoryEntry[]>([])
 const alarmRules = ref<AlarmRule[]>([])
+const testResults = ref<Record<string, TelemetrySample>>({})
+
+function handleTestResult(mappingId: string, sample: TelemetrySample) {
+  testResults.value = { ...testResults.value, [mappingId]: sample }
+}
+
+function handleSelectDashId(id: string) {
+  selectedDashId.value = id
+}
+
+function handleDashboardsReordered(ordered: WebviewDashboard[]) {
+  dashboards.value = ordered
+}
+
+function handleDashboardWidgetsUpdated(dashId: string, widgets: WebviewWidget[]) {
+  dashboards.value = dashboards.value.map((d) => (d.id === dashId ? { ...d, widgets } : d))
+}
 
 const deviceMap = computed<Record<string, WebviewDevice>>(() => {
   const m: Record<string, WebviewDevice> = {}
@@ -147,7 +166,10 @@ onMounted(() => {
   void loadAll()
 })
 
-watch(siteId, loadAll)
+watch(siteId, () => {
+  testResults.value = {}
+  void loadAll()
+})
 watch(
   () => [route.query.tab, route.query.dashboard] as const,
   ([tabParam, dashParam]) => {
@@ -264,7 +286,7 @@ watch(
       :is-sub-site="isSubSite"
       :devices="devices"
       :host-placeholder="deviceHostPlaceholder"
-      @reload="loadAll"
+      :on-reload="loadAll"
       @open-import="openImportModal"
       @request-delete="handleRequestDelete"
     />
@@ -277,20 +299,25 @@ watch(
       :mappings="mappings"
       :device-map="deviceMap"
       :max-registers="siteLimits?.maxRegisters"
-      @reload="loadAll"
+      :test-results="testResults"
+      :on-reload="loadAll"
+      :on-test-result="handleTestResult"
       @open-import="openImportModal"
       @request-delete="handleRequestDelete"
     />
 
     <DashboardsTab
       v-else-if="activeTab === 'dashboards'"
-      v-model:selected-dash-id="selectedDashId"
+      :selected-dash-id="selectedDashId"
       :site-id="siteId"
       :devices="devices"
       :mappings="mappings"
       :dashboards="dashboards"
       :mapping-map="mappingMap"
-      @reload="loadAll"
+      :on-reload="loadAll"
+      :on-select-dash-id="handleSelectDashId"
+      :on-dashboards-reordered="handleDashboardsReordered"
+      :on-dashboard-widgets-updated="handleDashboardWidgetsUpdated"
       @request-delete="handleRequestDelete"
     />
 
@@ -305,7 +332,7 @@ watch(
       :mapping-map="mappingMap"
       :min-history-poll-seconds="siteLimits?.minHistoryPollSeconds"
       :max-history-retention-days="siteLimits?.maxHistoryRetentionDays"
-      @reload="loadAll"
+      :on-reload="loadAll"
       @open-import="openImportModal"
       @request-delete="handleRequestDelete"
     />
@@ -316,7 +343,7 @@ watch(
       :is-sub-site="isSubSite"
       :alarm-rules="alarmRules"
       :has-mappings="mappings.length > 0"
-      @reload="loadAll"
+      :on-reload="loadAll"
       @open-import="openImportModal"
       @request-delete="handleRequestDelete"
     />

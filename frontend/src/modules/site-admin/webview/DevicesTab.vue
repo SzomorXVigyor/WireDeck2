@@ -25,10 +25,10 @@ const props = defineProps<{
   isSubSite: boolean
   devices: WebviewDevice[]
   hostPlaceholder: string
+  onReload?: () => void | Promise<void>
 }>()
 
 const emit = defineEmits<{
-  reload: []
   'open-import': [entity: 'devices']
   'request-delete': [req: WebviewDeleteRequest]
 }>()
@@ -119,7 +119,7 @@ async function saveDevice() {
       toast.success(t('siteAdmin.webviewManage.devices.toasts.added', { name: devName.value.trim() }))
     }
     deviceModalOpen.value = false
-    emit('reload')
+    void props.onReload?.()
   } catch (err) {
     toast.error(err, t('siteAdmin.webviewManage.devices.toasts.saveFailed'))
   }
@@ -144,7 +144,7 @@ function confirmDeleteDevice(d: WebviewDevice) {
             ? t('siteAdmin.webviewManage.devices.toasts.removedSubSite', { name: d.name })
             : t('siteAdmin.webviewManage.devices.toasts.deleted', { name: d.name }),
         )
-        emit('reload')
+        void props.onReload?.()
       } catch (err) {
         toast.error(
           err,

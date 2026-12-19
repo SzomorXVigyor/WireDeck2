@@ -284,10 +284,8 @@ watch(siteId, loadPortals)
     <SubSiteCreateModal
       :open="showCreateModal"
       :site="site"
-      api-scope="operator"
-      accent="amber"
+      :on-created="handleCreated"
       @close="showCreateModal = false"
-      @created="handleCreated"
     />
   </div>
 </template>

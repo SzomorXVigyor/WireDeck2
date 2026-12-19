@@ -1,3 +1,10 @@
+<script lang="ts">
+import { reactive } from 'vue'
+
+// Survives tab unmount/remount so an in-flight activation PATCH cannot be double-submitted.
+const togglingLifecyclePortals = reactive(new Set<string>())
+</script>
+
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -14,18 +21,15 @@ const props = defineProps<{
   parentSiteId: string
   apiScope: 'operator' | 'admin'
   itemTitle?: string
-}>()
-
-const emit = defineEmits<{
-  updated: [portal: PortalDetail]
-  deleted: []
+  onUpdated?: (portal: PortalDetail) => void
+  onDeleted?: () => void | Promise<void>
 }>()
 
 const { t } = useI18n()
 const siteStore = useSiteStore()
 const toast = useToastStore()
 
-const togglingActive = ref(false)
+const togglingActive = computed(() => togglingLifecyclePortals.has(props.portal.id))
 const showToggleConfirm = ref(false)
 const showDeleteModal = ref(false)
 
@@ -38,16 +42,16 @@ const apiUrl = computed(() =>
 const activating = computed(() => !props.portal.isActive)
 
 async function confirmToggleActive() {
-  if (togglingActive.value) return
   const cur = props.portal
-  togglingActive.value = true
+  if (togglingLifecyclePortals.has(cur.id)) return
+  togglingLifecyclePortals.add(cur.id)
   try {
     const updated = await apiRequest<PortalDetail>(apiUrl.value, {
       method: 'PATCH',
       body: JSON.stringify({ isActive: !cur.isActive }),
     })
     showToggleConfirm.value = false
-    emit('updated', updated)
+    props.onUpdated?.(updated)
     toast.success(
       cur.isActive
         ? t('siteAdmin.settings.subSite.toasts.deactivated', { name: cur.name })
@@ -57,7 +61,7 @@ async function confirmToggleActive() {
   } catch (err) {
     toast.error(err, t('siteAdmin.settings.subSite.toasts.stateUpdateFailed'))
   } finally {
-    togglingActive.value = false
+    togglingLifecyclePortals.delete(cur.id)
   }
 }
 
@@ -70,8 +74,9 @@ async function confirmDelete() {
     if (res?.warnings?.length) {
       toast.warning(res.warnings.join(' '))
     }
-    await siteStore.fetchSites()
-    emit('deleted')
+    // Navigate away before refreshing siteStore, because removing the deleted portal unmounts this view.
+    await props.onDeleted?.()
+    void siteStore.fetchSites()
   } catch (err) {
     toast.error(err, t('siteAdmin.settings.subSite.toasts.deleteFailed'))
   }
@@ -138,8 +143,16 @@ async function confirmDelete() {
       :item-name="itemTitle || portal.name"
       :description="
         activating
-          ? t('siteAdmin.settings.subSite.lifecycle.activateConfirmDesc')
-          : t('siteAdmin.settings.subSite.lifecycle.deactivateConfirmDesc')
+          ? t(
+              apiScope === 'admin'
+                ? 'platformAdmin.subSiteDetail.settings.activateConfirmDesc'
+                : 'siteAdmin.settings.subSite.lifecycle.activateConfirmDesc',
+            )
+          : t(
+              apiScope === 'admin'
+                ? 'platformAdmin.subSiteDetail.settings.deactivateConfirmDesc'
+                : 'siteAdmin.settings.subSite.lifecycle.deactivateConfirmDesc',
+            )
       "
       :confirm-label="
         activating
@@ -156,7 +169,11 @@ async function confirmDelete() {
       :open="showDeleteModal"
       :title="t('siteAdmin.settings.subSite.lifecycle.deleteTitle')"
       :item-name="portal.name"
-      :description="t('siteAdmin.settings.subSite.lifecycle.deleteModalDesc')"
+      :description="
+        apiScope === 'admin'
+          ? t('platformAdmin.subSiteDetail.settings.deleteModalDesc')
+          : t('siteAdmin.settings.subSite.lifecycle.deleteModalDesc')
+      "
       :confirm-label="t('siteAdmin.settings.subSite.lifecycle.deleteTitle')"
       :require-confirm-text="portal.slug"
       :confirm-input-label="t('siteAdmin.settings.subSite.lifecycle.deleteConfirmInputLabel')"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ArrowLeft, Bell, Mail, Save } from 'lucide-vue-next'
@@ -92,6 +92,25 @@ const clearSubjectTemplate = ref('')
 const clearBodyTemplate = ref('')
 const timezone = ref(defaultEuropeTimezone())
 const includeDetails = ref(true)
+const testRecipient = ref('')
+const cooldownSec = ref(0)
+let cooldownTimer: ReturnType<typeof setInterval> | null = null
+
+function startCooldown(seconds = 30) {
+  cooldownSec.value = seconds
+  if (cooldownTimer) clearInterval(cooldownTimer)
+  cooldownTimer = setInterval(() => {
+    if (cooldownSec.value <= 1) {
+      cooldownSec.value = 0
+      if (cooldownTimer) {
+        clearInterval(cooldownTimer)
+        cooldownTimer = null
+      }
+    } else {
+      cooldownSec.value -= 1
+    }
+  }, 1000)
+}
 
 const boundMapping = computed(() => (alarmMappingId.value ? mappingMap.value[alarmMappingId.value] ?? null : null))
 const boundDeviceName = computed(() => {
@@ -361,6 +380,10 @@ watch(
 onMounted(() => {
   void loadData()
 })
+
+onUnmounted(() => {
+  if (cooldownTimer) clearInterval(cooldownTimer)
+})
 </script>
 
 <template>
@@ -523,6 +546,7 @@ onMounted(() => {
       v-model:clear-body-template="clearBodyTemplate"
       v-model:timezone="timezone"
       v-model:include-details="includeDetails"
+      v-model:test-recipient="testRecipient"
       :site-id="siteId"
       :site-name="siteName"
       :is-create-mode="isCreateMode"
@@ -540,6 +564,8 @@ onMounted(() => {
       :subject-error="subjectError"
       :body-error="bodyError"
       :has-email-error="Boolean(firstEmailError)"
+      :cooldown-sec="cooldownSec"
+      :on-start-cooldown="startCooldown"
       @save="saveRule"
     />
   </div>

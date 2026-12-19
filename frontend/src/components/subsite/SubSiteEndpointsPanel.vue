@@ -1,3 +1,10 @@
+<script lang="ts">
+import { reactive } from 'vue'
+
+// Survives tab unmount/remount so an in-flight PUT locks edits for this sub-site until it resolves.
+const savingEndpointPortals = reactive(new Set<string>())
+</script>
+
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -16,15 +23,13 @@ const props = withDefaults(
     parentSiteId: string
     apiScope: 'operator' | 'admin'
     accent?: 'amber' | 'indigo'
+    onUpdated?: (portal: PortalDetail) => void
   }>(),
   {
     accent: 'amber',
+    onUpdated: undefined,
   },
 )
-
-const emit = defineEmits<{
-  updated: [portal: PortalDetail]
-}>()
 
 const { t } = useI18n()
 const siteStore = useSiteStore()
@@ -39,7 +44,7 @@ const selectedPeerId = ref('')
 const newCidr = ref('')
 const newCidrLabel = ref('')
 const cidrSubmitted = ref(false)
-const savingEndpoints = ref(false)
+const savingEndpoints = computed(() => savingEndpointPortals.has(props.portal.id))
 
 const primaryBtnClass = computed(() =>
   props.accent === 'indigo'
@@ -127,14 +132,16 @@ async function persistEndpoints(
   endpointsPayload: Array<{ vpnPeerId?: string; cidr?: string; label?: string }>,
   successMsg: string,
 ) {
-  if (savingEndpoints.value) return
-  savingEndpoints.value = true
+  const portalId = props.portal.id
+  if (savingEndpointPortals.has(portalId)) return
+  savingEndpointPortals.add(portalId)
   try {
     const updated = await apiRequest<PortalDetail>(endpointsApiUrl.value, {
       method: 'PUT',
       body: JSON.stringify({ endpoints: endpointsPayload }),
     })
-    emit('updated', updated)
+    // Callback prop instead of emit so parent state updates even if the user switched tabs mid-request.
+    props.onUpdated?.(updated)
     toast.success(successMsg)
     if (updated.warnings?.length) {
       toast.warning(updated.warnings.join(' '))
@@ -143,7 +150,7 @@ async function persistEndpoints(
   } catch (err) {
     toast.error(err, t('siteAdmin.settings.subSite.toasts.endpointsUpdateFailed'))
   } finally {
-    savingEndpoints.value = false
+    savingEndpointPortals.delete(portalId)
   }
 }
 

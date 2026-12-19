@@ -24,10 +24,10 @@ const props = defineProps<{
   mappingMap: Record<string, RegisterMapping>
   minHistoryPollSeconds?: number
   maxHistoryRetentionDays?: number
+  onReload?: () => void | Promise<void>
 }>()
 
 const emit = defineEmits<{
-  reload: []
   'open-import': [entity: 'history']
   'request-delete': [req: WebviewDeleteRequest]
 }>()
@@ -228,7 +228,7 @@ async function saveHistoryEntry() {
       toast.success(t('siteAdmin.webviewManage.history.toasts.added'))
     }
     histModalOpen.value = false
-    emit('reload')
+    void props.onReload?.()
   } catch (err) {
     toast.error(err, t('siteAdmin.webviewManage.history.toasts.saveFailed'))
   }
@@ -254,7 +254,7 @@ function confirmDeleteHistoryEntry(he: HistoryEntry) {
             ? t('siteAdmin.webviewManage.history.toasts.removedSubSite')
             : t('siteAdmin.webviewManage.history.toasts.removed'),
         )
-        emit('reload')
+        void props.onReload?.()
       } catch (err) {
         toast.error(err, t('siteAdmin.webviewManage.history.toasts.removeFailed'))
       }

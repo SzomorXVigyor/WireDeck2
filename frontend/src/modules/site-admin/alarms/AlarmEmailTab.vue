@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Save, Send } from 'lucide-vue-next'
 import CustomSelect, { type SelectOption } from '../../../components/CustomSelect.vue'
@@ -30,6 +30,8 @@ const props = defineProps<{
   subjectError: string | null
   bodyError: string | null
   hasEmailError: boolean
+  cooldownSec: number
+  onStartCooldown: (seconds?: number) => void
 }>()
 
 const emit = defineEmits<{
@@ -43,6 +45,7 @@ const clearSubjectTemplate = defineModel<string>('clearSubjectTemplate', { requi
 const clearBodyTemplate = defineModel<string>('clearBodyTemplate', { required: true })
 const timezone = defineModel<string>('timezone', { required: true })
 const includeDetails = defineModel<boolean>('includeDetails', { required: true })
+const testRecipient = defineModel<string>('testRecipient', { required: true })
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -52,10 +55,7 @@ const subjectInputRef = ref<HTMLInputElement | null>(null)
 const bodyInputRef = ref<HTMLTextAreaElement | null>(null)
 const activeField = ref<'subject' | 'body'>('body')
 
-const testRecipient = ref('')
 const sendingTest = ref(false)
-const cooldownSec = ref(0)
-let cooldownTimer: ReturnType<typeof setInterval> | null = null
 
 const timezoneOptions = computed<SelectOption<string>[]>(() =>
   EUROPE_TIMEZONES.map((tz) => ({ value: tz, label: tz })),
@@ -144,24 +144,8 @@ const preview = computed(() =>
   }),
 )
 
-function startCooldown(seconds = 30) {
-  cooldownSec.value = seconds
-  if (cooldownTimer) clearInterval(cooldownTimer)
-  cooldownTimer = setInterval(() => {
-    if (cooldownSec.value <= 1) {
-      cooldownSec.value = 0
-      if (cooldownTimer) {
-        clearInterval(cooldownTimer)
-        cooldownTimer = null
-      }
-    } else {
-      cooldownSec.value -= 1
-    }
-  }, 1000)
-}
-
 const canSendTest = computed(() =>
-  Boolean(props.registerMappingId && !sendingTest.value && cooldownSec.value === 0 && !props.hasEmailError),
+  Boolean(props.registerMappingId && !sendingTest.value && props.cooldownSec === 0 && !props.hasEmailError),
 )
 
 async function sendTestEmail() {
@@ -192,23 +176,19 @@ async function sendTestEmail() {
         }),
       },
     )
-    startCooldown(30)
+    props.onStartCooldown(30)
     toast.success(t('siteAdmin.webviewManage.alarms.emailTemplate.testSentToast', { email: res.sentTo }))
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     const waitMatch = msg.match(/wait (\d+) seconds/i)
     if (waitMatch) {
-      startCooldown(Number(waitMatch[1]))
+      props.onStartCooldown(Number(waitMatch[1]))
     }
     toast.error(err, t('siteAdmin.webviewManage.alarms.emailTemplate.testFailedToast'))
   } finally {
     sendingTest.value = false
   }
 }
-
-onUnmounted(() => {
-  if (cooldownTimer) clearInterval(cooldownTimer)
-})
 </script>
 
 <template>
