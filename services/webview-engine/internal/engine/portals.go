@@ -1482,6 +1482,13 @@ func (s *Service) DeletePortalData(ctx context.Context, portalID uuid.UUID) erro
 	})
 }
 
+// DisconnectPortalSessions drops active WebSocket clients bound to portalID without modifying linked resources or dashboards.
+func (s *Service) DisconnectPortalSessions(portalID uuid.UUID) {
+	if s.hub != nil {
+		s.hub.DisconnectPortal(portalID)
+	}
+}
+
 // HandlePortalEndpointsChanged drops live WebSocket clients on portalID and prunes any linked resources
 // whose parent device IP is no longer inside allowedEndpoints.
 func (s *Service) HandlePortalEndpointsChanged(ctx context.Context, portalID uuid.UUID, allowedEndpoints []string) {

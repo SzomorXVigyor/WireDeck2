@@ -87,6 +87,16 @@ func NewInternalRouter(svc *proxy.Service, internalToken string, readyCheck func
 			w.WriteHeader(http.StatusNoContent)
 		})
 
+		ir.Post("/portals/{portalId}/disconnect", func(w http.ResponseWriter, r *http.Request) {
+			portalID, err := uuid.Parse(chi.URLParam(r, "portalId"))
+			if err != nil {
+				http.Error(w, "invalid portalId", http.StatusBadRequest)
+				return
+			}
+			svc.DrainPortal(r.Context(), portalID, "portal_deactivated")
+			w.WriteHeader(http.StatusNoContent)
+		})
+
 		ir.Post("/portals/{portalId}/endpoints-changed", func(w http.ResponseWriter, r *http.Request) {
 			portalID, err := uuid.Parse(chi.URLParam(r, "portalId"))
 			if err != nil {

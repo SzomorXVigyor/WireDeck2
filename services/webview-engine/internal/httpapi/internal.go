@@ -98,6 +98,16 @@ func NewInternalRouter(svc *engine.Service, internalToken string, dbPing func(co
 			w.WriteHeader(http.StatusNoContent)
 		})
 
+		ir.Post("/portals/{portalId}/disconnect", func(w http.ResponseWriter, req *http.Request) {
+			portalID, err := uuid.Parse(chi.URLParam(req, "portalId"))
+			if err != nil {
+				http.Error(w, "invalid portalId", http.StatusBadRequest)
+				return
+			}
+			svc.DisconnectPortalSessions(portalID)
+			w.WriteHeader(http.StatusNoContent)
+		})
+
 		ir.Post("/portals/{portalId}/endpoints-changed", func(w http.ResponseWriter, req *http.Request) {
 			portalID, err := uuid.Parse(chi.URLParam(req, "portalId"))
 			if err != nil {

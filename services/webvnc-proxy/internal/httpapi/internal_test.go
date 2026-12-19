@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"wiredeck/services/webvnc-proxy/internal/proxy"
 )
 
 // An empty or malformed endpoints-changed body must be rejected before reaching the service, which would
@@ -21,5 +22,16 @@ func TestEndpointsChangedRejectsBadBody(t *testing.T) {
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("body %q: got %d, want 400", body, rec.Code)
 		}
+	}
+}
+
+func TestPortalDisconnectReturnsNoContent(t *testing.T) {
+	h := NewInternalRouter(&proxy.Service{}, "tok", nil)
+	req := httptest.NewRequest(http.MethodPost, "/internal/portals/"+uuid.NewString()+"/disconnect", nil)
+	req.Header.Set("Authorization", "Bearer tok")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("got %d, want 204", rec.Code)
 	}
 }

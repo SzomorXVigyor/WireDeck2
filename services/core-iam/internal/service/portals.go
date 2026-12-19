@@ -303,6 +303,26 @@ func (s *IAMService) notifyDownstreamPortalDeleted(ctx context.Context, portalID
 	}
 }
 
+func (s *IAMService) notifyDownstreamPortalDisconnect(ctx context.Context, portalID uuid.UUID, disconnectWebview, disconnectWebvnc bool) {
+	dCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	targets := make(map[string]*internalclient.HTTPClient, 2)
+	if disconnectWebview {
+		targets["webview-engine"] = s.webview
+	}
+	if disconnectWebvnc {
+		targets["webvnc-proxy"] = s.webvnc
+	}
+	for name, client := range targets {
+		if client == nil || client.BaseURL == "" {
+			continue
+		}
+		if _, err := client.DoJSON(dCtx, http.MethodPost, "/internal/portals/"+portalID.String()+"/disconnect", nil, nil); err != nil {
+			slog.Debug("downstream_portal_disconnect_failed", "target", name, "portal_id", portalID, "error", err)
+		}
+	}
+}
+
 func (s *IAMService) notifyDownstreamPortalEndpointsChanged(ctx context.Context, portalID uuid.UUID, cidrs []string) {
 	dCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
@@ -661,8 +681,10 @@ func (s *IAMService) UpdateSitePortal(ctx context.Context, siteID, portalID uuid
 		warnings = append(warnings, w)
 	}
 	s.invalidatePortalCache(ctx, portal.ID)
-	if !portal.IsActive {
-		s.notifyDownstreamPortalEndpointsChanged(ctx, portal.ID, []string{})
+	disconnectWebview := !portal.IsActive || (curCaps.Webview.Enabled && !webviewEnabled)
+	disconnectWebvnc := !portal.IsActive || (curCaps.Vnc.Enabled && !vncEnabled)
+	if disconnectWebview || disconnectWebvnc {
+		s.notifyDownstreamPortalDisconnect(ctx, portal.ID, disconnectWebview, disconnectWebvnc)
 	}
 
 	detail, err := s.GetSitePortal(ctx, siteID, portal.ID)
