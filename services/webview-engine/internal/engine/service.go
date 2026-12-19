@@ -38,6 +38,7 @@ const (
 	maxWidgetsPerDashboard   = 100
 	maxAlarmRulesPerSite     = 200
 	maxHistoryEntriesPerSite = maxMappingsPerSite
+	MaxHistorySeries         = 20
 	maxJSONFieldBytes        = 16 * 1024 // 16 KiB per JSONB layout/style/extra field
 )
 
@@ -1756,7 +1757,26 @@ func (s *Service) ListHistoryKeys(ctx context.Context, siteID uuid.UUID) ([]Hist
 	return out, nil
 }
 
+func dedupeUUIDs(ids []uuid.UUID) []uuid.UUID {
+	if len(ids) <= 1 {
+		return ids
+	}
+	out := make([]uuid.UUID, 0, len(ids))
+	seen := make(map[uuid.UUID]struct{}, len(ids))
+	for _, id := range ids {
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out
+}
+
 func (s *Service) QueryHistory(ctx context.Context, siteID uuid.UUID, mappingIDs []uuid.UUID, from, to time.Time) (*HistoryQueryResponse, error) {
+	if len(dedupeUUIDs(mappingIDs)) > MaxHistorySeries {
+		return nil, api.ValidationErrorf("at most %d series may be queried at once", MaxHistorySeries)
+	}
 	histStore := s.getHistoryStore()
 	if histStore == nil {
 		return nil, history.ErrHistoryUnavailable

@@ -1,11 +1,14 @@
 package engine
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"wiredeck/pkg/api"
+	"wiredeck/pkg/internalclient"
 	"wiredeck/services/webview-engine/internal/models"
 )
 
@@ -82,5 +85,47 @@ func TestMergeAndPaginateAlarmViewsOffsetLimitAndDedupe(t *testing.T) {
 	}
 	if empty := mergeAndPaginateAlarmViews(events, 10, 5); len(empty) != 0 {
 		t.Fatalf("expected empty slice past end, got %d items", len(empty))
+	}
+}
+
+func TestQueryPortalHistoryEmptyMappingIDsReturnsEmptyWithoutExpansion(t *testing.T) {
+	// Zero-value Service has nil db/historyStore; if QueryPortalHistory tried to expand
+	// empty mappingIDs via DB/historyStore it would panic or fail.
+	svc := &Service{}
+	pid := uuid.New()
+	az := &internalclient.SiteAuthzResponse{
+		SiteID:           uuid.New(),
+		PortalID:         &pid,
+		ScopeType:        "PORTAL",
+		AllowedEndpoints: []string{"10.0.0.10/32"},
+	}
+	from := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	to := from.Add(time.Hour)
+
+	res, err := svc.QueryPortalHistory(context.Background(), az, nil, from, to)
+	if err != nil {
+		t.Fatalf("expected nil error for empty mappingIDs, got %v", err)
+	}
+	if res == nil || len(res.Series) != 0 {
+		t.Fatalf("expected empty series response, got %+v", res)
+	}
+}
+
+func TestQueryHistoryAndPortalHistoryEnforceMaxHistorySeries(t *testing.T) {
+	svc := &Service{}
+	ids := make([]uuid.UUID, MaxHistorySeries+1)
+	for i := range ids {
+		ids[i] = uuid.New()
+	}
+	from := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	to := from.Add(time.Hour)
+
+	if _, err := svc.QueryHistory(context.Background(), uuid.New(), ids, from, to); !api.IsValidationError(err) {
+		t.Fatalf("QueryHistory: expected validation error for %d series, got %v", len(ids), err)
+	}
+	pid := uuid.New()
+	az := &internalclient.SiteAuthzResponse{SiteID: uuid.New(), PortalID: &pid, ScopeType: "PORTAL"}
+	if _, err := svc.QueryPortalHistory(context.Background(), az, ids, from, to); !api.IsValidationError(err) {
+		t.Fatalf("QueryPortalHistory: expected validation error for %d series, got %v", len(ids), err)
 	}
 }

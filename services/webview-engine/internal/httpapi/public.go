@@ -267,6 +267,10 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 				http.Error(w, err.Error(), http.StatusServiceUnavailable)
 				return
 			}
+			if api.IsValidationError(err) {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
 			slog.Error("history_csv_export_failed", "site_id", siteID, "error", err)
 			http.Error(w, "failed to export history", http.StatusInternalServerError)
 			return
@@ -2217,8 +2221,8 @@ func parseHistoryQueryParams(rawIDs, rawFrom, rawTo string) ([]uuid.UUID, time.T
 			return nil, time.Time{}, time.Time{}, fmt.Errorf("invalid mappingId %q", p)
 		}
 		ids = append(ids, u)
-		if len(ids) > 20 {
-			return nil, time.Time{}, time.Time{}, fmt.Errorf("at most 20 series may be queried at once")
+		if len(ids) > engine.MaxHistorySeries {
+			return nil, time.Time{}, time.Time{}, fmt.Errorf("at most %d series may be queried at once", engine.MaxHistorySeries)
 		}
 	}
 	return ids, from, to, nil

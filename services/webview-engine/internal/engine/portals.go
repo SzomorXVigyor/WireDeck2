@@ -1098,27 +1098,28 @@ func (s *Service) ListPortalHistoryKeys(ctx context.Context, az *internalclient.
 }
 
 func (s *Service) QueryPortalHistory(ctx context.Context, az *internalclient.SiteAuthzResponse, mappingIDs []uuid.UUID, from, to time.Time) (*HistoryQueryResponse, error) {
+	if len(mappingIDs) == 0 {
+		return &HistoryQueryResponse{From: from.UTC(), To: to.UTC(), Resolution: "raw", Series: []HistorySeries{}}, nil
+	}
+	uniqueIDs := dedupeUUIDs(mappingIDs)
+	if len(uniqueIDs) > MaxHistorySeries {
+		return nil, api.ValidationErrorf("at most %d series may be queried at once", MaxHistorySeries)
+	}
 	allowed, err := s.portalAllowedHistoryMappingIDs(ctx, az)
 	if err != nil {
 		return nil, err
 	}
 	if len(allowed) == 0 {
-		return &HistoryQueryResponse{From: from, To: to, Resolution: "raw", Series: []HistorySeries{}}, nil
+		return &HistoryQueryResponse{From: from.UTC(), To: to.UTC(), Resolution: "raw", Series: []HistorySeries{}}, nil
 	}
-	filteredIDs := make([]uuid.UUID, 0, len(mappingIDs))
-	if len(mappingIDs) == 0 {
-		for id := range allowed {
+	filteredIDs := make([]uuid.UUID, 0, len(uniqueIDs))
+	for _, id := range uniqueIDs {
+		if _, ok := allowed[id]; ok {
 			filteredIDs = append(filteredIDs, id)
-		}
-	} else {
-		for _, id := range mappingIDs {
-			if _, ok := allowed[id]; ok {
-				filteredIDs = append(filteredIDs, id)
-			}
 		}
 	}
 	if len(filteredIDs) == 0 {
-		return &HistoryQueryResponse{From: from, To: to, Resolution: "raw", Series: []HistorySeries{}}, nil
+		return &HistoryQueryResponse{From: from.UTC(), To: to.UTC(), Resolution: "raw", Series: []HistorySeries{}}, nil
 	}
 
 	res, err := s.QueryHistory(ctx, az.SiteID, filteredIDs, from, to)
