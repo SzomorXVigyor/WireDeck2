@@ -825,6 +825,16 @@ func (s *IAMService) SetSiteVPNActive(ctx context.Context, siteID uuid.UUID, act
 }
 
 func (s *IAMService) RestartSiteVPN(ctx context.Context, siteID uuid.UUID) error {
+	site := new(models.Site)
+	if err := s.db.NewSelect().Model(site).Where("id = ?", siteID).Scan(ctx); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if !site.IsActive {
+		return fmt.Errorf("%w: cannot restart VPN server for a disabled site", ErrConflict)
+	}
 	_, node, err := s.loadSiteVPNServerWithNode(ctx, siteID)
 	if err != nil {
 		return err
@@ -2306,23 +2316,43 @@ func (s *IAMService) renderPeerConfigObject(ctx context.Context, srv *models.Sit
 }
 
 // ensureRouterServicePassword generates and stores the RouterOS REST service password on first config render.
-// Concurrent first renders have no row lock (last write wins; re-downloading resolves any mismatch).
+// Locks and re-reads the peer row inside a transaction so concurrent key rotations cannot be overwritten
+// with stale secrets from an earlier unlocked read.
 func (s *IAMService) ensureRouterServicePassword(ctx context.Context, peer *models.SiteVPNPeer, sec *models.VPNPeerSecrets) error {
 	if sec.ServicePassword != "" {
 		return nil
 	}
-	raw, _, err := wcrypto.GenerateToken(32)
-	if err != nil {
-		return err
-	}
-	sec.ServicePassword = raw
-	enc, err := s.encryptPeerSecrets(*sec)
-	if err != nil {
-		return err
-	}
-	peer.SecretsEncrypted = enc
-	_, err = s.db.NewUpdate().Model(peer).Column("secrets_encrypted").WherePK().Exec(ctx)
-	return err
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		fresh := new(models.SiteVPNPeer)
+		if err := tx.NewSelect().Model(fresh).Where("id = ?", peer.ID).For("UPDATE").Scan(ctx); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		freshSec, err := s.decryptPeerSecrets(fresh.SecretsEncrypted)
+		if err != nil {
+			return err
+		}
+		if freshSec.ServicePassword == "" {
+			raw, _, err := wcrypto.GenerateToken(32)
+			if err != nil {
+				return err
+			}
+			freshSec.ServicePassword = raw
+			enc, err := s.encryptPeerSecrets(freshSec)
+			if err != nil {
+				return err
+			}
+			fresh.SecretsEncrypted = enc
+			if _, err := tx.NewUpdate().Model(fresh).Column("secrets_encrypted").WherePK().Exec(ctx); err != nil {
+				return err
+			}
+		}
+		*peer = *fresh
+		*sec = freshSec
+		return nil
+	})
 }
 
 // refreshSystemRelayConf regenerates and syncs the site's WireRelay client config for a Managed site

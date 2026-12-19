@@ -285,6 +285,11 @@ func (s *Service) upsertTokenRow(ctx context.Context, siteID uuid.UUID, spec int
 // pushes the full snapshot atomically to WireRelay via SyncTokenPolicies, and only persists
 // tokens_fingerprint (computed from the pushed rows) after WireRelay accepts the snapshot.
 func (s *Service) syncSiteTokens(ctx context.Context, siteID uuid.UUID, specs []internalclient.RunnerTokenPolicySpec, _ string) error {
+	// Clear the persisted fingerprint before pushing so a failed push (e.g. right after a runner
+	// container restart) cannot leave a stale matching fingerprint that causes reconcile to skip it.
+	if err := s.saveTokensFingerprint(ctx, siteID, ""); err != nil {
+		return err
+	}
 	if len(specs) == 0 {
 		// No policy snapshot supplied (e.g., older caller); still re-push any persisted tokens to WireRelay.
 		pushedFP, err := s.pushAllTokensToRunner(ctx, siteID)
@@ -393,9 +398,12 @@ func (s *Service) UpsertRunnerToken(ctx context.Context, siteID uuid.UUID, req i
 	if err != nil {
 		return err
 	}
+	// Mark drifted before pushing so any failed push is retried on the next reconcile.
+	if err := s.saveTokensFingerprint(ctx, siteID, ""); err != nil {
+		return err
+	}
 
 	if r.DesiredState != "RUNNING" {
-		_ = s.saveTokensFingerprint(ctx, siteID, "")
 		return nil
 	}
 
@@ -469,9 +477,12 @@ func (s *Service) DeleteRunnerToken(ctx context.Context, siteID uuid.UUID, token
 		Exec(ctx); err != nil {
 		return err
 	}
+	// Mark drifted before pushing so any failed delete push is retried on the next reconcile.
+	if err := s.saveTokensFingerprint(ctx, siteID, ""); err != nil {
+		return err
+	}
 
 	if r.DesiredState != "RUNNING" {
-		_ = s.saveTokensFingerprint(ctx, siteID, "")
 		return nil
 	}
 

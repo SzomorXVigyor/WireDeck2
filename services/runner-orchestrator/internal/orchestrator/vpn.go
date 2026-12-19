@@ -441,7 +441,9 @@ func (s *Service) RestartVPNServer(ctx context.Context, siteID uuid.UUID) error 
 	if err := s.vpnBackend.Stop(ctx, siteID.String()); err != nil {
 		slog.Warn("vpn_stop_before_restart_failed", "site_id", siteID, "error", err)
 	}
-	payload.DesiredState = "RUNNING"
+	if payload.DesiredState == "" {
+		payload.DesiredState = "RUNNING"
+	}
 	_, err = s.applyVPNServerLocked(ctx, *payload)
 	return err
 }
