@@ -94,11 +94,15 @@ const router = createRouter({
       component: () => import('../layouts/SiteAdminLayout.vue'),
       meta: { requiresAuth: true, requiresSiteOperator: true },
       children: [
-        { path: '', redirect: (to) => `/sites/${to.params.siteId}/manage/tunnel` },
+        { path: '', redirect: (to) => `/sites/${to.params.siteId}/manage/settings` },
+        {
+          path: 'settings',
+          name: 'site-operator-settings',
+          component: () => import('../modules/site-admin/SiteGeneralSettingsView.vue'),
+        },
         {
           path: 'tunnel',
-          name: 'site-operator-tunnel',
-          component: () => import('../modules/site-admin/SiteTunnelView.vue'),
+          redirect: (to) => `/sites/${to.params.siteId}/manage/settings`,
         },
         {
           path: 'vpn',

@@ -42,14 +42,20 @@ func TestCanDownloadPeerConfigRBAC(t *testing.T) {
 			wantAllow: true,
 		},
 		{
-			name:      "site operator CANNOT download MANAGEMENT (MikroTik)",
+			name:      "site operator can download MANAGEMENT (MikroTik)",
 			peer:      models.SiteVPNPeer{PeerType: wireguard.PeerTypeManagement, IsSystem: false},
 			isAdmin:   false,
-			wantAllow: false,
+			wantAllow: true,
 		},
 		{
-			name:      "site operator CANNOT download SITE (MikroTik)",
+			name:      "site operator can download SITE (MikroTik)",
 			peer:      models.SiteVPNPeer{PeerType: wireguard.PeerTypeSite, IsSystem: false},
+			isAdmin:   false,
+			wantAllow: true,
+		},
+		{
+			name:      "site operator CANNOT download SYSTEM_RELAY",
+			peer:      models.SiteVPNPeer{PeerType: wireguard.PeerTypeSystemRelay, IsSystem: true},
 			isAdmin:   false,
 			wantAllow: false,
 		},

@@ -1,4 +1,125 @@
 {
+  "settings": {
+    "title": "Telephely beállítások",
+    "subtitle": "A telephely megjelenített nevének, kapcsolati állapotának és kapcsolat adatainak kezelése.",
+    "generalTitle": "Általános beállítások",
+    "generalDesc": "Frissítse az adatpaneleken, a navigációban és az értesítésekben megjelenő telephelynevet.",
+    "siteNameLabel": "Telephely neve",
+    "siteNameField": "Telephely neve",
+    "saveName": "Név mentése",
+    "saving": "Mentés...",
+    "createdAt": "Létrehozva",
+    "vpnMode": "VPN mód",
+    "toasts": {
+      "renamedSite": "A telephely új neve: \"{name}\".",
+      "renameSiteFailed": "A telephely átnevezése sikertelen"
+    },
+    "subSite": {
+      "tabsAria": "Altelephely beállítási fülek",
+      "tabs": {
+        "general": "Általános és kapcsolat",
+        "services": "Szolgáltatások",
+        "endpoints": "VPN végpontok"
+      },
+      "unableToLoad": "Az altelephely beállításainak betöltése sikertelen",
+      "generalTitle": "Altelephely adatai",
+      "generalDesc": "Nevezze át ezt az altelephelyet, vagy módosítsa az üzemeltetési leírását.",
+      "nameLabel": "Altelephely neve",
+      "nameField": "Altelephely neve",
+      "descriptionLabel": "Leírás (opcionális)",
+      "descriptionField": "Leírás",
+      "descriptionPlaceholder": "Rövid üzemeltetési leírás ehhez az altelephelyhez",
+      "saveSettings": "Beállítások mentése",
+      "slug": "Azonosító",
+      "services": {
+        "title": "Engedélyezett szolgáltatások",
+        "subtitle": "Szabályozza, mely szolgáltatások aktívak ezen az altelephelyen a szülő telephely engedélyezett moduljain belül.",
+        "vncDesc": "Böngészőből elérhető távoli HMI-hozzáférés elszigetelt WebVNC munkameneteken keresztül.",
+        "webviewDesc": "Élő Modbus adatpanelek, előzménygrafikonok és riasztási szabályok.",
+        "enabled": "Engedélyezve",
+        "disabled": "Letiltva",
+        "disabledOnParent": "A szülő telephelyen letiltva",
+        "enableService": "Engedélyezés",
+        "disableService": "Letiltás",
+        "confirmEnableTitle": "{service} engedélyezése",
+        "confirmDisableTitle": "{service} letiltása",
+        "confirmEnableDesc": "Ez azonnal engedélyezi a(z) {service} szolgáltatást az altelephely tagjai és operátorai számára.",
+        "confirmDisableDesc": "Ez azonnal letiltja a(z) {service} szolgáltatást ezen az altelephelyen. A meglévő beállítások megmaradnak."
+      },
+      "endpoints": {
+        "activeStreams": "Aktív kapcsolatok",
+        "trafficReceived": "Fogadott forgalom",
+        "trafficSent": "Küldött forgalom",
+        "blockedConnections": "Blokkolt kapcsolatok",
+        "attachTitle": "VPN végpont csatolása",
+        "attachDesc": "Válassza ki a szülő telephely SITE vagy MANAGEMENT VPN végpontjait az altelephelyhez való hozzáféréshez.",
+        "refreshPeers": "Végpontok frissítése",
+        "noEligiblePeers": "A szülő telephelyen még nincsenek csatolható SITE vagy MANAGEMENT VPN végpontok.",
+        "loadingPeers": "Végpontok betöltése...",
+        "allAttached": "Minden csatolható végpont hozzá van rendelve",
+        "selectPeerPlaceholder": "Válasszon VPN végpontot...",
+        "selectPeerAria": "Csatolandó VPN végpont kiválasztása",
+        "attachBtn": "Végpont csatolása",
+        "attachedListTitle": "Csatolt VPN végpontok",
+        "attachedCount": "{count} csatolva",
+        "noAttachedManaged": "Ehhez az altelephelyhez még nincs VPN végpont csatolva.",
+        "detach": "Leválasztás",
+        "colEndpoint": "Végpont",
+        "colAllowedIp": "Engedélyezett IP / CIDR",
+        "colAttached": "Csatolva",
+        "addCidrTitle": "Engedélyezett végpont hozzáadása (IPv4 / CIDR)",
+        "addCidrDesc": "Adjon meg egy IPv4-címet vagy CIDR-tartományt a szülő telephely engedélyezett LAN alhálózatain belül.",
+        "parentLanSubnets": "Szülő telephely engedélyezett LAN alhálózatai: {subnets}",
+        "ipv4OrCidrLabel": "IPv4-cím vagy CIDR",
+        "labelOptional": "Címke (opcionális)",
+        "labelPlaceholder": "pl. Kazán PLC",
+        "addEndpointBtn": "Végpont hozzáadása",
+        "configuredListTitle": "Beállított végpontok",
+        "configuredCount": "{count} beállítva",
+        "noConfiguredManual": "Ehhez az altelephelyhez még nincsenek beállított végpontok.",
+        "colLabel": "Címke",
+        "colAdded": "Hozzáadva",
+        "orJoiner": "{a} vagy {b}",
+        "validation": {
+          "required": "Adjon meg egy IPv4-címet vagy CIDR-tartományt (pl. {example}).",
+          "invalidCidr": "A(z) \"{value}\" nem érvényes IPv4 CIDR-tartomány.",
+          "invalidPrefix": "A(z) \"{value}\" érvénytelen CIDR előtagot tartalmaz.",
+          "prefixRange": "Az IPv4 CIDR előtagnak 0 és 32 között kell lennie.",
+          "invalidIpv4OrCidr": "A(z) \"{value}\" nem érvényes IPv4-cím vagy CIDR-tartomány."
+        }
+      },
+      "lifecycle": {
+        "activateTitle": "Altelephely aktiválása",
+        "deactivateTitle": "Altelephely deaktiválása",
+        "activateCardDesc": "Visszaállítja a hozzárendelt tagok hozzáférését és újra engedélyezi az altelephely kapcsolatait.",
+        "deactivateCardDesc": "Ideiglenesen felfüggeszti a tagok hozzáférését és blokkolja az altelephely kapcsolatait adatvesztés nélkül.",
+        "activateConfirmDesc": "A hozzárendelt tagok azonnal újra hozzáférnek ehhez az altelephelyhez.",
+        "deactivateConfirmDesc": "A hozzárendelt tagok elveszítik a hozzáférést, és az aktív altelephelyi kapcsolatok lezárásra kerülnek az újraaktiválásig.",
+        "deleteTitle": "Altelephely törlése",
+        "deleteCardDesc": "Véglegesen törli ezt az altelephelyet, az adatpaneleit, eszközeit, riasztási szabályait és tag-hozzárendeléseit. A szülő telephely adatai érintetlenek maradnak.",
+        "deleteModalDesc": "Ez véglegesen eltávolítja az altelephelyet, valamint annak összes WebView adatpanelét, eszközét, előzménybeállítását, riasztási szabályát, VNC végpontját és tag-hozzárendelését. A szülő telephely erőforrásai érintetlenek maradnak.",
+        "deleteConfirmInputLabel": "Altelephely azonosító"
+      },
+      "toasts": {
+        "loadFailed": "Az altelephely részleteinek betöltése sikertelen",
+        "loadPeersFailed": "A szülő VPN végpontok betöltése sikertelen",
+        "saved": "A(z) \"{name}\" beállításai mentve.",
+        "saveFailed": "Az altelephely beállításainak mentése sikertelen",
+        "servicesUpdated": "A(z) \"{name}\" szolgáltatásai frissítve.",
+        "servicesUpdateFailed": "Az altelephely szolgáltatásainak frissítése sikertelen",
+        "endpointsUpdateFailed": "Az altelephely végpontjainak frissítése sikertelen",
+        "peerAttached": "A(z) \"{name}\" végpont csatolva.",
+        "peerDetached": "A(z) \"{name}\" végpont leválasztva.",
+        "cidrAdded": "A(z) \"{cidr}\" végpont hozzáadva.",
+        "cidrRemoved": "A(z) \"{cidr}\" végpont eltávolítva.",
+        "activated": "A(z) \"{name}\" altelephely aktiválva.",
+        "deactivated": "A(z) \"{name}\" altelephely deaktiválva.",
+        "stateUpdateFailed": "Az altelephely állapotának módosítása sikertelen",
+        "deleted": "A(z) \"{name}\" altelephely törölve.",
+        "deleteFailed": "Az altelephely törlése sikertelen"
+      }
+    }
+  },
   "tunnel": {
     "title": "Kapcsolat részletei",
     "subtitle": "A telephely kapcsolati állapota, handshake telemetriája és a kapcsolat metaadatai.",
@@ -11,30 +132,41 @@
     "never": "Még nem volt",
     "attachedVpnEndpoints": "Csatolt VPN végpontok",
     "noAttachedVpnEndpoints": "Jelenleg nincs VPN végpont csatolva ehhez az altelephelyhez. Végpontok csatolásához forduljon az ügyfélszolgálathoz.",
-    "wireguardMetadataTitle": "WireGuard Kapcsolat metaadatok",
-    "remoteEndpoint": "Távoli végpont",
-    "allowedLanSubnets": "Engedélyezett LAN alhálózatok",
-    "peerPublicKey": "Peer nyilvános kulcsa",
-    "platformClientPublicKey": "Kliens nyilvános kulcsa"
+    "allowedLanSubnets": "Engedélyezett LAN alhálózatok"
   },
   "subSites": {
     "title": "Altelephelyek",
-    "subtitle": "Nyissa meg az altelephely operátori felületét a tagok, a VNC végpontok és a WebView adatpanelek kezeléséhez.",
+    "subtitle": "Hozzon létre és kezeljen altelephelyeket korlátozott végpontok, adatpanelek és VNC-hozzáférés megosztásához.",
+    "disabledNotice": "Az altelephelyek le vannak tiltva ezen a telephelyen.",
+    "limitBadge": "{used} / {max} altelephely",
+    "createButton": "Altelephely létrehozása",
     "manageInAdminConsole": "Kezelés az Admin konzolon",
     "loadErrorTitle": "Nem sikerült betölteni az altelephelyeket",
     "loadErrorToast": "Az altelephelyek betöltése sikertelen",
     "emptyTitleNamed": "A(z) {siteName} telephelyhez még nincs csatolt altelephely",
     "emptyTitleDefault": "Ehhez a telephelyhez még nincs csatolt altelephely",
-    "emptyDesc": "Ha altelephelyek kerülnek beállításra ehhez a telephelyhez, azok itt és a fő telephelylistában is megjelennek.",
+    "emptyDesc": "Hozzon létre altelephelyet kiválasztott végpontok, adatpanelek és VNC célpontok elszigetelt megosztásához.",
     "inactive": "Inaktív",
     "openLiveView": "Élő nézet megnyitása",
     "liveView": "Élő nézet",
     "manage": "Kezelés",
+    "endpointsCount": "Végpontok ({count})",
     "membersCount": "Tagok ({count})",
     "vncEdgePoints": "VNC végpontok",
     "webviewAndHistory": "WebView és előzmények",
     "attachedEndpoints": "csatolt végpont | csatolt végpont",
-    "memberCountLabel": "tag | tag"
+    "memberCountLabel": "tag | tag",
+    "createModal": {
+      "title": "Altelephely létrehozása",
+      "subtitle": "Hozzon létre elszigetelt altelephelyet ehhez a telephelyhez. A létrehozás után azonnal csatolhat hozzá VPN végpontokat.",
+      "closeAria": "Altelephely létrehozása ablak bezárása",
+      "namePlaceholder": "pl. Bérlő A - 2. épület",
+      "servicesTitle": "Engedélyezett szolgáltatások",
+      "activeImmediately": "Altelephely azonnali aktiválása",
+      "creating": "Létrehozás...",
+      "createdToast": "A(z) \"{name}\" altelephely létrehozva.",
+      "createFailedToast": "Az altelephely létrehozása sikertelen"
+    }
   },
   "members": {
     "title": "Telephely tagjai és meghívók",
@@ -77,7 +209,7 @@
   },
   "vpn": {
     "title": "VPN végpontok",
-    "subtitle": "Felügyelt WireGuard végpontok, élő kapcsolati állapot és operátori klienskonfigurációk.",
+    "subtitle": "Felügyelt WireGuard végpontok, élő kapcsolati állapot, elnevezés és konfigurációk letöltése.",
     "externalServerNotice": "Ez a telephely külső WireGuard szervert használ. Felügyelt VPN végpontok nincsenek beállítva.",
     "endpointsTitle": "Végpontok",
     "onlineCount": "{connected} / {total} elérhető",
@@ -100,19 +232,41 @@
     "statusAgo": "Nem elérhető ({duration})",
     "statusOffline": "Nem elérhető",
     "downloadConf": ".conf letöltése",
+    "downloadRsc": ".rsc letöltése",
+    "editAction": "Szerkesztés",
+    "editTooltip": "Végpont átnevezése vagy megjegyzés szerkesztése",
+    "editAria": "{name} végpont szerkesztése",
     "readOnly": "Csak olvasható",
     "empty": "Ehhez a telephelyhez még nincsenek beállított VPN végpontok.",
+    "tooltips": {
+      "downloadFullRsc": "Teljes MikroTik RouterOS .rsc konfiguráció letöltése",
+      "downloadSnippetRsc": "MikroTik RouterOS .rsc részlet letöltése ehhez: {iface}",
+      "downloadWgConf": "Standard WireGuard .conf fájl letöltése"
+    },
+    "editModal": {
+      "title": "VPN végpont szerkesztése",
+      "closeAria": "Végpont szerkesztése ablak bezárása",
+      "nameLabel": "Végpont neve",
+      "nameField": "Végpont neve",
+      "notesLabel": "Megjegyzés (opcionális)",
+      "notesField": "Megjegyzés",
+      "notesPlaceholder": "Helyszín, eszköz szerepe vagy karbantartási megjegyzés",
+      "saving": "Mentés..."
+    },
     "table": {
       "endpoint": "Végpont",
       "type": "Típus",
       "vpnIp": "VPN IP",
       "status": "Állapot",
       "rxTx": "RX / TX",
-      "config": "Konfiguráció"
+      "config": "Konfiguráció",
+      "actions": "Műveletek"
     },
     "toasts": {
       "loadFailed": "A VPN végpontok betöltése sikertelen",
-      "downloadFailed": "A klienskonfiguráció letöltése sikertelen"
+      "downloadFailed": "A végpont konfigurációjának letöltése sikertelen",
+      "updated": "A(z) \"{name}\" végpont frissítve.",
+      "updateFailed": "A végpont frissítése sikertelen"
     }
   },
   "vncTargets": {

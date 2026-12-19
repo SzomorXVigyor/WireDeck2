@@ -11,8 +11,9 @@ import {
   Monitor,
   PanelLeftClose,
   PanelLeftOpen,
+  Settings,
   Share2,
-  ShieldCheck,
+  Shield,
   Sliders,
   Users,
   X,
@@ -144,6 +145,17 @@ async function handleLogout() {
 
       <nav class="flex-1 overflow-y-auto px-3 py-4 space-y-1">
         <RouterLink
+          :to="`/sites/${siteId}/manage/settings`"
+          :title="t('nav.siteAdminShell.siteSettings')"
+          :aria-label="desktopCollapsed ? t('nav.siteAdminShell.siteSettings') : undefined"
+          class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
+          :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
+          active-class="bg-amber-500/15 text-amber-200 font-medium"
+        >
+          <Settings class="h-4 w-4 shrink-0" />
+          <span v-if="!desktopCollapsed" class="truncate">{{ t('nav.siteAdminShell.siteSettings') }}</span>
+        </RouterLink>
+        <RouterLink
           :to="`/sites/${siteId}/manage/members`"
           :title="t('nav.siteAdminShell.members')"
           :aria-label="desktopCollapsed ? t('nav.siteAdminShell.members') : undefined"
@@ -193,12 +205,11 @@ async function handleLogout() {
           <span v-if="!desktopCollapsed" class="truncate">{{ t('nav.siteAdminShell.webviewAndHistory') }}</span>
         </RouterLink>
 
-        <div class="mt-3 border-t border-slate-800/80 pt-3 space-y-1">
+        <div v-if="!isSubSite && site?.vpnMode === 'MANAGED'" class="mt-3 border-t border-slate-800/80 pt-3 space-y-1">
           <p v-if="!desktopCollapsed" class="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
             {{ t('nav.siteAdminShell.sectionConnectivity') }}
           </p>
           <RouterLink
-            v-if="!isSubSite && site?.vpnMode === 'MANAGED'"
             :to="`/sites/${siteId}/manage/vpn`"
             :title="t('nav.siteAdminShell.vpnEndpoints')"
             :aria-label="desktopCollapsed ? t('nav.siteAdminShell.vpnEndpoints') : undefined"
@@ -208,17 +219,6 @@ async function handleLogout() {
           >
             <KeyRound class="h-4 w-4 shrink-0" />
             <span v-if="!desktopCollapsed" class="truncate">{{ t('nav.siteAdminShell.vpnEndpoints') }}</span>
-          </RouterLink>
-          <RouterLink
-            :to="`/sites/${siteId}/manage/tunnel`"
-            :title="t('nav.siteAdminShell.tunnelDetails')"
-            :aria-label="desktopCollapsed ? t('nav.siteAdminShell.tunnelDetails') : undefined"
-            class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
-            :class="desktopCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'"
-            active-class="bg-amber-500/15 text-amber-200 font-medium"
-          >
-            <ShieldCheck class="h-4 w-4 shrink-0" />
-            <span v-if="!desktopCollapsed" class="truncate">{{ t('nav.siteAdminShell.tunnelDetails') }}</span>
           </RouterLink>
         </div>
 
@@ -242,13 +242,14 @@ async function handleLogout() {
 
       <div class="border-t border-slate-800 p-3 space-y-2">
         <RouterLink
-          :to="liveViewRoute"
-          :title="t('nav.siteAdminShell.backToLiveView')"
-          class="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-800/80 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
-          :class="desktopCollapsed ? 'p-2' : 'px-3 py-2'"
+          v-if="auth.isPlatformAdmin"
+          to="/admin/sites"
+          :title="t('nav.operatorShell.platformAdminConsole')"
+          class="flex w-full items-center justify-center gap-2 rounded-lg border border-indigo-500/40 bg-indigo-500/15 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25"
+          :class="desktopCollapsed ? 'h-9' : 'h-9 px-3'"
         >
-          <ArrowLeft class="h-4 w-4 shrink-0" />
-          <span v-if="!desktopCollapsed" class="truncate">{{ t('nav.siteAdminShell.backToLiveView') }}</span>
+          <Shield class="h-4 w-4 shrink-0" />
+          <span v-if="!desktopCollapsed" class="truncate">{{ t('nav.operatorShell.platformAdminConsole') }}</span>
         </RouterLink>
 
         <div
@@ -321,6 +322,14 @@ async function handleLogout() {
 
           <nav class="flex-1 overflow-y-auto p-3 space-y-1">
             <RouterLink
+              :to="`/sites/${siteId}/manage/settings`"
+              class="flex min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
+              active-class="bg-amber-500/15 text-amber-200 font-medium"
+            >
+              <Settings class="h-4 w-4 shrink-0" />
+              <span class="truncate">{{ t('nav.siteAdminShell.siteSettings') }}</span>
+            </RouterLink>
+            <RouterLink
               :to="`/sites/${siteId}/manage/members`"
               class="flex min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
               active-class="bg-amber-500/15 text-amber-200 font-medium"
@@ -356,26 +365,17 @@ async function handleLogout() {
               <span class="truncate">{{ t('nav.siteAdminShell.webviewAndHistory') }}</span>
             </RouterLink>
 
-            <div class="mt-3 border-t border-slate-800/80 pt-3 space-y-1">
+            <div v-if="!isSubSite && site?.vpnMode === 'MANAGED'" class="mt-3 border-t border-slate-800/80 pt-3 space-y-1">
               <p class="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                 {{ t('nav.siteAdminShell.sectionConnectivity') }}
               </p>
               <RouterLink
-                v-if="!isSubSite && site?.vpnMode === 'MANAGED'"
                 :to="`/sites/${siteId}/manage/vpn`"
                 class="flex min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
                 active-class="bg-amber-500/15 text-amber-200 font-medium"
               >
                 <KeyRound class="h-4 w-4 shrink-0" />
                 <span class="truncate">{{ t('nav.siteAdminShell.vpnEndpoints') }}</span>
-              </RouterLink>
-              <RouterLink
-                :to="`/sites/${siteId}/manage/tunnel`"
-                class="flex min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
-                active-class="bg-amber-500/15 text-amber-200 font-medium"
-              >
-                <ShieldCheck class="h-4 w-4 shrink-0" />
-                <span class="truncate">{{ t('nav.siteAdminShell.tunnelDetails') }}</span>
               </RouterLink>
             </div>
 
@@ -396,11 +396,13 @@ async function handleLogout() {
 
           <div class="border-t border-slate-800 p-3 space-y-2.5">
             <RouterLink
-              :to="liveViewRoute"
-              class="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
+              v-if="auth.isPlatformAdmin"
+              to="/admin/sites"
+              class="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 hover:bg-indigo-500/25"
+              @click="closeMobileDrawer"
             >
-              <ArrowLeft class="h-4 w-4 shrink-0" />
-              <span class="truncate">{{ t('nav.siteAdminShell.backToLiveView') }}</span>
+              <Shield class="h-4 w-4 shrink-0" />
+              <span class="truncate">{{ t('nav.operatorShell.platformAdminConsole') }}</span>
             </RouterLink>
             <div class="flex items-center justify-between gap-2 px-1">
               <span class="truncate text-xs text-slate-400">{{ auth.user?.email }}</span>

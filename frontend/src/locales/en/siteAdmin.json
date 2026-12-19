@@ -1,4 +1,125 @@
 {
+  "settings": {
+    "title": "Site Settings",
+    "subtitle": "Manage site display name, connectivity status, and tunnel details.",
+    "generalTitle": "General Settings",
+    "generalDesc": "Update the display name shown across dashboards, navigation, and notifications.",
+    "siteNameLabel": "Site Name",
+    "siteNameField": "Site name",
+    "saveName": "Save Name",
+    "saving": "Saving...",
+    "createdAt": "Created",
+    "vpnMode": "VPN Mode",
+    "toasts": {
+      "renamedSite": "Renamed site to \"{name}\".",
+      "renameSiteFailed": "Failed to rename site"
+    },
+    "subSite": {
+      "tabsAria": "Sub-site settings sections",
+      "tabs": {
+        "general": "General & Tunnel",
+        "services": "Services",
+        "endpoints": "VPN Endpoints"
+      },
+      "unableToLoad": "Unable to load sub-site settings",
+      "generalTitle": "Sub-Site Details",
+      "generalDesc": "Rename this sub-site or update its operational description.",
+      "nameLabel": "Sub-Site Name",
+      "nameField": "Sub-site name",
+      "descriptionLabel": "Description (optional)",
+      "descriptionField": "Description",
+      "descriptionPlaceholder": "Short operational summary for this sub-site",
+      "saveSettings": "Save Settings",
+      "slug": "Slug",
+      "services": {
+        "title": "Enabled Services",
+        "subtitle": "Control which services are active for this sub-site within the parent site's enabled modules.",
+        "vncDesc": "Browser-based remote HMI access over isolated WebVNC sessions.",
+        "webviewDesc": "Live Modbus dashboards, historical trends, and alarm rules.",
+        "enabled": "Enabled",
+        "disabled": "Disabled",
+        "disabledOnParent": "Disabled on parent site",
+        "enableService": "Enable",
+        "disableService": "Disable",
+        "confirmEnableTitle": "Enable {service}",
+        "confirmDisableTitle": "Disable {service}",
+        "confirmEnableDesc": "This enables {service} for members and operators of this sub-site immediately.",
+        "confirmDisableDesc": "This disables {service} on this sub-site immediately. Existing configuration is preserved."
+      },
+      "endpoints": {
+        "activeStreams": "Active Streams",
+        "trafficReceived": "Traffic Received",
+        "trafficSent": "Traffic Sent",
+        "blockedConnections": "Blocked Connections",
+        "attachTitle": "Attach VPN Endpoint",
+        "attachDesc": "Select SITE or MANAGEMENT VPN endpoints from the parent site to expose inside this sub-site.",
+        "refreshPeers": "Refresh Endpoints",
+        "noEligiblePeers": "No eligible SITE or MANAGEMENT VPN endpoints are configured on the parent site yet.",
+        "loadingPeers": "Loading endpoints...",
+        "allAttached": "All eligible endpoints are attached",
+        "selectPeerPlaceholder": "Select a VPN endpoint...",
+        "selectPeerAria": "Select VPN endpoint to attach",
+        "attachBtn": "Attach Endpoint",
+        "attachedListTitle": "Attached VPN Endpoints",
+        "attachedCount": "{count} attached",
+        "noAttachedManaged": "No VPN endpoints are attached to this sub-site yet.",
+        "detach": "Detach",
+        "colEndpoint": "Endpoint",
+        "colAllowedIp": "Allowed IP / CIDR",
+        "colAttached": "Attached",
+        "addCidrTitle": "Add Allowed Endpoint (IPv4 / CIDR)",
+        "addCidrDesc": "Specify an IPv4 address or CIDR block contained within the parent site's allowed LAN subnets.",
+        "parentLanSubnets": "Parent allowed LAN subnets: {subnets}",
+        "ipv4OrCidrLabel": "IPv4 Address or CIDR",
+        "labelOptional": "Label (optional)",
+        "labelPlaceholder": "e.g. Boiler PLC",
+        "addEndpointBtn": "Add Endpoint",
+        "configuredListTitle": "Configured Endpoints",
+        "configuredCount": "{count} configured",
+        "noConfiguredManual": "No endpoints configured for this sub-site yet.",
+        "colLabel": "Label",
+        "colAdded": "Added",
+        "orJoiner": "{a} or {b}",
+        "validation": {
+          "required": "Enter an IPv4 address or CIDR (e.g. {example}).",
+          "invalidCidr": "\"{value}\" is not a valid IPv4 CIDR block.",
+          "invalidPrefix": "\"{value}\" has an invalid CIDR prefix.",
+          "prefixRange": "IPv4 CIDR prefix must be between 0 and 32.",
+          "invalidIpv4OrCidr": "\"{value}\" is not a valid IPv4 address or CIDR."
+        }
+      },
+      "lifecycle": {
+        "activateTitle": "Activate Sub-Site",
+        "deactivateTitle": "Deactivate Sub-Site",
+        "activateCardDesc": "Restores sub-site access for assigned members and re-enables its scoped tunnel access.",
+        "deactivateCardDesc": "Temporarily suspends member access and blocks sub-site connections without deleting data.",
+        "activateConfirmDesc": "Assigned members will regain access to this sub-site immediately.",
+        "deactivateConfirmDesc": "Assigned members will lose access and active sub-site connections will be closed until reactivated.",
+        "deleteTitle": "Delete Sub-Site",
+        "deleteCardDesc": "Permanently deletes this sub-site, its dashboards, devices, alarm rules, and member assignments. Parent site data is unaffected.",
+        "deleteModalDesc": "This permanently removes the sub-site and all of its WebView dashboards, devices, history settings, alarm rules, VNC targets, and member assignments. Parent site resources remain intact.",
+        "deleteConfirmInputLabel": "Sub-site slug"
+      },
+      "toasts": {
+        "loadFailed": "Failed to load sub-site details",
+        "loadPeersFailed": "Failed to load parent VPN endpoints",
+        "saved": "Saved settings for \"{name}\".",
+        "saveFailed": "Failed to save sub-site settings",
+        "servicesUpdated": "Updated services for \"{name}\".",
+        "servicesUpdateFailed": "Failed to update sub-site services",
+        "endpointsUpdateFailed": "Failed to update sub-site endpoints",
+        "peerAttached": "Attached endpoint \"{name}\".",
+        "peerDetached": "Detached endpoint \"{name}\".",
+        "cidrAdded": "Added endpoint \"{cidr}\".",
+        "cidrRemoved": "Removed endpoint \"{cidr}\".",
+        "activated": "Activated sub-site \"{name}\".",
+        "deactivated": "Deactivated sub-site \"{name}\".",
+        "stateUpdateFailed": "Failed to update sub-site status",
+        "deleted": "Deleted sub-site \"{name}\".",
+        "deleteFailed": "Failed to delete sub-site"
+      }
+    }
+  },
   "tunnel": {
     "title": "Tunnel Details",
     "subtitle": "Site connectivity status, handshake telemetry, and tunnel metadata.",
@@ -11,30 +132,41 @@
     "never": "Never",
     "attachedVpnEndpoints": "Attached VPN Endpoints",
     "noAttachedVpnEndpoints": "No VPN endpoints are currently attached to this sub-site. Contact support to have endpoints attached.",
-    "wireguardMetadataTitle": "WireGuard Tunnel Metadata",
-    "remoteEndpoint": "Remote Endpoint",
-    "allowedLanSubnets": "Allowed LAN Subnets",
-    "peerPublicKey": "Peer Public Key",
-    "platformClientPublicKey": "Client Public Key"
+    "allowedLanSubnets": "Allowed LAN Subnets"
   },
   "subSites": {
     "title": "Sub-Sites",
-    "subtitle": "Open a sub-site's operator workspace to manage its members, VNC edge points, and WebView dashboards.",
+    "subtitle": "Create and manage sub-sites to share scoped endpoints, dashboards, and VNC access with external teams.",
+    "disabledNotice": "Sub-sites are disabled for this site.",
+    "limitBadge": "{used} / {max} sub-sites",
+    "createButton": "Create Sub-Site",
     "manageInAdminConsole": "Manage in Admin Console",
     "loadErrorTitle": "Unable to load sub-sites",
     "loadErrorToast": "Failed to load sub-sites",
     "emptyTitleNamed": "No sub-sites attached to {siteName}",
     "emptyTitleDefault": "No sub-sites attached to this site",
-    "emptyDesc": "Once sub-sites are configured for this site, they will appear here and in your main site list.",
+    "emptyDesc": "Create a sub-site to delegate specific endpoints, dashboards, and VNC targets with isolated member access.",
     "inactive": "Inactive",
     "openLiveView": "Open Live View",
     "liveView": "Live View",
     "manage": "Manage",
+    "endpointsCount": "Endpoints ({count})",
     "membersCount": "Members ({count})",
     "vncEdgePoints": "VNC Edge Points",
     "webviewAndHistory": "WebView & History",
     "attachedEndpoints": "attached endpoint | attached endpoints",
-    "memberCountLabel": "member | members"
+    "memberCountLabel": "member | members",
+    "createModal": {
+      "title": "Create Sub-Site",
+      "subtitle": "Create an isolated sub-site under this site. You can attach VPN endpoints right after creation.",
+      "closeAria": "Close create sub-site dialog",
+      "namePlaceholder": "e.g. Tenant A - Building 2",
+      "servicesTitle": "Enabled Services",
+      "activeImmediately": "Activate sub-site immediately",
+      "creating": "Creating...",
+      "createdToast": "Created sub-site \"{name}\".",
+      "createFailedToast": "Failed to create sub-site"
+    }
   },
   "members": {
     "title": "Site Members & Invites",
@@ -77,7 +209,7 @@
   },
   "vpn": {
     "title": "VPN Endpoints",
-    "subtitle": "Managed WireGuard endpoints, live connection status, and operator client configurations.",
+    "subtitle": "Managed WireGuard endpoints, live connection status, endpoint naming, and configuration downloads.",
     "externalServerNotice": "This site uses an external WireGuard server. Managed VPN endpoints are not configured.",
     "endpointsTitle": "Endpoints",
     "onlineCount": "{connected} / {total} online",
@@ -100,19 +232,41 @@
     "statusAgo": "{duration} ago",
     "statusOffline": "Offline",
     "downloadConf": "Download .conf",
+    "downloadRsc": "Download .rsc",
+    "editAction": "Edit",
+    "editTooltip": "Rename endpoint or update notes",
+    "editAria": "Edit endpoint {name}",
     "readOnly": "Read-only",
     "empty": "No VPN endpoints are configured for this site yet.",
+    "tooltips": {
+      "downloadFullRsc": "Download full MikroTik RouterOS .rsc configuration",
+      "downloadSnippetRsc": "Download MikroTik RouterOS .rsc snippet for {iface}",
+      "downloadWgConf": "Download standard WireGuard .conf file"
+    },
+    "editModal": {
+      "title": "Edit VPN Endpoint",
+      "closeAria": "Close edit endpoint dialog",
+      "nameLabel": "Endpoint Name",
+      "nameField": "Endpoint name",
+      "notesLabel": "Notes (optional)",
+      "notesField": "Notes",
+      "notesPlaceholder": "Location, device role, or maintenance notes",
+      "saving": "Saving..."
+    },
     "table": {
       "endpoint": "Endpoint",
       "type": "Type",
       "vpnIp": "VPN IP",
       "status": "Status",
       "rxTx": "RX / TX",
-      "config": "Config"
+      "config": "Config",
+      "actions": "Actions"
     },
     "toasts": {
       "loadFailed": "Failed to load VPN endpoints",
-      "downloadFailed": "Failed to download client config"
+      "downloadFailed": "Failed to download endpoint config",
+      "updated": "Updated endpoint \"{name}\".",
+      "updateFailed": "Failed to update endpoint"
     }
   },
   "vncTargets": {
