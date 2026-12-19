@@ -43,7 +43,7 @@ const router = createRouter({
         {
           path: 'alarms',
           name: 'global-alarms',
-          component: () => import('../modules/operator/AlarmCenterView.vue'),
+          component: () => import('../modules/operator/alarms/AlarmCenterView.vue'),
         },
         { path: 'sites/:siteId/overview', name: 'site-overview', component: SiteOverviewView },
         {
@@ -67,13 +67,13 @@ const router = createRouter({
         {
           path: 'sites/:siteId/history',
           name: 'site-history',
-          component: () => import('../modules/operator/HistoryView.vue'),
+          component: () => import('../modules/operator/history/HistoryView.vue'),
           meta: { requireCap: 'history' },
         },
         {
           path: 'sites/:siteId/alarms',
           name: 'site-alarms',
-          component: () => import('../modules/operator/AlarmCenterView.vue'),
+          component: () => import('../modules/operator/alarms/AlarmCenterView.vue'),
           meta: { requireCap: 'alarms' },
         },
       ],
@@ -98,7 +98,7 @@ const router = createRouter({
         {
           path: 'settings',
           name: 'site-operator-settings',
-          component: () => import('../modules/site-admin/SiteGeneralSettingsView.vue'),
+          component: () => import('../modules/site-admin/settings/SiteSettingsPage.vue'),
         },
         {
           path: 'tunnel',
@@ -122,22 +122,22 @@ const router = createRouter({
         {
           path: 'vnc-targets',
           name: 'site-operator-vnc',
-          component: () => import('../modules/site-admin/SiteVncTargetsView.vue'),
+          component: () => import('../modules/site-admin/vnc/SiteVncTargetsView.vue'),
         },
         {
           path: 'webview',
           name: 'site-operator-webview',
-          component: () => import('../modules/site-admin/SiteWebViewManageView.vue'),
+          component: () => import('../modules/site-admin/webview/SiteWebViewManageView.vue'),
         },
         {
           path: 'webview/alarms/new',
           name: 'site-operator-alarm-new',
-          component: () => import('../modules/site-admin/SiteAlarmRuleView.vue'),
+          component: () => import('../modules/site-admin/alarms/SiteAlarmRuleView.vue'),
         },
         {
           path: 'webview/alarms/:ruleId',
           name: 'site-operator-alarm-edit',
-          component: () => import('../modules/site-admin/SiteAlarmRuleView.vue'),
+          component: () => import('../modules/site-admin/alarms/SiteAlarmRuleView.vue'),
         },
         {
           path: 'webview/alarms/:ruleId/email',
