@@ -26,7 +26,9 @@ const (
 	siteDataTokenID = "site-data"
 )
 
-var defaultDeniedPorts = []uint32{80, 8291}
+// defaultDeniedPorts blocks MikroTik RouterOS management ports on scoped SITE_DATA and PORTAL
+// WireRelay tokens; privileged router-management services use the runner admin token instead.
+var defaultDeniedPorts = wireguard.DefaultDeniedPorts()
 
 type PortalEndpointInput struct {
 	VPNPeerID *uuid.UUID `json:"vpnPeerId,omitempty"`
@@ -231,22 +233,18 @@ func (s *IAMService) pushPortalTokenPolicy(ctx context.Context, site *models.Sit
 	if client == nil || client.BaseURL == "" {
 		return ""
 	}
-	_, fp, err := s.buildSiteTokenPolicies(ctx, site)
-	if err != nil {
-		return "failed to compute token fingerprint: " + err.Error()
-	}
 
 	shouldExist := portal != nil && portal.IsActive && len(cidrs) > 0
 	pCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 
+	// Do not pass a whole-site TokensFingerprint on single-portal pushes: runner-orchestrator
+	// computes and persists the fingerprint strictly from its own accepted runner_tokens rows.
 	if !shouldExist {
 		if portal == nil {
 			return ""
 		}
-		_, err = client.DoJSON(pCtx, http.MethodDelete, "/runners/"+site.ID.String()+"/tokens/"+portal.ID.String(), internalclient.DeleteRunnerTokenRequest{
-			TokensFingerprint: fp,
-		}, nil)
+		_, err := client.DoJSON(pCtx, http.MethodDelete, "/runners/"+site.ID.String()+"/tokens/"+portal.ID.String(), internalclient.DeleteRunnerTokenRequest{}, nil)
 		if err != nil {
 			slog.Warn("push_delete_portal_token_failed", "site_id", site.ID, "portal_id", portal.ID, "error", err)
 			return "tunnel policy removal will converge on next node reconcile"
@@ -258,8 +256,7 @@ func (s *IAMService) pushPortalTokenPolicy(ctx context.Context, site *models.Sit
 	if maxStreams < 1 {
 		maxStreams = 16
 	}
-	_, err = client.DoJSON(pCtx, http.MethodPut, "/runners/"+site.ID.String()+"/tokens/"+portal.ID.String(), internalclient.UpsertRunnerTokenRequest{
-		TokensFingerprint: fp,
+	_, err := client.DoJSON(pCtx, http.MethodPut, "/runners/"+site.ID.String()+"/tokens/"+portal.ID.String(), internalclient.UpsertRunnerTokenRequest{
 		Policy: internalclient.RunnerTokenPolicySpec{
 			TokenID:              portal.ID.String(),
 			ScopeType:            "PORTAL",
@@ -299,6 +296,26 @@ func (s *IAMService) notifyDownstreamPortalDeleted(ctx context.Context, portalID
 		}
 		if _, err := client.DoJSON(dCtx, http.MethodDelete, "/internal/portals/"+portalID.String(), nil, nil); err != nil {
 			slog.Debug("downstream_portal_delete_failed", "target", name, "portal_id", portalID, "error", err)
+		}
+	}
+}
+
+func (s *IAMService) notifyDownstreamPortalDisconnect(ctx context.Context, portalID uuid.UUID, disconnectWebview, disconnectWebvnc bool) {
+	dCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	targets := make(map[string]*internalclient.HTTPClient, 2)
+	if disconnectWebview {
+		targets["webview-engine"] = s.webview
+	}
+	if disconnectWebvnc {
+		targets["webvnc-proxy"] = s.webvnc
+	}
+	for name, client := range targets {
+		if client == nil || client.BaseURL == "" {
+			continue
+		}
+		if _, err := client.DoJSON(dCtx, http.MethodPost, "/internal/portals/"+portalID.String()+"/disconnect", nil, nil); err != nil {
+			slog.Debug("downstream_portal_disconnect_failed", "target", name, "portal_id", portalID, "error", err)
 		}
 	}
 }
@@ -605,53 +622,81 @@ func (s *IAMService) CreateSitePortal(ctx context.Context, siteID uuid.UUID, in 
 
 func (s *IAMService) UpdateSitePortal(ctx context.Context, siteID, portalID uuid.UUID, in UpdatePortalInput) (*PortalDetail, error) {
 	site := new(models.Site)
-	if err := s.db.NewSelect().Model(site).Where("id = ?", siteID).Scan(ctx); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrNotFound
-		}
-		return nil, err
-	}
 	portal := new(models.SitePortal)
-	if err := s.db.NewSelect().Model(portal).Where("id = ? AND site_id = ?", portalID, siteID).Scan(ctx); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrNotFound
+	var (
+		disconnectWebview bool
+		disconnectWebvnc  bool
+	)
+	if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := tx.NewSelect().Model(site).Where("id = ?", siteID).For("SHARE").Scan(ctx); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
 		}
-		return nil, err
-	}
+		if err := tx.NewSelect().Model(portal).Where("id = ? AND site_id = ?", portalID, siteID).For("UPDATE").Scan(ctx); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
 
-	if in.Name != nil {
-		name := strings.TrimSpace(*in.Name)
-		if name == "" || len(name) > 120 {
-			return nil, api.NewValidationError("sub-site name must be between 1 and 120 characters")
+		cols := []string{"updated_at"}
+		if in.Name != nil {
+			name := strings.TrimSpace(*in.Name)
+			if name == "" || len(name) > 120 {
+				return api.NewValidationError("sub-site name must be between 1 and 120 characters")
+			}
+			portal.Name = name
+			cols = append(cols, "name")
 		}
-		portal.Name = name
-	}
-	if in.Description != nil {
-		portal.Description = strings.TrimSpace(*in.Description)
-	}
-	if in.IsActive != nil {
-		portal.IsActive = *in.IsActive
-	}
-	curCaps := normalizePortalCapabilities(portal.Capabilities, site)
-	vncEnabled := curCaps.Vnc.Enabled
-	webviewEnabled := curCaps.Webview.Enabled
-	if in.VncEnabled != nil {
-		vncEnabled = *in.VncEnabled
-	}
-	if in.WebviewEnabled != nil {
-		webviewEnabled = *in.WebviewEnabled
-	}
-	portal.Capabilities = capabilitiesFromFlags(vncEnabled, webviewEnabled, site)
-	portal.ExpiresAt = nil
-	portal.UpdatedAt = time.Now().UTC()
+		if in.Description != nil {
+			portal.Description = strings.TrimSpace(*in.Description)
+			cols = append(cols, "description")
+		}
+		if in.IsActive != nil {
+			portal.IsActive = *in.IsActive
+			cols = append(cols, "is_active")
+		}
+		curEffective := normalizePortalCapabilities(portal.Capabilities, site)
+		if in.VncEnabled != nil || in.WebviewEnabled != nil {
+			// Start from the raw stored portal flags so toggling one service while the parent's
+			// other service is temporarily off never permanently wipes the untouched flag.
+			nextVnc := portal.Capabilities.Vnc.Enabled
+			nextWebview := portal.Capabilities.Webview.Enabled || portal.Capabilities.History.Enabled || portal.Capabilities.Alarms.Enabled
+			if in.VncEnabled != nil {
+				nextVnc = *in.VncEnabled && site.VncEnabled
+			}
+			if in.WebviewEnabled != nil {
+				nextWebview = *in.WebviewEnabled && site.WebviewEnabled
+			}
+			caps := capabilitiesFromFlags(nextVnc, nextWebview, nil)
+			if site.Limits.MaxHistoryRetentionDays != nil && *site.Limits.MaxHistoryRetentionDays < caps.History.MaxLookbackDays {
+				caps.History.MaxLookbackDays = *site.Limits.MaxHistoryRetentionDays
+			}
+			portal.Capabilities = caps
+			cols = append(cols, "capabilities")
+		}
+		if portal.ExpiresAt != nil {
+			portal.ExpiresAt = nil
+			cols = append(cols, "expires_at")
+		}
+		portal.UpdatedAt = time.Now().UTC()
 
-	if _, err := s.db.NewUpdate().Model(portal).
-		Column("name", "description", "is_active", "expires_at", "capabilities", "updated_at").
-		WherePK().
-		Exec(ctx); err != nil {
-		if strings.Contains(err.Error(), "duplicate key") {
-			return nil, fmt.Errorf("%w: a sub-site with that name already exists on this site", ErrConflict)
+		if _, err := tx.NewUpdate().Model(portal).
+			Column(cols...).
+			WherePK().
+			Exec(ctx); err != nil {
+			if strings.Contains(err.Error(), "duplicate key") {
+				return fmt.Errorf("%w: a sub-site with that name already exists on this site", ErrConflict)
+			}
+			return err
 		}
+		nextEffective := normalizePortalCapabilities(portal.Capabilities, site)
+		disconnectWebview = !portal.IsActive || (curEffective.Webview.Enabled && !nextEffective.Webview.Enabled)
+		disconnectWebvnc = !portal.IsActive || (curEffective.Vnc.Enabled && !nextEffective.Vnc.Enabled)
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 
@@ -661,8 +706,8 @@ func (s *IAMService) UpdateSitePortal(ctx context.Context, siteID, portalID uuid
 		warnings = append(warnings, w)
 	}
 	s.invalidatePortalCache(ctx, portal.ID)
-	if !portal.IsActive {
-		s.notifyDownstreamPortalEndpointsChanged(ctx, portal.ID, []string{})
+	if disconnectWebview || disconnectWebvnc {
+		s.notifyDownstreamPortalDisconnect(ctx, portal.ID, disconnectWebview, disconnectWebvnc)
 	}
 
 	detail, err := s.GetSitePortal(ctx, siteID, portal.ID)
@@ -834,112 +879,114 @@ func (s *IAMService) syncAffectedPortals(ctx context.Context, siteID uuid.UUID, 
 // IP allowlist live to WireRelay (<5ms, zero container restart).
 func (s *IAMService) SetPortalEndpoints(ctx context.Context, siteID, portalID uuid.UUID, items []PortalEndpointInput) (*PortalDetail, error) {
 	site := new(models.Site)
-	if err := s.db.NewSelect().Model(site).Where("id = ?", siteID).Scan(ctx); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrNotFound
-		}
-		return nil, err
-	}
 	portal := new(models.SitePortal)
-	if err := s.db.NewSelect().Model(portal).Where("id = ? AND site_id = ?", portalID, siteID).Scan(ctx); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrNotFound
-		}
-		return nil, err
-	}
-
-	allowedParents := targetLanSubnetsForSite(site)
-	rows := make([]models.SitePortalEndpoint, 0, len(items))
-	seenCIDR := make(map[string]struct{}, len(items))
-
-	if site.VPNMode == models.VPNModeManaged {
-		peerMap := make(map[uuid.UUID]models.SiteVPNPeer)
-		var peers []models.SiteVPNPeer
-		if err := s.db.NewSelect().Model(&peers).
-			Where("site_id = ? AND is_system = FALSE AND peer_type IN (?)", siteID, bun.List([]string{wireguard.PeerTypeSite, wireguard.PeerTypeManagement})).
-			Scan(ctx); err != nil {
-			return nil, err
-		}
-		for _, p := range peers {
-			peerMap[p.ID] = p
-		}
-		for _, item := range items {
-			if item.VPNPeerID == nil {
-				return nil, api.NewValidationError("vpnPeerId is required for managed VPN sites")
-			}
-			peer, ok := peerMap[*item.VPNPeerID]
-			if !ok {
-				return nil, api.ValidationErrorf("vpnPeerId %s is not an eligible SITE or MANAGEMENT VPN endpoint on this site", item.VPNPeerID.String())
-			}
-			addr, err := netip.ParseAddr(strings.TrimSpace(peer.AssignedIP))
-			if err != nil || !addr.Is4() {
-				return nil, api.ValidationErrorf("invalid peer IP %q", peer.AssignedIP)
-			}
-			cidr := netip.PrefixFrom(addr, 32).String()
-			if _, dup := seenCIDR[cidr]; dup {
-				continue
-			}
-			seenCIDR[cidr] = struct{}{}
-			label := strings.TrimSpace(item.Label)
-			if label == "" {
-				label = peer.Name
-			}
-			pid := peer.ID
-			rows = append(rows, models.SitePortalEndpoint{
-				ID:        uuid.New(),
-				PortalID:  portal.ID,
-				SiteID:    site.ID,
-				VPNPeerID: &pid,
-				CIDR:      cidr,
-				Label:     label,
-				CreatedAt: time.Now().UTC(),
-			})
-		}
-	} else {
-		for _, item := range items {
-			raw := strings.TrimSpace(item.CIDR)
-			if raw == "" {
-				return nil, api.NewValidationError("cidr (or IP address) is required for external VPN endpoints")
-			}
-			var pfx netip.Prefix
-			var err error
-			if strings.Contains(raw, "/") {
-				pfx, err = netip.ParsePrefix(raw)
-			} else {
-				var addr netip.Addr
-				addr, err = netip.ParseAddr(raw)
-				if err == nil {
-					pfx = netip.PrefixFrom(addr, addr.BitLen())
-				}
-			}
-			if err != nil || !pfx.Addr().Is4() {
-				return nil, api.ValidationErrorf("invalid IPv4 endpoint %q", raw)
-			}
-			pfx = pfx.Masked()
-			if !cidrContainedInAny(pfx, allowedParents) {
-				return nil, api.ValidationErrorf("endpoint %s is outside the parent site's allowed LAN subnets", pfx.String())
-			}
-			cidr := pfx.String()
-			if _, dup := seenCIDR[cidr]; dup {
-				continue
-			}
-			seenCIDR[cidr] = struct{}{}
-			label := strings.TrimSpace(item.Label)
-			if label == "" {
-				label = cidr
-			}
-			rows = append(rows, models.SitePortalEndpoint{
-				ID:        uuid.New(),
-				PortalID:  portal.ID,
-				SiteID:    site.ID,
-				CIDR:      cidr,
-				Label:     label,
-				CreatedAt: time.Now().UTC(),
-			})
-		}
-	}
+	var rows []models.SitePortalEndpoint
 
 	if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := tx.NewSelect().Model(site).Where("id = ?", siteID).For("SHARE").Scan(ctx); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if err := tx.NewSelect().Model(portal).Where("id = ? AND site_id = ?", portalID, siteID).For("UPDATE").Scan(ctx); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+
+		allowedParents := targetLanSubnetsForSite(site)
+		rows = make([]models.SitePortalEndpoint, 0, len(items))
+		seenCIDR := make(map[string]struct{}, len(items))
+
+		if site.VPNMode == models.VPNModeManaged {
+			peerMap := make(map[uuid.UUID]models.SiteVPNPeer)
+			var peers []models.SiteVPNPeer
+			if err := tx.NewSelect().Model(&peers).
+				Where("site_id = ? AND is_system = FALSE AND peer_type IN (?)", siteID, bun.List([]string{wireguard.PeerTypeSite, wireguard.PeerTypeManagement})).
+				Scan(ctx); err != nil {
+				return err
+			}
+			for _, p := range peers {
+				peerMap[p.ID] = p
+			}
+			for _, item := range items {
+				if item.VPNPeerID == nil {
+					return api.NewValidationError("vpnPeerId is required for managed VPN sites")
+				}
+				peer, ok := peerMap[*item.VPNPeerID]
+				if !ok {
+					return api.ValidationErrorf("vpnPeerId %s is not an eligible SITE or MANAGEMENT VPN endpoint on this site", item.VPNPeerID.String())
+				}
+				addr, err := netip.ParseAddr(strings.TrimSpace(peer.AssignedIP))
+				if err != nil || !addr.Is4() {
+					return api.ValidationErrorf("invalid peer IP %q", peer.AssignedIP)
+				}
+				cidr := netip.PrefixFrom(addr, 32).String()
+				if _, dup := seenCIDR[cidr]; dup {
+					continue
+				}
+				seenCIDR[cidr] = struct{}{}
+				label := strings.TrimSpace(item.Label)
+				if label == "" {
+					label = peer.Name
+				}
+				pid := peer.ID
+				rows = append(rows, models.SitePortalEndpoint{
+					ID:        uuid.New(),
+					PortalID:  portal.ID,
+					SiteID:    site.ID,
+					VPNPeerID: &pid,
+					CIDR:      cidr,
+					Label:     label,
+					CreatedAt: time.Now().UTC(),
+				})
+			}
+		} else {
+			for _, item := range items {
+				raw := strings.TrimSpace(item.CIDR)
+				if raw == "" {
+					return api.NewValidationError("cidr (or IP address) is required for external VPN endpoints")
+				}
+				var pfx netip.Prefix
+				var err error
+				if strings.Contains(raw, "/") {
+					pfx, err = netip.ParsePrefix(raw)
+				} else {
+					var addr netip.Addr
+					addr, err = netip.ParseAddr(raw)
+					if err == nil {
+						pfx = netip.PrefixFrom(addr, addr.BitLen())
+					}
+				}
+				if err != nil || !pfx.Addr().Is4() {
+					return api.ValidationErrorf("invalid IPv4 endpoint %q", raw)
+				}
+				pfx = pfx.Masked()
+				if !cidrContainedInAny(pfx, allowedParents) {
+					return api.ValidationErrorf("endpoint %s is outside the parent site's allowed LAN subnets", pfx.String())
+				}
+				cidr := pfx.String()
+				if _, dup := seenCIDR[cidr]; dup {
+					continue
+				}
+				seenCIDR[cidr] = struct{}{}
+				label := strings.TrimSpace(item.Label)
+				if label == "" {
+					label = cidr
+				}
+				rows = append(rows, models.SitePortalEndpoint{
+					ID:        uuid.New(),
+					PortalID:  portal.ID,
+					SiteID:    site.ID,
+					CIDR:      cidr,
+					Label:     label,
+					CreatedAt: time.Now().UTC(),
+				})
+			}
+		}
+
 		if _, err := tx.NewDelete().Model((*models.SitePortalEndpoint)(nil)).Where("portal_id = ?", portal.ID).Exec(ctx); err != nil {
 			return err
 		}

@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -70,4 +71,15 @@ func (b *Bundle) RunMigrations(ctx context.Context, migrationsFS fs.FS, dir stri
 		return fmt.Errorf("run migrations: %w", err)
 	}
 	return nil
+}
+
+// LockSiteQuota acquires a transaction-scoped Postgres advisory lock for a (scopeID, resource) pair
+// so concurrent quota-checked inserts serialize cleanly without requiring a parent table row to lock.
+// The lock is released automatically when tx commits or rolls back.
+func LockSiteQuota(ctx context.Context, tx bun.Tx, scopeID uuid.UUID, resource string) error {
+	_, err := tx.ExecContext(ctx,
+		`SELECT pg_advisory_xact_lock(hashtextextended(?::text, 0))`,
+		scopeID.String()+":"+resource,
+	)
+	return err
 }

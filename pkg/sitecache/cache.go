@@ -218,7 +218,11 @@ func (c *Cache) CheckAuthz(ctx context.Context, siteID, userID uuid.UUID) (*inte
 
 	var resp internalclient.SiteAuthzResponse
 	path := fmt.Sprintf("/internal/sites/%s/authz?user_id=%s", siteID.String(), userID.String())
-	if _, err := c.coreIAM.DoJSON(ctx, http.MethodGet, path, nil, &resp); err != nil {
+	statusCode, err := c.coreIAM.DoJSON(ctx, http.MethodGet, path, nil, &resp)
+	if err != nil {
+		if statusCode == http.StatusNotFound {
+			return &internalclient.SiteAuthzResponse{Allowed: false}, nil
+		}
 		return nil, err
 	}
 

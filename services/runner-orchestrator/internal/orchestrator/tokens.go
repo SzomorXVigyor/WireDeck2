@@ -18,6 +18,7 @@ import (
 
 	wcrypto "wiredeck/pkg/crypto"
 	"wiredeck/pkg/internalclient"
+	"wiredeck/pkg/wireguard"
 	"wiredeck/pkg/wirerelay"
 	pb "wiredeck/pkg/wirerelay/v1"
 	"wiredeck/services/runner-orchestrator/internal/models"
@@ -78,6 +79,49 @@ func tokenModelToProto(m models.RunnerToken) *pb.TokenPolicy {
 		AllowTunnel:          m.AllowTunnel,
 		IsReservedPool:       m.IsReservedPool,
 	}
+}
+
+func tokenModelToSpec(m models.RunnerToken) internalclient.RunnerTokenPolicySpec {
+	return internalclient.RunnerTokenPolicySpec{
+		TokenID:              m.TokenID,
+		ScopeType:            m.ScopeType,
+		AllowedCIDRs:         append([]string(nil), m.AllowedCIDRs...),
+		DeniedPorts:          append([]uint32(nil), m.DeniedPorts...),
+		MaxConcurrentStreams: clampIntToUint32(m.MaxConcurrentStreams, 1),
+		MaxBps:               clampInt64ToUint64(m.MaxBps),
+		AllowPing:            m.AllowPing,
+		AllowTunnel:          m.AllowTunnel,
+		IsReservedPool:       m.IsReservedPool,
+	}
+}
+
+// computeTokensFingerprintFromRows derives the site token fingerprint strictly from this node's own
+// persisted runner_tokens rows, using the same canonical algorithm as core-iam.
+func computeTokensFingerprintFromRows(rows []models.RunnerToken) string {
+	if len(rows) == 0 {
+		return ""
+	}
+	specs := make([]internalclient.RunnerTokenPolicySpec, len(rows))
+	for i, r := range rows {
+		specs[i] = tokenModelToSpec(r)
+	}
+	return internalclient.ComputeTokensFingerprint(specs)
+}
+
+func (s *Service) loadSiteTokenRows(ctx context.Context, siteID uuid.UUID) ([]models.RunnerToken, error) {
+	var rows []models.RunnerToken
+	if err := s.db.NewSelect().Model(&rows).Where("site_id = ?", siteID).Scan(ctx); err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+func (s *Service) saveTokensFingerprint(ctx context.Context, siteID uuid.UUID, fp string) error {
+	_, err := s.db.NewUpdate().Model((*models.Runner)(nil)).
+		Set("tokens_fingerprint = ?, updated_at = ?", fp, time.Now().UTC()).
+		Where("site_id = ?", siteID).
+		Exec(ctx)
+	return err
 }
 
 func (s *Service) getAdminRunnerToken(ctx context.Context, siteID uuid.UUID) (string, error) {
@@ -203,7 +247,7 @@ func (s *Service) upsertTokenRow(ctx context.Context, siteID uuid.UUID, spec int
 	}
 	denied := spec.DeniedPorts
 	if denied == nil {
-		denied = []uint32{80, 8291}
+		denied = wireguard.DefaultDeniedPorts()
 	}
 	maxStreams := clampUint32ToInt(spec.MaxConcurrentStreams, 16)
 
@@ -237,15 +281,25 @@ func (s *Service) upsertTokenRow(ctx context.Context, siteID uuid.UUID, spec int
 	return row, nil
 }
 
-// syncSiteTokens reconciles runner_tokens for siteID against specs (preserving existing secrets)
-// and pushes the full snapshot atomically to WireRelay via SyncTokenPolicies.
-func (s *Service) syncSiteTokens(ctx context.Context, siteID uuid.UUID, specs []internalclient.RunnerTokenPolicySpec, tokensFP string) error {
-	if len(specs) == 0 && tokensFP == "" {
-		// No policy snapshot supplied (e.g., older caller); still re-push any persisted tokens to WireRelay.
-		return s.pushAllTokensToRunner(ctx, siteID)
+// syncSiteTokens reconciles runner_tokens for siteID against specs (preserving existing secrets),
+// pushes the full snapshot atomically to WireRelay via SyncTokenPolicies, and only persists
+// tokens_fingerprint (computed from the pushed rows) after WireRelay accepts the snapshot.
+func (s *Service) syncSiteTokens(ctx context.Context, siteID uuid.UUID, specs []internalclient.RunnerTokenPolicySpec, _ string) error {
+	// Clear the persisted fingerprint before pushing so a failed push (e.g. right after a runner
+	// container restart) cannot leave a stale matching fingerprint that causes reconcile to skip it.
+	if err := s.saveTokensFingerprint(ctx, siteID, ""); err != nil {
+		return err
 	}
-	if tokensFP == "" {
-		tokensFP = internalclient.ComputeTokensFingerprint(specs)
+	if len(specs) == 0 {
+		// No policy snapshot supplied (e.g., older caller); still re-push any persisted tokens to WireRelay.
+		pushedFP, err := s.pushAllTokensToRunner(ctx, siteID)
+		if err != nil {
+			return err
+		}
+		if pushedFP != "" {
+			return s.saveTokensFingerprint(ctx, siteID, pushedFP)
+		}
+		return nil
 	}
 
 	keepIDs := make(map[string]struct{}, len(specs))
@@ -257,8 +311,8 @@ func (s *Service) syncSiteTokens(ctx context.Context, siteID uuid.UUID, specs []
 		keepIDs[row.TokenID] = struct{}{}
 	}
 
-	var existing []models.RunnerToken
-	if err := s.db.NewSelect().Model(&existing).Where("site_id = ?", siteID).Scan(ctx); err != nil {
+	existing, err := s.loadSiteTokenRows(ctx, siteID)
+	if err != nil {
 		return err
 	}
 	for _, row := range existing {
@@ -271,31 +325,29 @@ func (s *Service) syncSiteTokens(ctx context.Context, siteID uuid.UUID, specs []
 		}
 	}
 
-	if _, err := s.db.NewUpdate().Model((*models.Runner)(nil)).
-		Set("tokens_fingerprint = ?, updated_at = ?", tokensFP, time.Now().UTC()).
-		Where("site_id = ?", siteID).
-		Exec(ctx); err != nil {
+	pushedFP, err := s.pushAllTokensToRunner(ctx, siteID)
+	if err != nil {
 		return err
 	}
-
-	return s.pushAllTokensToRunner(ctx, siteID)
+	return s.saveTokensFingerprint(ctx, siteID, pushedFP)
 }
 
-// pushAllTokensToRunner sends all persisted runner_tokens for siteID to WireRelay via SyncTokenPolicies.
-func (s *Service) pushAllTokensToRunner(ctx context.Context, siteID uuid.UUID) error {
+// pushAllTokensToRunner sends all persisted runner_tokens for siteID to WireRelay via SyncTokenPolicies
+// and returns the fingerprint of the rows actually accepted by WireRelay.
+func (s *Service) pushAllTokensToRunner(ctx context.Context, siteID uuid.UUID) (string, error) {
 	adminTok, err := s.getAdminRunnerToken(ctx, siteID)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
-			return nil
+			return "", nil
 		}
-		return err
+		return "", err
 	}
-	var rows []models.RunnerToken
-	if err := s.db.NewSelect().Model(&rows).Where("site_id = ?", siteID).Scan(ctx); err != nil {
-		return err
+	rows, err := s.loadSiteTokenRows(ctx, siteID)
+	if err != nil {
+		return "", err
 	}
 	if len(rows) == 0 {
-		return nil
+		return "", nil
 	}
 	protos := make([]*pb.TokenPolicy, 0, len(rows))
 	for _, row := range rows {
@@ -304,7 +356,7 @@ func (s *Service) pushAllTokensToRunner(ctx context.Context, siteID uuid.UUID) e
 
 	client, err := s.getGRPCClient(siteID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	callCtx, cancel := context.WithTimeout(wirerelay.WithAuthToken(ctx, adminTok), 5*time.Second)
 	defer cancel()
@@ -312,15 +364,16 @@ func (s *Service) pushAllTokensToRunner(ctx context.Context, siteID uuid.UUID) e
 	if err != nil {
 		if status.Code(err) == codes.Unimplemented {
 			slog.Warn("wirerelay_sync_token_policies_unimplemented", "site_id", siteID)
-			return nil
+			return computeTokensFingerprintFromRows(rows), nil
 		}
-		return err
+		return "", err
 	}
 	slog.Info("wirerelay_tokens_synced", "site_id", siteID, "policies", resp.GetActivePolicies(), "terminated", resp.GetStreamsTerminated())
-	return nil
+	return computeTokensFingerprintFromRows(rows), nil
 }
 
 // UpsertRunnerToken persists one scoped token policy and pushes it live to WireRelay (<5ms, zero restart).
+// tokens_fingerprint is computed from this node's own runner_tokens rows and persisted only after WireRelay accepts the change.
 func (s *Service) UpsertRunnerToken(ctx context.Context, siteID uuid.UUID, req internalclient.UpsertRunnerTokenRequest) error {
 	if !s.cfg.EnableTunnels || s.backend == nil {
 		return ErrTunnelsDisabled
@@ -335,20 +388,34 @@ func (s *Service) UpsertRunnerToken(ctx context.Context, siteID uuid.UUID, req i
 		return err
 	}
 
+	beforeRows, err := s.loadSiteTokenRows(ctx, siteID)
+	if err != nil {
+		return err
+	}
+	wasInSync := r.TokensFingerprint != "" && r.TokensFingerprint == computeTokensFingerprintFromRows(beforeRows)
+
 	row, err := s.upsertTokenRow(ctx, siteID, req.Policy)
 	if err != nil {
 		return err
 	}
-	if req.TokensFingerprint != "" {
-		_, _ = s.db.NewUpdate().Model((*models.Runner)(nil)).
-			Set("tokens_fingerprint = ?, updated_at = ?", req.TokensFingerprint, time.Now().UTC()).
-			Where("site_id = ?", siteID).
-			Exec(ctx)
+	// Mark drifted before pushing so any failed push is retried on the next reconcile.
+	if err := s.saveTokensFingerprint(ctx, siteID, ""); err != nil {
+		return err
 	}
 
 	if r.DesiredState != "RUNNING" {
 		return nil
 	}
+
+	if !wasInSync {
+		// Prior drift exists between DB rows and WireRelay; push the full snapshot so WireRelay matches afterRows.
+		pushedFP, pushErr := s.pushAllTokensToRunner(ctx, siteID)
+		if pushErr != nil {
+			return pushErr
+		}
+		return s.saveTokensFingerprint(ctx, siteID, pushedFP)
+	}
+
 	adminTok, err := s.getAdminRunnerToken(ctx, siteID)
 	if err != nil {
 		return err
@@ -365,16 +432,23 @@ func (s *Service) UpsertRunnerToken(ctx context.Context, siteID uuid.UUID, req i
 	if err != nil {
 		if status.Code(err) == codes.Unimplemented {
 			slog.Warn("wirerelay_upsert_token_policy_unimplemented", "site_id", siteID, "token_id", row.TokenID)
-			return nil
+		} else {
+			return err
 		}
+	} else {
+		slog.Info("wirerelay_token_upserted", "site_id", siteID, "token_id", row.TokenID, "terminated", resp.GetStreamsTerminated())
+	}
+
+	afterRows, err := s.loadSiteTokenRows(ctx, siteID)
+	if err != nil {
 		return err
 	}
-	slog.Info("wirerelay_token_upserted", "site_id", siteID, "token_id", row.TokenID, "terminated", resp.GetStreamsTerminated())
-	return nil
+	return s.saveTokensFingerprint(ctx, siteID, computeTokensFingerprintFromRows(afterRows))
 }
 
 // DeleteRunnerToken removes one scoped token policy and immediately terminates its active streams on WireRelay.
-func (s *Service) DeleteRunnerToken(ctx context.Context, siteID uuid.UUID, tokenID string, tokensFP string) error {
+// tokens_fingerprint is computed from this node's own runner_tokens rows and persisted only after WireRelay accepts the deletion.
+func (s *Service) DeleteRunnerToken(ctx context.Context, siteID uuid.UUID, tokenID string, _ string) error {
 	if !s.cfg.EnableTunnels || s.backend == nil {
 		return ErrTunnelsDisabled
 	}
@@ -392,21 +466,34 @@ func (s *Service) DeleteRunnerToken(ctx context.Context, siteID uuid.UUID, token
 		return err
 	}
 
+	beforeRows, err := s.loadSiteTokenRows(ctx, siteID)
+	if err != nil {
+		return err
+	}
+	wasInSync := r.TokensFingerprint != "" && r.TokensFingerprint == computeTokensFingerprintFromRows(beforeRows)
+
 	if _, err := s.db.NewDelete().Model((*models.RunnerToken)(nil)).
 		Where("site_id = ? AND token_id = ?", siteID, tokenID).
 		Exec(ctx); err != nil {
 		return err
 	}
-	if tokensFP != "" {
-		_, _ = s.db.NewUpdate().Model((*models.Runner)(nil)).
-			Set("tokens_fingerprint = ?, updated_at = ?", tokensFP, time.Now().UTC()).
-			Where("site_id = ?", siteID).
-			Exec(ctx)
+	// Mark drifted before pushing so any failed delete push is retried on the next reconcile.
+	if err := s.saveTokensFingerprint(ctx, siteID, ""); err != nil {
+		return err
 	}
 
 	if r.DesiredState != "RUNNING" {
 		return nil
 	}
+
+	if !wasInSync {
+		pushedFP, pushErr := s.pushAllTokensToRunner(ctx, siteID)
+		if pushErr != nil {
+			return pushErr
+		}
+		return s.saveTokensFingerprint(ctx, siteID, pushedFP)
+	}
+
 	adminTok, err := s.getAdminRunnerToken(ctx, siteID)
 	if err != nil {
 		return err
@@ -419,11 +506,16 @@ func (s *Service) DeleteRunnerToken(ctx context.Context, siteID uuid.UUID, token
 	defer cancel()
 	resp, err := client.DeleteTokenPolicy(callCtx, &pb.DeleteTokenPolicyRequest{TokenId: tokenID})
 	if err != nil {
-		if status.Code(err) == codes.Unimplemented {
-			return nil
+		if status.Code(err) != codes.Unimplemented {
+			return err
 		}
+	} else {
+		slog.Info("wirerelay_token_deleted", "site_id", siteID, "token_id", tokenID, "terminated", resp.GetStreamsTerminated())
+	}
+
+	afterRows, err := s.loadSiteTokenRows(ctx, siteID)
+	if err != nil {
 		return err
 	}
-	slog.Info("wirerelay_token_deleted", "site_id", siteID, "token_id", tokenID, "terminated", resp.GetStreamsTerminated())
-	return nil
+	return s.saveTokensFingerprint(ctx, siteID, computeTokensFingerprintFromRows(afterRows))
 }

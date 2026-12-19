@@ -939,7 +939,7 @@
         "previewSubject": "Tárgy",
         "testSectionTitle": "Teszt e-mail küldése",
         "testSectionHint": "Az aktív fül aktuális piszkozatát küldi el mintaadatokkal (korlát: 1 e-mail / 30 másodperc).",
-        "testRecipientPlaceholder": "Teszt címzett (üresen: {email})",
+        "testRecipientNote": "Címzett: {email}",
         "sendTestButton": "Teszt e-mail küldése",
         "sendingTest": "Küldés...",
         "testCooldown": "Várjon {sec} mp",

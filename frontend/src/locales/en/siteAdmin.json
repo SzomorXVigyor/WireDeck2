@@ -939,7 +939,7 @@
         "previewSubject": "Subject",
         "testSectionTitle": "Send Test Email",
         "testSectionHint": "Renders your current draft for the active tab (limit: 1 email per 30 seconds).",
-        "testRecipientPlaceholder": "Test recipient (blank = {email})",
+        "testRecipientNote": "Recipient: {email}",
         "sendTestButton": "Send Test Email",
         "sendingTest": "Sending...",
         "testCooldown": "Wait {sec}s",

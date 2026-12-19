@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	wcrypto "wiredeck/pkg/crypto"
+	"wiredeck/pkg/internalclient"
 	"wiredeck/pkg/valkey"
 )
 
@@ -94,6 +96,7 @@ type TelemetryHub struct {
 	filterPortalMappings func(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, ids []uuid.UUID) ([]uuid.UUID, error)
 	projectPortalAlarm   func(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, displayName string, hideOp bool, payload any) (any, bool)
 	recheckAuthz         func(ctx context.Context, scopeID, userID uuid.UUID) (AuthzRecheckResult, error)
+	recheckInterval      time.Duration
 	vk                   *valkey.Client
 
 	// portalAlarmQ moves portal alarm projection (DB lookups) off the publisher's goroutine, which is the device
@@ -198,8 +201,9 @@ func NewTelemetryHub(ticketTTL time.Duration, onSubChange func(uuid.UUID, []uuid
 		ticketTTL = 30 * time.Second
 	}
 	h := &TelemetryHub{
-		ticketTTL:    ticketTTL,
-		onSubChange:  onSubChange,
+		ticketTTL:       ticketTTL,
+		recheckInterval: 45 * time.Second,
+		onSubChange:     onSubChange,
 		tickets:      make(map[string]WSTicket),
 		clients:      make(map[uuid.UUID]*wsClient),
 		mappingSubs:  make(map[uuid.UUID]map[uuid.UUID]*wsClient),
@@ -630,10 +634,14 @@ func (h *TelemetryHub) ServeConn(ctx context.Context, conn *websocket.Conn, tick
 	}()
 
 	if h.recheckAuthz != nil {
+		interval := h.recheckInterval
+		if interval <= 0 {
+			interval = 45 * time.Second
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			ticker := time.NewTicker(45 * time.Second)
+			ticker := time.NewTicker(interval)
 			defer ticker.Stop()
 			for {
 				select {
@@ -644,6 +652,12 @@ func (h *TelemetryHub) ServeConn(ctx context.Context, conn *websocket.Conn, tick
 					res, err := h.recheckAuthz(rctx, scopeID, ticket.UserID)
 					rcancel()
 					if err != nil {
+						if internalclient.IsStatus(err, http.StatusNotFound) {
+							slog.Info("webview_ws_authz_revoked", "site_id", ticket.SiteID, "user_id", ticket.UserID, "reason", "scope_not_found")
+							setCloseStatus(websocket.StatusPolicyViolation, "authorization revoked")
+							cancel()
+							return
+						}
 						// Ignore transient control-plane blips so healthy wallboards are not dropped
 						continue
 					}

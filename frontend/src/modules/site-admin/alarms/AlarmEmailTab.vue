@@ -45,7 +45,6 @@ const clearSubjectTemplate = defineModel<string>('clearSubjectTemplate', { requi
 const clearBodyTemplate = defineModel<string>('clearBodyTemplate', { required: true })
 const timezone = defineModel<string>('timezone', { required: true })
 const includeDetails = defineModel<boolean>('includeDetails', { required: true })
-const testRecipient = defineModel<string>('testRecipient', { required: true })
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -166,7 +165,6 @@ async function sendTestEmail() {
           holdSeconds: Number.isFinite(parsedHold) ? Math.max(0, Math.round(parsedHold)) : 0,
           severity: props.severity,
           mode: props.notifyOnClear ? emailTab.value : 'TRIGGER',
-          recipientEmail: testRecipient.value.trim() || undefined,
           emailSubjectTemplate: subjectTemplate.value,
           emailBodyTemplate: bodyTemplate.value,
           clearEmailSubjectTemplate: clearSubjectTemplate.value,
@@ -398,18 +396,16 @@ async function sendTestEmail() {
         </div>
 
         <div class="space-y-2.5">
-          <input
-            v-model="testRecipient"
-            type="email"
-            maxlength="254"
-            :aria-label="t('siteAdmin.webviewManage.alarms.emailTemplate.testSectionTitle')"
-            :placeholder="
-              t('siteAdmin.webviewManage.alarms.emailTemplate.testRecipientPlaceholder', {
-                email: auth.user?.email || '',
+          <p
+            v-if="auth.user?.email"
+            class="truncate rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs text-slate-300"
+          >
+            {{
+              t('siteAdmin.webviewManage.alarms.emailTemplate.testRecipientNote', {
+                email: auth.user.email,
               })
-            "
-            class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-xs text-white placeholder-slate-500 focus:border-sky-500 sm:h-9"
-          />
+            }}
+          </p>
           <button
             type="button"
             :disabled="!canSendTest"

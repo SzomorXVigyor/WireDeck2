@@ -92,6 +92,11 @@ Every HTTP service follows the same dual-port shape: `:8080` is the Huma v2 publ
 
 Three route trees in `src/router/index.ts`, each with its own layout and module folder: operator (`/sites/:siteId/...`), site operator (`/sites/:siteId/manage/...`, lazy), platform admin (`/admin/...`, lazy). All HTTP goes through `src/services/api.ts`. `src/types/*.ts` are hand-written mirrors of the Go DTOs (no generated client), and Huma rejects unknown request fields with 422, so change both sides together.
 
+## Operational Context & Development Mentality
+
+- **Scale & concurrency:** WireDeck2 is a small-scale deployment with relatively few operator users; simultaneous edits to the same setting or parameter by multiple operators are very rare. Prefer clean, zero-migration backend hygiene (`RunInTx` + `FOR UPDATE`, updating only changed columns, atomic conditional SQL updates, Postgres advisory locks for quotas) over heavy optimistic-locking machinery (version columns, `If-Match` headers, conflict-merge UI flows) unless genuinely needed.
+- **Threat model:** Site Operators generally come from trusted close contracts (not expected to mount deliberate attacks), whereas Site Members and external/network inputs **may** be untrusted or malicious. Even so, maintain a high bar for security, authorization boundaries, and data integrity across all layers, and defend the system against both deliberate member abuse and unexpected operational occurrences (double-clicks, partial failures, race conditions, misconfigurations).
+
 ## Non-Negotiable Architectural Rules
 
 1. **100% Schema-Validated HTTP + OpenAPI 3.1:** Every public route uses Huma v2 typed input/output structs (`additionalProperties: false`). Never bypass schema validation with raw `json.NewDecoder` on public endpoints.

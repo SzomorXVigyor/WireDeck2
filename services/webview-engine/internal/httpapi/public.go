@@ -267,6 +267,10 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 				http.Error(w, err.Error(), http.StatusServiceUnavailable)
 				return
 			}
+			if api.IsValidationError(err) {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
 			slog.Error("history_csv_export_failed", "site_id", siteID, "error", err)
 			http.Error(w, "failed to export history", http.StatusInternalServerError)
 			return
@@ -1580,7 +1584,6 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 			HoldSeconds               int       `json:"holdSeconds,omitempty" minimum:"0" maximum:"86400"`
 			Severity                  string    `json:"severity,omitempty" enum:"INFO,WARNING,CRITICAL"`
 			Mode                      string    `json:"mode,omitempty" enum:"TRIGGER,CLEAR"`
-			RecipientEmail            string    `json:"recipientEmail,omitempty" maxLength:"254"`
 			EmailSubjectTemplate      string    `json:"emailSubjectTemplate,omitempty" maxLength:"200"`
 			EmailBodyTemplate         string    `json:"emailBodyTemplate,omitempty" maxLength:"4000"`
 			ClearEmailSubjectTemplate string    `json:"clearEmailSubjectTemplate,omitempty" maxLength:"200"`
@@ -1621,7 +1624,6 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 			HoldSeconds:               in.Body.HoldSeconds,
 			Severity:                  in.Body.Severity,
 			Mode:                      in.Body.Mode,
-			RecipientEmail:            in.Body.RecipientEmail,
 			EmailSubjectTemplate:      in.Body.EmailSubjectTemplate,
 			EmailBodyTemplate:         in.Body.EmailBodyTemplate,
 			ClearEmailSubjectTemplate: in.Body.ClearEmailSubjectTemplate,
@@ -2217,8 +2219,8 @@ func parseHistoryQueryParams(rawIDs, rawFrom, rawTo string) ([]uuid.UUID, time.T
 			return nil, time.Time{}, time.Time{}, fmt.Errorf("invalid mappingId %q", p)
 		}
 		ids = append(ids, u)
-		if len(ids) > 20 {
-			return nil, time.Time{}, time.Time{}, fmt.Errorf("at most 20 series may be queried at once")
+		if len(ids) > engine.MaxHistorySeries {
+			return nil, time.Time{}, time.Time{}, fmt.Errorf("at most %d series may be queried at once", engine.MaxHistorySeries)
 		}
 	}
 	return ids, from, to, nil

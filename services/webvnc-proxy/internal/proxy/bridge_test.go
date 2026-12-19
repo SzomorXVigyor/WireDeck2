@@ -9,12 +9,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
 
+	"wiredeck/pkg/internalclient"
+	"wiredeck/pkg/sitecache"
 	"wiredeck/services/webvnc-proxy/internal/models"
 )
 
@@ -100,6 +103,9 @@ func TestHandleStream_IdleTimeoutIgnoresTargetScreenTraffic(t *testing.T) {
 			return
 		}
 		defer c.Close()
+		if _, err := c.Write([]byte("RFB 003.008\n")); err != nil {
+			return
+		}
 		tick := time.NewTicker(15 * time.Millisecond)
 		defer tick.Stop()
 		for range tick.C {
@@ -238,6 +244,9 @@ func TestHandleStream_ViewOnlyEnforcesRFBFilterAndSurvivesExtendedClipboard(t *t
 			return
 		}
 		defer c.Close()
+		if _, err := c.Write([]byte("RFB 003.008\n")); err != nil {
+			return
+		}
 		all, _ := io.ReadAll(c)
 		receivedCh <- all
 	}()
@@ -311,5 +320,131 @@ func TestHandleStream_ViewOnlyEnforcesRFBFilterAndSurvivesExtendedClipboard(t *t
 
 	if !bytes.Equal(got, want.Bytes()) {
 		t.Fatalf("target received unexpected bytes:\ngot  %x\nwant %x", got, want.Bytes())
+	}
+}
+
+// TestHandleStream_RejectsNonRFBTargetWithoutForwardingBytes verifies that a passwordless VNC target
+// pointing at a non-RFB service (e.g. SSH banner or silent Modbus TCP listener) never receives client bytes.
+func TestHandleStream_RejectsNonRFBTargetWithoutForwardingBytes(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	received := make(chan []byte, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		// Simulate an SSH server banner instead of RFB.
+		_, _ = c.Write([]byte("SSH-2.0-OpenSSH_9.6\r\n"))
+		_ = c.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+		b, _ := io.ReadAll(c)
+		received <- b
+	}()
+
+	host, portStr, _ := net.SplitHostPort(ln.Addr().String())
+	var port int
+	for _, ch := range portStr {
+		port = port*10 + int(ch-'0')
+	}
+
+	svc := NewService(nil, nil, nil, Config{
+		IdleTimeout:   time.Minute,
+		MaxSession:    2 * time.Second,
+		DevDirectDial: true,
+	})
+
+	siteID := uuid.New()
+	done := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+		if err != nil {
+			return
+		}
+		defer close(done)
+		svc.HandleStream(r.Context(), ws, &PreparedSession{
+			Ticket: Ticket{SiteID: siteID, TargetID: uuid.New(), UserID: uuid.New()},
+			Target: &models.VncTarget{ID: uuid.New(), SiteID: siteID, Name: "NotVNC", Host: host, Port: port},
+		})
+	}))
+	defer srv.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
+	cliWS, _, err := websocket.Dial(context.Background(), wsURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cliWS.CloseNow()
+
+	// Drain incoming WS frames/close handshake like a real browser while sending an attacker payload.
+	go func() {
+		for {
+			if _, _, err := cliWS.Read(context.Background()); err != nil {
+				return
+			}
+		}
+	}()
+	_ = cliWS.Write(context.Background(), websocket.MessageBinary, []byte("RFB 003.008\nATTACKER-BYTES"))
+
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("HandleStream did not terminate on non-RFB target")
+	}
+
+	select {
+	case got := <-received:
+		if len(got) != 0 {
+			t.Fatalf("expected 0 bytes forwarded to non-RFB target, got %q", string(got))
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for mock target read")
+	}
+}
+
+func TestRevalidateActiveSessions_DisconnectsOn404KeepsAliveOn500(t *testing.T) {
+	var status atomic.Int32
+	status.Store(http.StatusInternalServerError)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "upstream response", int(status.Load()))
+	}))
+	defer srv.Close()
+
+	cache := sitecache.New(internalclient.NewHTTPClient(srv.URL, "tok", time.Second), nil)
+	svc := NewService(nil, nil, cache, Config{IdleTimeout: time.Minute, MaxSession: time.Minute})
+
+	siteID := uuid.New()
+	portalID := uuid.New()
+	userID := uuid.New()
+	sessID := uuid.New()
+
+	var cancelReason string
+	svc.sessions[siteID] = map[uuid.UUID]*activeSession{
+		sessID: {
+			siteID:     siteID,
+			scopeID:    portalID,
+			portalID:   &portalID,
+			userID:     userID,
+			targetHost: "10.0.0.10",
+			cancel:     func(reason string) { cancelReason = reason },
+		},
+	}
+
+	// Transient 500 must NOT disconnect the active session.
+	svc.RevalidateActiveSessions(context.Background())
+	if cancelReason != "" {
+		t.Fatalf("expected session to stay alive on 500, got cancelReason=%q", cancelReason)
+	}
+
+	// Deleted sub-site (404) MUST disconnect immediately with access_revoked.
+	status.Store(http.StatusNotFound)
+	svc.RevalidateActiveSessions(context.Background())
+	if cancelReason != "access_revoked" {
+		t.Fatalf("expected cancelReason=access_revoked on 404, got %q", cancelReason)
 	}
 }

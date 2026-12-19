@@ -357,9 +357,16 @@ func formatVal(v float64, unit string) string {
 }
 
 const (
-	defaultRuleEmailCooldown  = 60 * time.Second
-	defaultSiteEmailHourlyCap = 60
+	defaultRuleEmailCooldown   = 60 * time.Second
+	defaultRuleEmailHourlyCap  = 12
+	defaultSiteEmailHourlyCap  = 60
+	defaultSiteCriticalReserve = 20
 )
+
+type deferredEmail struct {
+	job     emailJob
+	readyAt time.Time
+}
 
 type emailJob struct {
 	eventID      uuid.UUID
@@ -403,11 +410,17 @@ type Engine struct {
 
 	reloadMu sync.Mutex // serializes ReloadRules so an older snapshot can never be applied last
 
-	rateMu             sync.Mutex
-	ruleEmailCooldown  time.Duration
-	siteEmailHourlyCap int
-	lastEmailByRule    map[uuid.UUID]time.Time
-	siteEmailTimes     map[uuid.UUID][]time.Time
+	rateMu               sync.Mutex
+	ruleEmailCooldown    time.Duration
+	ruleEmailHourlyCap   int
+	siteEmailHourlyCap   int
+	siteCriticalReserve  int
+	lastTriggerByRule    map[uuid.UUID]time.Time
+	lastClearByRule      map[uuid.UUID]time.Time
+	ruleEmailTimes       map[uuid.UUID][]time.Time
+	siteEmailTimes       map[uuid.UUID][]time.Time
+	deferredEmails       map[uuid.UUID]deferredEmail
+	deferredWakeCh       chan struct{}
 
 	emailCh chan emailJob
 	stopCh  chan struct{}
@@ -422,29 +435,64 @@ func NewEngine(
 	publishFn func(siteID uuid.UUID, evt models.AlarmEvent),
 ) *Engine {
 	return &Engine{
-		repo:               repo,
-		mailer:             mailer,
-		siteNameFn:         siteNameFn,
-		publishFn:          publishFn,
-		rulesByID:          make(map[uuid.UUID]models.AlarmRule),
-		rulesByMapping:     make(map[uuid.UUID][]models.AlarmRule),
-		activeByRule:       make(map[uuid.UUID]models.AlarmEvent),
-		pendingByRule:      make(map[uuid.UUID]models.AlarmPendingState),
-		siteGen:            make(map[uuid.UUID]uint64),
-		ruleEmailCooldown:  defaultRuleEmailCooldown,
-		siteEmailHourlyCap: defaultSiteEmailHourlyCap,
-		lastEmailByRule:    make(map[uuid.UUID]time.Time),
-		siteEmailTimes:     make(map[uuid.UUID][]time.Time),
-		emailCh:            make(chan emailJob, 128),
-		stopCh:             make(chan struct{}),
+		repo:                repo,
+		mailer:              mailer,
+		siteNameFn:          siteNameFn,
+		publishFn:           publishFn,
+		rulesByID:           make(map[uuid.UUID]models.AlarmRule),
+		rulesByMapping:      make(map[uuid.UUID][]models.AlarmRule),
+		activeByRule:        make(map[uuid.UUID]models.AlarmEvent),
+		pendingByRule:       make(map[uuid.UUID]models.AlarmPendingState),
+		siteGen:             make(map[uuid.UUID]uint64),
+		ruleEmailCooldown:   defaultRuleEmailCooldown,
+		ruleEmailHourlyCap:  defaultRuleEmailHourlyCap,
+		siteEmailHourlyCap:  defaultSiteEmailHourlyCap,
+		siteCriticalReserve: defaultSiteCriticalReserve,
+		lastTriggerByRule:   make(map[uuid.UUID]time.Time),
+		lastClearByRule:     make(map[uuid.UUID]time.Time),
+		ruleEmailTimes:      make(map[uuid.UUID][]time.Time),
+		siteEmailTimes:      make(map[uuid.UUID][]time.Time),
+		deferredEmails:      make(map[uuid.UUID]deferredEmail),
+		deferredWakeCh:      make(chan struct{}, 1),
+		emailCh:             make(chan emailJob, 128),
+		stopCh:              make(chan struct{}),
 	}
 }
 
 // SetEmailRateLimits overrides per-rule re-notification cooldown and per-site hourly email cap (0 disables).
+// Per-rule hourly cap and CRITICAL reserve scale automatically with siteHourlyCap.
 func (e *Engine) SetEmailRateLimits(ruleCooldown time.Duration, siteHourlyCap int) {
+	ruleCap := 0
+	reserve := 0
+	if siteHourlyCap > 0 {
+		ruleCap = defaultRuleEmailHourlyCap
+		if half := max(2, siteHourlyCap/2); half < ruleCap {
+			ruleCap = half
+		}
+		if siteHourlyCap < ruleCap {
+			ruleCap = siteHourlyCap
+		}
+		if siteHourlyCap >= 2 {
+			reserve = min(defaultSiteCriticalReserve, max(1, siteHourlyCap/3))
+		}
+	}
+	e.SetEmailRateLimitsDetailed(ruleCooldown, ruleCap, siteHourlyCap, reserve)
+}
+
+// SetEmailRateLimitsDetailed configures cooldown, per-rule hourly cap, per-site hourly cap, and
+// the portion of the site hourly cap reserved exclusively for CRITICAL alarms (0 disables a limit).
+func (e *Engine) SetEmailRateLimitsDetailed(ruleCooldown time.Duration, ruleHourlyCap, siteHourlyCap, criticalReserve int) {
+	if criticalReserve < 0 {
+		criticalReserve = 0
+	}
+	if siteHourlyCap > 0 && criticalReserve >= siteHourlyCap {
+		criticalReserve = siteHourlyCap - 1
+	}
 	e.rateMu.Lock()
 	e.ruleEmailCooldown = ruleCooldown
+	e.ruleEmailHourlyCap = ruleHourlyCap
 	e.siteEmailHourlyCap = siteHourlyCap
+	e.siteCriticalReserve = criticalReserve
 	e.rateMu.Unlock()
 }
 
@@ -489,8 +537,9 @@ func (e *Engine) Start(ctx context.Context) error {
 	}
 	if !e.started {
 		e.started = true
-		e.wg.Add(2)
+		e.wg.Add(3)
 		go e.emailWorker()
+		go e.deferredEmailLoop()
 		go e.reloadLoop()
 	}
 	e.mu.Unlock()
@@ -629,6 +678,7 @@ func (e *Engine) DeleteSitePendingStates(ctx context.Context, siteID uuid.UUID) 
 		}
 	}
 	e.mu.Unlock()
+	e.cancelDeferredSiteEmails(siteID)
 	if err := e.repo.DeleteSitePendingStates(ctx, siteID); err != nil {
 		slog.Warn("alarm_delete_site_pending_failed", "site_id", siteID, "error", err)
 	}
@@ -785,6 +835,8 @@ func (e *Engine) evaluateRuleSample(ctx context.Context, rule models.AlarmRule, 
 					clearedAt:    &clearedAtCopy,
 					template:     ruleTemplateConfig(rule),
 				})
+			} else {
+				e.cancelDeferredEmail(rule.ID)
 			}
 			return
 		}
@@ -1014,6 +1066,7 @@ func (e *Engine) HandleRuleDeactivated(ctx context.Context, ruleID uuid.UUID) {
 	activeEvt, hasActive := e.activeByRule[ruleID]
 	delete(e.activeByRule, ruleID)
 	e.mu.Unlock()
+	e.cancelDeferredEmail(ruleID)
 
 	if hasPending {
 		_ = e.repo.DeletePendingState(ctx, ruleID)
@@ -1073,6 +1126,7 @@ func (e *Engine) DropSiteActiveAlarms(ctx context.Context, siteID uuid.UUID) {
 		}
 	}
 	e.mu.Unlock()
+	e.cancelDeferredSiteEmails(siteID)
 
 	if deleted > 0 {
 		slog.Info("alarm_dropped_active_on_webview_disable", "site_id", siteID, "deleted_active", deleted)
@@ -1112,6 +1166,7 @@ func (e *Engine) PurgeSiteMemory(siteID uuid.UUID) {
 		}
 	}
 	e.mu.Unlock()
+	e.cancelDeferredSiteEmails(siteID)
 }
 
 func (e *Engine) emit(siteID uuid.UUID, evt models.AlarmEvent) {
@@ -1120,36 +1175,134 @@ func (e *Engine) emit(siteID uuid.UUID, evt models.AlarmEvent) {
 	}
 }
 
-func (e *Engine) allowEmail(job emailJob, now time.Time) bool {
+func pruneWindow(times []time.Time, cutoff time.Time) []time.Time {
+	kept := times[:0]
+	for _, ts := range times {
+		if ts.After(cutoff) {
+			kept = append(kept, ts)
+		}
+	}
+	return kept
+}
+
+// tryAcquireEmailSlot checks per-rule cooldown (for both triggers and clears), per-rule hourly cap,
+// and per-site hourly cap (with capacity reserved for CRITICAL alarms). When allowed, it consumes
+// the slot immediately; when limited, it returns the earliest time the job can be retried without
+// consuming any budget.
+func (e *Engine) tryAcquireEmailSlot(job emailJob, now time.Time) (bool, time.Time) {
 	e.rateMu.Lock()
 	defer e.rateMu.Unlock()
 
-	if !job.isClear && e.ruleEmailCooldown > 0 && job.ruleID != uuid.Nil {
-		if last, ok := e.lastEmailByRule[job.ruleID]; ok && now.Sub(last) < e.ruleEmailCooldown {
-			return false
+	var waitUntil time.Time
+	recordWait := func(t time.Time) {
+		if t.After(now) && t.After(waitUntil) {
+			waitUntil = t
 		}
+	}
+
+	if e.ruleEmailCooldown > 0 && job.ruleID != uuid.Nil {
+		if job.isClear {
+			if last, ok := e.lastClearByRule[job.ruleID]; ok && now.Sub(last) < e.ruleEmailCooldown {
+				recordWait(last.Add(e.ruleEmailCooldown))
+			}
+		} else {
+			if last, ok := e.lastTriggerByRule[job.ruleID]; ok && now.Sub(last) < e.ruleEmailCooldown {
+				recordWait(last.Add(e.ruleEmailCooldown))
+			}
+		}
+	}
+
+	cutoff := now.Add(-time.Hour)
+
+	var ruleKept []time.Time
+	if e.ruleEmailHourlyCap > 0 && job.ruleID != uuid.Nil {
+		ruleKept = pruneWindow(e.ruleEmailTimes[job.ruleID], cutoff)
+		e.ruleEmailTimes[job.ruleID] = ruleKept
+		if len(ruleKept) >= e.ruleEmailHourlyCap {
+			oldestIdx := len(ruleKept) - e.ruleEmailHourlyCap
+			recordWait(ruleKept[oldestIdx].Add(time.Hour))
+		}
+	}
+
+	var siteKept []time.Time
+	if e.siteEmailHourlyCap > 0 {
+		siteKept = pruneWindow(e.siteEmailTimes[job.siteID], cutoff)
+		e.siteEmailTimes[job.siteID] = siteKept
+		effectiveCap := e.siteEmailHourlyCap
+		if job.severity != models.AlarmSeverityCritical && e.siteCriticalReserve > 0 {
+			effectiveCap = max(1, e.siteEmailHourlyCap-e.siteCriticalReserve)
+		}
+		if len(siteKept) >= effectiveCap {
+			oldestIdx := len(siteKept) - effectiveCap
+			recordWait(siteKept[oldestIdx].Add(time.Hour))
+		}
+	}
+
+	if !waitUntil.IsZero() {
+		return false, waitUntil
 	}
 
 	if e.siteEmailHourlyCap > 0 {
-		cutoff := now.Add(-time.Hour)
-		history := e.siteEmailTimes[job.siteID]
-		kept := history[:0]
-		for _, t := range history {
-			if t.After(cutoff) {
-				kept = append(kept, t)
-			}
-		}
-		if len(kept) >= e.siteEmailHourlyCap {
-			e.siteEmailTimes[job.siteID] = kept
-			return false
-		}
-		e.siteEmailTimes[job.siteID] = append(kept, now)
+		e.siteEmailTimes[job.siteID] = append(siteKept, now)
 	}
+	if e.ruleEmailHourlyCap > 0 && job.ruleID != uuid.Nil {
+		e.ruleEmailTimes[job.ruleID] = append(ruleKept, now)
+	}
+	if job.ruleID != uuid.Nil {
+		if job.isClear {
+			e.lastClearByRule[job.ruleID] = now
+		} else {
+			e.lastTriggerByRule[job.ruleID] = now
+		}
+	}
+	return true, time.Time{}
+}
 
-	if !job.isClear && job.ruleID != uuid.Nil {
-		e.lastEmailByRule[job.ruleID] = now
+func (e *Engine) cancelDeferredEmail(ruleID uuid.UUID) {
+	if ruleID == uuid.Nil {
+		return
 	}
-	return true
+	e.rateMu.Lock()
+	delete(e.deferredEmails, ruleID)
+	e.rateMu.Unlock()
+}
+
+func (e *Engine) cancelDeferredSiteEmails(siteID uuid.UUID) {
+	e.rateMu.Lock()
+	for id, d := range e.deferredEmails {
+		if d.job.siteID == siteID {
+			delete(e.deferredEmails, id)
+		}
+	}
+	e.rateMu.Unlock()
+}
+
+func (e *Engine) scheduleDeferredEmail(job emailJob, readyAt time.Time) {
+	if job.ruleID == uuid.Nil {
+		return
+	}
+	e.rateMu.Lock()
+	e.deferredEmails[job.ruleID] = deferredEmail{job: job, readyAt: readyAt}
+	e.rateMu.Unlock()
+	select {
+	case e.deferredWakeCh <- struct{}{}:
+	default:
+	}
+}
+
+// trySendEmailJob atomically checks running state and enqueues onto emailCh without risking send-on-closed-channel.
+func (e *Engine) trySendEmailJob(job emailJob) (sent bool, stopped bool) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if !e.started {
+		return false, true
+	}
+	select {
+	case e.emailCh <- job:
+		return true, false
+	default:
+		return false, false
+	}
 }
 
 func (e *Engine) enqueueEmail(job emailJob) {
@@ -1162,14 +1315,102 @@ func (e *Engine) enqueueEmail(job emailJob) {
 	if !running {
 		return
 	}
-	if !e.allowEmail(job, time.Now().UTC()) {
-		slog.Warn("alarm_email_rate_limited", "event_id", job.eventID, "rule_id", job.ruleID, "site_id", job.siteID, "is_clear", job.isClear)
+
+	now := time.Now().UTC()
+	allowed, retryAt := e.tryAcquireEmailSlot(job, now)
+	if !allowed {
+		slog.Warn("alarm_email_deferred", "event_id", job.eventID, "rule_id", job.ruleID, "site_id", job.siteID, "severity", job.severity, "is_clear", job.isClear, "retry_at", retryAt)
+		e.scheduleDeferredEmail(job, retryAt)
 		return
 	}
-	select {
-	case e.emailCh <- job:
-	default:
-		slog.Warn("alarm_email_queue_full", "event_id", job.eventID)
+
+	// Sending the latest state immediately supersedes any older deferred job for this rule.
+	e.cancelDeferredEmail(job.ruleID)
+	sent, stopped := e.trySendEmailJob(job)
+	if !sent && !stopped {
+		slog.Warn("alarm_email_queue_full_deferred", "event_id", job.eventID, "rule_id", job.ruleID)
+		e.scheduleDeferredEmail(job, now.Add(2*time.Second))
+	}
+}
+
+// deferredEmailLoop flushes rate-limited alarm emails once their cooldown or hourly budget reopens,
+// coalescing rapid flaps to the latest state and skipping triggers whose event has already cleared.
+func (e *Engine) deferredEmailLoop() {
+	defer e.wg.Done()
+	for {
+		var nextAt time.Time
+		e.rateMu.Lock()
+		for _, entry := range e.deferredEmails {
+			if nextAt.IsZero() || entry.readyAt.Before(nextAt) {
+				nextAt = entry.readyAt
+			}
+		}
+		e.rateMu.Unlock()
+
+		if nextAt.IsZero() {
+			select {
+			case <-e.stopCh:
+				return
+			case <-e.deferredWakeCh:
+				continue
+			}
+		}
+
+		wait := time.Until(nextAt)
+		if wait > 0 {
+			timer := time.NewTimer(wait)
+			select {
+			case <-e.stopCh:
+				timer.Stop()
+				return
+			case <-e.deferredWakeCh:
+				timer.Stop()
+				continue
+			case <-timer.C:
+			}
+		}
+
+		now := time.Now().UTC()
+		var due []deferredEmail
+		e.rateMu.Lock()
+		for id, entry := range e.deferredEmails {
+			if !now.Before(entry.readyAt) {
+				due = append(due, entry)
+				delete(e.deferredEmails, id)
+			}
+		}
+		e.rateMu.Unlock()
+
+		// Dispatch CRITICAL alarms before non-critical ones when slots reopen.
+		for _, passCritical := range []bool{true, false} {
+			for _, entry := range due {
+				isCrit := entry.job.severity == models.AlarmSeverityCritical
+				if isCrit != passCritical {
+					continue
+				}
+				// Skip a delayed trigger if the rule was deactivated or the event already cleared.
+				if !entry.job.isClear && entry.job.ruleID != uuid.Nil {
+					e.mu.RLock()
+					act, ok := e.activeByRule[entry.job.ruleID]
+					e.mu.RUnlock()
+					if !ok || act.ID != entry.job.eventID {
+						continue
+					}
+				}
+				allowed, retryAt := e.tryAcquireEmailSlot(entry.job, time.Now().UTC())
+				if !allowed {
+					e.scheduleDeferredEmail(entry.job, retryAt)
+					continue
+				}
+				sent, stopped := e.trySendEmailJob(entry.job)
+				if stopped {
+					return
+				}
+				if !sent {
+					e.scheduleDeferredEmail(entry.job, time.Now().UTC().Add(2*time.Second))
+				}
+			}
+		}
 	}
 }
 

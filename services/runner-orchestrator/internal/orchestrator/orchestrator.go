@@ -418,6 +418,10 @@ func (s *Service) RestartRunner(ctx context.Context, siteID uuid.UUID) error {
 	if _, err := s.coreIAM.DoJSON(ctx, http.MethodGet, "/internal/sites/"+siteID.String()+"/runner-conf", nil, &confResp); err != nil {
 		return fmt.Errorf("fetch runner conf from main server: %w", err)
 	}
+	desiredState := confResp.DesiredState
+	if desiredState == "" {
+		desiredState = "RUNNING"
+	}
 	s.drainDownstream(ctx, siteID)
 	s.dropGRPCConn(siteID)
 	if err := s.backend.Stop(ctx, siteID.String()); err != nil {
@@ -428,7 +432,7 @@ func (s *Service) RestartRunner(ctx context.Context, siteID uuid.UUID) error {
 		ConfFingerprint:   confResp.ConfFingerprint,
 		TokensFingerprint: confResp.TokensFingerprint,
 		Tokens:            confResp.Tokens,
-		DesiredState:      "RUNNING",
+		DesiredState:      desiredState,
 		GRPCPort:          confResp.GRPCPort,
 	})
 	return err

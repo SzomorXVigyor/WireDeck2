@@ -21,6 +21,7 @@ import (
 
 	"wiredeck/pkg/api"
 	"wiredeck/pkg/internalclient"
+	"wiredeck/pkg/wireguard"
 	"wiredeck/pkg/wirerelay"
 	pb "wiredeck/pkg/wirerelay/v1"
 	"wiredeck/services/webview-engine/internal/models"
@@ -142,9 +143,15 @@ func ParseModbusTCPAttributes(attrs map[string]any) (models.ModbusTCPAttributes,
 		return models.ModbusTCPAttributes{}, errors.New("protocolAttributes is required for MODBUS_TCP")
 	}
 
-	slave, ok := asInt(attrs["slaveAddress"])
-	if !ok {
-		slave = 1
+	slave := 1
+	if rawSlave, exists := attrs["slaveAddress"]; exists && rawSlave != nil {
+		if str, isStr := rawSlave.(string); !isStr || strings.TrimSpace(str) != "" {
+			parsedSlave, ok := asInt(rawSlave)
+			if !ok {
+				return models.ModbusTCPAttributes{}, fmt.Errorf("slaveAddress must be an integer between 0 and 255")
+			}
+			slave = parsedSlave
+		}
 	}
 	if slave < 0 || slave > 255 {
 		return models.ModbusTCPAttributes{}, fmt.Errorf("slaveAddress %d out of range [0, 255]", slave)
@@ -191,11 +198,13 @@ func ParseModbusTCPAttributes(attrs map[string]any) (models.ModbusTCPAttributes,
 
 	unit := ""
 	if rawUnit, ok := attrs["unit"]; ok && rawUnit != nil {
-		if s, ok := rawUnit.(string); ok {
-			unit = strings.TrimSpace(s)
-			if len(unit) > 32 {
-				return models.ModbusTCPAttributes{}, fmt.Errorf("unit length exceeds 32 characters")
-			}
+		s, ok := rawUnit.(string)
+		if !ok {
+			return models.ModbusTCPAttributes{}, fmt.Errorf("unit must be a string")
+		}
+		unit = strings.TrimSpace(s)
+		if len(unit) > 32 {
+			return models.ModbusTCPAttributes{}, fmt.Errorf("unit length exceeds 32 characters")
 		}
 	}
 
@@ -552,6 +561,9 @@ func (p *ModbusTCPProvider) exchange(ctx context.Context, dev models.Device, uni
 // dialLocked opens either a direct TCP socket (dev mode) or a persistent WireRelay gRPC TunnelStream.
 // The stream uses a detached cancelable context so it outlives the caller's per-request timeout, while ctx bounds TunnelAck.
 func (p *ModbusTCPProvider) dialLocked(ctx context.Context, dc *tcpDeviceClient) error {
+	if wireguard.IsMikroTikManagementPort(dc.port) {
+		return fmt.Errorf("port %d is reserved for router management", dc.port)
+	}
 	if p.devDirectDial {
 		addr := net.JoinHostPort(dc.host, strconv.Itoa(dc.port))
 		var d net.Dialer
@@ -1106,9 +1118,12 @@ func asInt(v any) (int, bool) {
 	case int64:
 		return int(t), true
 	case float64:
+		if math.IsNaN(t) || math.IsInf(t, 0) || math.Trunc(t) != t {
+			return 0, false
+		}
 		return int(t), true
 	case string:
-		n, err := strconv.Atoi(t)
+		n, err := strconv.Atoi(strings.TrimSpace(t))
 		return n, err == nil
 	default:
 		return 0, false

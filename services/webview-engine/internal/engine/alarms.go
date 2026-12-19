@@ -13,6 +13,7 @@ import (
 	"github.com/uptrace/bun"
 
 	"wiredeck/pkg/api"
+	wdb "wiredeck/pkg/db"
 	"wiredeck/pkg/internalclient"
 	"wiredeck/pkg/valkey"
 	"wiredeck/services/webview-engine/internal/alarm"
@@ -137,7 +138,6 @@ type SendTestAlarmEmailInput struct {
 	HoldSeconds               int
 	Severity                  string
 	Mode                      string // TRIGGER | CLEAR
-	RecipientEmail            string // Optional; defaults to caller's email
 	EmailSubjectTemplate      string
 	EmailBodyTemplate         string
 	ClearEmailSubjectTemplate string
@@ -342,21 +342,6 @@ func (s *Service) ListAlarmRules(ctx context.Context, siteID uuid.UUID) ([]Alarm
 }
 
 func (s *Service) CreateAlarmRule(ctx context.Context, siteID uuid.UUID, in CreateAlarmRuleInput) (*AlarmRuleView, error) {
-	exists, err := s.db.NewSelect().Model((*models.RegisterMapping)(nil)).
-		Where("id = ? AND site_id = ?", in.RegisterMappingID, siteID).Exists(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if !exists {
-		return nil, ErrNotFound
-	}
-	ruleCount, err := s.db.NewSelect().Model((*models.AlarmRule)(nil)).Where("site_id = ?", siteID).Count(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if ruleCount >= maxAlarmRulesPerSite {
-		return nil, fmt.Errorf("%w: at most %d alarm rules per site", ErrQuotaExceeded, maxAlarmRulesPerSite)
-	}
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
 		return nil, api.NewValidationError("alarm rule name is required")
@@ -437,10 +422,33 @@ func (s *Service) CreateAlarmRule(ctx context.Context, siteID uuid.UUID, in Crea
 		CreatedAt:                 now,
 		UpdatedAt:                 now,
 	}
-	if _, err := s.db.NewInsert().Model(rule).Exec(ctx); err != nil {
-		if strings.Contains(err.Error(), "duplicate key") {
-			return nil, ErrConflict
+	if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := wdb.LockSiteQuota(ctx, tx, siteID, "alarm_rules"); err != nil {
+			return err
 		}
+		exists, err := tx.NewSelect().Model((*models.RegisterMapping)(nil)).
+			Where("id = ? AND site_id = ?", in.RegisterMappingID, siteID).Exists(ctx)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return ErrNotFound
+		}
+		ruleCount, err := tx.NewSelect().Model((*models.AlarmRule)(nil)).Where("site_id = ?", siteID).Count(ctx)
+		if err != nil {
+			return err
+		}
+		if ruleCount >= maxAlarmRulesPerSite {
+			return fmt.Errorf("%w: at most %d alarm rules per site", ErrQuotaExceeded, maxAlarmRulesPerSite)
+		}
+		if _, err := tx.NewInsert().Model(rule).Exec(ctx); err != nil {
+			if strings.Contains(err.Error(), "duplicate key") {
+				return ErrConflict
+			}
+			return err
+		}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	s.reloadAsync()
@@ -933,32 +941,41 @@ func (s *Service) GetGlobalAlarmSummary(ctx context.Context, userID uuid.UUID) (
 }
 
 func (s *Service) AcknowledgeAlarmEvent(ctx context.Context, siteID, eventID, userID uuid.UUID, userEmail, note string) (*AlarmEventView, error) {
-	ev := new(models.AlarmEvent)
-	if err := s.db.NewSelect().Model(ev).Where("id = ? AND site_id = ?", eventID, siteID).Scan(ctx); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrNotFound
-		}
-		return nil, err
-	}
 	now := time.Now().UTC()
 	trimmedNote := strings.TrimSpace(note)
-	ev.AcknowledgedAt = &now
-	ev.AcknowledgedByUserID = &userID
-	ev.AcknowledgedByEmail = strings.TrimSpace(userEmail)
-	ev.AckNote = trimmedNote
+	trimmedEmail := strings.TrimSpace(userEmail)
 
-	if _, err := s.db.NewUpdate().Model(ev).
-		Column("acknowledged_at", "acknowledged_by_user_id", "acknowledged_by_email", "ack_note").
-		WherePK().
-		Exec(ctx); err != nil {
+	// Atomic first-writer-wins update: never overwrite the original acknowledger's name, time, or note.
+	var updated []models.AlarmEvent
+	_, err := s.db.NewUpdate().Model((*models.AlarmEvent)(nil)).
+		Set("acknowledged_at = ?", now).
+		Set("acknowledged_by_user_id = ?", userID).
+		Set("acknowledged_by_email = ?", trimmedEmail).
+		Set("ack_note = ?", trimmedNote).
+		Where("id = ? AND site_id = ? AND acknowledged_at IS NULL", eventID, siteID).
+		Returning("*").
+		Exec(ctx, &updated)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
+	if len(updated) == 0 {
+		existing := new(models.AlarmEvent)
+		if err := s.db.NewSelect().Model(existing).Where("id = ? AND site_id = ?", eventID, siteID).Scan(ctx); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, ErrNotFound
+			}
+			return nil, err
+		}
+		view := s.ToAlarmEventView(*existing)
+		return &view, nil
+	}
 
+	ev := updated[0]
 	// Update the in-memory evaluator and push over WebSocket so open dashboards reflect the acknowledgement immediately.
 	if s.alarmEng != nil {
-		s.alarmEng.SyncAckEvent(*ev)
+		s.alarmEng.SyncAckEvent(ev)
 	}
-	view := s.ToAlarmEventView(*ev)
+	view := s.ToAlarmEventView(ev)
 	if s.hub != nil {
 		s.hub.PublishAlarmEvent(siteID, view)
 	}
@@ -1089,16 +1106,14 @@ func (s *Service) SendTestAlarmEmail(ctx context.Context, siteID, userID uuid.UU
 	}
 	isClear := mode == "CLEAR"
 
-	recipientRaw := strings.TrimSpace(in.RecipientEmail)
-	if recipientRaw == "" {
-		recipientRaw = strings.TrimSpace(callerEmail)
-	}
+	// Always send test alarm emails strictly to the authenticated caller's own email address.
+	recipientRaw := strings.TrimSpace(callerEmail)
 	recipients, err := normalizeEmails([]string{recipientRaw})
 	if err != nil || len(recipients) != 1 {
 		if err != nil {
 			return "", err
 		}
-		return "", api.NewValidationError("a valid recipient email address is required")
+		return "", api.NewValidationError("a valid caller email address is required")
 	}
 
 	mapping := new(models.RegisterMapping)

@@ -14,6 +14,7 @@ import (
 	"github.com/uptrace/bun"
 
 	"wiredeck/pkg/api"
+	wdb "wiredeck/pkg/db"
 	"wiredeck/pkg/internalclient"
 	"wiredeck/pkg/wireguard"
 	"wiredeck/services/webview-engine/internal/models"
@@ -687,16 +688,6 @@ func (s *Service) CreatePortalDashboard(ctx context.Context, siteID, portalID uu
 		return nil, err
 	}
 
-	cnt, err := s.db.NewSelect().Model((*models.Dashboard)(nil)).
-		Where("site_id = ? AND portal_id = ?", siteID, portalID).
-		Count(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if cnt >= maxDashboardsPerSite {
-		return nil, fmt.Errorf("%w: at most %d dashboards per site", ErrQuotaExceeded, maxDashboardsPerSite)
-	}
-
 	now := time.Now().UTC()
 	pid := portalID
 	d := &models.Dashboard{
@@ -706,12 +697,24 @@ func (s *Service) CreatePortalDashboard(ctx context.Context, siteID, portalID uu
 		Name:           name,
 		Layout:         layout,
 		IsDefault:      isDefault,
-		SortOrder:      int(cnt),
 		PollIntervalMs: pollIntervalMs,
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}
-	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := wdb.LockSiteQuota(ctx, tx, portalID, "portal_dashboards"); err != nil {
+			return err
+		}
+		cnt, err := tx.NewSelect().Model((*models.Dashboard)(nil)).
+			Where("site_id = ? AND portal_id = ?", siteID, portalID).
+			Count(ctx)
+		if err != nil {
+			return err
+		}
+		if cnt >= maxDashboardsPerSite {
+			return fmt.Errorf("%w: at most %d dashboards per site", ErrQuotaExceeded, maxDashboardsPerSite)
+		}
+		d.SortOrder = int(cnt)
 		if isDefault {
 			if _, err := tx.NewUpdate().Model((*models.Dashboard)(nil)).
 				Set("is_default = FALSE, updated_at = ?", now).
@@ -720,7 +723,7 @@ func (s *Service) CreatePortalDashboard(ctx context.Context, siteID, portalID uu
 				return err
 			}
 		}
-		_, err := tx.NewInsert().Model(d).Exec(ctx)
+		_, err = tx.NewInsert().Model(d).Exec(ctx)
 		return err
 	})
 	if err != nil {
@@ -1098,27 +1101,28 @@ func (s *Service) ListPortalHistoryKeys(ctx context.Context, az *internalclient.
 }
 
 func (s *Service) QueryPortalHistory(ctx context.Context, az *internalclient.SiteAuthzResponse, mappingIDs []uuid.UUID, from, to time.Time) (*HistoryQueryResponse, error) {
+	if len(mappingIDs) == 0 {
+		return &HistoryQueryResponse{From: from.UTC(), To: to.UTC(), Resolution: "raw", Series: []HistorySeries{}}, nil
+	}
+	uniqueIDs := dedupeUUIDs(mappingIDs)
+	if len(uniqueIDs) > MaxHistorySeries {
+		return nil, api.ValidationErrorf("at most %d series may be queried at once", MaxHistorySeries)
+	}
 	allowed, err := s.portalAllowedHistoryMappingIDs(ctx, az)
 	if err != nil {
 		return nil, err
 	}
 	if len(allowed) == 0 {
-		return &HistoryQueryResponse{From: from, To: to, Resolution: "raw", Series: []HistorySeries{}}, nil
+		return &HistoryQueryResponse{From: from.UTC(), To: to.UTC(), Resolution: "raw", Series: []HistorySeries{}}, nil
 	}
-	filteredIDs := make([]uuid.UUID, 0, len(mappingIDs))
-	if len(mappingIDs) == 0 {
-		for id := range allowed {
+	filteredIDs := make([]uuid.UUID, 0, len(uniqueIDs))
+	for _, id := range uniqueIDs {
+		if _, ok := allowed[id]; ok {
 			filteredIDs = append(filteredIDs, id)
-		}
-	} else {
-		for _, id := range mappingIDs {
-			if _, ok := allowed[id]; ok {
-				filteredIDs = append(filteredIDs, id)
-			}
 		}
 	}
 	if len(filteredIDs) == 0 {
-		return &HistoryQueryResponse{From: from, To: to, Resolution: "raw", Series: []HistorySeries{}}, nil
+		return &HistoryQueryResponse{From: from.UTC(), To: to.UTC(), Resolution: "raw", Series: []HistorySeries{}}, nil
 	}
 
 	res, err := s.QueryHistory(ctx, az.SiteID, filteredIDs, from, to)
@@ -1480,6 +1484,13 @@ func (s *Service) DeletePortalData(ctx context.Context, portalID uuid.UUID) erro
 		}
 		return nil
 	})
+}
+
+// DisconnectPortalSessions drops active WebSocket clients bound to portalID without modifying linked resources or dashboards.
+func (s *Service) DisconnectPortalSessions(portalID uuid.UUID) {
+	if s.hub != nil {
+		s.hub.DisconnectPortal(portalID)
+	}
 }
 
 // HandlePortalEndpointsChanged drops live WebSocket clients on portalID and prunes any linked resources
