@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -702,11 +703,17 @@ func (s *Service) RevalidateActiveSessions(ctx context.Context) {
 				resp, err := s.cache.CheckAuthz(rctx, sid, h.userID)
 				cancel()
 				if err != nil {
-					// Ignore transient control-plane blips
-					continue
+					if internalclient.IsStatus(err, http.StatusNotFound) {
+						az = &internalclient.SiteAuthzResponse{Allowed: false}
+						checked[p] = az
+					} else {
+						// Ignore transient control-plane blips
+						continue
+					}
+				} else {
+					az = resp
+					checked[p] = az
 				}
-				az = resp
-				checked[p] = az
 			}
 			allowed := az != nil && az.Allowed && az.VncEnabled && (s.cfg.DevDirectDial || az.IsActive)
 			if allowed && h.portalID != nil {

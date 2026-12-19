@@ -9,12 +9,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
 
+	"wiredeck/pkg/internalclient"
+	"wiredeck/pkg/sitecache"
 	"wiredeck/services/webvnc-proxy/internal/models"
 )
 
@@ -400,5 +403,48 @@ func TestHandleStream_RejectsNonRFBTargetWithoutForwardingBytes(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for mock target read")
+	}
+}
+
+func TestRevalidateActiveSessions_DisconnectsOn404KeepsAliveOn500(t *testing.T) {
+	var status atomic.Int32
+	status.Store(http.StatusInternalServerError)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "upstream response", int(status.Load()))
+	}))
+	defer srv.Close()
+
+	cache := sitecache.New(internalclient.NewHTTPClient(srv.URL, "tok", time.Second), nil)
+	svc := NewService(nil, nil, cache, Config{IdleTimeout: time.Minute, MaxSession: time.Minute})
+
+	siteID := uuid.New()
+	portalID := uuid.New()
+	userID := uuid.New()
+	sessID := uuid.New()
+
+	var cancelReason string
+	svc.sessions[siteID] = map[uuid.UUID]*activeSession{
+		sessID: {
+			siteID:     siteID,
+			scopeID:    portalID,
+			portalID:   &portalID,
+			userID:     userID,
+			targetHost: "10.0.0.10",
+			cancel:     func(reason string) { cancelReason = reason },
+		},
+	}
+
+	// Transient 500 must NOT disconnect the active session.
+	svc.RevalidateActiveSessions(context.Background())
+	if cancelReason != "" {
+		t.Fatalf("expected session to stay alive on 500, got cancelReason=%q", cancelReason)
+	}
+
+	// Deleted sub-site (404) MUST disconnect immediately with access_revoked.
+	status.Store(http.StatusNotFound)
+	svc.RevalidateActiveSessions(context.Background())
+	if cancelReason != "access_revoked" {
+		t.Fatalf("expected cancelReason=access_revoked on 404, got %q", cancelReason)
 	}
 }
