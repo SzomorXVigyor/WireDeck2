@@ -207,6 +207,7 @@ type RunnerConfResponse struct {
 	ConfFingerprint   string                  `json:"confFingerprint"`
 	TokensFingerprint string                  `json:"tokensFingerprint,omitempty"`
 	Tokens            []RunnerTokenPolicySpec `json:"tokens,omitempty"`
+	DesiredState      string                  `json:"desiredState,omitempty"` // RUNNING | STOPPED
 	GRPCPort          int                     `json:"grpcPort,omitempty"`
 }
 

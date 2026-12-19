@@ -138,7 +138,6 @@ type SendTestAlarmEmailInput struct {
 	HoldSeconds               int
 	Severity                  string
 	Mode                      string // TRIGGER | CLEAR
-	RecipientEmail            string // Optional; defaults to caller's email
 	EmailSubjectTemplate      string
 	EmailBodyTemplate         string
 	ClearEmailSubjectTemplate string
@@ -1107,16 +1106,14 @@ func (s *Service) SendTestAlarmEmail(ctx context.Context, siteID, userID uuid.UU
 	}
 	isClear := mode == "CLEAR"
 
-	recipientRaw := strings.TrimSpace(in.RecipientEmail)
-	if recipientRaw == "" {
-		recipientRaw = strings.TrimSpace(callerEmail)
-	}
+	// Always send test alarm emails strictly to the authenticated caller's own email address.
+	recipientRaw := strings.TrimSpace(callerEmail)
 	recipients, err := normalizeEmails([]string{recipientRaw})
 	if err != nil || len(recipients) != 1 {
 		if err != nil {
 			return "", err
 		}
-		return "", api.NewValidationError("a valid recipient email address is required")
+		return "", api.NewValidationError("a valid caller email address is required")
 	}
 
 	mapping := new(models.RegisterMapping)

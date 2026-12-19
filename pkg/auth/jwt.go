@@ -250,7 +250,11 @@ func (v *Verifier) refetch(ctx context.Context) error {
 		return nil
 	}
 	v.lastAttempt = time.Now()
-	return v.refresh(ctx)
+	// Detach from the caller's request cancellation so a single aborted HTTP request cannot
+	// cancel the shared JWKS refresh and leave subsequent requests getting 401 for 5s.
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	return v.refresh(rctx)
 }
 
 func (v *Verifier) refresh(ctx context.Context) error {

@@ -658,17 +658,23 @@ func (s *IAMService) UpdateSitePortal(ctx context.Context, siteID, portalID uuid
 			portal.IsActive = *in.IsActive
 			cols = append(cols, "is_active")
 		}
-		curCaps := normalizePortalCapabilities(portal.Capabilities, site)
-		vncEnabled := curCaps.Vnc.Enabled
-		webviewEnabled := curCaps.Webview.Enabled
+		curEffective := normalizePortalCapabilities(portal.Capabilities, site)
 		if in.VncEnabled != nil || in.WebviewEnabled != nil {
+			// Start from the raw stored portal flags so toggling one service while the parent's
+			// other service is temporarily off never permanently wipes the untouched flag.
+			nextVnc := portal.Capabilities.Vnc.Enabled
+			nextWebview := portal.Capabilities.Webview.Enabled || portal.Capabilities.History.Enabled || portal.Capabilities.Alarms.Enabled
 			if in.VncEnabled != nil {
-				vncEnabled = *in.VncEnabled
+				nextVnc = *in.VncEnabled && site.VncEnabled
 			}
 			if in.WebviewEnabled != nil {
-				webviewEnabled = *in.WebviewEnabled
+				nextWebview = *in.WebviewEnabled && site.WebviewEnabled
 			}
-			portal.Capabilities = capabilitiesFromFlags(vncEnabled, webviewEnabled, site)
+			caps := capabilitiesFromFlags(nextVnc, nextWebview, nil)
+			if site.Limits.MaxHistoryRetentionDays != nil && *site.Limits.MaxHistoryRetentionDays < caps.History.MaxLookbackDays {
+				caps.History.MaxLookbackDays = *site.Limits.MaxHistoryRetentionDays
+			}
+			portal.Capabilities = caps
 			cols = append(cols, "capabilities")
 		}
 		if portal.ExpiresAt != nil {
@@ -686,8 +692,9 @@ func (s *IAMService) UpdateSitePortal(ctx context.Context, siteID, portalID uuid
 			}
 			return err
 		}
-		disconnectWebview = !portal.IsActive || (curCaps.Webview.Enabled && !webviewEnabled)
-		disconnectWebvnc = !portal.IsActive || (curCaps.Vnc.Enabled && !vncEnabled)
+		nextEffective := normalizePortalCapabilities(portal.Capabilities, site)
+		disconnectWebview = !portal.IsActive || (curEffective.Webview.Enabled && !nextEffective.Webview.Enabled)
+		disconnectWebvnc = !portal.IsActive || (curEffective.Vnc.Enabled && !nextEffective.Vnc.Enabled)
 		return nil
 	}); err != nil {
 		return nil, err

@@ -295,3 +295,52 @@ func TestModbusTCPProviderBlocksMikroTikManagementPorts(t *testing.T) {
 		}
 	}
 }
+
+func TestModbusTCPProvider_RejectsInvalidSlaveAndNonIntegerAddresses(t *testing.T) {
+	p := NewModbusTCPProvider(nil, true, time.Minute)
+	defer p.Close()
+
+	// Omitted or blank slaveAddress defaults to 1.
+	for _, rawSlave := range []any{nil, ""} {
+		attrs := map[string]any{
+			"functionCode":    "READ_HOLDING",
+			"registerAddress": 10,
+			"dataType":        "UINT16",
+			"accessMode":      "READ",
+		}
+		if rawSlave != nil {
+			attrs["slaveAddress"] = rawSlave
+		}
+		norm, err := p.ValidateAttributes(attrs)
+		if err != nil {
+			t.Fatalf("expected omitted/blank slaveAddress (%v) to default to 1, got err: %v", rawSlave, err)
+		}
+		if norm["slaveAddress"] != 1 {
+			t.Fatalf("expected default slaveAddress=1, got %v", norm["slaveAddress"])
+		}
+	}
+
+	// Non-numeric / non-integer slaveAddress must fail instead of silently becoming 1.
+	for _, bad := range []any{"unit7", 1.5, true} {
+		if _, err := p.ValidateAttributes(map[string]any{
+			"slaveAddress":    bad,
+			"functionCode":    "READ_HOLDING",
+			"registerAddress": 10,
+			"dataType":        "UINT16",
+			"accessMode":      "READ",
+		}); err == nil {
+			t.Fatalf("expected error for invalid slaveAddress %#v", bad)
+		}
+	}
+
+	// Non-integer float registerAddress must also fail.
+	if _, err := p.ValidateAttributes(map[string]any{
+		"slaveAddress":    1,
+		"functionCode":    "READ_HOLDING",
+		"registerAddress": 10.7,
+		"dataType":        "UINT16",
+		"accessMode":      "READ",
+	}); err == nil {
+		t.Fatal("expected error for fractional registerAddress 10.7")
+	}
+}

@@ -1584,7 +1584,6 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 			HoldSeconds               int       `json:"holdSeconds,omitempty" minimum:"0" maximum:"86400"`
 			Severity                  string    `json:"severity,omitempty" enum:"INFO,WARNING,CRITICAL"`
 			Mode                      string    `json:"mode,omitempty" enum:"TRIGGER,CLEAR"`
-			RecipientEmail            string    `json:"recipientEmail,omitempty" maxLength:"254"`
 			EmailSubjectTemplate      string    `json:"emailSubjectTemplate,omitempty" maxLength:"200"`
 			EmailBodyTemplate         string    `json:"emailBodyTemplate,omitempty" maxLength:"4000"`
 			ClearEmailSubjectTemplate string    `json:"clearEmailSubjectTemplate,omitempty" maxLength:"200"`
@@ -1625,7 +1624,6 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 			HoldSeconds:               in.Body.HoldSeconds,
 			Severity:                  in.Body.Severity,
 			Mode:                      in.Body.Mode,
-			RecipientEmail:            in.Body.RecipientEmail,
 			EmailSubjectTemplate:      in.Body.EmailSubjectTemplate,
 			EmailBodyTemplate:         in.Body.EmailBodyTemplate,
 			ClearEmailSubjectTemplate: in.Body.ClearEmailSubjectTemplate,

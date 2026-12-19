@@ -92,7 +92,6 @@ const clearSubjectTemplate = ref('')
 const clearBodyTemplate = ref('')
 const timezone = ref(defaultEuropeTimezone())
 const includeDetails = ref(true)
-const testRecipient = ref('')
 const cooldownSec = ref(0)
 let cooldownTimer: ReturnType<typeof setInterval> | null = null
 
@@ -546,7 +545,6 @@ onUnmounted(() => {
       v-model:clear-body-template="clearBodyTemplate"
       v-model:timezone="timezone"
       v-model:include-details="includeDetails"
-      v-model:test-recipient="testRecipient"
       :site-id="siteId"
       :site-name="siteName"
       :is-create-mode="isCreateMode"

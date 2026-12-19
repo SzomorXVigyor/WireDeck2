@@ -114,3 +114,29 @@ func TestVerifierKeepsKeysOnEmptyJWKS(t *testing.T) {
 		t.Fatalf("an empty JWKS response wiped the cached key: %v", err)
 	}
 }
+
+func TestVerifierCancelledRequestDoesNotBlockJWKSRefresh(t *testing.T) {
+	signer := NewSignerFromKey(mustKey(t), "v2", time.Minute)
+	var cur atomic.Pointer[JWKS]
+	var status, hits atomic.Int32
+	j := signer.JWKS()
+	cur.Store(&j)
+	srv := jwksServer(&cur, &status, &hits)
+	defer srv.Close()
+	v := NewRemoteJWKSVerifier(srv.URL)
+
+	tok, _, _ := signer.IssueAccessToken(uuid.New(), "a@example.com", false)
+
+	// A cancelled caller context must not abort the shared JWKS fetch and poison the 5s cooldown.
+	cancelledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := v.Verify(cancelledCtx, tok); err != nil {
+		t.Fatalf("expected detached JWKS refresh to succeed despite cancelled caller ctx, got: %v", err)
+	}
+	if _, err := v.Verify(context.Background(), tok); err != nil {
+		t.Fatalf("follow-up request failed after cancelled caller triggered JWKS refresh: %v", err)
+	}
+	if n := hits.Load(); n != 1 {
+		t.Fatalf("expected 1 JWKS fetch, got %d", n)
+	}
+}

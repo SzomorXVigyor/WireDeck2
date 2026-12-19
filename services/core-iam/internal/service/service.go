@@ -738,7 +738,7 @@ func (s *IAMService) ChangePassword(ctx context.Context, userID uuid.UUID, curre
 		return ErrTooManyRequests
 	}
 	if verr != nil || !ok {
-		return ErrInvalidCredential
+		return ErrInvalidCurrentPassword
 	}
 	newHash, err := password.HashContext(ctx, newPassword)
 	if err != nil {
@@ -2595,6 +2595,9 @@ func (s *IAMService) RestartRunner(ctx context.Context, siteID uuid.UUID) error 
 		}
 		return err
 	}
+	if !site.IsActive {
+		return fmt.Errorf("%w: cannot restart tunnel for a disabled site", ErrConflict)
+	}
 	client := s.tunnelClientForSite(ctx, site)
 	if client == nil || client.BaseURL == "" {
 		return errors.New("tunnel orchestrator is not configured for this site")
@@ -2894,12 +2897,17 @@ func (s *IAMService) InternalRunnerConf(ctx context.Context, siteID uuid.UUID) (
 	if err != nil {
 		slog.Warn("internal_runner_conf_build_tokens_failed", "site_id", site.ID, "error", err)
 	}
+	desiredState := "RUNNING"
+	if !site.IsActive {
+		desiredState = "STOPPED"
+	}
 	return &internalclient.RunnerConfResponse{
 		SiteID:            site.ID,
 		Conf:              string(plain),
 		ConfFingerprint:   site.WireguardMeta.ConfFingerprint,
 		TokensFingerprint: tokensFP,
 		Tokens:            tokens,
+		DesiredState:      desiredState,
 		GRPCPort:          site.TunnelGRPCPort,
 	}, nil
 }
