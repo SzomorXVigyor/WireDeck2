@@ -1788,7 +1788,11 @@ func (s *IAMService) UpdateSiteSettings(ctx context.Context, siteID uuid.UUID, n
 	}
 	cols := []string{"name", "vnc_enabled", "webview_enabled", "updated_at"}
 	if name != nil {
-		site.Name = strings.TrimSpace(*name)
+		trimmed := strings.TrimSpace(*name)
+		if len(trimmed) < 2 || len(trimmed) > 100 {
+			return nil, api.NewValidationError("site name must be 2 to 100 characters")
+		}
+		site.Name = trimmed
 	}
 	if vnc != nil {
 		site.VncEnabled = *vnc
@@ -1803,6 +1807,31 @@ func (s *IAMService) UpdateSiteSettings(ctx context.Context, siteID uuid.UUID, n
 	site.UpdatedAt = time.Now().UTC()
 	if _, err := s.db.NewUpdate().Model(site).
 		Column(cols...).
+		WherePK().Exec(ctx); err != nil {
+		return nil, err
+	}
+	s.invalidateSiteCache(ctx, site.ID)
+	s.hydrateSiteRuntime(ctx, site)
+	return site, nil
+}
+
+// OperatorRenameSite lets a Site Operator rename a physical site (sub-sites use UpdateSitePortal).
+func (s *IAMService) OperatorRenameSite(ctx context.Context, siteID uuid.UUID, name string) (*models.Site, error) {
+	trimmed := strings.TrimSpace(name)
+	if len(trimmed) < 2 || len(trimmed) > 100 {
+		return nil, api.NewValidationError("site name must be 2 to 100 characters")
+	}
+	site := new(models.Site)
+	if err := s.db.NewSelect().Model(site).Where("id = ?", siteID).Scan(ctx); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	site.Name = trimmed
+	site.UpdatedAt = time.Now().UTC()
+	if _, err := s.db.NewUpdate().Model(site).
+		Column("name", "updated_at").
 		WherePK().Exec(ctx); err != nil {
 		return nil, err
 	}

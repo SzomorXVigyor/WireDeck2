@@ -48,9 +48,16 @@ func TestOpenAPISchemaAndAdminSeparation(t *testing.T) {
 		"/api/v1/iam/auth/reset-password",
 		"/api/v1/iam/me/change-password",
 		"/api/v1/iam/me/delete",
+		"/api/v1/iam/sites/{siteId}/operator/settings",
 		"/api/v1/iam/sites/{siteId}/operator/members/invite",
 		"/api/v1/iam/sites/{siteId}/operator/members/{userId}",
 		"/api/v1/iam/sites/{siteId}/operator/members/{userId}/resend-invite",
+		"/api/v1/iam/sites/{siteId}/operator/vpn/peers",
+		"/api/v1/iam/sites/{siteId}/operator/vpn/peers/{peerId}",
+		"/api/v1/iam/sites/{siteId}/operator/vpn/peers/{peerId}/config",
+		"/api/v1/iam/sites/{siteId}/operator/portals",
+		"/api/v1/iam/sites/{siteId}/operator/portals/{portalId}",
+		"/api/v1/iam/sites/{siteId}/operator/portals/{portalId}/endpoints",
 		"/api/v1/iam/admin/sites/{siteId}/conf",
 		"/api/v1/iam/admin/sites/{siteId}/members",
 		"/api/v1/iam/admin/sites/{siteId}/members/{userId}",
@@ -314,5 +321,85 @@ func TestOpenAPISchemaAndAdminSeparation(t *testing.T) {
 	handler.ServeHTTP(rec, adminInviteDupSites)
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("expected 422 for duplicate siteId in admin invite memberships, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 13. Site Operator settings, VPN peer edit, and portal schemas strictly reject disallowed fields with 422
+	peerID := uuid.New()
+	portalID := uuid.New()
+	for _, tc := range []struct {
+		name   string
+		method string
+		path   string
+		body   string
+	}{
+		{
+			name:   "operator settings rejects vncEnabled",
+			method: http.MethodPatch,
+			path:   "/api/v1/iam/sites/" + siteID.String() + "/operator/settings",
+			body:   `{"name":"New Name","vncEnabled":true}`,
+		},
+		{
+			name:   "operator settings rejects webviewEnabled",
+			method: http.MethodPatch,
+			path:   "/api/v1/iam/sites/" + siteID.String() + "/operator/settings",
+			body:   `{"name":"New Name","webviewEnabled":true}`,
+		},
+		{
+			name:   "operator settings rejects limits",
+			method: http.MethodPatch,
+			path:   "/api/v1/iam/sites/" + siteID.String() + "/operator/settings",
+			body:   `{"name":"New Name","limits":{"maxSubSites":99}}`,
+		},
+		{
+			name:   "operator settings rejects isActive",
+			method: http.MethodPatch,
+			path:   "/api/v1/iam/sites/" + siteID.String() + "/operator/settings",
+			body:   `{"name":"New Name","isActive":false}`,
+		},
+		{
+			name:   "operator vpn peer patch rejects isEnabled",
+			method: http.MethodPatch,
+			path:   "/api/v1/iam/sites/" + siteID.String() + "/operator/vpn/peers/" + peerID.String(),
+			body:   `{"name":"Boiler Router","isEnabled":false}`,
+		},
+		{
+			name:   "operator vpn peer patch rejects configFormat",
+			method: http.MethodPatch,
+			path:   "/api/v1/iam/sites/" + siteID.String() + "/operator/vpn/peers/" + peerID.String(),
+			body:   `{"name":"Boiler Router","configFormat":"WIREGUARD"}`,
+		},
+		{
+			name:   "operator vpn peer patch rejects adminPassword",
+			method: http.MethodPatch,
+			path:   "/api/v1/iam/sites/" + siteID.String() + "/operator/vpn/peers/" + peerID.String(),
+			body:   `{"name":"Boiler Router","adminPassword":"secret"}`,
+		},
+		{
+			name:   "operator vpn peer patch rejects assignedIp",
+			method: http.MethodPatch,
+			path:   "/api/v1/iam/sites/" + siteID.String() + "/operator/vpn/peers/" + peerID.String(),
+			body:   `{"name":"Boiler Router","assignedIp":"172.22.2.50"}`,
+		},
+		{
+			name:   "operator portal create rejects maxStreams",
+			method: http.MethodPost,
+			path:   "/api/v1/iam/sites/" + siteID.String() + "/operator/portals",
+			body:   `{"name":"Tenant A","maxStreams":64}`,
+		},
+		{
+			name:   "operator portal update rejects maxBps",
+			method: http.MethodPatch,
+			path:   "/api/v1/iam/sites/" + siteID.String() + "/operator/portals/" + portalID.String(),
+			body:   `{"name":"Tenant A","maxBps":1000000}`,
+		},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, bytes.NewBufferString(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+adminTok)
+		rec = httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("%s: expected 422, got %d: %s", tc.name, rec.Code, rec.Body.String())
+		}
 	}
 }

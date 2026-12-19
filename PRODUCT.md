@@ -28,7 +28,7 @@ Success means an operator can immediately see which sites are online, notice and
 
 - Three strictly separated web surfaces served by one modular SPA:
   - **Site Services / Operator shell** (`/`): site overview, live Modbus WebView dashboards, browser WebVNC sessions (including full-viewport session tabs), historical register charts, and global/per-site Alarm Center.
-  - **Site Operator workspace** (`/sites/:siteId/manage/*`): tunnel status, read-only non-system VPN peers, site member invitations (`SITE_MEMBER`), sub-sites, VNC targets, WebView devices/registers/dashboards/history/alarm rules (including custom alarm email templates with Europe IANA timezones), and site metrics.
+  - **Site Operator workspace** (`/sites/:siteId/manage/*`): site settings (site rename and tunnel status), non-system VPN endpoints (live status, rename/notes, `.conf`/`.rsc` config download), site member invitations (`SITE_MEMBER`), full sub-site management (create, edit, services within parent flags, endpoint attachment, activate/deactivate, delete), VNC targets, WebView devices/registers/dashboards/history/alarm rules (including custom alarm email templates with Europe IANA timezones), and site metrics.
   - **Platform Admin console** (`/admin/*`): site lifecycle, per-site service enablement, WireGuard/managed VPN servers and peer provisioning, orchestrator nodes, runners, and global user administration.
 - Used across desktop browsers and mobile viewports (including mobile alarm triage and site checks).
 - Supports both dark and light themes via user preference.
@@ -37,7 +37,7 @@ Success means an operator can immediately see which sites are online, notice and
 
 - **Strict 3-role separation (`Platform Admin`, `Site Operator`, `Site Member`):**
   - Site Members can read enabled site services, write explicitly writable registers, and acknowledge alarms; access boundaries are enforced per resource (register access mode, VNC target access mode), not per-member policy matrices.
-  - Site Operators manage site-level resources and invite `SITE_MEMBER` users; they never see WireGuard server secrets, site-level feature flag toggles, or Platform Admin controls.
+  - Site Operators manage site-level resources, rename sites, create/edit/delete sub-sites (within parent site limits and service flags), rename/annotate and download configs for non-system VPN endpoints, and invite `SITE_MEMBER` users; they never see hidden system VPN peers, WireGuard server secrets, physical site feature flag toggles, or Platform Admin controls.
   - Copy visible to Site Members or Site Operators must never mention Platform Admins, the Platform Admin console, or internal infrastructure names (`MailGopher`, `Valkey`, `WireRelay`, `WireGate`).
 - **Bilingual localization (`en` and `hu`):**
   - All user-facing text lives in `frontend/src/locales/<lang>/<namespace>.json` and must maintain 1:1 key and placeholder parity (`pnpm --dir frontend run i18n:check`).

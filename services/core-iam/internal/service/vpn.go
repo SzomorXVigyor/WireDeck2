@@ -1022,11 +1022,9 @@ func canDownloadPeerConfig(p models.SiteVPNPeer, isPlatformAdmin bool) bool {
 	if isPlatformAdmin {
 		return true
 	}
-	if p.IsSystem {
-		return false
-	}
-	// Site Operators can download USER .conf; MANAGEMENT and SITE are Platform Admin only
-	return p.PeerType == wireguard.PeerTypeUser
+	// Site Operators can download any non-system endpoint config (USER, MANAGEMENT, SITE).
+	// Hidden system peers (SYSTEM_RELAY, SYSTEM_ADMIN) are never downloadable by Site Operators.
+	return !p.IsSystem
 }
 
 // orderPeersGrouped places each primary router peer immediately ahead of its child WireGuard interfaces (ordered by WgInterfaceIndex).
@@ -1691,6 +1689,7 @@ func (s *IAMService) UpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID
 		return nil, nil, api.NewValidationError("system VPN peers cannot be disabled")
 	}
 
+	prevName := peer.Name
 	prevEnabled := peer.IsEnabled
 	secrets, err := s.decryptPeerSecrets(peer.SecretsEncrypted)
 	if err != nil {
@@ -1802,9 +1801,22 @@ func (s *IAMService) UpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID
 		peer.SecretsEncrypted = enc
 	}
 	peer.UpdatedAt = time.Now().UTC()
-	if _, err := s.db.NewUpdate().Model(peer).
-		Column("name", "is_enabled", "notes", "config_format", "device_template_key", "device_settings", "wg_interface_index", "secrets_encrypted", "updated_at").
-		WherePK().Exec(ctx); err != nil {
+	if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if _, err := tx.NewUpdate().Model(peer).
+			Column("name", "is_enabled", "notes", "config_format", "device_template_key", "device_settings", "wg_interface_index", "secrets_encrypted", "updated_at").
+			WherePK().Exec(ctx); err != nil {
+			return err
+		}
+		if peer.Name != prevName {
+			if _, err := tx.NewUpdate().Model((*models.SitePortalEndpoint)(nil)).
+				Set("label = ?", peer.Name).
+				Where("vpn_peer_id = ?", peer.ID).
+				Exec(ctx); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
 		return nil, nil, err
 	}
 
@@ -1847,6 +1859,68 @@ func (s *IAMService) UpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID
 		}
 	}
 	return nil, warnings, ErrNotFound
+}
+
+// OperatorUpdateVPNPeer lets a Site Operator rename or annotate any non-system VPN endpoint on a managed site.
+// Hidden system peers return ErrNotFound to prevent UUID enumeration.
+func (s *IAMService) OperatorUpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID, name, notes *string) (*VPNPeerView, error) {
+	peer := new(models.SiteVPNPeer)
+	if err := s.db.NewSelect().Model(peer).Where("id = ? AND site_id = ?", peerID, siteID).Scan(ctx); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	if peer.IsSystem {
+		return nil, ErrNotFound
+	}
+
+	prevName := peer.Name
+	if name != nil {
+		n := strings.TrimSpace(*name)
+		if len(n) < 2 || len(n) > 100 {
+			return nil, api.NewValidationError("endpoint name must be 2 to 100 characters")
+		}
+		peer.Name = n
+	}
+	if notes != nil {
+		trimmedNotes := strings.TrimSpace(*notes)
+		if len(trimmedNotes) > 500 {
+			return nil, api.NewValidationError("notes must be 500 characters or fewer")
+		}
+		peer.Notes = trimmedNotes
+	}
+
+	peer.UpdatedAt = time.Now().UTC()
+	if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if _, err := tx.NewUpdate().Model(peer).
+			Column("name", "notes", "updated_at").
+			WherePK().Exec(ctx); err != nil {
+			return err
+		}
+		if peer.Name != prevName {
+			if _, err := tx.NewUpdate().Model((*models.SitePortalEndpoint)(nil)).
+				Set("label = ?", peer.Name).
+				Where("vpn_peer_id = ?", peer.ID).
+				Exec(ctx); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	details, err := s.GetSiteVPNDetails(ctx, siteID, false)
+	if err != nil {
+		return nil, err
+	}
+	for i := range details.Peers {
+		if details.Peers[i].ID == peer.ID {
+			return &details.Peers[i], nil
+		}
+	}
+	return nil, ErrNotFound
 }
 
 func (s *IAMService) RotateVPNPeerKeys(ctx context.Context, siteID, peerID uuid.UUID) (*VPNPeerView, *VPNPeerConfigDownload, []string, error) {
@@ -2024,9 +2098,6 @@ func (s *IAMService) RenderVPNPeerConfig(ctx context.Context, siteID, peerID uui
 		return nil, ErrNotFound
 	}
 	if peer.PeerType == wireguard.PeerTypeSystemRelay {
-		return nil, ErrForbidden
-	}
-	if isRouterCapablePeerType(peer.PeerType) && !isPlatformAdmin {
 		return nil, ErrForbidden
 	}
 

@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { CornerDownRight, Download, RefreshCw, ShieldCheck } from 'lucide-vue-next'
+import { CornerDownRight, Download, Pencil, RefreshCw, ShieldCheck, X } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
 import { useSiteStore } from '../../stores/sites'
 import { useToastStore } from '../../stores/toast'
 import type { SiteVpnDetails, VpnPeer, VpnPeerConfigDownload, VpnPeerType } from '../../types/iam'
 import { formatBytes, formatDurationSeconds } from '../../utils/format'
+import { validateOptionalText, validateRequiredText } from '../../utils/validation'
 import StatusBadge from '../../components/StatusBadge.vue'
 import VpnConfigModal from '../../components/VpnConfigModal.vue'
 
@@ -24,7 +25,30 @@ const loadingVpn = ref(false)
 const activeFilter = ref<'ALL' | 'USER' | 'MANAGEMENT' | 'SITE'>('ALL')
 const activeConfig = ref<VpnPeerConfigDownload | null>(null)
 
+// Edit endpoint modal state
+const editingPeer = ref<VpnPeer | null>(null)
+const editName = ref('')
+const editNotes = ref('')
+const editSubmitted = ref(false)
+const savingPeer = ref(false)
+
+const editTitleId = `wd-op-edit-peer-${useId()}`
+const editModalRef = ref<HTMLElement | null>(null)
+const editNameInputRef = ref<HTMLInputElement | null>(null)
+let previouslyFocused: HTMLElement | null = null
+
 let pollTimer: number | null = null
+
+const editNameErr = computed(() =>
+  editSubmitted.value
+    ? validateRequiredText(editName.value, t('siteAdmin.vpn.editModal.nameField'), { min: 2, max: 100 })
+    : null,
+)
+const editNotesErr = computed(() =>
+  editSubmitted.value
+    ? validateOptionalText(editNotes.value, t('siteAdmin.vpn.editModal.notesField'), 500)
+    : null,
+)
 
 const filteredPeers = computed(() => {
   const list = vpnDetails.value?.peers || []
@@ -41,6 +65,24 @@ const filterTabs = computed(
       { id: 'SITE', label: t('siteAdmin.vpn.filters.site') },
     ] as const,
 )
+
+function isMikrotikPeer(p: VpnPeer): boolean {
+  return (p.peerType === 'SITE' || p.peerType === 'MANAGEMENT') && p.configFormat === 'MIKROTIK'
+}
+
+function downloadLabel(p: VpnPeer): string {
+  return isMikrotikPeer(p) ? t('siteAdmin.vpn.downloadRsc') : t('siteAdmin.vpn.downloadConf')
+}
+
+function downloadTooltip(p: VpnPeer): string {
+  if (isMikrotikPeer(p)) {
+    if (p.parentPeerId) {
+      return t('siteAdmin.vpn.tooltips.downloadSnippetRsc', { iface: p.wgInterfaceName || 'WireGuard' })
+    }
+    return t('siteAdmin.vpn.tooltips.downloadFullRsc')
+  }
+  return t('siteAdmin.vpn.tooltips.downloadWgConf')
+}
 
 async function loadOperatorVpn(silent = false) {
   if (!siteId.value || site.value?.vpnMode !== 'MANAGED') {
@@ -69,6 +111,86 @@ async function downloadConfig(p: VpnPeer) {
   }
 }
 
+function openEditModal(p: VpnPeer) {
+  editingPeer.value = p
+  editName.value = p.name
+  editNotes.value = p.notes || ''
+  editSubmitted.value = false
+}
+
+function closeEditModal() {
+  if (savingPeer.value) return
+  editingPeer.value = null
+}
+
+watch(editingPeer, async (peer) => {
+  if (peer) {
+    previouslyFocused = document.activeElement as HTMLElement | null
+    await nextTick()
+    editNameInputRef.value?.focus()
+  } else if (previouslyFocused) {
+    previouslyFocused.focus()
+    previouslyFocused = null
+  }
+})
+
+function onKeydown(e: KeyboardEvent) {
+  if (!editingPeer.value) return
+  if (e.key === 'Escape') {
+    closeEditModal()
+    return
+  }
+  if (e.key === 'Tab' && editModalRef.value) {
+    const focusables = Array.from(
+      editModalRef.value.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((el) => el.offsetParent !== null)
+    if (focusables.length === 0) return
+    const first = focusables[0]
+    const last = focusables[focusables.length - 1]
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault()
+      last.focus()
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault()
+      first.focus()
+    }
+  }
+}
+
+async function savePeerEdit() {
+  const peer = editingPeer.value
+  if (!peer || savingPeer.value) return
+  editSubmitted.value = true
+  const nErr = validateRequiredText(editName.value, t('siteAdmin.vpn.editModal.nameField'), { min: 2, max: 100 })
+  const noteErr = validateOptionalText(editNotes.value, t('siteAdmin.vpn.editModal.notesField'), 500)
+  if (nErr || noteErr) {
+    toast.error(nErr || noteErr || t('siteAdmin.members.validationErrorTitle'), t('siteAdmin.members.validationErrorTitle'))
+    return
+  }
+  savingPeer.value = true
+  try {
+    const res = await apiRequest<{ peer: VpnPeer }>(
+      `/api/v1/iam/sites/${siteId.value}/operator/vpn/peers/${peer.id}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: editName.value.trim(),
+          notes: editNotes.value.trim(),
+        }),
+      },
+    )
+    editingPeer.value = null
+    toast.success(t('siteAdmin.vpn.toasts.updated', { name: res.peer.name }))
+    await loadOperatorVpn(true)
+  } catch (err) {
+    toast.error(err, t('siteAdmin.vpn.toasts.updateFailed'))
+  } finally {
+    savingPeer.value = false
+  }
+}
+
 function peerBadge(peerType: VpnPeerType) {
   switch (peerType) {
     case 'USER':
@@ -86,6 +208,7 @@ function peerBadge(peerType: VpnPeerType) {
 }
 
 onMounted(async () => {
+  document.addEventListener('keydown', onKeydown)
   if (siteStore.sites.length === 0) {
     await siteStore.fetchSites()
   }
@@ -98,6 +221,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  document.removeEventListener('keydown', onKeydown)
   if (pollTimer !== null) {
     window.clearInterval(pollTimer)
     pollTimer = null
@@ -233,15 +357,26 @@ watch(siteId, async () => {
               </span>
             </div>
 
-            <button
-              v-if="p.canDownloadConfig"
-              type="button"
-              class="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-medium text-amber-200 transition hover:bg-amber-500/25 sm:h-9"
-              @click="downloadConfig(p)"
-            >
-              <Download class="h-3.5 w-3.5" aria-hidden="true" />
-              {{ t('siteAdmin.vpn.downloadConf') }}
-            </button>
+            <div class="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+                @click="openEditModal(p)"
+              >
+                <Pencil class="h-3.5 w-3.5" aria-hidden="true" />
+                {{ t('siteAdmin.vpn.editAction') }}
+              </button>
+              <button
+                v-if="p.canDownloadConfig"
+                type="button"
+                :title="downloadTooltip(p)"
+                class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-medium text-amber-200 transition hover:bg-amber-500/25"
+                @click="downloadConfig(p)"
+              >
+                <Download class="h-3.5 w-3.5" aria-hidden="true" />
+                {{ downloadLabel(p) }}
+              </button>
+            </div>
           </div>
           <div v-if="!loadingVpn && filteredPeers.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
             {{ t('siteAdmin.vpn.empty') }}
@@ -258,7 +393,7 @@ watch(siteId, async () => {
                 <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('siteAdmin.vpn.table.vpnIp') }}</th>
                 <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('siteAdmin.vpn.table.status') }}</th>
                 <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium">{{ t('siteAdmin.vpn.table.rxTx') }}</th>
-                <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium sm:px-5">{{ t('siteAdmin.vpn.table.config') }}</th>
+                <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium sm:px-5">{{ t('siteAdmin.vpn.table.actions') }}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-800/70">
@@ -313,16 +448,28 @@ watch(siteId, async () => {
                   <span class="text-sky-300">{{ formatBytes(p.txBytes) }}</span>
                 </td>
                 <td class="whitespace-nowrap px-4 py-3 text-right sm:px-5">
-                  <button
-                    v-if="p.canDownloadConfig"
-                    type="button"
-                    class="inline-flex h-7 items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-2.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/25"
-                    @click="downloadConfig(p)"
-                  >
-                    <Download class="h-3 w-3" aria-hidden="true" />
-                    {{ t('siteAdmin.vpn.downloadConf') }}
-                  </button>
-                  <span v-else class="text-[11px] text-slate-500">{{ t('siteAdmin.vpn.readOnly') }}</span>
+                  <div class="inline-flex items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      :title="t('siteAdmin.vpn.editTooltip')"
+                      :aria-label="t('siteAdmin.vpn.editAria', { name: p.name })"
+                      class="inline-flex h-7 items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 text-[11px] font-medium text-slate-200 transition hover:bg-slate-800"
+                      @click="openEditModal(p)"
+                    >
+                      <Pencil class="h-3 w-3" aria-hidden="true" />
+                      {{ t('siteAdmin.vpn.editAction') }}
+                    </button>
+                    <button
+                      v-if="p.canDownloadConfig"
+                      type="button"
+                      :title="downloadTooltip(p)"
+                      class="inline-flex h-7 items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-2.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/25"
+                      @click="downloadConfig(p)"
+                    >
+                      <Download class="h-3 w-3" aria-hidden="true" />
+                      {{ downloadLabel(p) }}
+                    </button>
+                  </div>
                 </td>
               </tr>
               <tr v-if="!loadingVpn && filteredPeers.length === 0">
@@ -337,5 +484,98 @@ watch(siteId, async () => {
     </section>
 
     <VpnConfigModal :config="activeConfig" @close="activeConfig = null" />
+
+    <!-- Edit Endpoint Modal (Name & Notes) -->
+    <Teleport to="body">
+      <div
+        v-if="editingPeer"
+        class="safe-top safe-bottom safe-x fixed inset-0 z-[60] flex items-center justify-center bg-black/75 backdrop-blur-xs"
+        @click.self="closeEditModal"
+      >
+        <div class="w-full max-w-md px-4 py-4">
+          <div
+            ref="editModalRef"
+            role="dialog"
+            aria-modal="true"
+            :aria-labelledby="editTitleId"
+            class="flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl"
+          >
+            <div class="flex shrink-0 items-center justify-between gap-3 border-b border-slate-800 px-5 py-4">
+              <div class="min-w-0">
+                <h2 :id="editTitleId" class="truncate text-sm font-semibold text-white">
+                  {{ t('siteAdmin.vpn.editModal.title') }}
+                </h2>
+                <p class="mt-0.5 truncate font-mono text-[11px] text-slate-400">
+                  {{ editingPeer.assignedIp }} | {{ peerBadge(editingPeer.peerType).label }}
+                  <template v-if="editingPeer.wgInterfaceName"> | {{ editingPeer.wgInterfaceName }}</template>
+                </p>
+              </div>
+              <button
+                type="button"
+                :aria-label="t('siteAdmin.vpn.editModal.closeAria')"
+                class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white sm:h-8 sm:w-8"
+                @click="closeEditModal"
+              >
+                <X class="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <form novalidate class="flex min-h-0 flex-1 flex-col" @submit.prevent="savePeerEdit">
+              <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+                <div>
+                  <label for="op-edit-peer-name" class="mb-1 block text-xs text-slate-400">
+                    {{ t('siteAdmin.vpn.editModal.nameLabel') }}
+                  </label>
+                  <input
+                    id="op-edit-peer-name"
+                    ref="editNameInputRef"
+                    v-model="editName"
+                    type="text"
+                    maxlength="100"
+                    class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white"
+                    :class="editNameErr ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-amber-400'"
+                  />
+                  <p v-if="editNameErr" role="alert" class="mt-1 text-[11px] text-rose-400">{{ editNameErr }}</p>
+                </div>
+
+                <div>
+                  <label for="op-edit-peer-notes" class="mb-1 block text-xs text-slate-400">
+                    {{ t('siteAdmin.vpn.editModal.notesLabel') }}
+                  </label>
+                  <textarea
+                    id="op-edit-peer-notes"
+                    v-model="editNotes"
+                    rows="3"
+                    maxlength="500"
+                    :placeholder="t('siteAdmin.vpn.editModal.notesPlaceholder')"
+                    class="w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white"
+                    :class="editNotesErr ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-amber-400'"
+                  />
+                  <p v-if="editNotesErr" role="alert" class="mt-1 text-[11px] text-rose-400">{{ editNotesErr }}</p>
+                </div>
+              </div>
+
+              <div class="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-800 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-end">
+                <button
+                  type="button"
+                  :disabled="savingPeer"
+                  class="inline-flex h-10 w-full items-center justify-center rounded-lg border border-slate-700 bg-slate-800 px-4 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50 sm:h-9 sm:w-auto"
+                  @click="closeEditModal"
+                >
+                  {{ t('common.actions.cancel') }}
+                </button>
+                <button
+                  type="submit"
+                  :disabled="savingPeer"
+                  class="inline-flex h-10 w-full items-center justify-center rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-50 sm:h-9 sm:w-auto"
+                >
+                  {{ savingPeer ? t('siteAdmin.vpn.editModal.saving') : t('common.actions.save') }}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>

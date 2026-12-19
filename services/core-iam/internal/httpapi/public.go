@@ -574,6 +574,28 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 	siteOpGroup := huma.NewGroup(humaAPI)
 	siteOpGroup.UseMiddleware(humaAuthMiddleware(humaAPI, verifier, svc), humaSiteOperatorMiddleware(humaAPI, svc))
 
+	type OperatorUpdateSiteInput struct {
+		SiteID uuid.UUID `path:"siteId" format:"uuid"`
+		Body   struct {
+			Name string `json:"name" minLength:"2" maxLength:"100" required:"true"`
+		}
+	}
+	huma.Register(siteOpGroup, huma.Operation{
+		OperationID: "siteOperatorUpdateSite",
+		Method:      http.MethodPatch,
+		Path:        "/api/v1/iam/sites/{siteId}/operator/settings",
+		Summary:     "Rename a physical site (Site Operator)",
+		Tags:        []string{"Site Operator"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *OperatorUpdateSiteInput) (*SiteOutput, error) {
+		claims, _ := auth.ClaimsFromContext(ctx)
+		site, err := svc.OperatorRenameSite(ctx, in.SiteID, in.Body.Name)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &SiteOutput{Body: toSiteDTO(*site, models.RoleSiteOperator, claims != nil && claims.IsPlatformAdmin)}, nil
+	})
+
 	type ListMembersOutput struct {
 		Body struct {
 			Members []SiteMemberDTO `json:"members"`
@@ -710,12 +732,12 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		OperationID: "siteOperatorDownloadVPNPeerConfig",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/iam/sites/{siteId}/operator/vpn/peers/{peerId}/config",
-		Summary:     "Download client .conf for USER peers (Site Operator; MANAGEMENT and SITE return 403, hidden system peers return 404)",
+		Summary:     "Download .conf or MikroTik .rsc config for any non-system VPN endpoint (Site Operator; hidden system peers return 404)",
 		Tags:        []string{"Site Operator"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *SiteVPNPeerIDInput) (*VPNPeerConfigOutput, error) {
 		// Strictly enforce Site Operator rules (even if a Platform Admin calls the operator route,
-		// admin uses /admin/sites/{siteId}/vpn/peers/{peerId}/config for MikroTik/System configs).
+		// admin uses /admin/sites/{siteId}/vpn/peers/{peerId}/config for hidden system peer configs).
 		dl, err := svc.RenderVPNPeerConfig(ctx, in.SiteID, in.PeerID, false)
 		if err != nil {
 			return nil, mapError(err)
@@ -723,8 +745,38 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		return &VPNPeerConfigOutput{Body: *dl}, nil
 	})
 
-	// Sub-Site (Portal) shared DTOs; Site Operators have read-only listing of child sub-sites
-	// while creation, deletion, module toggles, and VPN endpoint attachment are Platform Admin only.
+	type OperatorUpdateVPNPeerReq struct {
+		SiteID uuid.UUID `path:"siteId" format:"uuid"`
+		PeerID uuid.UUID `path:"peerId" format:"uuid"`
+		Body   struct {
+			Name  *string `json:"name,omitempty" minLength:"2" maxLength:"100"`
+			Notes *string `json:"notes,omitempty" maxLength:"500"`
+		}
+	}
+	type OperatorUpdateVPNPeerOutput struct {
+		Body struct {
+			Peer service.VPNPeerView `json:"peer"`
+		}
+	}
+	huma.Register(siteOpGroup, huma.Operation{
+		OperationID: "siteOperatorUpdateVPNPeer",
+		Method:      http.MethodPatch,
+		Path:        "/api/v1/iam/sites/{siteId}/operator/vpn/peers/{peerId}",
+		Summary:     "Rename or update notes on a non-system VPN endpoint (Site Operator; hidden system peers return 404)",
+		Tags:        []string{"Site Operator"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *OperatorUpdateVPNPeerReq) (*OperatorUpdateVPNPeerOutput, error) {
+		peer, err := svc.OperatorUpdateVPNPeer(ctx, in.SiteID, in.PeerID, in.Body.Name, in.Body.Notes)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		out := &OperatorUpdateVPNPeerOutput{}
+		out.Body.Peer = *peer
+		return out, nil
+	})
+
+	// Sub-Site (Portal) shared DTOs; both Site Operators (scoped to their operated physical sites)
+	// and Platform Admins can manage sub-site lifecycle and VPN endpoint attachment.
 	type ListPortalsOutput struct {
 		Body struct {
 			Portals []service.PortalSummary `json:"portals"`
@@ -794,7 +846,7 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		OperationID: "siteOperatorListPortals",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/iam/sites/{siteId}/operator/portals",
-		Summary:     "List sub-sites under this parent site (Site Operator, read-only links)",
+		Summary:     "List sub-sites under this parent site (Site Operator)",
 		Tags:        []string{"Site Operator"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *SiteIDInput) (*ListPortalsOutput, error) {
@@ -805,6 +857,96 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		out := &ListPortalsOutput{}
 		out.Body.Portals = list
 		return out, nil
+	})
+
+	huma.Register(siteOpGroup, huma.Operation{
+		OperationID:   "siteOperatorCreatePortal",
+		Method:        http.MethodPost,
+		Path:          "/api/v1/iam/sites/{siteId}/operator/portals",
+		Summary:       "Create a sub-site under this physical site (Site Operator; respects site limits and parent services)",
+		Tags:          []string{"Site Operator"},
+		Security:      []map[string][]string{{"BearerAuth": {}}},
+		DefaultStatus: http.StatusCreated,
+	}, func(ctx context.Context, in *CreatePortalReqInput) (*PortalDetailOutput, error) {
+		detail, err := svc.CreateSitePortal(ctx, in.SiteID, service.CreatePortalInput{
+			Name:           in.Body.Name,
+			Description:    in.Body.Description,
+			VncEnabled:     in.Body.VncEnabled,
+			WebviewEnabled: in.Body.WebviewEnabled,
+			IsActive:       in.Body.IsActive,
+		})
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &PortalDetailOutput{Body: *detail}, nil
+	})
+
+	huma.Register(siteOpGroup, huma.Operation{
+		OperationID: "siteOperatorGetPortal",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/iam/sites/{siteId}/operator/portals/{portalId}",
+		Summary:     "Get full sub-site details, attached VPN endpoints, and members (Site Operator)",
+		Tags:        []string{"Site Operator"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *SitePortalIDInput) (*PortalDetailOutput, error) {
+		detail, err := svc.GetSitePortal(ctx, in.SiteID, in.PortalID)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &PortalDetailOutput{Body: *detail}, nil
+	})
+
+	huma.Register(siteOpGroup, huma.Operation{
+		OperationID: "siteOperatorUpdatePortal",
+		Method:      http.MethodPatch,
+		Path:        "/api/v1/iam/sites/{siteId}/operator/portals/{portalId}",
+		Summary:     "Update sub-site name, description, active state, or enabled services within parent site bounds (Site Operator)",
+		Tags:        []string{"Site Operator"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *UpdatePortalReqInput) (*PortalDetailOutput, error) {
+		detail, err := svc.UpdateSitePortal(ctx, in.SiteID, in.PortalID, service.UpdatePortalInput{
+			Name:           in.Body.Name,
+			Description:    in.Body.Description,
+			IsActive:       in.Body.IsActive,
+			VncEnabled:     in.Body.VncEnabled,
+			WebviewEnabled: in.Body.WebviewEnabled,
+		})
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &PortalDetailOutput{Body: *detail}, nil
+	})
+
+	huma.Register(siteOpGroup, huma.Operation{
+		OperationID: "siteOperatorDeletePortal",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/iam/sites/{siteId}/operator/portals/{portalId}",
+		Summary:     "Delete a sub-site, revoke its scoped tunnel token, and clean up downstream resources (Site Operator)",
+		Tags:        []string{"Site Operator"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *SitePortalIDInput) (*DeletePortalOutput, error) {
+		warnings, err := svc.DeleteSitePortal(ctx, in.SiteID, in.PortalID)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		out := &DeletePortalOutput{}
+		out.Body.Warnings = warnings
+		return out, nil
+	})
+
+	huma.Register(siteOpGroup, huma.Operation{
+		OperationID: "siteOperatorSetPortalEndpoints",
+		Method:      http.MethodPut,
+		Path:        "/api/v1/iam/sites/{siteId}/operator/portals/{portalId}/endpoints",
+		Summary:     "Replace attached VPN endpoints for a sub-site within parent site bounds (Site Operator)",
+		Tags:        []string{"Site Operator"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *SetPortalEndpointsInput) (*PortalDetailOutput, error) {
+		detail, err := svc.SetPortalEndpoints(ctx, in.SiteID, in.PortalID, in.Body.Endpoints)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &PortalDetailOutput{Body: *detail}, nil
 	})
 
 	// Platform Admin endpoints (/api/v1/iam/admin/*)

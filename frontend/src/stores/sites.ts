@@ -20,6 +20,10 @@ export const useSiteStore = defineStore('sites', () => {
     try {
       const res = await apiRequest<{ sites: Site[] }>('/api/v1/iam/sites')
       sites.value = res.sites || []
+      if (directSite.value) {
+        const refreshed = sites.value.find((s) => s.id === directSite.value?.id) ?? null
+        directSite.value = refreshed
+      }
     } catch (err) {
       error.value = err instanceof Error ? err.message : 'Failed to load sites'
     } finally {

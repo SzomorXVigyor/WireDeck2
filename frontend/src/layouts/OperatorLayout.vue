@@ -610,7 +610,7 @@ function siteInitials(name: string): string {
             </RouterLink>
             <RouterLink
               v-if="activeSite && siteStore.canOperateSite(activeSite.id)"
-              :to="`/sites/${activeSite.id}/manage/tunnel`"
+              :to="`/sites/${activeSite.id}/manage/settings`"
               class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 text-xs font-medium leading-none text-amber-200 hover:bg-amber-500/25"
             >
               <Settings class="h-3.5 w-3.5" />
@@ -780,7 +780,7 @@ function siteInitials(name: string): string {
 
         <RouterLink
           v-if="siteStore.canOperateSite(activeSite.id)"
-          :to="`/sites/${activeSite.id}/manage/tunnel`"
+          :to="`/sites/${activeSite.id}/manage/settings`"
           class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-medium leading-none text-amber-200 transition hover:bg-amber-500/25"
         >
           <Settings class="h-3.5 w-3.5" />
