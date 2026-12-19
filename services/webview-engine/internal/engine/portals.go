@@ -14,6 +14,7 @@ import (
 	"github.com/uptrace/bun"
 
 	"wiredeck/pkg/api"
+	wdb "wiredeck/pkg/db"
 	"wiredeck/pkg/internalclient"
 	"wiredeck/pkg/wireguard"
 	"wiredeck/services/webview-engine/internal/models"
@@ -687,16 +688,6 @@ func (s *Service) CreatePortalDashboard(ctx context.Context, siteID, portalID uu
 		return nil, err
 	}
 
-	cnt, err := s.db.NewSelect().Model((*models.Dashboard)(nil)).
-		Where("site_id = ? AND portal_id = ?", siteID, portalID).
-		Count(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if cnt >= maxDashboardsPerSite {
-		return nil, fmt.Errorf("%w: at most %d dashboards per site", ErrQuotaExceeded, maxDashboardsPerSite)
-	}
-
 	now := time.Now().UTC()
 	pid := portalID
 	d := &models.Dashboard{
@@ -706,12 +697,24 @@ func (s *Service) CreatePortalDashboard(ctx context.Context, siteID, portalID uu
 		Name:           name,
 		Layout:         layout,
 		IsDefault:      isDefault,
-		SortOrder:      int(cnt),
 		PollIntervalMs: pollIntervalMs,
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}
-	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := wdb.LockSiteQuota(ctx, tx, portalID, "portal_dashboards"); err != nil {
+			return err
+		}
+		cnt, err := tx.NewSelect().Model((*models.Dashboard)(nil)).
+			Where("site_id = ? AND portal_id = ?", siteID, portalID).
+			Count(ctx)
+		if err != nil {
+			return err
+		}
+		if cnt >= maxDashboardsPerSite {
+			return fmt.Errorf("%w: at most %d dashboards per site", ErrQuotaExceeded, maxDashboardsPerSite)
+		}
+		d.SortOrder = int(cnt)
 		if isDefault {
 			if _, err := tx.NewUpdate().Model((*models.Dashboard)(nil)).
 				Set("is_default = FALSE, updated_at = ?", now).
@@ -720,7 +723,7 @@ func (s *Service) CreatePortalDashboard(ctx context.Context, siteID, portalID uu
 				return err
 			}
 		}
-		_, err := tx.NewInsert().Model(d).Exec(ctx)
+		_, err = tx.NewInsert().Model(d).Exec(ctx)
 		return err
 	})
 	if err != nil {

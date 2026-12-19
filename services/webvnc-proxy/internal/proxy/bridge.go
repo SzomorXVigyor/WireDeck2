@@ -256,94 +256,106 @@ type UpdateTargetInput struct {
 
 func (s *Service) UpdateTarget(ctx context.Context, in UpdateTargetInput) (*models.VncTarget, error) {
 	t := new(models.VncTarget)
-	q := s.db.NewSelect().Model(t).Where("id = ? AND site_id = ?", in.TargetID, in.SiteID)
-	if in.PortalID == nil {
-		q = q.Where("portal_id IS NULL")
-	} else {
-		q = q.Where("portal_id = ?", *in.PortalID)
-	}
-	if err := q.Scan(ctx); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrNotFound
-		}
-		return nil, err
-	}
 	endpointChanged := false
 	modeChanged := false
 	deactivated := false
 
-	if in.Name != nil {
-		name := strings.TrimSpace(*in.Name)
-		if name == "" || len(name) > 100 {
-			return nil, api.NewValidationError("display name must be between 1 and 100 characters")
+	if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		q := tx.NewSelect().Model(t).Where("id = ? AND site_id = ?", in.TargetID, in.SiteID)
+		if in.PortalID == nil {
+			q = q.Where("portal_id IS NULL")
+		} else {
+			q = q.Where("portal_id = ?", *in.PortalID)
 		}
-		t.Name = name
-	}
-	if in.Host != nil {
-		h := strings.TrimSpace(*in.Host)
-		if _, err := netip.ParseAddr(h); err != nil {
-			return nil, api.NewValidationError("host must be a valid IPv4 or IPv6 address")
+		if err := q.For("UPDATE").Scan(ctx); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
 		}
-		if in.PortalID != nil && len(in.LanSubnets) == 0 {
-			return nil, ErrHostOutOfSubnets
-		}
-		if (!s.cfg.DevDirectDial || in.PortalID != nil) && !wireguard.ContainsHost(h, in.LanSubnets) {
-			return nil, ErrHostOutOfSubnets
-		}
-		if normalizeIPHost(t.Host) != normalizeIPHost(h) {
-			endpointChanged = true
-		}
-		t.Host = h
-	}
-	if in.Port != nil {
-		if *in.Port < 1 || *in.Port > 65535 {
-			return nil, api.NewValidationError("port must be between 1 and 65535")
-		}
-		if isBlockedManagementPort(*in.Port) {
-			return nil, api.NewValidationError("router management ports (21, 22, 23, 80, 443, 8291, 8728, 8729) are reserved and cannot be used as VNC targets")
-		}
-		if t.Port != *in.Port {
-			endpointChanged = true
-		}
-		t.Port = *in.Port
-	}
-	if in.AccessMode != nil {
-		m := strings.TrimSpace(*in.AccessMode)
-		if m != models.AccessModeViewOnly && m != models.AccessModeInteractive {
-			return nil, api.NewValidationError("accessMode must be VIEW_ONLY or INTERACTIVE")
-		}
-		if t.AccessMode != m {
-			modeChanged = true
-		}
-		t.AccessMode = m
-	}
-	if in.ClearPassword {
-		t.PasswordEncrypted = nil
-	} else if in.Password != nil && *in.Password != "" {
-		enc, err := s.cipher.Encrypt([]byte(*in.Password))
-		if err != nil {
-			return nil, err
-		}
-		t.PasswordEncrypted = enc
-	} else if endpointChanged && len(t.PasswordEncrypted) > 0 {
-		// Never replay a stored VNC DES credential against a changed host or port.
-		t.PasswordEncrypted = nil
-	}
-	if in.IsActive != nil {
-		if t.IsActive && !*in.IsActive {
-			deactivated = true
-		}
-		t.IsActive = *in.IsActive
-	}
-	t.UpdatedAt = time.Now().UTC()
 
-	_, err := s.db.NewUpdate().Model(t).
-		Column("name", "host", "port", "access_mode", "password_encrypted", "is_active", "updated_at").
-		WherePK().Exec(ctx)
-	if err != nil {
-		if strings.Contains(err.Error(), "duplicate key") {
-			return nil, ErrConflict
+		cols := []string{"updated_at"}
+		if in.Name != nil {
+			name := strings.TrimSpace(*in.Name)
+			if name == "" || len(name) > 100 {
+				return api.NewValidationError("display name must be between 1 and 100 characters")
+			}
+			t.Name = name
+			cols = append(cols, "name")
 		}
+		if in.Host != nil {
+			h := strings.TrimSpace(*in.Host)
+			if _, err := netip.ParseAddr(h); err != nil {
+				return api.NewValidationError("host must be a valid IPv4 or IPv6 address")
+			}
+			if in.PortalID != nil && len(in.LanSubnets) == 0 {
+				return ErrHostOutOfSubnets
+			}
+			if (!s.cfg.DevDirectDial || in.PortalID != nil) && !wireguard.ContainsHost(h, in.LanSubnets) {
+				return ErrHostOutOfSubnets
+			}
+			if normalizeIPHost(t.Host) != normalizeIPHost(h) {
+				endpointChanged = true
+			}
+			t.Host = h
+			cols = append(cols, "host")
+		}
+		if in.Port != nil {
+			if *in.Port < 1 || *in.Port > 65535 {
+				return api.NewValidationError("port must be between 1 and 65535")
+			}
+			if isBlockedManagementPort(*in.Port) {
+				return api.NewValidationError("router management ports (21, 22, 23, 80, 443, 8291, 8728, 8729) are reserved and cannot be used as VNC targets")
+			}
+			if t.Port != *in.Port {
+				endpointChanged = true
+			}
+			t.Port = *in.Port
+			cols = append(cols, "port")
+		}
+		if in.AccessMode != nil {
+			m := strings.TrimSpace(*in.AccessMode)
+			if m != models.AccessModeViewOnly && m != models.AccessModeInteractive {
+				return api.NewValidationError("accessMode must be VIEW_ONLY or INTERACTIVE")
+			}
+			if t.AccessMode != m {
+				modeChanged = true
+			}
+			t.AccessMode = m
+			cols = append(cols, "access_mode")
+		}
+		if in.ClearPassword {
+			t.PasswordEncrypted = nil
+			cols = append(cols, "password_encrypted")
+		} else if in.Password != nil && *in.Password != "" {
+			enc, err := s.cipher.Encrypt([]byte(*in.Password))
+			if err != nil {
+				return err
+			}
+			t.PasswordEncrypted = enc
+			cols = append(cols, "password_encrypted")
+		} else if endpointChanged && len(t.PasswordEncrypted) > 0 {
+			// Never replay a stored VNC DES credential against a changed host or port.
+			t.PasswordEncrypted = nil
+			cols = append(cols, "password_encrypted")
+		}
+		if in.IsActive != nil {
+			if t.IsActive && !*in.IsActive {
+				deactivated = true
+			}
+			t.IsActive = *in.IsActive
+			cols = append(cols, "is_active")
+		}
+		t.UpdatedAt = time.Now().UTC()
+
+		if _, err := tx.NewUpdate().Model(t).Column(cols...).WherePK().Exec(ctx); err != nil {
+			if strings.Contains(err.Error(), "duplicate key") {
+				return ErrConflict
+			}
+			return err
+		}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	if endpointChanged || modeChanged || deactivated {

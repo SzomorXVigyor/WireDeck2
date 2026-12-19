@@ -1673,137 +1673,168 @@ type UpdateVPNPeerInput struct {
 	DeviceSettings    *wireguard.MikrotikSettings // replaces the whole LAN / WAN setup when set
 }
 
+func dedupeStrings(in []string) []string {
+	out := make([]string, 0, len(in))
+	seen := make(map[string]struct{}, len(in))
+	for _, s := range in {
+		if _, ok := seen[s]; ok {
+			continue
+		}
+		seen[s] = struct{}{}
+		out = append(out, s)
+	}
+	return out
+}
+
 func (s *IAMService) UpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID, in UpdateVPNPeerInput) (*VPNPeerView, []string, error) {
 	srv, node, err := s.loadSiteVPNServerWithNode(ctx, siteID)
 	if err != nil {
 		return nil, nil, err
 	}
-	peer := new(models.SiteVPNPeer)
-	if err := s.db.NewSelect().Model(peer).Where("id = ? AND site_id = ?", peerID, siteID).Scan(ctx); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil, ErrNotFound
-		}
-		return nil, nil, err
-	}
-	if peer.IsSystem && in.IsEnabled != nil && !*in.IsEnabled {
-		return nil, nil, api.NewValidationError("system VPN peers cannot be disabled")
-	}
 
-	prevName := peer.Name
-	prevEnabled := peer.IsEnabled
-	secrets, err := s.decryptPeerSecrets(peer.SecretsEncrypted)
-	if err != nil {
-		return nil, nil, err
-	}
-	secretsChanged := false
-
-	if in.Name != nil {
-		n := strings.TrimSpace(*in.Name)
-		if len(n) < 2 || len(n) > 100 {
-			return nil, nil, api.NewValidationError("endpoint name must be 2 to 100 characters")
-		}
-		peer.Name = n
-	}
-	if in.Notes != nil {
-		peer.Notes = strings.TrimSpace(*in.Notes)
-	}
-	if in.IsEnabled != nil {
-		peer.IsEnabled = *in.IsEnabled
-	}
-
-	if peer.ParentPeerID != nil {
-		// Extra WG interface on a router: device template & password belong to the parent router
-		if in.ConfigFormat != nil || in.DeviceTemplateKey != nil || in.AdminPassword != nil || in.DeviceSettings != nil {
-			return nil, nil, api.NewValidationError("device template, config format, router settings, and admin password are managed on the parent MikroTik router")
-		}
-	} else if isRouterCapablePeerType(peer.PeerType) {
-		if in.ConfigFormat != nil {
-			fmtVal := strings.ToUpper(strings.TrimSpace(*in.ConfigFormat))
-			if fmtVal != wireguard.ConfigFormatMikrotik && fmtVal != wireguard.ConfigFormatWireguard {
-				return nil, nil, api.ValidationErrorf("invalid configFormat %q", fmtVal)
+	var (
+		peer        models.SiteVPNPeer
+		secrets     models.VPNPeerSecrets
+		prevName    string
+		prevEnabled bool
+	)
+	if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := tx.NewSelect().Model(&peer).Where("id = ? AND site_id = ?", peerID, siteID).For("UPDATE").Scan(ctx); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
 			}
-			if fmtVal == wireguard.ConfigFormatWireguard {
-				childCount, err := s.db.NewSelect().Table("site_vpn_peers").Where("parent_peer_id = ?", peer.ID).Count(ctx)
-				if err != nil {
-					return nil, nil, err
+			return err
+		}
+		if peer.IsSystem && in.IsEnabled != nil && !*in.IsEnabled {
+			return api.NewValidationError("system VPN peers cannot be disabled")
+		}
+
+		prevName = peer.Name
+		prevEnabled = peer.IsEnabled
+		decSecrets, err := s.decryptPeerSecrets(peer.SecretsEncrypted)
+		if err != nil {
+			return err
+		}
+		secrets = decSecrets
+		secretsChanged := false
+		cols := []string{"updated_at"}
+
+		if in.Name != nil {
+			n := strings.TrimSpace(*in.Name)
+			if len(n) < 2 || len(n) > 100 {
+				return api.NewValidationError("endpoint name must be 2 to 100 characters")
+			}
+			peer.Name = n
+			cols = append(cols, "name")
+		}
+		if in.Notes != nil {
+			peer.Notes = strings.TrimSpace(*in.Notes)
+			cols = append(cols, "notes")
+		}
+		if in.IsEnabled != nil {
+			peer.IsEnabled = *in.IsEnabled
+			cols = append(cols, "is_enabled")
+		}
+
+		routerInputProvided := in.ConfigFormat != nil || in.DeviceTemplateKey != nil || in.AdminPassword != nil || in.DeviceSettings != nil
+		if peer.ParentPeerID != nil {
+			// Extra WG interface on a router: device template & password belong to the parent router
+			if routerInputProvided {
+				return api.NewValidationError("device template, config format, router settings, and admin password are managed on the parent MikroTik router")
+			}
+		} else if isRouterCapablePeerType(peer.PeerType) && routerInputProvided {
+			if in.ConfigFormat != nil {
+				fmtVal := strings.ToUpper(strings.TrimSpace(*in.ConfigFormat))
+				if fmtVal != wireguard.ConfigFormatMikrotik && fmtVal != wireguard.ConfigFormatWireguard {
+					return api.ValidationErrorf("invalid configFormat %q", fmtVal)
 				}
-				if childCount > 0 {
-					return nil, nil, api.NewValidationError("remove extra WireGuard interfaces from this router before switching to standard WireGuard")
+				if fmtVal == wireguard.ConfigFormatWireguard {
+					childCount, err := tx.NewSelect().Table("site_vpn_peers").Where("parent_peer_id = ?", peer.ID).Count(ctx)
+					if err != nil {
+						return err
+					}
+					if childCount > 0 {
+						return api.NewValidationError("remove extra WireGuard interfaces from this router before switching to standard WireGuard")
+					}
+					peer.DeviceTemplateKey = nil
+					peer.DeviceSettings = wireguard.MikrotikSettings{}
+					peer.WgInterfaceIndex = nil
+					if secrets.AdminPassword != "" || secrets.ServicePassword != "" {
+						secrets.AdminPassword = ""
+						secrets.ServicePassword = ""
+						secretsChanged = true
+					}
+				} else {
+					if peer.DeviceTemplateKey == nil {
+						def := wireguard.DefaultMikrotikTemplateKey()
+						peer.DeviceTemplateKey = &def
+					}
+					if peer.WgInterfaceIndex == nil {
+						idx1 := 1
+						peer.WgInterfaceIndex = &idx1
+					}
 				}
-				peer.DeviceTemplateKey = nil
-				peer.DeviceSettings = wireguard.MikrotikSettings{}
-				peer.WgInterfaceIndex = nil
-				if secrets.AdminPassword != "" || secrets.ServicePassword != "" {
-					secrets.AdminPassword = ""
-					secrets.ServicePassword = ""
-					secretsChanged = true
-				}
-			} else {
-				if peer.DeviceTemplateKey == nil {
-					def := wireguard.DefaultMikrotikTemplateKey()
-					peer.DeviceTemplateKey = &def
-				}
+				peer.ConfigFormat = fmtVal
+				cols = append(cols, "config_format", "device_template_key", "device_settings", "wg_interface_index")
+			}
+			if peer.ConfigFormat == wireguard.ConfigFormatMikrotik {
 				if peer.WgInterfaceIndex == nil {
 					idx1 := 1
 					peer.WgInterfaceIndex = &idx1
+					cols = append(cols, "wg_interface_index")
 				}
-			}
-			peer.ConfigFormat = fmtVal
-		}
-		if peer.ConfigFormat == wireguard.ConfigFormatMikrotik {
-			if peer.WgInterfaceIndex == nil {
-				idx1 := 1
-				peer.WgInterfaceIndex = &idx1
-			}
-			if in.DeviceTemplateKey != nil {
-				tplKey := strings.TrimSpace(*in.DeviceTemplateKey)
-				if _, ok := wireguard.GetMikrotikTemplate(tplKey); !ok {
-					return nil, nil, api.ValidationErrorf("unknown device template %q", tplKey)
-				}
-				peer.DeviceTemplateKey = &tplKey
-			}
-			// Re-check the settings against the (possibly new) template, e.g. a static WAN
-			// is refused when switching to a board without a wired WAN port.
-			if peer.DeviceTemplateKey == nil {
-				def := wireguard.DefaultMikrotikTemplateKey()
-				peer.DeviceTemplateKey = &def
-			}
-			tpl, ok := wireguard.GetMikrotikTemplate(*peer.DeviceTemplateKey)
-			if !ok {
-				return nil, nil, api.ValidationErrorf("unknown device template %q", *peer.DeviceTemplateKey)
-			}
-			settings := peer.DeviceSettings
-			if in.DeviceSettings != nil {
-				settings = *in.DeviceSettings
-			}
-			normalized, err := settings.Normalize(tpl)
-			if err != nil {
-				return nil, nil, api.WrapValidationError(err)
-			}
-			peer.DeviceSettings = normalized
-			if in.AdminPassword != nil {
-				if *in.AdminPassword != "" {
-					if _, err := wireguard.EscapeRouterOSString(*in.AdminPassword); err != nil {
-						return nil, nil, api.ValidationErrorf("invalid MikroTik admin password: %v", err)
+				if in.DeviceTemplateKey != nil {
+					tplKey := strings.TrimSpace(*in.DeviceTemplateKey)
+					if _, ok := wireguard.GetMikrotikTemplate(tplKey); !ok {
+						return api.ValidationErrorf("unknown device template %q", tplKey)
 					}
+					peer.DeviceTemplateKey = &tplKey
+					cols = append(cols, "device_template_key")
 				}
-				secrets.AdminPassword = *in.AdminPassword
-				secretsChanged = true
+				// Re-check the settings against the (possibly new) template, e.g. a static WAN
+				// is refused when switching to a board without a wired WAN port.
+				if peer.DeviceTemplateKey == nil {
+					def := wireguard.DefaultMikrotikTemplateKey()
+					peer.DeviceTemplateKey = &def
+					cols = append(cols, "device_template_key")
+				}
+				tpl, ok := wireguard.GetMikrotikTemplate(*peer.DeviceTemplateKey)
+				if !ok {
+					return api.ValidationErrorf("unknown device template %q", *peer.DeviceTemplateKey)
+				}
+				settings := peer.DeviceSettings
+				if in.DeviceSettings != nil {
+					settings = *in.DeviceSettings
+				}
+				normalized, err := settings.Normalize(tpl)
+				if err != nil {
+					return api.WrapValidationError(err)
+				}
+				peer.DeviceSettings = normalized
+				cols = append(cols, "device_settings")
+				if in.AdminPassword != nil {
+					if *in.AdminPassword != "" {
+						if _, err := wireguard.EscapeRouterOSString(*in.AdminPassword); err != nil {
+							return api.ValidationErrorf("invalid MikroTik admin password: %v", err)
+						}
+					}
+					secrets.AdminPassword = *in.AdminPassword
+					secretsChanged = true
+				}
 			}
 		}
-	}
 
-	if secretsChanged {
-		enc, err := s.encryptPeerSecrets(secrets)
-		if err != nil {
-			return nil, nil, err
+		if secretsChanged {
+			enc, err := s.encryptPeerSecrets(secrets)
+			if err != nil {
+				return err
+			}
+			peer.SecretsEncrypted = enc
+			cols = append(cols, "secrets_encrypted")
 		}
-		peer.SecretsEncrypted = enc
-	}
-	peer.UpdatedAt = time.Now().UTC()
-	if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		if _, err := tx.NewUpdate().Model(peer).
-			Column("name", "is_enabled", "notes", "config_format", "device_template_key", "device_settings", "wg_interface_index", "secrets_encrypted", "updated_at").
+		peer.UpdatedAt = time.Now().UTC()
+		if _, err := tx.NewUpdate().Model(&peer).
+			Column(dedupeStrings(cols)...).
 			WherePK().Exec(ctx); err != nil {
 			return err
 		}
@@ -1864,37 +1895,40 @@ func (s *IAMService) UpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID
 // OperatorUpdateVPNPeer lets a Site Operator rename or annotate any non-system VPN endpoint on a managed site.
 // Hidden system peers return ErrNotFound to prevent UUID enumeration.
 func (s *IAMService) OperatorUpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID, name, notes *string) (*VPNPeerView, error) {
-	peer := new(models.SiteVPNPeer)
-	if err := s.db.NewSelect().Model(peer).Where("id = ? AND site_id = ?", peerID, siteID).Scan(ctx); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrNotFound
-		}
-		return nil, err
-	}
-	if peer.IsSystem {
-		return nil, ErrNotFound
-	}
-
-	prevName := peer.Name
-	if name != nil {
-		n := strings.TrimSpace(*name)
-		if len(n) < 2 || len(n) > 100 {
-			return nil, api.NewValidationError("endpoint name must be 2 to 100 characters")
-		}
-		peer.Name = n
-	}
-	if notes != nil {
-		trimmedNotes := strings.TrimSpace(*notes)
-		if len(trimmedNotes) > 500 {
-			return nil, api.NewValidationError("notes must be 500 characters or fewer")
-		}
-		peer.Notes = trimmedNotes
-	}
-
-	peer.UpdatedAt = time.Now().UTC()
+	var peer models.SiteVPNPeer
 	if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		if _, err := tx.NewUpdate().Model(peer).
-			Column("name", "notes", "updated_at").
+		if err := tx.NewSelect().Model(&peer).Where("id = ? AND site_id = ?", peerID, siteID).For("UPDATE").Scan(ctx); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if peer.IsSystem {
+			return ErrNotFound
+		}
+
+		prevName := peer.Name
+		cols := []string{"updated_at"}
+		if name != nil {
+			n := strings.TrimSpace(*name)
+			if len(n) < 2 || len(n) > 100 {
+				return api.NewValidationError("endpoint name must be 2 to 100 characters")
+			}
+			peer.Name = n
+			cols = append(cols, "name")
+		}
+		if notes != nil {
+			trimmedNotes := strings.TrimSpace(*notes)
+			if len(trimmedNotes) > 500 {
+				return api.NewValidationError("notes must be 500 characters or fewer")
+			}
+			peer.Notes = trimmedNotes
+			cols = append(cols, "notes")
+		}
+
+		peer.UpdatedAt = time.Now().UTC()
+		if _, err := tx.NewUpdate().Model(&peer).
+			Column(cols...).
 			WherePK().Exec(ctx); err != nil {
 			return err
 		}
@@ -1928,40 +1962,50 @@ func (s *IAMService) RotateVPNPeerKeys(ctx context.Context, siteID, peerID uuid.
 	if err != nil {
 		return nil, nil, nil, err
 	}
+
 	peer := new(models.SiteVPNPeer)
-	if err := s.db.NewSelect().Model(peer).Where("id = ? AND site_id = ?", peerID, siteID).Scan(ctx); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil, nil, ErrNotFound
+	var (
+		oldPubKey  string
+		newPSK     string
+		newSecrets models.VPNPeerSecrets
+	)
+	if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := tx.NewSelect().Model(peer).Where("id = ? AND site_id = ?", peerID, siteID).For("UPDATE").Scan(ctx); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
 		}
-		return nil, nil, nil, err
-	}
 
-	oldPubKey := peer.PublicKey
-	oldSecrets, err := s.decryptPeerSecrets(peer.SecretsEncrypted)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	newPriv, newPub, err := wireguard.GenerateKeypair()
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	newPSK, err := wireguard.GeneratePresharedKey()
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	// Copy so every non-key secret (admin and service passwords) survives the rotation.
-	newSecrets := oldSecrets
-	newSecrets.PrivateKey = newPriv
-	newSecrets.PresharedKey = newPSK
-	encSecrets, err := s.encryptPeerSecrets(newSecrets)
-	if err != nil {
-		return nil, nil, nil, err
-	}
+		oldPubKey = peer.PublicKey
+		oldSecrets, err := s.decryptPeerSecrets(peer.SecretsEncrypted)
+		if err != nil {
+			return err
+		}
+		newPriv, newPub, err := wireguard.GenerateKeypair()
+		if err != nil {
+			return err
+		}
+		psk, err := wireguard.GeneratePresharedKey()
+		if err != nil {
+			return err
+		}
+		newPSK = psk
+		// Copy so every non-key secret (admin and service passwords) survives the rotation.
+		newSecrets = oldSecrets
+		newSecrets.PrivateKey = newPriv
+		newSecrets.PresharedKey = newPSK
+		encSecrets, err := s.encryptPeerSecrets(newSecrets)
+		if err != nil {
+			return err
+		}
 
-	peer.PublicKey = newPub
-	peer.SecretsEncrypted = encSecrets
-	peer.UpdatedAt = time.Now().UTC()
-	if _, err := s.db.NewUpdate().Model(peer).Column("public_key", "secrets_encrypted", "updated_at").WherePK().Exec(ctx); err != nil {
+		peer.PublicKey = newPub
+		peer.SecretsEncrypted = encSecrets
+		peer.UpdatedAt = time.Now().UTC()
+		_, err = tx.NewUpdate().Model(peer).Column("public_key", "secrets_encrypted", "updated_at").WherePK().Exec(ctx)
+		return err
+	}); err != nil {
 		return nil, nil, nil, err
 	}
 

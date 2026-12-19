@@ -20,6 +20,7 @@ import (
 	"github.com/uptrace/bun"
 
 	"wiredeck/pkg/api"
+	wdb "wiredeck/pkg/db"
 	"wiredeck/pkg/internalclient"
 	"wiredeck/pkg/sitecache"
 	"wiredeck/pkg/sitesweep"
@@ -267,14 +268,6 @@ func (s *Service) requireSiteLimits(siteID uuid.UUID) (internalclient.SiteLimits
 }
 
 func (s *Service) CreateHistoryEntry(ctx context.Context, siteID, mappingID uuid.UUID, pollSec, retentionDays int) (*models.HistoryEntry, error) {
-	exists, err := s.db.NewSelect().Model((*models.RegisterMapping)(nil)).
-		Where("id = ? AND site_id = ?", mappingID, siteID).Exists(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if !exists {
-		return nil, ErrNotFound
-	}
 	lim, err := s.requireSiteLimits(siteID)
 	if err != nil {
 		return nil, err
@@ -282,13 +275,6 @@ func (s *Service) CreateHistoryEntry(ctx context.Context, siteID, mappingID uuid
 	maxEntries := maxHistoryEntriesPerSite
 	if lim.MaxRegisters != nil {
 		maxEntries = *lim.MaxRegisters
-	}
-	entryCount, err := s.db.NewSelect().Model((*models.HistoryEntry)(nil)).Where("site_id = ?", siteID).Count(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if int(entryCount) >= maxEntries {
-		return nil, fmt.Errorf("%w: at most %d history entries per site", ErrQuotaExceeded, maxEntries)
 	}
 	if pollSec < 1 {
 		pollSec = 60
@@ -319,10 +305,33 @@ func (s *Service) CreateHistoryEntry(ctx context.Context, siteID, mappingID uuid
 		CreatedAt:           now,
 		UpdatedAt:           now,
 	}
-	if _, err := s.db.NewInsert().Model(he).Exec(ctx); err != nil {
-		if strings.Contains(err.Error(), "duplicate key") {
-			return nil, ErrConflict
+	if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := wdb.LockSiteQuota(ctx, tx, siteID, "history_entries"); err != nil {
+			return err
 		}
+		exists, err := tx.NewSelect().Model((*models.RegisterMapping)(nil)).
+			Where("id = ? AND site_id = ?", mappingID, siteID).Exists(ctx)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return ErrNotFound
+		}
+		entryCount, err := tx.NewSelect().Model((*models.HistoryEntry)(nil)).Where("site_id = ?", siteID).Count(ctx)
+		if err != nil {
+			return err
+		}
+		if int(entryCount) >= maxEntries {
+			return fmt.Errorf("%w: at most %d history entries per site", ErrQuotaExceeded, maxEntries)
+		}
+		if _, err := tx.NewInsert().Model(he).Exec(ctx); err != nil {
+			if strings.Contains(err.Error(), "duplicate key") {
+				return ErrConflict
+			}
+			return err
+		}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	s.reloadAsync()
@@ -429,16 +438,9 @@ func (s *Service) CreateDevice(ctx context.Context, in CreateDeviceInput) (*mode
 	if err != nil {
 		return nil, err
 	}
-	devCount, err := s.db.NewSelect().Model((*models.Device)(nil)).Where("site_id = ?", in.SiteID).Count(ctx)
-	if err != nil {
-		return nil, err
-	}
 	maxDevs := maxDevicesPerSite
 	if lim.MaxDevices != nil {
 		maxDevs = *lim.MaxDevices
-	}
-	if int(devCount) >= maxDevs {
-		return nil, fmt.Errorf("%w: device limit reached (%d/%d)", ErrQuotaExceeded, devCount, maxDevs)
 	}
 	now := time.Now().UTC()
 	dev := &models.Device{
@@ -452,10 +454,25 @@ func (s *Service) CreateDevice(ctx context.Context, in CreateDeviceInput) (*mode
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
-	if _, err := s.db.NewInsert().Model(dev).Exec(ctx); err != nil {
-		if strings.Contains(err.Error(), "duplicate key") {
-			return nil, ErrConflict
+	if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := wdb.LockSiteQuota(ctx, tx, in.SiteID, "devices"); err != nil {
+			return err
 		}
+		devCount, err := tx.NewSelect().Model((*models.Device)(nil)).Where("site_id = ?", in.SiteID).Count(ctx)
+		if err != nil {
+			return err
+		}
+		if int(devCount) >= maxDevs {
+			return fmt.Errorf("%w: device limit reached (%d/%d)", ErrQuotaExceeded, devCount, maxDevs)
+		}
+		if _, err := tx.NewInsert().Model(dev).Exec(ctx); err != nil {
+			if strings.Contains(err.Error(), "duplicate key") {
+				return ErrConflict
+			}
+			return err
+		}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	s.reloadAsync()
@@ -576,16 +593,9 @@ func (s *Service) CreateMapping(ctx context.Context, siteID, deviceID uuid.UUID,
 	if err != nil {
 		return nil, err
 	}
-	mapCount, err := s.db.NewSelect().Model((*models.RegisterMapping)(nil)).Where("site_id = ?", siteID).Count(ctx)
-	if err != nil {
-		return nil, err
-	}
 	maxRegs := maxMappingsPerSite
 	if lim.MaxRegisters != nil {
 		maxRegs = *lim.MaxRegisters
-	}
-	if int(mapCount) >= maxRegs {
-		return nil, fmt.Errorf("%w: register limit reached (%d/%d)", ErrQuotaExceeded, mapCount, maxRegs)
 	}
 
 	now := time.Now().UTC()
@@ -599,10 +609,25 @@ func (s *Service) CreateMapping(ctx context.Context, siteID, deviceID uuid.UUID,
 		CreatedAt:          now,
 		UpdatedAt:          now,
 	}
-	if _, err := s.db.NewInsert().Model(m).Exec(ctx); err != nil {
-		if strings.Contains(err.Error(), "duplicate key") {
-			return nil, ErrConflict
+	if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := wdb.LockSiteQuota(ctx, tx, siteID, "mappings"); err != nil {
+			return err
 		}
+		mapCount, err := tx.NewSelect().Model((*models.RegisterMapping)(nil)).Where("site_id = ?", siteID).Count(ctx)
+		if err != nil {
+			return err
+		}
+		if int(mapCount) >= maxRegs {
+			return fmt.Errorf("%w: register limit reached (%d/%d)", ErrQuotaExceeded, mapCount, maxRegs)
+		}
+		if _, err := tx.NewInsert().Model(m).Exec(ctx); err != nil {
+			if strings.Contains(err.Error(), "duplicate key") {
+				return ErrConflict
+			}
+			return err
+		}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	s.reloadAsync()
@@ -738,13 +763,6 @@ func (s *Service) CreateDashboard(ctx context.Context, siteID uuid.UUID, name st
 	if err := validateJSONSize(layout, "layout", maxJSONFieldBytes); err != nil {
 		return nil, err
 	}
-	cnt, err := s.db.NewSelect().Model((*models.Dashboard)(nil)).Where("site_id = ? AND portal_id IS NULL", siteID).Count(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if cnt >= maxDashboardsPerSite {
-		return nil, fmt.Errorf("%w: at most %d dashboards per site", ErrQuotaExceeded, maxDashboardsPerSite)
-	}
 	now := time.Now().UTC()
 	d := &models.Dashboard{
 		ID:             uuid.New(),
@@ -752,12 +770,22 @@ func (s *Service) CreateDashboard(ctx context.Context, siteID uuid.UUID, name st
 		Name:           trimmedName,
 		Layout:         layout,
 		IsDefault:      isDefault,
-		SortOrder:      int(cnt),
 		PollIntervalMs: pollIntervalMs,
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}
-	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := wdb.LockSiteQuota(ctx, tx, siteID, "dashboards"); err != nil {
+			return err
+		}
+		cnt, err := tx.NewSelect().Model((*models.Dashboard)(nil)).Where("site_id = ? AND portal_id IS NULL", siteID).Count(ctx)
+		if err != nil {
+			return err
+		}
+		if cnt >= maxDashboardsPerSite {
+			return fmt.Errorf("%w: at most %d dashboards per site", ErrQuotaExceeded, maxDashboardsPerSite)
+		}
+		d.SortOrder = int(cnt)
 		if isDefault {
 			if _, err := tx.NewUpdate().Model((*models.Dashboard)(nil)).
 				Set("is_default = FALSE, updated_at = ?", now).
@@ -766,7 +794,7 @@ func (s *Service) CreateDashboard(ctx context.Context, siteID uuid.UUID, name st
 				return err
 			}
 		}
-		_, err := tx.NewInsert().Model(d).Exec(ctx)
+		_, err = tx.NewInsert().Model(d).Exec(ctx)
 		return err
 	})
 	if err != nil {
@@ -989,18 +1017,6 @@ func (s *Service) validateWidgetMappingsBelongToSite(ctx context.Context, siteID
 }
 
 func (s *Service) CreateWidget(ctx context.Context, siteID, dashboardID uuid.UUID, w *models.Widget) (*models.Widget, error) {
-	exists, err := s.db.NewSelect().Model((*models.Dashboard)(nil)).
-		Where("id = ? AND site_id = ?", dashboardID, siteID).Exists(ctx)
-	if err != nil || !exists {
-		return nil, ErrNotFound
-	}
-	cnt, err := s.db.NewSelect().Model((*models.Widget)(nil)).Where("dashboard_id = ?", dashboardID).Count(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if cnt >= maxWidgetsPerDashboard {
-		return nil, fmt.Errorf("%w: at most %d widgets per dashboard", ErrQuotaExceeded, maxWidgetsPerDashboard)
-	}
 	w.ID = uuid.New()
 	w.DashboardID = dashboardID
 	if err := validateWidgetConfig(w); err != nil {
@@ -1008,9 +1024,6 @@ func (s *Service) CreateWidget(ctx context.Context, siteID, dashboardID uuid.UUI
 	}
 	if err := s.validateWidgetMappingsBelongToSite(ctx, siteID, w); err != nil {
 		return nil, err
-	}
-	if w.SortOrder == 0 {
-		w.SortOrder = int(cnt)
 	}
 	if w.Style == nil {
 		w.Style = map[string]any{}
@@ -1020,7 +1033,29 @@ func (s *Service) CreateWidget(ctx context.Context, siteID, dashboardID uuid.UUI
 	}
 	w.CreatedAt = time.Now().UTC()
 	w.UpdatedAt = w.CreatedAt
-	if _, err := s.db.NewInsert().Model(w).Exec(ctx); err != nil {
+
+	if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := wdb.LockSiteQuota(ctx, tx, dashboardID, "widgets"); err != nil {
+			return err
+		}
+		exists, err := tx.NewSelect().Model((*models.Dashboard)(nil)).
+			Where("id = ? AND site_id = ?", dashboardID, siteID).Exists(ctx)
+		if err != nil || !exists {
+			return ErrNotFound
+		}
+		cnt, err := tx.NewSelect().Model((*models.Widget)(nil)).Where("dashboard_id = ?", dashboardID).Count(ctx)
+		if err != nil {
+			return err
+		}
+		if cnt >= maxWidgetsPerDashboard {
+			return fmt.Errorf("%w: at most %d widgets per dashboard", ErrQuotaExceeded, maxWidgetsPerDashboard)
+		}
+		if w.SortOrder == 0 {
+			w.SortOrder = int(cnt)
+		}
+		_, err = tx.NewInsert().Model(w).Exec(ctx)
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	return w, nil

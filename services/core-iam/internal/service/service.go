@@ -1302,33 +1302,42 @@ func (s *IAMService) DeleteOwnAccount(ctx context.Context, userID uuid.UUID, cur
 }
 
 func (s *IAMService) UpdateUser(ctx context.Context, userID uuid.UUID, status *string, isPlatformAdmin *bool) (*models.User, error) {
-	u, err := s.GetUser(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	wasAdmin := u.IsPlatformAdmin
-	wasActiveAdmin := u.IsPlatformAdmin && u.Status == models.UserStatusActive
-	if status != nil && *status != u.Status {
-		if u.Status == models.UserStatusInvited {
-			return nil, fmt.Errorf("%w: invited user status cannot be changed until the invitation is accepted", ErrConflict)
-		}
-		if *status == models.UserStatusActive && u.PasswordHash == nil {
-			return nil, fmt.Errorf("%w: user cannot be activated without a password", ErrConflict)
-		}
-		u.Status = *status
-	}
-	if isPlatformAdmin != nil {
-		u.IsPlatformAdmin = *isPlatformAdmin
-	}
-	u.UpdatedAt = time.Now().UTC()
-	losesActiveAdmin := wasActiveAdmin && (!u.IsPlatformAdmin || u.Status != models.UserStatusActive)
-	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		if losesActiveAdmin {
-			if err := ensureAnotherActiveAdmin(ctx, tx, u.ID); err != nil {
+	u := new(models.User)
+	var wasAdmin bool
+	mayLoseActiveAdmin := (status != nil && *status != models.UserStatusActive) || (isPlatformAdmin != nil && !*isPlatformAdmin)
+
+	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		// Lock active admins in deterministic ID order before locking the target row so concurrent
+		// admin demotions/disables never deadlock and never leave zero active Platform Admins.
+		if mayLoseActiveAdmin {
+			if err := ensureAnotherActiveAdmin(ctx, tx, userID); err != nil {
 				return err
 			}
 		}
-		if _, err := tx.NewUpdate().Model(u).Column("status", "is_platform_admin", "updated_at").WherePK().Exec(ctx); err != nil {
+		if err := tx.NewSelect().Model(u).Where("id = ?", userID).For("UPDATE").Scan(ctx); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		wasAdmin = u.IsPlatformAdmin
+		cols := []string{"updated_at"}
+		if status != nil && *status != u.Status {
+			if u.Status == models.UserStatusInvited {
+				return fmt.Errorf("%w: invited user status cannot be changed until the invitation is accepted", ErrConflict)
+			}
+			if *status == models.UserStatusActive && u.PasswordHash == nil {
+				return fmt.Errorf("%w: user cannot be activated without a password", ErrConflict)
+			}
+			u.Status = *status
+			cols = append(cols, "status")
+		}
+		if isPlatformAdmin != nil {
+			u.IsPlatformAdmin = *isPlatformAdmin
+			cols = append(cols, "is_platform_admin")
+		}
+		u.UpdatedAt = time.Now().UTC()
+		if _, err := tx.NewUpdate().Model(u).Column(cols...).WherePK().Exec(ctx); err != nil {
 			return err
 		}
 		// Platform Administrators act as Site Operators on all sites and sub-sites implicitly and never hold explicit site roles.
@@ -1391,6 +1400,7 @@ func ensureAnotherActiveAdmin(ctx context.Context, tx bun.Tx, userID uuid.UUID) 
 	var ids []uuid.UUID
 	if err := tx.NewSelect().Model((*models.User)(nil)).Column("id").
 		Where("is_platform_admin = TRUE AND status = ?", models.UserStatusActive).
+		Order("id ASC").
 		For("UPDATE").
 		Scan(ctx, &ids); err != nil {
 		return err
@@ -1779,35 +1789,42 @@ func (s *IAMService) UpdateSiteSettings(ctx context.Context, siteID uuid.UUID, n
 			return nil, api.WrapValidationError(err)
 		}
 	}
-	site := new(models.Site)
-	if err := s.db.NewSelect().Model(site).Where("id = ?", siteID).Scan(ctx); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrNotFound
-		}
-		return nil, err
-	}
-	cols := []string{"name", "vnc_enabled", "webview_enabled", "updated_at"}
 	if name != nil {
 		trimmed := strings.TrimSpace(*name)
 		if len(trimmed) < 2 || len(trimmed) > 100 {
 			return nil, api.NewValidationError("site name must be 2 to 100 characters")
 		}
-		site.Name = trimmed
+		name = &trimmed
 	}
-	if vnc != nil {
-		site.VncEnabled = *vnc
-	}
-	if webview != nil {
-		site.WebviewEnabled = *webview
-	}
-	if limits != nil {
-		site.Limits = *limits
-		cols = append(cols, "limits")
-	}
-	site.UpdatedAt = time.Now().UTC()
-	if _, err := s.db.NewUpdate().Model(site).
-		Column(cols...).
-		WherePK().Exec(ctx); err != nil {
+	site := new(models.Site)
+	if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := tx.NewSelect().Model(site).Where("id = ?", siteID).For("UPDATE").Scan(ctx); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		cols := []string{"updated_at"}
+		if name != nil {
+			site.Name = *name
+			cols = append(cols, "name")
+		}
+		if vnc != nil {
+			site.VncEnabled = *vnc
+			cols = append(cols, "vnc_enabled")
+		}
+		if webview != nil {
+			site.WebviewEnabled = *webview
+			cols = append(cols, "webview_enabled")
+		}
+		if limits != nil {
+			site.Limits = *limits
+			cols = append(cols, "limits")
+		}
+		site.UpdatedAt = time.Now().UTC()
+		_, err := tx.NewUpdate().Model(site).Column(cols...).WherePK().Exec(ctx)
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	s.invalidateSiteCache(ctx, site.ID)
