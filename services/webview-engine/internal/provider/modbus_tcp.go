@@ -21,6 +21,7 @@ import (
 
 	"wiredeck/pkg/api"
 	"wiredeck/pkg/internalclient"
+	"wiredeck/pkg/wireguard"
 	"wiredeck/pkg/wirerelay"
 	pb "wiredeck/pkg/wirerelay/v1"
 	"wiredeck/services/webview-engine/internal/models"
@@ -552,6 +553,9 @@ func (p *ModbusTCPProvider) exchange(ctx context.Context, dev models.Device, uni
 // dialLocked opens either a direct TCP socket (dev mode) or a persistent WireRelay gRPC TunnelStream.
 // The stream uses a detached cancelable context so it outlives the caller's per-request timeout, while ctx bounds TunnelAck.
 func (p *ModbusTCPProvider) dialLocked(ctx context.Context, dc *tcpDeviceClient) error {
+	if wireguard.IsMikroTikManagementPort(dc.port) {
+		return fmt.Errorf("port %d is reserved for router management", dc.port)
+	}
 	if p.devDirectDial {
 		addr := net.JoinHostPort(dc.host, strconv.Itoa(dc.port))
 		var d net.Dialer

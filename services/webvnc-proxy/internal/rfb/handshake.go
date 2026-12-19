@@ -19,17 +19,44 @@ const (
 	secTypeVNCAuth = 2
 )
 
+// isValidRFBBanner validates the RFC 6143 §7.1.1 12-byte ProtocolVersion banner ("RFB xxx.yyy\n").
+func isValidRFBBanner(b []byte) bool {
+	if len(b) != 12 {
+		return false
+	}
+	if b[0] != 'R' || b[1] != 'F' || b[2] != 'B' || b[3] != ' ' || b[7] != '.' || b[11] != '\n' {
+		return false
+	}
+	for _, idx := range []int{4, 5, 6, 8, 9, 10} {
+		if b[idx] < '0' || b[idx] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// VerifyServerBanner reads the initial 12 bytes sent by a target before any client traffic is
+// forwarded and confirms it is a valid RFB ProtocolVersion banner ("RFB xxx.yyy\n").
+// This prevents passwordless VNC targets from acting as arbitrary raw TCP tunnels to non-VNC services.
+func VerifyServerBanner(target io.Reader) ([]byte, error) {
+	var banner [12]byte
+	if _, err := io.ReadFull(target, banner[:]); err != nil {
+		return nil, fmt.Errorf("read target RFB banner: %w", err)
+	}
+	if !isValidRFBBanner(banner[:]) {
+		return nil, fmt.Errorf("invalid target RFB banner: %q", string(banner[:]))
+	}
+	return banner[:], nil
+}
+
 // ProxyHandshake terminates RFB 3.x auth server-side using password (if any) and presents
 // SecurityType None to noVNC so VNC credentials never reach the browser. Returns aligned before ClientInit.
 func ProxyHandshake(browser io.ReadWriter, target io.ReadWriter, password string) error {
-	var srvVerBuf [12]byte
-	if _, err := io.ReadFull(target, srvVerBuf[:]); err != nil {
-		return fmt.Errorf("read target RFB banner: %w", err)
+	srvVerBuf, err := VerifyServerBanner(target)
+	if err != nil {
+		return err
 	}
-	srvVer := string(srvVerBuf[:])
-	if !strings.HasPrefix(srvVer, "RFB ") || len(srvVer) != 12 {
-		return fmt.Errorf("invalid target RFB banner: %q", srvVer)
-	}
+	srvVer := string(srvVerBuf)
 	minor := parseMinor(srvVer)
 
 	if _, err := browser.Write([]byte(rfbVersion38)); err != nil {

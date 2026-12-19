@@ -109,3 +109,30 @@ func TestProxyHandshake_RFB38VNCAuthServerSide(t *testing.T) {
 		t.Fatalf("browser mock error: %v", err)
 	}
 }
+
+func TestVerifyServerBanner(t *testing.T) {
+	valid := []string{"RFB 003.003\n", "RFB 003.007\n", "RFB 003.008\n", "RFB 004.001\n"}
+	for _, b := range valid {
+		got, err := VerifyServerBanner(bytes.NewReader([]byte(b)))
+		if err != nil {
+			t.Fatalf("expected banner %q to be valid, got error: %v", b, err)
+		}
+		if string(got) != b {
+			t.Fatalf("expected banner %q, got %q", b, string(got))
+		}
+	}
+
+	invalid := []string{
+		"SSH-2.0-Open",
+		"HTTP/1.1 200",
+		"RFB abc.def\n",
+		"RFB 003.008\r",
+		"RFB 003",
+		"",
+	}
+	for _, b := range invalid {
+		if _, err := VerifyServerBanner(bytes.NewReader([]byte(b))); err == nil {
+			t.Fatalf("expected non-RFB banner %q to be rejected", b)
+		}
+	}
+}

@@ -136,7 +136,7 @@ func normalizeIPHost(raw string) string {
 }
 
 func isBlockedManagementPort(port int) bool {
-	return port == 80 || port == 8291
+	return wireguard.IsMikroTikManagementPort(port)
 }
 
 // Target CRUD
@@ -189,7 +189,7 @@ func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (*mode
 		return nil, api.NewValidationError("port must be between 1 and 65535")
 	}
 	if isBlockedManagementPort(port) {
-		return nil, api.NewValidationError("ports 80 and 8291 are reserved for router management and cannot be used as VNC targets")
+		return nil, api.NewValidationError("router management ports (21, 22, 23, 80, 443, 8291, 8728, 8729) are reserved and cannot be used as VNC targets")
 	}
 	accessMode := strings.TrimSpace(in.AccessMode)
 	if accessMode == "" {
@@ -299,7 +299,7 @@ func (s *Service) UpdateTarget(ctx context.Context, in UpdateTargetInput) (*mode
 			return nil, api.NewValidationError("port must be between 1 and 65535")
 		}
 		if isBlockedManagementPort(*in.Port) {
-			return nil, api.NewValidationError("ports 80 and 8291 are reserved for router management and cannot be used as VNC targets")
+			return nil, api.NewValidationError("router management ports (21, 22, 23, 80, 443, 8291, 8728, 8729) are reserved and cannot be used as VNC targets")
 		}
 		if t.Port != *in.Port {
 			endpointChanged = true
@@ -803,6 +803,9 @@ func (s *Service) PrepareStream(ctx context.Context, rawTicket string) (*Prepare
 	if err := tq.Scan(ctx); err != nil {
 		return nil, ErrNotFound
 	}
+	if isBlockedManagementPort(target.Port) {
+		return nil, ErrForbidden
+	}
 	if ticket.PortalID != nil {
 		if len(authz.AllowedEndpoints) == 0 || !wireguard.ContainsHost(target.Host, authz.AllowedEndpoints) {
 			return nil, ErrForbidden
@@ -953,7 +956,8 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 	}
 	defer closeTarget()
 
-	// Server-side RFB DES auth when a password is stored; transparent passthrough to noVNC otherwise.
+	// Server-side RFB DES auth when a password is stored; for passwordless targets, require a valid
+	// RFB server banner before forwarding any browser traffic so VNC cannot act as a raw TCP tunnel.
 	if plainPass != "" {
 		if err := rfb.ProxyHandshake(wsConn, targetRW, plainPass); err != nil {
 			slog.Warn("rfb_handshake_failed", "site_id", ticket.SiteID, "target_id", target.ID, "error", err)
@@ -962,6 +966,23 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 			} else {
 				_ = ws.Close(websocket.StatusPolicyViolation, "VNC authentication failed")
 			}
+			return
+		}
+	} else {
+		banner, err := rfb.VerifyServerBanner(targetRW)
+		if err != nil {
+			slog.Warn("rfb_banner_verification_failed", "site_id", ticket.SiteID, "target_id", target.ID, "error", err)
+			if sessCtx.Err() != nil {
+				_ = ws.CloseNow()
+			} else {
+				rfb.WriteBrowserFailure(wsConn, false, "Target is not a valid VNC (RFB) server")
+				_ = ws.Close(websocket.StatusPolicyViolation, "target did not send a valid RFB banner")
+			}
+			return
+		}
+		if _, err := wsConn.Write(banner); err != nil {
+			slog.Warn("rfb_banner_forward_failed", "site_id", ticket.SiteID, "target_id", target.ID, "error", err)
+			_ = ws.CloseNow()
 			return
 		}
 	}

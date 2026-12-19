@@ -278,3 +278,20 @@ func TestModbusTCPProvider_GapExceptionFallbackAndNoGapMemory(t *testing.T) {
 		t.Fatalf("expected no additional gap exceptions on second poll, got %d vs %d", gapExceptions, excAfterFirst)
 	}
 }
+
+func TestModbusTCPProviderBlocksMikroTikManagementPorts(t *testing.T) {
+	p := NewModbusTCPProvider(nil, true, 0)
+	defer p.Close()
+
+	for _, port := range []int{21, 22, 23, 80, 443, 8291, 8728, 8729} {
+		dc := &tcpDeviceClient{
+			deviceID: uuid.New(),
+			siteID:   uuid.New(),
+			host:     "127.0.0.1",
+			port:     port,
+		}
+		if err := p.dialLocked(context.Background(), dc); err == nil {
+			t.Fatalf("expected dialLocked to reject MikroTik management port %d", port)
+		}
+	}
+}

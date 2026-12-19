@@ -18,6 +18,7 @@ import (
 
 	wcrypto "wiredeck/pkg/crypto"
 	"wiredeck/pkg/internalclient"
+	"wiredeck/pkg/wireguard"
 	"wiredeck/pkg/wirerelay"
 	pb "wiredeck/pkg/wirerelay/v1"
 	"wiredeck/services/runner-orchestrator/internal/models"
@@ -246,7 +247,7 @@ func (s *Service) upsertTokenRow(ctx context.Context, siteID uuid.UUID, spec int
 	}
 	denied := spec.DeniedPorts
 	if denied == nil {
-		denied = []uint32{80, 8291}
+		denied = wireguard.DefaultDeniedPorts()
 	}
 	maxStreams := clampUint32ToInt(spec.MaxConcurrentStreams, 16)
 

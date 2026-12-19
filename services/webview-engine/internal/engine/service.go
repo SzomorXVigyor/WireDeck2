@@ -421,6 +421,9 @@ func (s *Service) CreateDevice(ctx context.Context, in CreateDeviceInput) (*mode
 	if port < 1 || port > 65535 {
 		return nil, api.NewValidationError("port must be between 1 and 65535")
 	}
+	if wireguard.IsMikroTikManagementPort(port) {
+		return nil, api.NewValidationError("router management ports (21, 22, 23, 80, 443, 8291, 8728, 8729) are reserved and cannot be used as device ports")
+	}
 	lim, err := s.requireSiteLimits(in.SiteID)
 	if err != nil {
 		return nil, err
@@ -495,6 +498,9 @@ func (s *Service) UpdateDevice(ctx context.Context, siteID, deviceID uuid.UUID, 
 	if in.Port != nil {
 		if *in.Port < 1 || *in.Port > 65535 {
 			return nil, api.NewValidationError("port must be between 1 and 65535")
+		}
+		if wireguard.IsMikroTikManagementPort(*in.Port) {
+			return nil, api.NewValidationError("router management ports (21, 22, 23, 80, 443, 8291, 8728, 8729) are reserved and cannot be used as device ports")
 		}
 		dev.Port = *in.Port
 	}

@@ -26,7 +26,9 @@ const (
 	siteDataTokenID = "site-data"
 )
 
-var defaultDeniedPorts = []uint32{80, 8291}
+// defaultDeniedPorts blocks MikroTik RouterOS management ports on scoped SITE_DATA and PORTAL
+// WireRelay tokens; privileged router-management services use the runner admin token instead.
+var defaultDeniedPorts = wireguard.DefaultDeniedPorts()
 
 type PortalEndpointInput struct {
 	VPNPeerID *uuid.UUID `json:"vpnPeerId,omitempty"`
