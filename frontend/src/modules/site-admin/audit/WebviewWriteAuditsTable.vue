@@ -2,8 +2,8 @@
 import { useI18n } from 'vue-i18n'
 import { useLocaleStore } from '../../../stores/locale'
 import type { WebviewWriteAudit } from '../../../types/webview'
-import { formatPrecisionValue } from '../../../utils/precision'
-import { formatUserActor } from '../../../utils/userDisplay'
+import { decodePrecision, formatPrecisionValue } from '../../../utils/precision'
+import { auditRoleBadgeClass, auditRoleLabel, formatUserActor } from '../../../utils/userDisplay'
 import TablePagination from '../../../components/TablePagination.vue'
 import { usePagination } from '../../../composables/usePagination'
 
@@ -11,39 +11,46 @@ const props = withDefaults(
   defineProps<{
     entries: WebviewWriteAudit[]
     isSubSite?: boolean
+    usersResolved?: boolean
+    hasMore?: boolean
+    loadingMore?: boolean
   }>(),
   {
     isSubSite: false,
+    usersResolved: true,
+    hasMore: false,
+    loadingMore: false,
   },
 )
+
+const emit = defineEmits<{
+  'load-more': []
+}>()
 
 const { t } = useI18n()
 const localeStore = useLocaleStore()
 const auditPag = usePagination(() => props.entries)
 
-function roleLabel(role?: string): string {
-  if (role === 'SITE_OPERATOR') return t('siteAdmin.auditLogs.roles.operator')
-  if (role === 'SITE_MEMBER') return t('siteAdmin.auditLogs.roles.member')
-  return ''
-}
-
-function roleBadgeClass(role?: string): string {
-  if (role === 'SITE_OPERATOR') {
-    return 'border border-amber-500/30 bg-amber-500/15 text-amber-300'
-  }
-  return 'border border-sky-500/30 bg-sky-500/15 text-sky-300'
-}
-
 function formatUser(entry: WebviewWriteAudit): string {
-  return formatUserActor(entry.userEmail, entry.userId, t)
+  return formatUserActor(entry.userEmail, entry.userId, t, props.usersResolved)
 }
 
-function isDeletedUser(entry: WebviewWriteAudit): boolean {
+function isAnonymizedUser(entry: WebviewWriteAudit): boolean {
   return !entry.userEmail
 }
 
 function formatWriteValue(entry: WebviewWriteAudit): string {
-  const formatted = formatPrecisionValue(entry.value, entry.precision ?? 0)
+  const prec = entry.precision ?? 0
+  let formatted: string
+  if (entry.dataType === 'FLOAT32' && prec === 0) {
+    // Preserve fractional FLOAT32 values instead of rounding to integer via toFixed(0).
+    formatted = Number.isFinite(entry.value) ? Number(entry.value.toPrecision(7)).toString() : '--'
+  } else if (entry.dataType === 'FLOAT32' && prec < 0) {
+    const decoded = decodePrecision(entry.value, prec)
+    formatted = Number.isFinite(decoded) ? Number(decoded.toPrecision(7)).toString() : '--'
+  } else {
+    formatted = formatPrecisionValue(entry.value, prec)
+  }
   return entry.unit ? `${formatted} ${entry.unit}` : formatted
 }
 </script>
@@ -79,23 +86,17 @@ function formatWriteValue(entry: WebviewWriteAudit): string {
         <div class="flex flex-wrap items-center gap-1.5">
           <span
             class="truncate"
-            :class="isDeletedUser(entry) ? 'italic text-slate-400' : 'text-slate-300'"
+            :class="isAnonymizedUser(entry) ? 'italic text-slate-400' : 'text-slate-300'"
             :title="formatUser(entry)"
           >
             {{ formatUser(entry) }}
           </span>
           <span
-            v-if="roleLabel(entry.userRole)"
+            v-if="auditRoleLabel(entry.userRole, t)"
             class="inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[10px] font-medium"
-            :class="roleBadgeClass(entry.userRole)"
+            :class="auditRoleBadgeClass(entry.userRole)"
           >
-            {{ roleLabel(entry.userRole) }}
-          </span>
-          <span
-            v-if="!isSubSite && entry.portalId"
-            class="inline-flex shrink-0 items-center rounded border border-indigo-500/30 bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300"
-          >
-            {{ entry.portalName || t('siteAdmin.auditLogs.subSiteFallback') }}
+            {{ auditRoleLabel(entry.userRole, t) }}
           </span>
         </div>
 
@@ -143,32 +144,24 @@ function formatWriteValue(entry: WebviewWriteAudit): string {
               <div class="flex flex-wrap items-center gap-1.5">
                 <span
                   class="max-w-[220px] truncate"
-                  :class="isDeletedUser(entry) ? 'italic text-slate-400' : 'text-slate-200'"
+                  :class="isAnonymizedUser(entry) ? 'italic text-slate-400' : 'text-slate-200'"
                   :title="formatUser(entry)"
                 >
                   {{ formatUser(entry) }}
                 </span>
                 <span
-                  v-if="roleLabel(entry.userRole)"
+                  v-if="auditRoleLabel(entry.userRole, t)"
                   class="inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[10px] font-medium"
-                  :class="roleBadgeClass(entry.userRole)"
+                  :class="auditRoleBadgeClass(entry.userRole)"
                 >
-                  {{ roleLabel(entry.userRole) }}
+                  {{ auditRoleLabel(entry.userRole, t) }}
                 </span>
               </div>
             </td>
             <td class="px-4 py-2.5">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span class="max-w-[220px] truncate font-medium text-slate-200" :title="entry.registerName">
-                  {{ entry.registerName || entry.registerMappingId }}
-                </span>
-                <span
-                  v-if="!isSubSite && entry.portalId"
-                  class="inline-flex shrink-0 items-center rounded border border-indigo-500/30 bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300"
-                >
-                  {{ entry.portalName || t('siteAdmin.auditLogs.subSiteFallback') }}
-                </span>
-              </div>
+              <span class="block max-w-[240px] truncate font-medium text-slate-200" :title="entry.registerName">
+                {{ entry.registerName || entry.registerMappingId }}
+              </span>
               <p v-if="entry.deviceName && !isSubSite" class="mt-0.5 max-w-[260px] truncate text-[11px] text-slate-500">
                 {{ entry.deviceName }}
               </p>
@@ -213,5 +206,15 @@ function formatWriteValue(entry: WebviewWriteAudit): string {
       v-model:page-size="auditPag.pageSize.value"
       :total-items="auditPag.totalItems.value"
     />
+    <div v-if="hasMore" class="border-t border-slate-800/80 px-4 py-3 text-center sm:px-5">
+      <button
+        type="button"
+        :disabled="loadingMore"
+        class="inline-flex h-9 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 px-3.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-50"
+        @click="emit('load-more')"
+      >
+        {{ loadingMore ? t('siteAdmin.auditLogs.loadingMore') : t('siteAdmin.auditLogs.loadMore') }}
+      </button>
+    </div>
   </section>
 </template>

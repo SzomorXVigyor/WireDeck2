@@ -449,17 +449,18 @@ func TestRevalidateActiveSessions_DisconnectsOn404KeepsAliveOn500(t *testing.T) 
 	}
 }
 
-func TestResolveAuditRole(t *testing.T) {
-	if got := ResolveAuditRole(nil); got != "" {
+func TestAuditRole(t *testing.T) {
+	var nilAz *internalclient.SiteAuthzResponse
+	if got := nilAz.AuditRole(); got != "" {
 		t.Fatalf("nil authz: want empty, got %q", got)
 	}
-	if got := ResolveAuditRole(&internalclient.SiteAuthzResponse{Role: "SITE_MEMBER"}); got != "SITE_MEMBER" {
+	if got := (&internalclient.SiteAuthzResponse{Role: "SITE_MEMBER"}).AuditRole(); got != "SITE_MEMBER" {
 		t.Fatalf("member: want SITE_MEMBER, got %q", got)
 	}
-	if got := ResolveAuditRole(&internalclient.SiteAuthzResponse{Role: "SITE_OPERATOR"}); got != "SITE_OPERATOR" {
+	if got := (&internalclient.SiteAuthzResponse{Role: "SITE_OPERATOR"}).AuditRole(); got != "SITE_OPERATOR" {
 		t.Fatalf("operator: want SITE_OPERATOR, got %q", got)
 	}
-	if got := ResolveAuditRole(&internalclient.SiteAuthzResponse{IsPlatformAdmin: true, Role: "SITE_MEMBER"}); got != "SITE_OPERATOR" {
+	if got := (&internalclient.SiteAuthzResponse{IsPlatformAdmin: true, Role: "SITE_MEMBER"}).AuditRole(); got != "SITE_OPERATOR" {
 		t.Fatalf("platform admin: want SITE_OPERATOR, got %q", got)
 	}
 }

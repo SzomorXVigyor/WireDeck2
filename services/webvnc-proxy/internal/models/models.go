@@ -35,7 +35,6 @@ type VncSession struct {
 	ID          uuid.UUID  `bun:"id,pk,type:uuid,default:gen_random_uuid()"`
 	SiteID      uuid.UUID  `bun:"site_id,notnull,type:uuid"`
 	PortalID    *uuid.UUID `bun:"portal_id,type:uuid"`
-	PortalName  string     `bun:"portal_name,notnull,default:''"`
 	TargetID    *uuid.UUID `bun:"target_id,type:uuid"`
 	TargetName  string     `bun:"target_name,notnull,default:''"`
 	UserID      uuid.UUID  `bun:"user_id,notnull,type:uuid"`

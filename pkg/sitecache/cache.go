@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -294,4 +295,22 @@ func (c *Cache) LookupUserEmails(ctx context.Context, userIDs []uuid.UUID) (map[
 		}
 	}
 	return out, nil
+}
+
+// SearchUserIDsByEmail finds active user UUIDs in core-iam whose email matches query (case-insensitive substring).
+func (c *Cache) SearchUserIDsByEmail(ctx context.Context, query string) ([]uuid.UUID, error) {
+	query = strings.TrimSpace(query)
+	if c == nil || c.coreIAM == nil || query == "" {
+		return nil, nil
+	}
+	lctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	var resp internalclient.UserLookupResponse
+	if _, err := c.coreIAM.DoJSON(lctx, http.MethodPost, "/internal/users/lookup", internalclient.UserLookupRequest{
+		Query: query,
+	}, &resp); err != nil {
+		return nil, err
+	}
+	return resp.MatchingUserIDs, nil
 }

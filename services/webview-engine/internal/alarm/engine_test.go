@@ -862,3 +862,38 @@ func TestAlarmRetriggerWithinCooldownDelayedNotDropped(t *testing.T) {
 		t.Fatalf("expected 2 trigger emails (1 immediate + 1 delayed after cooldown), got %d", sentCount)
 	}
 }
+
+func TestScrubRecipientEmailStopsDeferredAndQueuedJobs(t *testing.T) {
+	eng := NewEngine(newMemRepo(), &fakeMailer{}, nil, nil)
+	ruleID := uuid.New()
+	now := time.Now().UTC()
+
+	eng.scheduleDeferredEmail(emailJob{
+		ruleID:     ruleID,
+		recipients: []string{"Deleted@Example.com", "keep@example.com"},
+		enqueuedAt: now,
+	}, now.Add(time.Minute))
+
+	eng.ScrubRecipientEmail("deleted@example.com")
+
+	eng.rateMu.Lock()
+	entry, ok := eng.deferredEmails[ruleID]
+	eng.rateMu.Unlock()
+	if !ok {
+		t.Fatal("expected deferred job with remaining recipient to stay scheduled")
+	}
+	if len(entry.job.recipients) != 1 || entry.job.recipients[0] != "keep@example.com" {
+		t.Fatalf("unexpected remaining recipients: %v", entry.job.recipients)
+	}
+
+	// Already-queued job enqueued before scrub must filter out deleted@example.com.
+	got := eng.filterScrubbedRecipients([]string{"Deleted@Example.com", "keep@example.com"}, now)
+	if len(got) != 1 || got[0] != "keep@example.com" {
+		t.Fatalf("queued job filter failed: got %v", got)
+	}
+	// A future job enqueued strictly after scrub is not blocked.
+	gotFuture := eng.filterScrubbedRecipients([]string{"deleted@example.com"}, time.Now().UTC().Add(time.Second))
+	if len(gotFuture) != 1 {
+		t.Fatalf("future job should not be blocked, got %v", gotFuture)
+	}
+}

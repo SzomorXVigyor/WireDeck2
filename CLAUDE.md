@@ -11,6 +11,7 @@ WireDeck2 is a multi-site industrial remote-access platform: per-site WireGuard 
   - Managed VPN (WireGate VPN server containers, `site_vpn_servers`/`site_vpn_peers`, MikroTik export) contradicts D1/D3 ("WireGuard server is external", "no end-user VPN configs").
   - Valkey is in use (D4 says "no Redis"); runner/site runtime status moved out of Postgres into Valkey.
   - Multi-node orchestrators (`vpn_nodes`, `docker-compose.node.yml`).
+  - Audit log tables (`vnc_sessions`, `webview_write_audits`) contradict D16 ("No audit log table in v1"); user emails live solely in `platform_iam.users` and are resolved on read.
   - Its repo layout lists files that do not exist (`docs/RUNBOOK.md`, `deploy/docker-compose.yml`, `deploy/nginx/`, per-service release workflows). Operator routes are `/operator/*`, not `/admin/targets`.
 - `docs/build-arch.md` is the historical planning document (mentions Go 1.27, Prisma, `SITE_ADMIN`). Not a reference for current behaviour.
 - `docs/legal/` is gitignored.

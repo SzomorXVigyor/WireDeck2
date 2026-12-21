@@ -137,6 +137,11 @@ func main() {
 			} else if rtN > 0 || utN > 0 {
 				slog.Info("expired_token_purge_completed", "refresh_tokens", rtN, "user_tokens", utN)
 			}
+			if scrubbed, err := iamSvc.ProcessPendingEmailScrubs(pctx); err != nil {
+				slog.Warn("pending_email_scrub_retry_failed", "error", err)
+			} else if scrubbed > 0 {
+				slog.Info("pending_email_scrub_retry_completed", "scrubbed", scrubbed)
+			}
 		}
 		runPurge()
 		ticker := time.NewTicker(invitePurgeInterval)

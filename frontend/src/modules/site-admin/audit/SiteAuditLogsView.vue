@@ -1,20 +1,21 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Monitor, RefreshCw, Search, Sliders } from 'lucide-vue-next'
+import { AlertTriangle, Monitor, RefreshCw, Search, Sliders } from 'lucide-vue-next'
 import { apiRequest } from '../../../services/api'
 import { useSiteStore } from '../../../stores/sites'
 import { useToastStore } from '../../../stores/toast'
-import type { VncSession } from '../../../types/vnc'
-import type { WebviewWriteAudit } from '../../../types/webview'
-import { formatUserActor } from '../../../utils/userDisplay'
+import type { VncSession, VncSessionsResponse } from '../../../types/vnc'
+import type { WebviewWriteAudit, WebviewWriteAuditsResponse } from '../../../types/webview'
 import CustomSelect from '../../../components/CustomSelect.vue'
 import VncSessionsTable from './VncSessionsTable.vue'
 import WebviewWriteAuditsTable from './WebviewWriteAuditsTable.vue'
 
 type AuditTab = 'webview' | 'vnc'
 type RoleFilter = 'ALL' | 'SITE_MEMBER' | 'SITE_OPERATOR'
+
+const PAGE_LIMIT = 100
 
 const route = useRoute()
 const router = useRouter()
@@ -30,14 +31,32 @@ const vncEnabled = computed(() => Boolean(site.value?.vncEnabled))
 const webviewEnabled = computed(() => Boolean(site.value?.webviewEnabled))
 
 const vncSessions = ref<VncSession[]>([])
+const vncUsersResolved = ref(true)
+const vncHasMore = ref(false)
+const vncNextBefore = ref<string | null>(null)
+const vncError = ref<string | null>(null)
+const vncLoadingMore = ref(false)
+
 const writeAudits = ref<WebviewWriteAudit[]>([])
+const webviewUsersResolved = ref(true)
+const webviewHasMore = ref(false)
+const webviewNextBefore = ref<string | null>(null)
+const webviewError = ref<string | null>(null)
+const webviewLoadingMore = ref(false)
+
 const loading = ref(true)
 const refreshing = ref(false)
-const loadError = ref<string | null>(null)
 let loadSeq = 0
+let searchDebounce: number | null = null
 
 const searchQuery = ref('')
+const activeSearchQuery = ref('')
 const roleFilter = ref<RoleFilter>('ALL')
+
+const vncCountLabel = computed(() => (vncHasMore.value ? `${vncSessions.value.length}+` : String(vncSessions.value.length)))
+const webviewCountLabel = computed(() =>
+  webviewHasMore.value ? `${writeAudits.value.length}+` : String(writeAudits.value.length),
+)
 
 const roleOptions = computed(() => [
   { value: 'ALL', label: t('siteAdmin.auditLogs.filters.allRoles') },
@@ -63,38 +82,29 @@ function selectTab(tab: AuditTab) {
   }
 }
 
-const filteredVncSessions = computed(() => {
-  const q = searchQuery.value.trim().toLowerCase()
-  const role = roleFilter.value
-  return vncSessions.value.filter((s) => {
-    if (role !== 'ALL' && s.userRole !== role) return false
-    if (!q) return true
-    return (
-      formatUserActor(s.userEmail, s.userId, t).toLowerCase().includes(q) ||
-      s.userId.toLowerCase().includes(q) ||
-      (s.targetName || '').toLowerCase().includes(q) ||
-      (s.portalName || '').toLowerCase().includes(q) ||
-      (s.closeReason || '').toLowerCase().includes(q)
-    )
-  })
-})
+const activeTabError = computed(() => (activeTab.value === 'vnc' ? vncError.value : webviewError.value))
+const activeTabHasRows = computed(() =>
+  activeTab.value === 'vnc' ? vncSessions.value.length > 0 : writeAudits.value.length > 0,
+)
+const activeUsersResolved = computed(() =>
+  activeTab.value === 'vnc' ? vncUsersResolved.value : webviewUsersResolved.value,
+)
 
-const filteredWriteAudits = computed(() => {
-  const q = searchQuery.value.trim().toLowerCase()
-  const role = roleFilter.value
-  return writeAudits.value.filter((a) => {
-    if (role !== 'ALL' && a.userRole !== role) return false
-    if (!q) return true
-    return (
-      formatUserActor(a.userEmail, a.userId, t).toLowerCase().includes(q) ||
-      a.userId.toLowerCase().includes(q) ||
-      (a.registerName || '').toLowerCase().includes(q) ||
-      (a.deviceName || '').toLowerCase().includes(q) ||
-      (a.portalName || '').toLowerCase().includes(q) ||
-      (a.errorMessage || '').toLowerCase().includes(q)
-    )
-  })
-})
+function buildQueryParams(before?: string | null): string {
+  const params = new URLSearchParams()
+  params.set('limit', String(PAGE_LIMIT))
+  if (roleFilter.value !== 'ALL') {
+    params.set('role', roleFilter.value)
+  }
+  const q = activeSearchQuery.value
+  if (q.length >= 2) {
+    params.set('q', q)
+  }
+  if (before) {
+    params.set('before', before)
+  }
+  return params.toString()
+}
 
 async function loadAuditLogs(silent = false) {
   const targetSiteId = siteId.value
@@ -107,7 +117,8 @@ async function loadAuditLogs(silent = false) {
   } else {
     loading.value = true
   }
-  loadError.value = null
+  vncError.value = null
+  webviewError.value = null
 
   if (!site.value || site.value.id !== targetSiteId) {
     await siteStore.fetchSingleSite(targetSiteId)
@@ -115,54 +126,117 @@ async function loadAuditLogs(silent = false) {
   }
 
   const s = siteStore.byId(targetSiteId)
-  // Keep active tab aligned with enabled services on the site.
   if (activeTab.value === 'webview' && !s?.webviewEnabled && s?.vncEnabled) {
     activeTab.value = 'vnc'
   } else if (activeTab.value === 'vnc' && !s?.vncEnabled && s?.webviewEnabled) {
     activeTab.value = 'webview'
   }
 
+  const qs = buildQueryParams()
   const tasks: Promise<void>[] = []
   let firstErr: unknown = null
 
   if (s?.vncEnabled) {
     tasks.push(
-      apiRequest<{ sessions: VncSession[] }>(`/api/v1/vnc/sites/${targetSiteId}/operator/sessions?limit=200`)
+      apiRequest<VncSessionsResponse>(`/api/v1/vnc/sites/${targetSiteId}/operator/sessions?${qs}`)
         .then((res) => {
-          if (!isStale()) vncSessions.value = res.sessions || []
+          if (isStale()) return
+          vncSessions.value = res.sessions || []
+          vncUsersResolved.value = res.usersResolved !== false
+          vncHasMore.value = Boolean(res.hasMore)
+          vncNextBefore.value = res.nextBefore ?? null
+          vncError.value = null
         })
         .catch((err) => {
-          if (!isStale()) firstErr = firstErr ?? err
+          if (isStale()) return
+          vncError.value = err instanceof Error ? err.message : t('siteAdmin.auditLogs.toasts.loadFailed')
+          firstErr = firstErr ?? err
         }),
     )
   } else {
     vncSessions.value = []
+    vncHasMore.value = false
+    vncNextBefore.value = null
   }
 
   if (s?.webviewEnabled) {
     tasks.push(
-      apiRequest<{ entries: WebviewWriteAudit[] }>(`/api/v1/webview/sites/${targetSiteId}/operator/write-audits?limit=200`)
+      apiRequest<WebviewWriteAuditsResponse>(`/api/v1/webview/sites/${targetSiteId}/operator/write-audits?${qs}`)
         .then((res) => {
-          if (!isStale()) writeAudits.value = res.entries || []
+          if (isStale()) return
+          writeAudits.value = res.entries || []
+          webviewUsersResolved.value = res.usersResolved !== false
+          webviewHasMore.value = Boolean(res.hasMore)
+          webviewNextBefore.value = res.nextBefore ?? null
+          webviewError.value = null
         })
         .catch((err) => {
-          if (!isStale()) firstErr = firstErr ?? err
+          if (isStale()) return
+          webviewError.value = err instanceof Error ? err.message : t('siteAdmin.auditLogs.toasts.loadFailed')
+          firstErr = firstErr ?? err
         }),
     )
   } else {
     writeAudits.value = []
+    webviewHasMore.value = false
+    webviewNextBefore.value = null
   }
 
   await Promise.all(tasks)
   if (isStale()) return
 
   if (firstErr) {
-    loadError.value = firstErr instanceof Error ? firstErr.message : t('siteAdmin.auditLogs.toasts.loadFailed')
     toast.error(firstErr, t('siteAdmin.auditLogs.toasts.loadFailed'))
   }
 
   loading.value = false
   refreshing.value = false
+}
+
+async function loadMoreVnc() {
+  if (!vncHasMore.value || !vncNextBefore.value || vncLoadingMore.value) return
+  const targetSiteId = siteId.value
+  const seq = loadSeq
+  vncLoadingMore.value = true
+  try {
+    const qs = buildQueryParams(vncNextBefore.value)
+    const res = await apiRequest<VncSessionsResponse>(`/api/v1/vnc/sites/${targetSiteId}/operator/sessions?${qs}`)
+    if (seq !== loadSeq || targetSiteId !== siteId.value) return
+    const existing = new Set(vncSessions.value.map((s) => s.id))
+    const nextRows = (res.sessions || []).filter((s) => !existing.has(s.id))
+    vncSessions.value = [...vncSessions.value, ...nextRows]
+    if (res.usersResolved === false) vncUsersResolved.value = false
+    vncHasMore.value = Boolean(res.hasMore)
+    vncNextBefore.value = res.nextBefore ?? null
+  } catch (err) {
+    toast.error(err, t('siteAdmin.auditLogs.toasts.loadFailed'))
+  } finally {
+    vncLoadingMore.value = false
+  }
+}
+
+async function loadMoreWebview() {
+  if (!webviewHasMore.value || !webviewNextBefore.value || webviewLoadingMore.value) return
+  const targetSiteId = siteId.value
+  const seq = loadSeq
+  webviewLoadingMore.value = true
+  try {
+    const qs = buildQueryParams(webviewNextBefore.value)
+    const res = await apiRequest<WebviewWriteAuditsResponse>(
+      `/api/v1/webview/sites/${targetSiteId}/operator/write-audits?${qs}`,
+    )
+    if (seq !== loadSeq || targetSiteId !== siteId.value) return
+    const existing = new Set(writeAudits.value.map((e) => e.id))
+    const nextRows = (res.entries || []).filter((e) => !existing.has(e.id))
+    writeAudits.value = [...writeAudits.value, ...nextRows]
+    if (res.usersResolved === false) webviewUsersResolved.value = false
+    webviewHasMore.value = Boolean(res.hasMore)
+    webviewNextBefore.value = res.nextBefore ?? null
+  } catch (err) {
+    toast.error(err, t('siteAdmin.auditLogs.toasts.loadFailed'))
+  } finally {
+    webviewLoadingMore.value = false
+  }
 }
 
 onMounted(() => {
@@ -173,12 +247,47 @@ onMounted(() => {
   void loadAuditLogs(false)
 })
 
+onBeforeUnmount(() => {
+  if (searchDebounce !== null) {
+    window.clearTimeout(searchDebounce)
+  }
+})
+
 watch(siteId, () => {
   vncSessions.value = []
   writeAudits.value = []
+  vncHasMore.value = false
+  webviewHasMore.value = false
+  vncNextBefore.value = null
+  webviewNextBefore.value = null
+  vncError.value = null
+  webviewError.value = null
   searchQuery.value = ''
+  activeSearchQuery.value = ''
   roleFilter.value = 'ALL'
   void loadAuditLogs(false)
+})
+
+watch(roleFilter, () => {
+  void loadAuditLogs(true)
+})
+
+watch(searchQuery, (val) => {
+  if (searchDebounce !== null) {
+    window.clearTimeout(searchDebounce)
+    searchDebounce = null
+  }
+  const trimmed = val.trim()
+  // Require at least 2 characters before firing a server search; clearing resets immediately.
+  const nextQuery = trimmed.length >= 2 ? trimmed : ''
+  if (nextQuery === activeSearchQuery.value) {
+    return
+  }
+  const delay = nextQuery === '' ? 150 : 500
+  searchDebounce = window.setTimeout(() => {
+    activeSearchQuery.value = nextQuery
+    void loadAuditLogs(true)
+  }, delay)
 })
 
 watch(
@@ -234,7 +343,7 @@ watch(
             @click="selectTab('vnc')"
           >
             <Monitor class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            {{ t('siteAdmin.auditLogs.tabs.vnc', { count: filteredVncSessions.length }) }}
+            {{ t('siteAdmin.auditLogs.tabs.vnc', { count: vncCountLabel }) }}
           </button>
           <button
             v-if="webviewEnabled"
@@ -246,7 +355,7 @@ watch(
             @click="selectTab('webview')"
           >
             <Sliders class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            {{ t('siteAdmin.auditLogs.tabs.webview', { count: filteredWriteAudits.length }) }}
+            {{ t('siteAdmin.auditLogs.tabs.webview', { count: webviewCountLabel }) }}
           </button>
         </div>
       </div>
@@ -273,11 +382,20 @@ watch(
       </div>
 
       <div
-        v-if="loadError && vncSessions.length === 0 && writeAudits.length === 0"
+        v-if="!loading && !activeTabError && !activeUsersResolved"
+        role="status"
+        class="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200"
+      >
+        <AlertTriangle class="h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+        <span>{{ t('siteAdmin.auditLogs.usersUnresolvedNotice') }}</span>
+      </div>
+
+      <div
+        v-if="activeTabError && !activeTabHasRows"
         role="alert"
         class="flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
       >
-        <span>{{ loadError }}</span>
+        <span>{{ activeTabError }}</span>
         <button
           type="button"
           class="inline-flex h-10 shrink-0 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3.5 text-xs font-medium text-rose-100 transition hover:bg-rose-500/30 sm:h-8"
@@ -287,20 +405,27 @@ watch(
         </button>
       </div>
 
-      <div v-else-if="loading && vncSessions.length === 0 && writeAudits.length === 0" aria-busy="true" class="space-y-3">
+      <div v-else-if="loading && !activeTabHasRows" aria-busy="true" class="space-y-3">
         <div class="h-44 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60" />
       </div>
 
       <template v-else>
         <VncSessionsTable
           v-if="activeTab === 'vnc' && vncEnabled"
-          :sessions="filteredVncSessions"
-          :is-sub-site="isSubSite"
+          :sessions="vncSessions"
+          :users-resolved="vncUsersResolved"
+          :has-more="vncHasMore"
+          :loading-more="vncLoadingMore"
+          @load-more="loadMoreVnc"
         />
         <WebviewWriteAuditsTable
           v-else-if="activeTab === 'webview' && webviewEnabled"
-          :entries="filteredWriteAudits"
+          :entries="writeAudits"
           :is-sub-site="isSubSite"
+          :users-resolved="webviewUsersResolved"
+          :has-more="webviewHasMore"
+          :loading-more="webviewLoadingMore"
+          @load-more="loadMoreWebview"
         />
       </template>
     </template>

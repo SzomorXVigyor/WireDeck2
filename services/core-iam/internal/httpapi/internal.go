@@ -128,12 +128,15 @@ func NewInternalRouter(svc *service.IAMService, internalToken string, readyCheck
 				http.Error(w, "invalid JSON payload", http.StatusBadRequest)
 				return
 			}
-			emails, err := svc.InternalLookupUsers(r.Context(), req.UserIDs)
+			emails, matching, err := svc.InternalLookupUsers(r.Context(), req.UserIDs, req.Query)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			writeJSON(w, http.StatusOK, internalclient.UserLookupResponse{Emails: emails})
+			writeJSON(w, http.StatusOK, internalclient.UserLookupResponse{
+				Emails:          emails,
+				MatchingUserIDs: matching,
+			})
 		})
 
 		// Universal orchestrator node synchronization and telemetry

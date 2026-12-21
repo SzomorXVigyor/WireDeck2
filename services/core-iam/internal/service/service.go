@@ -1217,21 +1217,32 @@ func (s *IAMService) PurgeExpiredInvitesAt(ctx context.Context, now time.Time) (
 		ID    uuid.UUID `bun:"id"`
 		Email string    `bun:"email"`
 	}
-	err := s.db.NewRaw(`
-		DELETE FROM users AS u
-		WHERE u.status = ?
-		  AND COALESCE(
-		    (SELECT MAX(ut.created_at) FROM user_tokens AS ut WHERE ut.user_id = u.id AND ut.type = ?),
-		    u.created_at
-		  ) <= ?
-		RETURNING u.id, u.email
-	`, models.UserStatusInvited, models.TokenTypeInvite, cutoff).Scan(ctx, &purged)
+	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := tx.NewRaw(`
+			DELETE FROM users AS u
+			WHERE u.status = ?
+			  AND COALESCE(
+			    (SELECT MAX(ut.created_at) FROM user_tokens AS ut WHERE ut.user_id = u.id AND ut.type = ?),
+			    u.created_at
+			  ) <= ?
+			RETURNING u.id, u.email
+		`, models.UserStatusInvited, models.TokenTypeInvite, cutoff).Scan(ctx, &purged); err != nil {
+			return err
+		}
+		for _, p := range purged {
+			if err := enqueuePendingEmailScrubTx(ctx, tx, p.Email); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		return 0, err
 	}
 	for _, p := range purged {
 		s.invalidateUserCache(ctx, p.ID)
-		slog.Info("expired_invite_purged", "user_id", p.ID, "email", p.Email)
+		s.flushPendingEmailScrub(ctx, p.Email)
+		slog.Info("expired_invite_purged", "user_id", p.ID)
 	}
 	return len(purged), nil
 }
@@ -1286,18 +1297,23 @@ func (s *IAMService) DeleteOwnAccount(ctx context.Context, userID uuid.UUID, cur
 	if verr != nil || !ok {
 		return ErrInvalidCurrentPassword
 	}
-	res, err := s.db.NewDelete().Model((*models.User)(nil)).
-		Where("id = ? AND is_platform_admin = FALSE", userID).
-		Exec(ctx)
-	if err != nil {
+	if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		res, err := tx.NewDelete().Model((*models.User)(nil)).
+			Where("id = ? AND is_platform_admin = FALSE", userID).
+			Exec(ctx)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+		return enqueuePendingEmailScrubTx(ctx, tx, u.Email)
+	}); err != nil {
 		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
 	}
 	s.invalidateUserCache(ctx, userID)
 	s.notifyWebviewUserRevoked(ctx, userID)
-	s.notifyWebviewScrubUserEmail(ctx, u.Email)
+	s.flushPendingEmailScrub(ctx, u.Email)
 	slog.Info("user_self_deleted", "user_id", u.ID)
 	return nil
 }
@@ -1386,14 +1402,14 @@ func (s *IAMService) DeleteUser(ctx context.Context, userID uuid.UUID) error {
 			return ErrNotFound
 		}
 		deletedEmail = deleted[0].Email
-		return nil
+		return enqueuePendingEmailScrubTx(ctx, tx, deletedEmail)
 	})
 	if err != nil {
 		return err
 	}
 	s.invalidateUserCache(ctx, userID)
 	s.notifyWebviewUserRevoked(ctx, userID)
-	s.notifyWebviewScrubUserEmail(ctx, deletedEmail)
+	s.flushPendingEmailScrub(ctx, deletedEmail)
 	return nil
 }
 
@@ -2271,57 +2287,114 @@ func (s *IAMService) notifyWebviewUserRevoked(ctx context.Context, userID uuid.U
 	}
 }
 
-// notifyWebviewScrubUserEmail removes a deleted user's email from alarm notification recipient lists.
-func (s *IAMService) notifyWebviewScrubUserEmail(ctx context.Context, email string) {
-	email = strings.TrimSpace(email)
+func enqueuePendingEmailScrubTx(ctx context.Context, tx bun.Tx, email string) error {
+	email = strings.ToLower(strings.TrimSpace(email))
+	if email == "" {
+		return nil
+	}
+	_, err := tx.NewInsert().Model(&models.PendingEmailScrub{Email: email}).
+		On("CONFLICT (email) DO NOTHING").
+		Exec(ctx)
+	return err
+}
+
+// flushPendingEmailScrub attempts an immediate scrub using a detached context so client disconnects
+// cannot cancel delivery. On success, the durable pending row is deleted; otherwise ProcessPendingEmailScrubs retries it.
+func (s *IAMService) flushPendingEmailScrub(ctx context.Context, email string) {
+	email = strings.ToLower(strings.TrimSpace(email))
 	if email == "" || s.webview == nil || s.webview.BaseURL == "" {
 		return
 	}
-	nctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	nctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	if _, err := s.webview.DoJSON(nctx, http.MethodPost, "/internal/users/scrub-email", internalclient.ScrubUserEmailRequest{
 		Email: email,
 	}, nil); err != nil {
-		slog.Warn("downstream_user_email_scrub_failed", "error", err)
+		slog.Warn("downstream_user_email_scrub_deferred", "error", err)
+		return
+	}
+	if s.db != nil {
+		dctx, dcancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer dcancel()
+		if _, err := s.db.NewDelete().Model((*models.PendingEmailScrub)(nil)).Where("email = ?", email).Exec(dctx); err != nil {
+			slog.Warn("delete_pending_email_scrub_failed", "error", err)
+		}
 	}
 }
 
-// InternalLookupUsers returns current email addresses for the requested user IDs.
-// Deleted users are omitted from the returned map.
-func (s *IAMService) InternalLookupUsers(ctx context.Context, userIDs []uuid.UUID) (map[string]string, error) {
-	out := make(map[string]string)
-	if len(userIDs) == 0 {
-		return out, nil
+// ProcessPendingEmailScrubs retries any queued deleted-user email scrubs that previously failed
+// while webview-engine was unreachable.
+func (s *IAMService) ProcessPendingEmailScrubs(ctx context.Context) (int, error) {
+	if s.db == nil || s.webview == nil || s.webview.BaseURL == "" {
+		return 0, nil
 	}
-	seen := make(map[uuid.UUID]struct{}, len(userIDs))
-	unique := make([]uuid.UUID, 0, len(userIDs))
-	for _, id := range userIDs {
-		if id == uuid.Nil {
+	var rows []models.PendingEmailScrub
+	if err := s.db.NewSelect().Model(&rows).Order("created_at ASC").Limit(200).Scan(ctx); err != nil {
+		return 0, err
+	}
+	completed := 0
+	for _, row := range rows {
+		nctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		_, err := s.webview.DoJSON(nctx, http.MethodPost, "/internal/users/scrub-email", internalclient.ScrubUserEmailRequest{
+			Email: row.Email,
+		}, nil)
+		cancel()
+		if err != nil {
+			slog.Warn("retry_pending_email_scrub_failed", "error", err)
 			continue
 		}
-		if _, ok := seen[id]; ok {
+		if _, err := s.db.NewDelete().Model((*models.PendingEmailScrub)(nil)).Where("email = ?", row.Email).Exec(ctx); err != nil {
+			slog.Warn("delete_pending_email_scrub_failed", "error", err)
 			continue
 		}
-		seen[id] = struct{}{}
-		unique = append(unique, id)
-		if len(unique) >= 500 {
-			break
+		completed++
+	}
+	return completed, nil
+}
+
+func escapeILIKE(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return r.Replace(s)
+}
+
+// InternalLookupUsers returns current email addresses for the requested user IDs and/or matching user IDs
+// for a case-insensitive email substring query. Deleted users are omitted.
+func (s *IAMService) InternalLookupUsers(ctx context.Context, userIDs []uuid.UUID, query string) (map[string]string, []uuid.UUID, error) {
+	emails := make(map[string]string)
+	if len(userIDs) > 0 {
+		ids := userIDs
+		if len(ids) > 500 {
+			ids = ids[:500]
+		}
+		var users []models.User
+		if err := s.db.NewSelect().Model(&users).
+			Column("id", "email").
+			Where("id IN (?)", bun.List(ids)).
+			Scan(ctx); err != nil {
+			return nil, nil, err
+		}
+		for _, u := range users {
+			emails[u.ID.String()] = u.Email
 		}
 	}
-	if len(unique) == 0 {
-		return out, nil
+
+	var matching []uuid.UUID
+	if q := strings.TrimSpace(query); q != "" {
+		var found []models.User
+		if err := s.db.NewSelect().Model(&found).
+			Column("id").
+			Where("email ILIKE ? ESCAPE '\\'", "%"+escapeILIKE(q)+"%").
+			Limit(200).
+			Scan(ctx); err != nil {
+			return nil, nil, err
+		}
+		matching = make([]uuid.UUID, len(found))
+		for i, u := range found {
+			matching[i] = u.ID
+		}
 	}
-	var users []models.User
-	if err := s.db.NewSelect().Model(&users).
-		Column("id", "email").
-		Where("id IN (?)", bun.List(unique)).
-		Scan(ctx); err != nil {
-		return nil, err
-	}
-	for _, u := range users {
-		out[u.ID.String()] = u.Email
-	}
-	return out, nil
+
+	return emails, matching, nil
 }
 
 // Runner orchestrator integration and internal API helpers

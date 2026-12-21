@@ -14,15 +14,21 @@ import {
   formatAlarmNumber,
 } from './formatters'
 
-const props = defineProps<{
-  events: AlarmEvent[]
-  rawEventsCount: number
-  loading: boolean
-  isGlobal: boolean
-  showNotifyColumn: boolean
-  hasActiveFilters: boolean
-  canAckEvent: (ev: AlarmEvent) => boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    events: AlarmEvent[]
+    rawEventsCount: number
+    loading: boolean
+    isGlobal: boolean
+    showNotifyColumn: boolean
+    hasActiveFilters: boolean
+    usersResolved?: boolean
+    canAckEvent: (ev: AlarmEvent) => boolean
+  }>(),
+  {
+    usersResolved: true,
+  },
+)
 
 const emit = defineEmits<{
   ack: [ev: AlarmEvent]
@@ -34,7 +40,7 @@ const localeStore = useLocaleStore()
 
 function ackActorLabel(ev: AlarmEvent): string {
   if (ev.acknowledgedByEmail) return ev.acknowledgedByEmail
-  if (ev.acknowledgedByUserId) return formatUserActor(null, ev.acknowledgedByUserId, t)
+  if (ev.acknowledgedByUserId) return formatUserActor(null, ev.acknowledgedByUserId, t, props.usersResolved)
   return t('operator.alarms.acknowledged')
 }
 

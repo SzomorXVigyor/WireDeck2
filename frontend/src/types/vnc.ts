@@ -17,8 +17,6 @@ export interface VncTarget {
 
 export interface VncSession {
   id: string
-  portalId?: string
-  portalName?: string
   targetId?: string | null
   targetName: string
   userId: string
@@ -29,4 +27,11 @@ export interface VncSession {
   bytesIn: number
   bytesOut: number
   closeReason?: string
+}
+
+export interface VncSessionsResponse {
+  sessions: VncSession[]
+  usersResolved: boolean
+  hasMore: boolean
+  nextBefore?: string
 }

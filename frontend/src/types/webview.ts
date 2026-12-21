@@ -235,6 +235,7 @@ export interface AlarmSummary {
 export interface AlarmEventsResponse {
   events: AlarmEvent[]
   summary: AlarmSummary
+  usersResolved?: boolean
 }
 
 export interface GlobalAlarmSummaryResponse {
@@ -319,8 +320,6 @@ export type WriteAuditStatus = 'OK' | 'FAILED'
 export interface WebviewWriteAudit {
   id: string
   siteId: string
-  portalId?: string
-  portalName?: string
   deviceId?: string
   deviceName: string
   registerMappingId?: string
@@ -336,4 +335,11 @@ export interface WebviewWriteAudit {
   userEmail?: string
   userRole?: string
   createdAt: string
+}
+
+export interface WebviewWriteAuditsResponse {
+  entries: WebviewWriteAudit[]
+  usersResolved: boolean
+  hasMore: boolean
+  nextBefore?: string
 }

@@ -3,42 +3,37 @@ import { useI18n } from 'vue-i18n'
 import { useLocaleStore } from '../../../stores/locale'
 import type { VncSession } from '../../../types/vnc'
 import { formatBytes } from '../../../utils/format'
-import { formatUserActor } from '../../../utils/userDisplay'
+import { auditRoleBadgeClass, auditRoleLabel, formatUserActor } from '../../../utils/userDisplay'
 import TablePagination from '../../../components/TablePagination.vue'
 import { usePagination } from '../../../composables/usePagination'
 
 const props = withDefaults(
   defineProps<{
     sessions: VncSession[]
-    isSubSite?: boolean
+    usersResolved?: boolean
+    hasMore?: boolean
+    loadingMore?: boolean
   }>(),
   {
-    isSubSite: false,
+    usersResolved: true,
+    hasMore: false,
+    loadingMore: false,
   },
 )
+
+const emit = defineEmits<{
+  'load-more': []
+}>()
 
 const { t } = useI18n()
 const localeStore = useLocaleStore()
 const sessionPag = usePagination(() => props.sessions)
 
-function roleLabel(role?: string): string {
-  if (role === 'SITE_OPERATOR') return t('siteAdmin.auditLogs.roles.operator')
-  if (role === 'SITE_MEMBER') return t('siteAdmin.auditLogs.roles.member')
-  return ''
-}
-
-function roleBadgeClass(role?: string): string {
-  if (role === 'SITE_OPERATOR') {
-    return 'border border-amber-500/30 bg-amber-500/15 text-amber-300'
-  }
-  return 'border border-sky-500/30 bg-sky-500/15 text-sky-300'
-}
-
 function formatUser(s: VncSession): string {
-  return formatUserActor(s.userEmail, s.userId, t)
+  return formatUserActor(s.userEmail, s.userId, t, props.usersResolved)
 }
 
-function isDeletedUser(s: VncSession): boolean {
+function isAnonymizedUser(s: VncSession): boolean {
   return !s.userEmail
 }
 </script>
@@ -58,23 +53,17 @@ function isDeletedUser(s: VncSession): boolean {
             <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
               <span
                 class="truncate"
-                :class="isDeletedUser(s) ? 'italic text-slate-400' : 'text-slate-300'"
+                :class="isAnonymizedUser(s) ? 'italic text-slate-400' : 'text-slate-300'"
                 :title="formatUser(s)"
               >
                 {{ formatUser(s) }}
               </span>
               <span
-                v-if="roleLabel(s.userRole)"
+                v-if="auditRoleLabel(s.userRole, t)"
                 class="inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[10px] font-medium"
-                :class="roleBadgeClass(s.userRole)"
+                :class="auditRoleBadgeClass(s.userRole)"
               >
-                {{ roleLabel(s.userRole) }}
-              </span>
-              <span
-                v-if="!isSubSite && s.portalId"
-                class="inline-flex shrink-0 items-center rounded border border-indigo-500/30 bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300"
-              >
-                {{ s.portalName || t('siteAdmin.auditLogs.subSiteFallback') }}
+                {{ auditRoleLabel(s.userRole, t) }}
               </span>
             </div>
           </div>
@@ -120,30 +109,22 @@ function isDeletedUser(s: VncSession): boolean {
               <div class="flex flex-wrap items-center gap-1.5">
                 <span
                   class="max-w-[220px] truncate"
-                  :class="isDeletedUser(s) ? 'italic text-slate-400' : 'text-slate-200'"
+                  :class="isAnonymizedUser(s) ? 'italic text-slate-400' : 'text-slate-200'"
                   :title="formatUser(s)"
                 >
                   {{ formatUser(s) }}
                 </span>
                 <span
-                  v-if="roleLabel(s.userRole)"
+                  v-if="auditRoleLabel(s.userRole, t)"
                   class="inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[10px] font-medium"
-                  :class="roleBadgeClass(s.userRole)"
+                  :class="auditRoleBadgeClass(s.userRole)"
                 >
-                  {{ roleLabel(s.userRole) }}
+                  {{ auditRoleLabel(s.userRole, t) }}
                 </span>
               </div>
             </td>
             <td class="px-4 py-2.5 text-slate-200">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span class="max-w-[220px] truncate" :title="s.targetName || s.targetId || ''">{{ s.targetName || s.targetId }}</span>
-                <span
-                  v-if="!isSubSite && s.portalId"
-                  class="inline-flex shrink-0 items-center rounded border border-indigo-500/30 bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300"
-                >
-                  {{ s.portalName || t('siteAdmin.auditLogs.subSiteFallback') }}
-                </span>
-              </div>
+              <span class="block max-w-[240px] truncate" :title="s.targetName || s.targetId || ''">{{ s.targetName || s.targetId }}</span>
             </td>
             <td class="whitespace-nowrap px-4 py-2.5 font-mono tabular-nums text-slate-400">
               {{ new Date(s.startedAt).toLocaleString(localeStore.intlLocale) }}
@@ -173,5 +154,15 @@ function isDeletedUser(s: VncSession): boolean {
       v-model:page-size="sessionPag.pageSize.value"
       :total-items="sessionPag.totalItems.value"
     />
+    <div v-if="hasMore" class="border-t border-slate-800/80 px-4 py-3 text-center sm:px-5">
+      <button
+        type="button"
+        :disabled="loadingMore"
+        class="inline-flex h-9 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 px-3.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-50"
+        @click="emit('load-more')"
+      >
+        {{ loadingMore ? t('siteAdmin.auditLogs.loadingMore') : t('siteAdmin.auditLogs.loadMore') }}
+      </button>
+    </div>
   </section>
 </template>

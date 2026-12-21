@@ -231,7 +231,6 @@ type WebviewWriteAudit struct {
 	ID                uuid.UUID  `bun:"id,pk,type:uuid,default:gen_random_uuid()"`
 	SiteID            uuid.UUID  `bun:"site_id,notnull,type:uuid"`
 	PortalID          *uuid.UUID `bun:"portal_id,type:uuid"`
-	PortalName        string     `bun:"portal_name,notnull,default:''"`
 	DeviceID          *uuid.UUID `bun:"device_id,type:uuid"`
 	DeviceName        string     `bun:"device_name,notnull,default:''"`
 	RegisterMappingID *uuid.UUID `bun:"register_mapping_id,type:uuid"`

@@ -1,12 +1,11 @@
 -- +goose Up
 -- Audit trail of operational WebView register writes (Site Members and Site Operators).
--- Device, register, and sub-site metadata are snapshotted so rows survive deletions;
+-- Device and register metadata are snapshotted so rows survive deletions;
 -- user email lives solely in core-iam (platform_iam.users) and is resolved on read.
 CREATE TABLE IF NOT EXISTS webview_write_audits (
     id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     site_id             UUID NOT NULL,
     portal_id           UUID,
-    portal_name         TEXT NOT NULL DEFAULT '',
     device_id           UUID REFERENCES devices(id) ON DELETE SET NULL,
     device_name         TEXT NOT NULL DEFAULT '',
     register_mapping_id UUID REFERENCES register_mappings(id) ON DELETE SET NULL,
@@ -27,6 +26,12 @@ CREATE INDEX IF NOT EXISTS idx_webview_write_audits_site_time
 CREATE INDEX IF NOT EXISTS idx_webview_write_audits_portal_time
     ON webview_write_audits (portal_id, created_at DESC)
     WHERE portal_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_webview_write_audits_device
+    ON webview_write_audits (device_id)
+    WHERE device_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_webview_write_audits_mapping
+    ON webview_write_audits (register_mapping_id)
+    WHERE register_mapping_id IS NOT NULL;
 
 -- Stop duplicating user email in alarm_events; resolve on read from core-iam via acknowledged_by_user_id.
 ALTER TABLE alarm_events

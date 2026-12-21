@@ -55,11 +55,11 @@ type Ticket struct {
 	SiteID                uuid.UUID  `json:"siteId"`
 	ScopeID               uuid.UUID  `json:"scopeId"`
 	PortalID              *uuid.UUID `json:"portalId,omitempty"`
-	PortalName            string     `json:"portalName,omitempty"`
 	TransportID           uuid.UUID  `json:"transportId"`
 	TargetID              uuid.UUID  `json:"targetId"`
 	UserID                uuid.UUID  `json:"userId"`
 	UserRole              string     `json:"userRole,omitempty"`
+	IsPlatformAdmin       bool       `json:"isPlatformAdmin,omitempty"`
 	ViewOnly              bool       `json:"viewOnly"`
 	MaxConcurrentSessions int        `json:"maxConcurrentSessions,omitempty"`
 	MaxSessionMinutes     int        `json:"maxSessionMinutes,omitempty"`
@@ -410,36 +410,67 @@ func (s *Service) DeleteTarget(ctx context.Context, siteID uuid.UUID, portalID *
 	return nil
 }
 
-// ResolveAuditRole normalizes the caller's effective site role for audit records
-// without ever exposing internal platform-admin status to site operators.
-func ResolveAuditRole(az *internalclient.SiteAuthzResponse) string {
-	if az == nil {
-		return ""
-	}
-	if az.IsPlatformAdmin || az.Role == "SITE_OPERATOR" {
-		return "SITE_OPERATOR"
-	}
-	if az.Role == "SITE_MEMBER" {
-		return "SITE_MEMBER"
-	}
-	return strings.TrimSpace(az.Role)
+type ListSessionsFilter struct {
+	SiteID          uuid.UUID
+	PortalID        *uuid.UUID
+	Role            string
+	Query           string
+	MatchingUserIDs []uuid.UUID
+	Before          *time.Time
+	Limit           int
 }
 
-func (s *Service) ListSessions(ctx context.Context, siteID uuid.UUID, portalID *uuid.UUID, limit int) ([]models.VncSession, error) {
+func escapeILIKE(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
+
+func (s *Service) ListSessions(ctx context.Context, f ListSessionsFilter) ([]models.VncSession, bool, error) {
+	limit := f.Limit
 	if limit <= 0 || limit > 200 {
-		limit = 100
+		limit = 50
 	}
 	var list []models.VncSession
 	q := s.db.NewSelect().Model(&list).
 		Relation("Target").
-		Where("vs.site_id = ?", siteID)
-	if portalID != nil {
-		q = q.Where("vs.portal_id = ?", *portalID)
+		Where("vs.site_id = ?", f.SiteID)
+	if f.PortalID != nil {
+		q = q.Where("vs.portal_id = ?", *f.PortalID)
+	} else {
+		q = q.Where("vs.portal_id IS NULL")
 	}
-	err := q.Order("vs.started_at DESC").
-		Limit(int64(limit)).
+	if role := strings.TrimSpace(f.Role); role == "SITE_MEMBER" || role == "SITE_OPERATOR" {
+		q = q.Where("vs.user_role = ?", role)
+	}
+	if f.Before != nil {
+		q = q.Where("vs.started_at < ?", f.Before.UTC())
+	}
+	if rawQ := strings.TrimSpace(f.Query); rawQ != "" {
+		pat := "%" + escapeILIKE(rawQ) + "%"
+		hexPrefix := internalclient.ExtractUserIDSearchPrefix(rawQ)
+		q = q.WhereGroup(" AND ", func(sq *bun.SelectQuery) *bun.SelectQuery {
+			sq = sq.
+				Where("vs.target_name ILIKE ? ESCAPE '\\'", pat).
+				WhereOr("COALESCE(vs.close_reason, '') ILIKE ? ESCAPE '\\'", pat)
+			if hexPrefix != "" {
+				sq = sq.WhereOr("REPLACE(CAST(vs.user_id AS TEXT), '-', '') ILIKE ? ESCAPE '\\'", hexPrefix+"%")
+			}
+			if len(f.MatchingUserIDs) > 0 {
+				sq = sq.WhereOr("vs.user_id IN (?)", bun.List(f.MatchingUserIDs))
+			}
+			return sq
+		})
+	}
+	err := q.Order("vs.started_at DESC", "vs.id DESC").
+		Limit(int64(limit + 1)).
 		Scan(ctx)
-	return list, err
+	if err != nil {
+		return nil, false, err
+	}
+	hasMore := len(list) > limit
+	if hasMore {
+		list = list[:limit]
+	}
+	return list, hasMore, nil
 }
 
 // Single-use WS ticket
@@ -450,14 +481,12 @@ func (s *Service) IssueTicket(ctx context.Context, scopeID uuid.UUID, az *intern
 		physSiteID = az.SiteID
 	}
 	var portalID *uuid.UUID
-	portalName := ""
 	var maxConcurrent, maxMins int
 	transportID := physSiteID
 
 	if az != nil && az.ScopeType == "PORTAL" && az.PortalID != nil {
 		pid := *az.PortalID
 		portalID = &pid
-		portalName = strings.TrimSpace(az.DisplayName)
 		if az.TransportID != uuid.Nil {
 			transportID = az.TransportID
 		} else {
@@ -501,11 +530,11 @@ func (s *Service) IssueTicket(ctx context.Context, scopeID uuid.UUID, az *intern
 		SiteID:                physSiteID,
 		ScopeID:               scopeID,
 		PortalID:              portalID,
-		PortalName:            portalName,
 		TransportID:           transportID,
 		TargetID:              targetID,
 		UserID:                userID,
-		UserRole:              ResolveAuditRole(az),
+		UserRole:              az.AuditRole(),
+		IsPlatformAdmin:       az != nil && az.IsPlatformAdmin,
 		ViewOnly:              target.AccessMode == models.AccessModeViewOnly,
 		MaxConcurrentSessions: maxConcurrent,
 		MaxSessionMinutes:     maxMins,
@@ -1027,19 +1056,19 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 	handshakeTimer.Stop()
 
 	// Persist VncSession open row (fail closed if OLTP audit INSERT fails).
+	// Platform Admin sessions are intentionally excluded from site operator audit logs.
 	tid := target.ID
 	sessRow := &models.VncSession{
 		ID:         sessID,
 		SiteID:     ticket.SiteID,
 		PortalID:   ticket.PortalID,
-		PortalName: ticket.PortalName,
 		TargetID:   &tid,
 		TargetName: target.Name,
 		UserID:     ticket.UserID,
 		UserRole:   ticket.UserRole,
 		StartedAt:  time.Now().UTC(),
 	}
-	if s.db != nil {
+	if s.db != nil && !ticket.IsPlatformAdmin {
 		if _, err := s.db.NewInsert().Model(sessRow).Exec(context.Background()); err != nil {
 			slog.Error("insert_vnc_session_failed_aborting", "site_id", ticket.SiteID, "target_id", target.ID, "error", err)
 			_ = ws.Close(websocket.StatusInternalError, "failed to record VNC session")
@@ -1164,7 +1193,7 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 		finalReason = "client_closed"
 	}
 
-	if s.db != nil {
+	if s.db != nil && !ticket.IsPlatformAdmin {
 		_, err = s.db.NewUpdate().Model((*models.VncSession)(nil)).
 			Set("ended_at = ?, bytes_in = ?, bytes_out = ?, close_reason = ?",
 				now, bytesIn.Load(), bytesOut.Load(), finalReason).

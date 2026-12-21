@@ -1020,8 +1020,10 @@
     "title": "Audit Logs",
     "subtitle": "Operational activity trail for WebView register writes and VNC sessions across site members and site operators.",
     "refresh": "Refresh",
+    "loadMore": "Load older entries",
+    "loadingMore": "Loading...",
+    "usersUnresolvedNotice": "User emails are temporarily unavailable; showing anonymized user IDs.",
     "noServicesEnabled": "Neither WebView nor VNC is enabled on this site.",
-    "subSiteFallback": "Sub-Site",
     "tabs": {
       "webview": "WebView ({count})",
       "vnc": "WebVNC ({count})"

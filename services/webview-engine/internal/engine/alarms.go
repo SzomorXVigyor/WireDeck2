@@ -209,15 +209,15 @@ func (s *Service) ToAlarmEventView(ev models.AlarmEvent) AlarmEventView {
 func (s *Service) ToEnrichedAlarmEventView(ctx context.Context, ev models.AlarmEvent) AlarmEventView {
 	v := s.ToAlarmEventView(ev)
 	if v.AcknowledgedByUserID != nil && *v.AcknowledgedByUserID != uuid.Nil {
-		emails := s.lookupUserEmails(ctx, []uuid.UUID{*v.AcknowledgedByUserID})
+		emails, _ := s.LookupUserEmails(ctx, []uuid.UUID{*v.AcknowledgedByUserID})
 		v.AcknowledgedByEmail = emails[*v.AcknowledgedByUserID]
 	}
 	return v
 }
 
-func (s *Service) enrichAlarmEventUserEmails(ctx context.Context, views []AlarmEventView) {
+func (s *Service) enrichAlarmEventUserEmails(ctx context.Context, views []AlarmEventView) bool {
 	if len(views) == 0 {
-		return
+		return true
 	}
 	ids := make([]uuid.UUID, 0, len(views))
 	for _, v := range views {
@@ -226,14 +226,15 @@ func (s *Service) enrichAlarmEventUserEmails(ctx context.Context, views []AlarmE
 		}
 	}
 	if len(ids) == 0 {
-		return
+		return true
 	}
-	emails := s.lookupUserEmails(ctx, ids)
+	emails, resolved := s.LookupUserEmails(ctx, ids)
 	for i := range views {
 		if views[i].AcknowledgedByUserID != nil {
 			views[i].AcknowledgedByEmail = emails[*views[i].AcknowledgedByUserID]
 		}
 	}
+	return resolved
 }
 
 // normalizeEmails lowercases and deduplicates bare RFC 5322 addresses (rejecting display-name forms) with a 50-recipient cap.
@@ -748,9 +749,9 @@ func (s *Service) querySiteActiveAlarmRows(ctx context.Context, siteIDs []uuid.U
 	return active, err
 }
 
-func (s *Service) queryAlarmEventViews(ctx context.Context, siteIDs []uuid.UUID, filter AlarmEventFilter) ([]AlarmEventView, error) {
+func (s *Service) queryAlarmEventViews(ctx context.Context, siteIDs []uuid.UUID, filter AlarmEventFilter) ([]AlarmEventView, bool, error) {
 	if len(siteIDs) == 0 {
-		return []AlarmEventView{}, nil
+		return []AlarmEventView{}, true, nil
 	}
 
 	limit := filter.Limit
@@ -786,33 +787,33 @@ func (s *Service) queryAlarmEventViews(ctx context.Context, siteIDs []uuid.UUID,
 		Limit(int64(limit)).
 		Offset(int64(offset)).
 		Scan(ctx, &rows); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	out := make([]AlarmEventView, len(rows))
 	for i, ev := range rows {
 		out[i] = s.ToAlarmEventView(ev)
 	}
-	s.enrichAlarmEventUserEmails(ctx, out)
-	return out, nil
+	resolved := s.enrichAlarmEventUserEmails(ctx, out)
+	return out, resolved, nil
 }
 
-func (s *Service) queryAlarmEvents(ctx context.Context, siteIDs []uuid.UUID, filter AlarmEventFilter) ([]AlarmEventView, AlarmSummary, error) {
+func (s *Service) queryAlarmEvents(ctx context.Context, siteIDs []uuid.UUID, filter AlarmEventFilter) ([]AlarmEventView, AlarmSummary, bool, error) {
 	if len(siteIDs) == 0 {
-		return []AlarmEventView{}, AlarmSummary{}, nil
+		return []AlarmEventView{}, AlarmSummary{}, true, nil
 	}
 	active, err := s.querySiteActiveAlarmRows(ctx, siteIDs)
 	if err != nil {
-		return nil, AlarmSummary{}, err
+		return nil, AlarmSummary{}, false, err
 	}
-	out, err := s.queryAlarmEventViews(ctx, siteIDs, filter)
+	out, resolved, err := s.queryAlarmEventViews(ctx, siteIDs, filter)
 	if err != nil {
-		return nil, AlarmSummary{}, err
+		return nil, AlarmSummary{}, false, err
 	}
-	return out, summarizeActiveAlarms(active), nil
+	return out, summarizeActiveAlarms(active), resolved, nil
 }
 
-func (s *Service) ListSiteAlarmEvents(ctx context.Context, siteID uuid.UUID, filter AlarmEventFilter) ([]AlarmEventView, AlarmSummary, error) {
+func (s *Service) ListSiteAlarmEvents(ctx context.Context, siteID uuid.UUID, filter AlarmEventFilter) ([]AlarmEventView, AlarmSummary, bool, error) {
 	return s.queryAlarmEvents(ctx, []uuid.UUID{siteID}, filter)
 }
 
@@ -837,13 +838,13 @@ func portalScopeToAlarmAuthz(ps internalclient.UserPortalScope) *internalclient.
 }
 
 // ListGlobalAlarmEvents re-checks the caller's active status and allowed sites/portals via sitecache before querying.
-func (s *Service) ListGlobalAlarmEvents(ctx context.Context, userID uuid.UUID, filter AlarmEventFilter) ([]AlarmEventView, AlarmSummary, error) {
+func (s *Service) ListGlobalAlarmEvents(ctx context.Context, userID uuid.UUID, filter AlarmEventFilter) ([]AlarmEventView, AlarmSummary, bool, error) {
 	allowed, err := s.cache.GetUserSites(ctx, userID)
 	if err != nil {
-		return nil, AlarmSummary{}, err
+		return nil, AlarmSummary{}, false, err
 	}
 	if !allowed.Active {
-		return nil, AlarmSummary{}, ErrForbidden
+		return nil, AlarmSummary{}, false, ErrForbidden
 	}
 
 	siteIDs := allowed.SiteIDs
@@ -870,7 +871,7 @@ func (s *Service) ListGlobalAlarmEvents(ctx context.Context, userID uuid.UUID, f
 
 	if len(portalScopes) == 0 {
 		if len(siteIDs) == 0 {
-			return []AlarmEventView{}, AlarmSummary{}, nil
+			return []AlarmEventView{}, AlarmSummary{}, true, nil
 		}
 		return s.queryAlarmEvents(ctx, siteIDs, filter)
 	}
@@ -887,16 +888,20 @@ func (s *Service) ListGlobalAlarmEvents(ctx context.Context, userID uuid.UUID, f
 
 	var allEvents []AlarmEventView
 	var allActive []activeAlarmRow
+	usersResolved := true
 
 	if len(siteIDs) > 0 {
 		siteActive, err := s.querySiteActiveAlarmRows(ctx, siteIDs)
 		if err != nil {
-			return nil, AlarmSummary{}, err
+			return nil, AlarmSummary{}, false, err
 		}
 		allActive = append(allActive, siteActive...)
-		evs, err := s.queryAlarmEventViews(ctx, siteIDs, subFilter)
+		evs, resolved, err := s.queryAlarmEventViews(ctx, siteIDs, subFilter)
 		if err != nil {
-			return nil, AlarmSummary{}, err
+			return nil, AlarmSummary{}, false, err
+		}
+		if !resolved {
+			usersResolved = false
 		}
 		allEvents = append(allEvents, evs...)
 	}
@@ -905,15 +910,18 @@ func (s *Service) ListGlobalAlarmEvents(ctx context.Context, userID uuid.UUID, f
 		if !ps.AlarmsEnabled {
 			continue
 		}
-		pActive, pEvs, err := s.listPortalAlarmEventsWithActive(ctx, portalScopeToAlarmAuthz(ps), subFilter)
+		pActive, pEvs, resolved, err := s.listPortalAlarmEventsWithActive(ctx, portalScopeToAlarmAuthz(ps), subFilter)
 		if err != nil {
-			return nil, AlarmSummary{}, err
+			return nil, AlarmSummary{}, false, err
+		}
+		if !resolved {
+			usersResolved = false
 		}
 		allActive = append(allActive, pActive...)
 		allEvents = append(allEvents, pEvs...)
 	}
 
-	return mergeAndPaginateAlarmViews(allEvents, offset, limit), summarizeActiveAlarms(allActive), nil
+	return mergeAndPaginateAlarmViews(allEvents, offset, limit), summarizeActiveAlarms(allActive), usersResolved, nil
 }
 
 func (s *Service) GetGlobalAlarmSummary(ctx context.Context, userID uuid.UUID) (AlarmSummary, map[string]int, map[string]AlarmSummary, error) {

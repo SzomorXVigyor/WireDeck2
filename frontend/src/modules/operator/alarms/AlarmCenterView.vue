@@ -57,6 +57,7 @@ function canAckEvent(ev: AlarmEvent): boolean {
 }
 
 const loading = ref(false)
+const usersResolved = ref(true)
 const events = ref<AlarmEvent[]>([])
 const summary = ref<AlarmSummary>({
   activeCount: 0,
@@ -107,7 +108,7 @@ const filteredEvents = computed(() => {
       ev.ruleName.toLowerCase().includes(q) ||
       ev.registerName.toLowerCase().includes(q) ||
       ev.siteName.toLowerCase().includes(q) ||
-      (ev.acknowledgedByEmail || (ev.acknowledgedByUserId ? formatUserActor(null, ev.acknowledgedByUserId, t) : '')).toLowerCase().includes(q) ||
+      (ev.acknowledgedByEmail || (ev.acknowledgedByUserId ? formatUserActor(null, ev.acknowledgedByUserId, t, usersResolved.value) : '')).toLowerCase().includes(q) ||
       (ev.ackNote || '').toLowerCase().includes(q)
     )
   })
@@ -149,6 +150,7 @@ async function loadAlarms(silent = false) {
 
     const res = await apiRequest<AlarmEventsResponse>(url)
     events.value = res.events || []
+    usersResolved.value = res.usersResolved !== false
     summary.value = res.summary || {
       activeCount: 0,
       activeCritical: 0,
@@ -207,7 +209,11 @@ function bindLiveUpdates() {
       const ackChanged = prev ? Boolean(prev.acknowledgedAt) !== Boolean(ev.acknowledgedAt) : true
       if (idx >= 0 && prev && ev.state === prev.state && !ackChanged) {
         const next = [...events.value]
-        next[idx] = ev
+        const sameAckUser = ev.acknowledgedByUserId && ev.acknowledgedByUserId === prev.acknowledgedByUserId
+        next[idx] = {
+          ...ev,
+          acknowledgedByEmail: ev.acknowledgedByEmail || (sameAckUser ? prev.acknowledgedByEmail : undefined),
+        }
         events.value = next
       } else {
         void loadAlarms(true)
@@ -346,6 +352,7 @@ onUnmounted(() => {
         :is-global="isGlobal"
         :show-notify-column="showNotifyColumn"
         :has-active-filters="hasActiveFilters"
+        :users-resolved="usersResolved"
         :can-ack-event="canAckEvent"
         @ack="openAckModal"
         @reset-filters="resetFilters"

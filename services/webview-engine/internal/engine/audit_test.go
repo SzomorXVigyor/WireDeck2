@@ -4,25 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
 
 	"wiredeck/pkg/api"
-	"wiredeck/pkg/internalclient"
 )
-
-func TestResolveWriteAuditRole(t *testing.T) {
-	if got := ResolveWriteAuditRole(nil); got != "" {
-		t.Fatalf("nil: want empty, got %q", got)
-	}
-	if got := ResolveWriteAuditRole(&internalclient.SiteAuthzResponse{Role: "SITE_MEMBER"}); got != "SITE_MEMBER" {
-		t.Fatalf("member: want SITE_MEMBER, got %q", got)
-	}
-	if got := ResolveWriteAuditRole(&internalclient.SiteAuthzResponse{Role: "SITE_OPERATOR"}); got != "SITE_OPERATOR" {
-		t.Fatalf("operator: want SITE_OPERATOR, got %q", got)
-	}
-	if got := ResolveWriteAuditRole(&internalclient.SiteAuthzResponse{IsPlatformAdmin: true, Role: "SITE_MEMBER"}); got != "SITE_OPERATOR" {
-		t.Fatalf("platform admin: want SITE_OPERATOR, got %q", got)
-	}
-}
 
 func TestExtractMappingAuditMeta(t *testing.T) {
 	u, p, dt := extractMappingAuditMeta(map[string]any{
@@ -56,5 +43,30 @@ func TestSafeWriteAuditError(t *testing.T) {
 	}
 	if got := safeWriteAuditError(errors.New("internal secret detail")); got != "write failed" {
 		t.Fatalf("unknown error leaked details: got %q", got)
+	}
+}
+
+func TestWriteRateLimit(t *testing.T) {
+	s := &Service{}
+	siteID := uuid.New()
+	userA := uuid.New()
+	userB := uuid.New()
+	now := time.Now().UTC()
+
+	for i := range writeRateLimit {
+		if err := s.checkWriteRateLimit(siteID, userA, now); err != nil {
+			t.Fatalf("write %d should be allowed, got %v", i+1, err)
+		}
+	}
+	if err := s.checkWriteRateLimit(siteID, userA, now); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("expected ErrRateLimited on write %d, got %v", writeRateLimit+1, err)
+	}
+	// Different user on the same site is independent.
+	if err := s.checkWriteRateLimit(siteID, userB, now); err != nil {
+		t.Fatalf("other user should not be rate limited, got %v", err)
+	}
+	// After window expires, userA can write again.
+	if err := s.checkWriteRateLimit(siteID, userA, now.Add(writeRateWindow+time.Millisecond)); err != nil {
+		t.Fatalf("userA should recover after window, got %v", err)
 	}
 }

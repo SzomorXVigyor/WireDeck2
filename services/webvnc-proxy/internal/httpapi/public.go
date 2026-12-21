@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -82,8 +83,6 @@ func toSanitizedPortalTargetDTO(t models.VncTarget) VncTargetDTO {
 
 type VncSessionDTO struct {
 	ID          uuid.UUID  `json:"id"`
-	PortalID    *uuid.UUID `json:"portalId,omitempty"`
-	PortalName  string     `json:"portalName,omitempty"`
 	TargetID    *uuid.UUID `json:"targetId,omitempty"`
 	TargetName  string     `json:"targetName"`
 	UserID      uuid.UUID  `json:"userId"`
@@ -421,10 +420,16 @@ func NewPublicRouter(svc *proxy.Service, verifier *auth.Verifier, cache *sitecac
 	type ListSessionsInput struct {
 		SiteID uuid.UUID `path:"siteId" format:"uuid"`
 		Limit  int       `query:"limit" minimum:"0" maximum:"200"`
+		Before string    `query:"before" doc:"Optional RFC3339 cursor timestamp (returns sessions started before this timestamp)"`
+		Role   string    `query:"role" enum:",SITE_MEMBER,SITE_OPERATOR"`
+		Q      string    `query:"q" maxLength:"120"`
 	}
 	type ListSessionsOutput struct {
 		Body struct {
-			Sessions []VncSessionDTO `json:"sessions"`
+			Sessions      []VncSessionDTO `json:"sessions"`
+			UsersResolved bool            `json:"usersResolved"`
+			HasMore       bool            `json:"hasMore"`
+			NextBefore    *time.Time      `json:"nextBefore,omitempty"`
 		}
 	}
 	huma.Register(opGroup, huma.Operation{
@@ -436,7 +441,34 @@ func NewPublicRouter(svc *proxy.Service, verifier *auth.Verifier, cache *sitecac
 		Security:    []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *ListSessionsInput) (*ListSessionsOutput, error) {
 		siteID, portalID, _ := resolveOpScope(in.SiteID, authzFromCtx(ctx))
-		rows, err := svc.ListSessions(ctx, siteID, portalID, in.Limit)
+		var before *time.Time
+		if rawBefore := strings.TrimSpace(in.Before); rawBefore != "" {
+			parsed, err := time.Parse(time.RFC3339Nano, rawBefore)
+			if err != nil {
+				return nil, huma.Error400BadRequest("invalid before timestamp (RFC3339 required)")
+			}
+			u := parsed.UTC()
+			before = &u
+		}
+		var matchingUserIDs []uuid.UUID
+		emailSearchFailed := false
+		if q := strings.TrimSpace(in.Q); q != "" && cache != nil {
+			if ids, err := cache.SearchUserIDsByEmail(ctx, q); err == nil {
+				matchingUserIDs = ids
+			} else {
+				emailSearchFailed = true
+				slog.Warn("vnc_sessions_user_search_failed", "site_id", siteID, "error", err)
+			}
+		}
+		rows, hasMore, err := svc.ListSessions(ctx, proxy.ListSessionsFilter{
+			SiteID:          siteID,
+			PortalID:        portalID,
+			Role:            in.Role,
+			Query:           in.Q,
+			MatchingUserIDs: matchingUserIDs,
+			Before:          before,
+			Limit:           in.Limit,
+		})
 		if err != nil {
 			return nil, mapError(err)
 		}
@@ -445,10 +477,17 @@ func NewPublicRouter(svc *proxy.Service, verifier *auth.Verifier, cache *sitecac
 			userIDs = append(userIDs, s.UserID)
 		}
 		emails, lookupErr := cache.LookupUserEmails(ctx, userIDs)
+		usersResolved := !emailSearchFailed && lookupErr == nil
 		if lookupErr != nil {
 			slog.Warn("vnc_sessions_user_lookup_failed", "site_id", siteID, "error", lookupErr)
 		}
 		out := &ListSessionsOutput{}
+		out.Body.UsersResolved = usersResolved
+		out.Body.HasMore = hasMore
+		if hasMore && len(rows) > 0 {
+			nb := rows[len(rows)-1].StartedAt.UTC()
+			out.Body.NextBefore = &nb
+		}
 		out.Body.Sessions = make([]VncSessionDTO, 0, len(rows))
 		for _, s := range rows {
 			tName := s.TargetName
@@ -461,8 +500,6 @@ func NewPublicRouter(svc *proxy.Service, verifier *auth.Verifier, cache *sitecac
 			}
 			out.Body.Sessions = append(out.Body.Sessions, VncSessionDTO{
 				ID:          s.ID,
-				PortalID:    s.PortalID,
-				PortalName:  s.PortalName,
 				TargetID:    s.TargetID,
 				TargetName:  tName,
 				UserID:      s.UserID,

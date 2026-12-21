@@ -12,8 +12,28 @@ export function formatUserActor(
   userEmail: string | undefined | null,
   userId: string | undefined | null,
   t: (key: string, params?: Record<string, unknown>) => string,
+  usersResolved = true,
 ): string {
   const email = (userEmail || '').trim()
   if (email) return email
-  return t('common.deletedUserRef', { ref: deletedUserRef(userId) })
+  const ref = deletedUserRef(userId)
+  return usersResolved
+    ? t('common.deletedUserRef', { ref })
+    : t('common.unresolvedUserRef', { ref })
+}
+
+export function auditRoleLabel(
+  role: string | undefined,
+  t: (key: string, params?: Record<string, unknown>) => string,
+): string {
+  if (role === 'SITE_OPERATOR') return t('siteAdmin.auditLogs.roles.operator')
+  if (role === 'SITE_MEMBER') return t('siteAdmin.auditLogs.roles.member')
+  return ''
+}
+
+export function auditRoleBadgeClass(role: string | undefined): string {
+  if (role === 'SITE_OPERATOR') {
+    return 'border border-amber-500/30 bg-amber-500/15 text-amber-300'
+  }
+  return 'border border-sky-500/30 bg-sky-500/15 text-sky-300'
 }

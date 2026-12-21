@@ -1020,8 +1020,10 @@
     "title": "Audit naplók",
     "subtitle": "Üzemeltetési tevékenységnapló a telephelyi tagok és operátorok WebView regiszterírásairól és VNC munkameneteiről.",
     "refresh": "Frissítés",
+    "loadMore": "Régebbi bejegyzések betöltése",
+    "loadingMore": "Betöltés...",
+    "usersUnresolvedNotice": "A felhasználói e-mail-címek jelenleg nem érhetők el; anonimizált azonosítók láthatók.",
     "noServicesEnabled": "Sem a WebView, sem a VNC nincs engedélyezve ezen a telephelyen.",
-    "subSiteFallback": "Altelephely",
     "tabs": {
       "webview": "WebView ({count})",
       "vnc": "WebVNC ({count})"

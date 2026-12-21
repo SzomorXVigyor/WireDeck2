@@ -82,6 +82,9 @@ type Service struct {
 	testEmailMu   sync.Mutex
 	testEmailLast map[string]time.Time
 
+	writeRateMu    sync.Mutex
+	writeRateTimes map[writeRateKey][]time.Time
+
 	pulseWG     sync.WaitGroup
 	pulseStopCh chan struct{}
 	pulseOnce   sync.Once
@@ -1136,6 +1139,9 @@ func (s *Service) WriteRegister(ctx context.Context, siteID, userID uuid.UUID, a
 		slog.Warn("register_write_audit", "user_id", userID, "site_id", siteID, "mapping_id", mappingID, "value", value, "result", "site_inactive")
 		return ErrSiteInactive
 	}
+	if err := s.checkWriteRateLimit(siteID, userID, time.Now().UTC()); err != nil {
+		return err
+	}
 	if pulseMs < 0 {
 		pulseMs = 0
 	} else if pulseMs > 60000 {
@@ -1152,18 +1158,18 @@ func (s *Service) WriteRegister(ctx context.Context, siteID, userID uuid.UUID, a
 
 	unit, precision, dataType := extractMappingAuditMeta(m.ProtocolAttributes)
 	var portalID *uuid.UUID
-	portalName := ""
 	if authz.ScopeType == "PORTAL" && authz.PortalID != nil {
 		pid := *authz.PortalID
 		portalID = &pid
-		portalName = strings.TrimSpace(authz.DisplayName)
 	}
-	newAuditRow := func(dev *models.Device, status string, writeErr error) *models.WebviewWriteAudit {
+	// Platform Admin writes are intentionally excluded from site operator audit logs.
+	shouldAudit := !authz.IsPlatformAdmin
+	newAuditRow := func(auditID uuid.UUID, dev *models.Device, status string, writeErr error) *models.WebviewWriteAudit {
 		mid := m.ID
 		row := &models.WebviewWriteAudit{
+			ID:                auditID,
 			SiteID:            siteID,
 			PortalID:          portalID,
-			PortalName:        portalName,
 			RegisterMappingID: &mid,
 			RegisterName:      m.Name,
 			Unit:              unit,
@@ -1174,7 +1180,7 @@ func (s *Service) WriteRegister(ctx context.Context, siteID, userID uuid.UUID, a
 			Status:            status,
 			ErrorMessage:      safeWriteAuditError(writeErr),
 			UserID:            userID,
-			UserRole:          ResolveWriteAuditRole(authz),
+			UserRole:          authz.AuditRole(),
 		}
 		if dev != nil {
 			did := dev.ID
@@ -1185,7 +1191,9 @@ func (s *Service) WriteRegister(ctx context.Context, siteID, userID uuid.UUID, a
 	}
 
 	if mode, _ := m.ProtocolAttributes["accessMode"].(string); mode == "READ" {
-		s.recordWriteAudit(newAuditRow(nil, models.WriteAuditStatusFailed, ErrReadOnlyMapping))
+		if shouldAudit {
+			s.recordWriteAudit(newAuditRow(uuid.New(), nil, models.WriteAuditStatusFailed, ErrReadOnlyMapping))
+		}
 		return ErrReadOnlyMapping
 	}
 
@@ -1201,16 +1209,19 @@ func (s *Service) WriteRegister(ctx context.Context, siteID, userID uuid.UUID, a
 	if err := prov.WriteOne(ctx, *dev, *m, value); err != nil {
 		slog.Warn("register_write_audit", "user_id", userID, "site_id", siteID, "mapping_id", mappingID, "value", value, "result", "error", "error", err.Error())
 		if api.IsValidationError(err) {
-			s.recordWriteAudit(newAuditRow(dev, models.WriteAuditStatusFailed, err))
+			if shouldAudit {
+				s.recordWriteAudit(newAuditRow(uuid.New(), dev, models.WriteAuditStatusFailed, err))
+			}
 			return err
 		}
 		commErr := fmt.Errorf("%w: %v", ErrDeviceCommunication, err)
-		s.recordWriteAudit(newAuditRow(dev, models.WriteAuditStatusFailed, commErr))
+		if shouldAudit {
+			s.recordWriteAudit(newAuditRow(uuid.New(), dev, models.WriteAuditStatusFailed, commErr))
+		}
 		return commErr
 	}
 
 	slog.Info("register_write_audit", "user_id", userID, "site_id", siteID, "mapping_id", mappingID, "value", value, "pulse_ms", pulseMs, "result", "ok")
-	s.recordWriteAudit(newAuditRow(dev, models.WriteAuditStatusOK, nil))
 
 	vCopy := value
 	s.hub.Publish([]ValueSample{{
@@ -1221,7 +1232,11 @@ func (s *Service) WriteRegister(ctx context.Context, siteID, userID uuid.UUID, a
 		Timestamp: time.Now().UTC(),
 	}})
 
-	// Server-side guaranteed pulse reset (writes 0 back after triggerTimeMs even if tab closes or service restarts).
+	auditID := uuid.New()
+	auditSaved := make(chan struct{})
+
+	// Start the server-side pulse reset timer BEFORE saving the audit row so a slow DB insert
+	// never extends how long the physical output stays active.
 	if pulseMs > 0 {
 		devCopy := *dev
 		mapCopy := *m
@@ -1259,8 +1274,17 @@ func (s *Service) WriteRegister(ctx context.Context, siteID, userID uuid.UUID, a
 				}
 			}
 			slog.Error("register_pulse_reset_failed_permanently", "site_id", siteID, "mapping_id", mappingID, "error", lastErr.Error())
+			if shouldAudit {
+				<-auditSaved
+				s.markWriteAuditPulseFailed(auditID)
+			}
 		}()
 	}
+
+	if shouldAudit {
+		s.recordWriteAudit(newAuditRow(auditID, dev, models.WriteAuditStatusOK, nil))
+	}
+	close(auditSaved)
 
 	return nil
 }
