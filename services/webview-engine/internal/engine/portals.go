@@ -1048,13 +1048,7 @@ func (s *Service) WritePortalRegister(ctx context.Context, userID uuid.UUID, az 
 	if err := s.verifyPortalMappingsLinked(ctx, az.SiteID, *az.PortalID, az.AllowedEndpoints, []uuid.UUID{mappingID}); err != nil {
 		return ErrWriteForbidden
 	}
-	execAuthz := &internalclient.SiteAuthzResponse{
-		Allowed:        true,
-		Role:           "SITE_OPERATOR",
-		IsActive:       az.IsActive,
-		WebviewEnabled: true,
-	}
-	return s.WriteRegister(ctx, az.SiteID, userID, execAuthz, mappingID, value, pulseMs)
+	return s.WriteRegister(ctx, az.SiteID, userID, az, mappingID, value, pulseMs)
 }
 
 func (s *Service) portalAllowedHistoryMappingIDs(ctx context.Context, az *internalclient.SiteAuthzResponse) (map[uuid.UUID]struct{}, error) {
@@ -1284,7 +1278,13 @@ func (s *Service) listPortalAlarmEventsWithActive(ctx context.Context, az *inter
 		if _, ok := allowed[*ev.RuleID]; !ok {
 			continue
 		}
-		out = append(out, projectAlarmViewForPortal(s.ToAlarmEventView(ev), *az.PortalID, az.DisplayName, hideOp))
+		out = append(out, s.ToAlarmEventView(ev))
+	}
+	if !hideOp {
+		s.enrichAlarmEventUserEmails(ctx, out)
+	}
+	for i := range out {
+		out[i] = projectAlarmViewForPortal(out[i], *az.PortalID, az.DisplayName, hideOp)
 	}
 	return active, out, nil
 }

@@ -255,3 +255,43 @@ func (c *Cache) GetRunnerAuth(ctx context.Context, siteID uuid.UUID) (*internalc
 	}
 	return &resp, nil
 }
+
+// LookupUserEmails resolves a batch of user UUIDs to their current email addresses via core-iam.
+// Results are intentionally not cached so account deletions immediately revoke PII across all views.
+func (c *Cache) LookupUserEmails(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]string, error) {
+	out := make(map[uuid.UUID]string)
+	if c == nil || c.coreIAM == nil || len(userIDs) == 0 {
+		return out, nil
+	}
+	seen := make(map[uuid.UUID]struct{}, len(userIDs))
+	unique := make([]uuid.UUID, 0, len(userIDs))
+	for _, id := range userIDs {
+		if id == uuid.Nil {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+	}
+	if len(unique) == 0 {
+		return out, nil
+	}
+
+	lctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	var resp internalclient.UserLookupResponse
+	if _, err := c.coreIAM.DoJSON(lctx, http.MethodPost, "/internal/users/lookup", internalclient.UserLookupRequest{
+		UserIDs: unique,
+	}, &resp); err != nil {
+		return out, err
+	}
+	for k, email := range resp.Emails {
+		if id, err := uuid.Parse(k); err == nil && email != "" {
+			out[id] = email
+		}
+	}
+	return out, nil
+}

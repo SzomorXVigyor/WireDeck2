@@ -55,9 +55,11 @@ type Ticket struct {
 	SiteID                uuid.UUID  `json:"siteId"`
 	ScopeID               uuid.UUID  `json:"scopeId"`
 	PortalID              *uuid.UUID `json:"portalId,omitempty"`
+	PortalName            string     `json:"portalName,omitempty"`
 	TransportID           uuid.UUID  `json:"transportId"`
 	TargetID              uuid.UUID  `json:"targetId"`
 	UserID                uuid.UUID  `json:"userId"`
+	UserRole              string     `json:"userRole,omitempty"`
 	ViewOnly              bool       `json:"viewOnly"`
 	MaxConcurrentSessions int        `json:"maxConcurrentSessions,omitempty"`
 	MaxSessionMinutes     int        `json:"maxSessionMinutes,omitempty"`
@@ -408,9 +410,24 @@ func (s *Service) DeleteTarget(ctx context.Context, siteID uuid.UUID, portalID *
 	return nil
 }
 
+// ResolveAuditRole normalizes the caller's effective site role for audit records
+// without ever exposing internal platform-admin status to site operators.
+func ResolveAuditRole(az *internalclient.SiteAuthzResponse) string {
+	if az == nil {
+		return ""
+	}
+	if az.IsPlatformAdmin || az.Role == "SITE_OPERATOR" {
+		return "SITE_OPERATOR"
+	}
+	if az.Role == "SITE_MEMBER" {
+		return "SITE_MEMBER"
+	}
+	return strings.TrimSpace(az.Role)
+}
+
 func (s *Service) ListSessions(ctx context.Context, siteID uuid.UUID, portalID *uuid.UUID, limit int) ([]models.VncSession, error) {
 	if limit <= 0 || limit > 200 {
-		limit = 50
+		limit = 100
 	}
 	var list []models.VncSession
 	q := s.db.NewSelect().Model(&list).
@@ -418,8 +435,6 @@ func (s *Service) ListSessions(ctx context.Context, siteID uuid.UUID, portalID *
 		Where("vs.site_id = ?", siteID)
 	if portalID != nil {
 		q = q.Where("vs.portal_id = ?", *portalID)
-	} else {
-		q = q.Where("vs.portal_id IS NULL")
 	}
 	err := q.Order("vs.started_at DESC").
 		Limit(int64(limit)).
@@ -435,12 +450,14 @@ func (s *Service) IssueTicket(ctx context.Context, scopeID uuid.UUID, az *intern
 		physSiteID = az.SiteID
 	}
 	var portalID *uuid.UUID
+	portalName := ""
 	var maxConcurrent, maxMins int
 	transportID := physSiteID
 
 	if az != nil && az.ScopeType == "PORTAL" && az.PortalID != nil {
 		pid := *az.PortalID
 		portalID = &pid
+		portalName = strings.TrimSpace(az.DisplayName)
 		if az.TransportID != uuid.Nil {
 			transportID = az.TransportID
 		} else {
@@ -484,9 +501,11 @@ func (s *Service) IssueTicket(ctx context.Context, scopeID uuid.UUID, az *intern
 		SiteID:                physSiteID,
 		ScopeID:               scopeID,
 		PortalID:              portalID,
+		PortalName:            portalName,
 		TransportID:           transportID,
 		TargetID:              targetID,
 		UserID:                userID,
+		UserRole:              ResolveAuditRole(az),
 		ViewOnly:              target.AccessMode == models.AccessModeViewOnly,
 		MaxConcurrentSessions: maxConcurrent,
 		MaxSessionMinutes:     maxMins,
@@ -1013,9 +1032,11 @@ func (s *Service) HandleStream(ctx context.Context, ws *websocket.Conn, prep *Pr
 		ID:         sessID,
 		SiteID:     ticket.SiteID,
 		PortalID:   ticket.PortalID,
+		PortalName: ticket.PortalName,
 		TargetID:   &tid,
 		TargetName: target.Name,
 		UserID:     ticket.UserID,
+		UserRole:   ticket.UserRole,
 		StartedAt:  time.Now().UTC(),
 	}
 	if s.db != nil {

@@ -149,6 +149,22 @@ type UserSitesResponse struct {
 	PortalScopes    []UserPortalScope `json:"portalScopes,omitempty"`
 }
 
+// UserLookupRequest resolves user UUIDs to their current email addresses from core-iam.
+type UserLookupRequest struct {
+	UserIDs []uuid.UUID `json:"userIds"`
+}
+
+// UserLookupResponse maps each existing user UUID string to their current email address.
+// Deleted users are omitted so downstream services render an anonymized reference without storing PII.
+type UserLookupResponse struct {
+	Emails map[string]string `json:"emails"`
+}
+
+// ScrubUserEmailRequest removes a deleted user's email from downstream notification recipient lists.
+type ScrubUserEmailRequest struct {
+	Email string `json:"email"`
+}
+
 // RunnerTokenPolicySpec describes one scoped data-plane token policy synced to a site's WireRelay container.
 type RunnerTokenPolicySpec struct {
 	TokenID              string   `json:"tokenId"`              // "site-data" or portal UUID

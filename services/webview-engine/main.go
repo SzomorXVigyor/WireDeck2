@@ -146,7 +146,7 @@ func main() {
 		mailer,
 		cache.SiteName,
 		func(siteID uuid.UUID, evt models.AlarmEvent) {
-			hub.PublishAlarmEvent(siteID, svc.ToAlarmEventView(evt))
+			hub.PublishAlarmEvent(siteID, svc.ToEnrichedAlarmEventView(ctx, evt))
 		},
 	)
 	alarmEng.SetDeviceNameResolver(svc.ResolveDeviceName)
@@ -229,6 +229,7 @@ func main() {
 			case <-maintTick.C:
 				svc.PruneExpiredHistory(ctx)
 				svc.PurgeOldAlarmEvents(ctx)
+				svc.PurgeOldWriteAudits(ctx)
 				if known, ok := cache.AllSiteIDs(); ok {
 					svc.SweepOrphanedSites(ctx, known)
 				}

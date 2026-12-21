@@ -1,6 +1,7 @@
 {
   "appTitle": "WireDeck - Ipari telephely-vezérlő központ",
   "brandTagline": "Ipari telephely-vezérlő központ",
+  "deletedUserRef": "Törölt felhasználó #{ref}",
   "actions": {
     "save": "Mentés",
     "saving": "Mentés...",

@@ -10,6 +10,7 @@ import { useToastStore } from '../../../stores/toast'
 import { useWebviewStore } from '../../../stores/webview'
 import type { AlarmEvent, AlarmEventsResponse, AlarmSummary } from '../../../types/webview'
 import CustomSelect, { type SelectOption } from '../../../components/CustomSelect.vue'
+import { formatUserActor } from '../../../utils/userDisplay'
 import AlarmKpiStrip from './AlarmKpiStrip.vue'
 import AlarmEventsList from './AlarmEventsList.vue'
 import AlarmAckModal from './AlarmAckModal.vue'
@@ -106,7 +107,7 @@ const filteredEvents = computed(() => {
       ev.ruleName.toLowerCase().includes(q) ||
       ev.registerName.toLowerCase().includes(q) ||
       ev.siteName.toLowerCase().includes(q) ||
-      (ev.acknowledgedByEmail || '').toLowerCase().includes(q) ||
+      (ev.acknowledgedByEmail || (ev.acknowledgedByUserId ? formatUserActor(null, ev.acknowledgedByUserId, t) : '')).toLowerCase().includes(q) ||
       (ev.ackNote || '').toLowerCase().includes(q)
     )
   })

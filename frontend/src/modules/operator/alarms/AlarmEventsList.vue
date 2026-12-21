@@ -3,6 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { CheckCircle2, Mail, MailWarning, WifiOff } from 'lucide-vue-next'
 import { useLocaleStore } from '../../../stores/locale'
 import type { AlarmEvent } from '../../../types/webview'
+import { formatUserActor } from '../../../utils/userDisplay'
 import TablePagination from '../../../components/TablePagination.vue'
 import { usePagination } from '../../../composables/usePagination'
 import {
@@ -30,6 +31,16 @@ const emit = defineEmits<{
 
 const { t, te } = useI18n()
 const localeStore = useLocaleStore()
+
+function ackActorLabel(ev: AlarmEvent): string {
+  if (ev.acknowledgedByEmail) return ev.acknowledgedByEmail
+  if (ev.acknowledgedByUserId) return formatUserActor(null, ev.acknowledgedByUserId, t)
+  return t('operator.alarms.acknowledged')
+}
+
+function isDeletedAckActor(ev: AlarmEvent): boolean {
+  return !ev.acknowledgedByEmail && Boolean(ev.acknowledgedByUserId)
+}
 
 const eventsPag = usePagination(() => props.events)
 
@@ -180,7 +191,7 @@ function formatTime(iso?: string): string {
           <div v-if="ev.acknowledgedAt" class="space-y-0.5 text-[11px]">
             <span class="inline-flex max-w-full items-center gap-1 break-all font-medium text-emerald-300">
               <CheckCircle2 class="h-3.5 w-3.5 shrink-0" />
-              <span>{{ ev.acknowledgedByEmail || t('operator.alarms.acknowledged') }}</span>
+              <span :class="isDeletedAckActor(ev) ? 'italic text-slate-300' : ''">{{ ackActorLabel(ev) }}</span>
             </span>
             <p class="text-[10px] tabular-nums text-slate-500">{{ formatTime(ev.acknowledgedAt) }}</p>
             <p v-if="ev.ackNote" class="break-words text-slate-300">"{{ ev.ackNote }}"</p>
@@ -321,10 +332,10 @@ function formatTime(iso?: string): string {
             <div v-if="ev.acknowledgedAt" class="space-y-0.5 text-right">
               <span
                 class="inline-flex max-w-[200px] items-center justify-end gap-1 text-[11px] font-medium text-emerald-300"
-                :title="ev.acknowledgedByEmail || t('operator.alarms.acknowledged')"
+                :title="ackActorLabel(ev)"
               >
                 <CheckCircle2 class="h-3.5 w-3.5 shrink-0" />
-                <span class="truncate">{{ ev.acknowledgedByEmail || t('operator.alarms.acknowledged') }}</span>
+                <span class="truncate" :class="isDeletedAckActor(ev) ? 'italic text-slate-300' : ''">{{ ackActorLabel(ev) }}</span>
               </span>
               <p class="text-[10px] tabular-nums text-slate-500">{{ formatTime(ev.acknowledgedAt) }}</p>
               <p v-if="ev.ackNote" class="ml-auto max-w-[200px] truncate text-[11px] text-slate-300" :title="ev.ackNote">

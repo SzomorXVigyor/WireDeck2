@@ -6,14 +6,13 @@ import { ChevronDown, ChevronUp, Edit3, Eye, GripVertical, KeyRound, Monitor, Pl
 import { apiRequest } from '../../../services/api'
 import { useSiteStore } from '../../../stores/sites'
 import { useToastStore } from '../../../stores/toast'
-import type { VncSession, VncTarget } from '../../../types/vnc'
+import type { VncTarget } from '../../../types/vnc'
 import { subnetPlaceholderIp } from '../../../utils/format'
 import StatusBadge from '../../../components/StatusBadge.vue'
 import DeleteConfirmModal from '../../../components/DeleteConfirmModal.vue'
 import TablePagination from '../../../components/TablePagination.vue'
 import { usePagination } from '../../../composables/usePagination'
 import VncTargetModal from './VncTargetModal.vue'
-import VncSessionsTable from './VncSessionsTable.vue'
 
 const route = useRoute()
 const siteStore = useSiteStore()
@@ -27,7 +26,6 @@ const hostPlaceholder = computed(() =>
 )
 
 const targets = ref<VncTarget[]>([])
-const sessions = ref<VncSession[]>([])
 const loading = ref(true)
 const loadError = ref<string | null>(null)
 
@@ -45,12 +43,8 @@ async function loadData() {
   loading.value = true
   loadError.value = null
   try {
-    const [tRes, sRes] = await Promise.all([
-      apiRequest<{ targets: VncTarget[] }>(`/api/v1/vnc/sites/${siteId.value}/operator/targets`),
-      apiRequest<{ sessions: VncSession[] }>(`/api/v1/vnc/sites/${siteId.value}/operator/sessions`),
-    ])
+    const tRes = await apiRequest<{ targets: VncTarget[] }>(`/api/v1/vnc/sites/${siteId.value}/operator/targets`)
     targets.value = tRes.targets || []
-    sessions.value = sRes.sessions || []
   } catch (err) {
     loadError.value = err instanceof Error ? err.message : t('siteAdmin.vncTargets.toasts.loadFailed')
     toast.error(err, t('siteAdmin.vncTargets.toasts.loadFailed'))
@@ -167,7 +161,7 @@ watch(siteId, loadData)
     </div>
 
     <div
-      v-if="loadError && targets.length === 0 && sessions.length === 0"
+      v-if="loadError && targets.length === 0"
       role="alert"
       class="flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
     >
@@ -347,8 +341,6 @@ watch(siteId, loadData)
         />
       </template>
     </section>
-
-    <VncSessionsTable :sessions="sessions" />
 
     <VncTargetModal
       :open="showModal"

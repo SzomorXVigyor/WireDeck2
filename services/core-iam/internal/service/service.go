@@ -1297,7 +1297,8 @@ func (s *IAMService) DeleteOwnAccount(ctx context.Context, userID uuid.UUID, cur
 	}
 	s.invalidateUserCache(ctx, userID)
 	s.notifyWebviewUserRevoked(ctx, userID)
-	slog.Info("user_self_deleted", "user_id", u.ID, "email", u.Email)
+	s.notifyWebviewScrubUserEmail(ctx, u.Email)
+	slog.Info("user_self_deleted", "user_id", u.ID)
 	return nil
 }
 
@@ -1368,17 +1369,23 @@ func (s *IAMService) UpdateUser(ctx context.Context, userID uuid.UUID, status *s
 }
 
 func (s *IAMService) DeleteUser(ctx context.Context, userID uuid.UUID) error {
+	var deletedEmail string
 	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		if err := ensureAnotherActiveAdmin(ctx, tx, userID); err != nil {
 			return err
 		}
-		res, err := tx.NewDelete().Model((*models.User)(nil)).Where("id = ?", userID).Exec(ctx)
-		if err != nil {
+		var deleted []models.User
+		_, err := tx.NewDelete().Model((*models.User)(nil)).
+			Where("id = ?", userID).
+			Returning("email").
+			Exec(ctx, &deleted)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if n, _ := res.RowsAffected(); n == 0 {
+		if len(deleted) == 0 {
 			return ErrNotFound
 		}
+		deletedEmail = deleted[0].Email
 		return nil
 	})
 	if err != nil {
@@ -1386,6 +1393,7 @@ func (s *IAMService) DeleteUser(ctx context.Context, userID uuid.UUID) error {
 	}
 	s.invalidateUserCache(ctx, userID)
 	s.notifyWebviewUserRevoked(ctx, userID)
+	s.notifyWebviewScrubUserEmail(ctx, deletedEmail)
 	return nil
 }
 
@@ -2261,6 +2269,59 @@ func (s *IAMService) notifyWebviewUserRevoked(ctx context.Context, userID uuid.U
 			slog.Warn("downstream_user_revoked_hook_failed", "target", name, "user_id", userID, "error", err)
 		}
 	}
+}
+
+// notifyWebviewScrubUserEmail removes a deleted user's email from alarm notification recipient lists.
+func (s *IAMService) notifyWebviewScrubUserEmail(ctx context.Context, email string) {
+	email = strings.TrimSpace(email)
+	if email == "" || s.webview == nil || s.webview.BaseURL == "" {
+		return
+	}
+	nctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if _, err := s.webview.DoJSON(nctx, http.MethodPost, "/internal/users/scrub-email", internalclient.ScrubUserEmailRequest{
+		Email: email,
+	}, nil); err != nil {
+		slog.Warn("downstream_user_email_scrub_failed", "error", err)
+	}
+}
+
+// InternalLookupUsers returns current email addresses for the requested user IDs.
+// Deleted users are omitted from the returned map.
+func (s *IAMService) InternalLookupUsers(ctx context.Context, userIDs []uuid.UUID) (map[string]string, error) {
+	out := make(map[string]string)
+	if len(userIDs) == 0 {
+		return out, nil
+	}
+	seen := make(map[uuid.UUID]struct{}, len(userIDs))
+	unique := make([]uuid.UUID, 0, len(userIDs))
+	for _, id := range userIDs {
+		if id == uuid.Nil {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+		if len(unique) >= 500 {
+			break
+		}
+	}
+	if len(unique) == 0 {
+		return out, nil
+	}
+	var users []models.User
+	if err := s.db.NewSelect().Model(&users).
+		Column("id", "email").
+		Where("id IN (?)", bun.List(unique)).
+		Scan(ctx); err != nil {
+		return nil, err
+	}
+	for _, u := range users {
+		out[u.ID.String()] = u.Email
+	}
+	return out, nil
 }
 
 // Runner orchestrator integration and internal API helpers

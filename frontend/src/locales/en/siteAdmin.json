@@ -291,19 +291,6 @@
       "status": "Status",
       "actions": "Actions"
     },
-    "sessions": {
-      "title": "Recent VNC Sessions",
-      "startedPrefix": "Started: {time}",
-      "endedPrefix": "Ended: {time}",
-      "reasonPrefix": "Reason: {reason}",
-      "open": "OPEN",
-      "empty": "No sessions recorded yet.",
-      "target": "Target",
-      "started": "Started",
-      "ended": "Ended",
-      "traffic": "Traffic (In / Out)",
-      "closeReason": "Close Reason"
-    },
     "modal": {
       "editTitle": "Edit VNC Edge Point",
       "addTitle": "Add VNC Edge Point",
@@ -997,7 +984,7 @@
     }
   },
   "metrics": {
-    "title": "Site Metrics",
+    "title": "Metrics & Limits",
     "subtitle": "History storage utilization, projected steady-state allocation, and site resource capacity.",
     "refresh": "Refresh",
     "loading": "Loading site metrics...",
@@ -1027,6 +1014,57 @@
       "subSitesDisabled": "Disabled (0)",
       "unlimited": "Unlimited",
       "ratio": "{used} / {max}"
+    }
+  },
+  "auditLogs": {
+    "title": "Audit Logs",
+    "subtitle": "Operational activity trail for WebView register writes and VNC sessions across site members and site operators.",
+    "refresh": "Refresh",
+    "noServicesEnabled": "Neither WebView nor VNC is enabled on this site.",
+    "subSiteFallback": "Sub-Site",
+    "tabs": {
+      "webview": "WebView ({count})",
+      "vnc": "WebVNC ({count})"
+    },
+    "filters": {
+      "searchPlaceholder": "Filter by user, target, register, or device...",
+      "roleAria": "Filter by user role",
+      "allRoles": "All roles"
+    },
+    "roles": {
+      "operator": "Site Operator",
+      "member": "Site Member"
+    },
+    "columns": {
+      "user": "User"
+    },
+    "vnc": {
+      "title": "Recent VNC Sessions",
+      "startedPrefix": "Started: {time}",
+      "endedPrefix": "Ended: {time}",
+      "reasonPrefix": "Reason: {reason}",
+      "open": "OPEN",
+      "empty": "No VNC sessions recorded yet.",
+      "target": "Target",
+      "started": "Started",
+      "ended": "Ended",
+      "traffic": "Traffic (In / Out)",
+      "closeReason": "Close Reason"
+    },
+    "webview": {
+      "title": "Recent WebView Register Writes",
+      "time": "Time",
+      "register": "Register / Device",
+      "value": "Value",
+      "valuePrefix": "Value: {value}",
+      "pulseBadge": "Pulse {ms} ms",
+      "result": "Result",
+      "statusOk": "OK",
+      "statusFailed": "Failed",
+      "empty": "No WebView write actions recorded yet."
+    },
+    "toasts": {
+      "loadFailed": "Failed to load audit logs"
     }
   }
 }

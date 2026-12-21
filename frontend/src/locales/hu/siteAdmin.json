@@ -291,19 +291,6 @@
       "status": "Állapot",
       "actions": "Műveletek"
     },
-    "sessions": {
-      "title": "Legutóbbi VNC munkamenetek",
-      "startedPrefix": "Kezdés: {time}",
-      "endedPrefix": "Befejezés: {time}",
-      "reasonPrefix": "Ok: {reason}",
-      "open": "AKTÍV",
-      "empty": "Még nincsenek rögzített munkamenetek.",
-      "target": "Végpont",
-      "started": "Kezdés",
-      "ended": "Befejezés",
-      "traffic": "Forgalom (be / ki)",
-      "closeReason": "Lezárás oka"
-    },
     "modal": {
       "editTitle": "VNC végpont szerkesztése",
       "addTitle": "VNC végpont hozzáadása",
@@ -997,7 +984,7 @@
     }
   },
   "metrics": {
-    "title": "Telephelyi metrikák",
+    "title": "Metrikák és korlátok",
     "subtitle": "Előzmény-tárhely kihasználtság, várható állandósult foglalás és telephelyi erőforrás-kapacitás.",
     "refresh": "Frissítés",
     "loading": "Telephelyi metrikák betöltése...",
@@ -1027,6 +1014,57 @@
       "subSitesDisabled": "Tiltva (0)",
       "unlimited": "Korlátlan",
       "ratio": "{used} / {max}"
+    }
+  },
+  "auditLogs": {
+    "title": "Audit naplók",
+    "subtitle": "Üzemeltetési tevékenységnapló a telephelyi tagok és operátorok WebView regiszterírásairól és VNC munkameneteiről.",
+    "refresh": "Frissítés",
+    "noServicesEnabled": "Sem a WebView, sem a VNC nincs engedélyezve ezen a telephelyen.",
+    "subSiteFallback": "Altelephely",
+    "tabs": {
+      "webview": "WebView ({count})",
+      "vnc": "WebVNC ({count})"
+    },
+    "filters": {
+      "searchPlaceholder": "Szűrés felhasználó, végpont, regiszter vagy eszköz alapján...",
+      "roleAria": "Szűrés felhasználói szerepkör szerint",
+      "allRoles": "Minden szerepkör"
+    },
+    "roles": {
+      "operator": "Telephely-operátor",
+      "member": "Telephelyi tag"
+    },
+    "columns": {
+      "user": "Felhasználó"
+    },
+    "vnc": {
+      "title": "Legutóbbi VNC munkamenetek",
+      "startedPrefix": "Kezdés: {time}",
+      "endedPrefix": "Befejezés: {time}",
+      "reasonPrefix": "Ok: {reason}",
+      "open": "AKTÍV",
+      "empty": "Még nincsenek rögzített VNC munkamenetek.",
+      "target": "Végpont",
+      "started": "Kezdés",
+      "ended": "Befejezés",
+      "traffic": "Forgalom (be / ki)",
+      "closeReason": "Lezárás oka"
+    },
+    "webview": {
+      "title": "Legutóbbi WebView regiszterírások",
+      "time": "Időpont",
+      "register": "Regiszter / Eszköz",
+      "value": "Érték",
+      "valuePrefix": "Érték: {value}",
+      "pulseBadge": "Impulzus {ms} ms",
+      "result": "Eredmény",
+      "statusOk": "SIKERES",
+      "statusFailed": "SIKERTELEN",
+      "empty": "Még nincsenek rögzített WebView írási műveletek."
+    },
+    "toasts": {
+      "loadFailed": "Az audit naplók betöltése sikertelen"
     }
   }
 }

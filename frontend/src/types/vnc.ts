@@ -17,9 +17,13 @@ export interface VncTarget {
 
 export interface VncSession {
   id: string
+  portalId?: string
+  portalName?: string
   targetId?: string | null
   targetName: string
   userId: string
+  userEmail?: string
+  userRole?: string
   startedAt: string
   endedAt?: string
   bytesIn: number

@@ -313,3 +313,27 @@ export interface PortalImportResult {
   importedHistoryEntries: number
   importedAlarmRules: number
 }
+
+export type WriteAuditStatus = 'OK' | 'FAILED'
+
+export interface WebviewWriteAudit {
+  id: string
+  siteId: string
+  portalId?: string
+  portalName?: string
+  deviceId?: string
+  deviceName: string
+  registerMappingId?: string
+  registerName: string
+  unit?: string
+  precision: number
+  dataType?: string
+  value: number
+  pulseMs?: number
+  status: WriteAuditStatus
+  errorMessage?: string
+  userId: string
+  userEmail?: string
+  userRole?: string
+  createdAt: string
+}

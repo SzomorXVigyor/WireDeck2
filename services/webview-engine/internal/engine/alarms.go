@@ -198,11 +198,41 @@ func (s *Service) ToAlarmEventView(ev models.AlarmEvent) AlarmEventView {
 		ClearedValue:         ev.ClearedValue,
 		AcknowledgedAt:       ev.AcknowledgedAt,
 		AcknowledgedByUserID: ev.AcknowledgedByUserID,
-		AcknowledgedByEmail:  ev.AcknowledgedByEmail,
 		AckNote:              ev.AckNote,
 		NotifiedAt:           ev.NotifiedAt,
 		NotifyFailed:         ev.NotifyFailed,
 		NotifyError:          ev.NotifyError,
+	}
+}
+
+// ToEnrichedAlarmEventView converts an AlarmEvent and resolves AcknowledgedByEmail via core-iam when acknowledged.
+func (s *Service) ToEnrichedAlarmEventView(ctx context.Context, ev models.AlarmEvent) AlarmEventView {
+	v := s.ToAlarmEventView(ev)
+	if v.AcknowledgedByUserID != nil && *v.AcknowledgedByUserID != uuid.Nil {
+		emails := s.lookupUserEmails(ctx, []uuid.UUID{*v.AcknowledgedByUserID})
+		v.AcknowledgedByEmail = emails[*v.AcknowledgedByUserID]
+	}
+	return v
+}
+
+func (s *Service) enrichAlarmEventUserEmails(ctx context.Context, views []AlarmEventView) {
+	if len(views) == 0 {
+		return
+	}
+	ids := make([]uuid.UUID, 0, len(views))
+	for _, v := range views {
+		if v.AcknowledgedByUserID != nil && *v.AcknowledgedByUserID != uuid.Nil {
+			ids = append(ids, *v.AcknowledgedByUserID)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	emails := s.lookupUserEmails(ctx, ids)
+	for i := range views {
+		if views[i].AcknowledgedByUserID != nil {
+			views[i].AcknowledgedByEmail = emails[*views[i].AcknowledgedByUserID]
+		}
 	}
 }
 
@@ -763,6 +793,7 @@ func (s *Service) queryAlarmEventViews(ctx context.Context, siteIDs []uuid.UUID,
 	for i, ev := range rows {
 		out[i] = s.ToAlarmEventView(ev)
 	}
+	s.enrichAlarmEventUserEmails(ctx, out)
 	return out, nil
 }
 
@@ -945,12 +976,11 @@ func (s *Service) AcknowledgeAlarmEvent(ctx context.Context, siteID, eventID, us
 	trimmedNote := strings.TrimSpace(note)
 	trimmedEmail := strings.TrimSpace(userEmail)
 
-	// Atomic first-writer-wins update: never overwrite the original acknowledger's name, time, or note.
+	// Atomic first-writer-wins update: never overwrite the original acknowledger's user ID, time, or note.
 	var updated []models.AlarmEvent
 	_, err := s.db.NewUpdate().Model((*models.AlarmEvent)(nil)).
 		Set("acknowledged_at = ?", now).
 		Set("acknowledged_by_user_id = ?", userID).
-		Set("acknowledged_by_email = ?", trimmedEmail).
 		Set("ack_note = ?", trimmedNote).
 		Where("id = ? AND site_id = ? AND acknowledged_at IS NULL", eventID, siteID).
 		Returning("*").
@@ -966,7 +996,7 @@ func (s *Service) AcknowledgeAlarmEvent(ctx context.Context, siteID, eventID, us
 			}
 			return nil, err
 		}
-		view := s.ToAlarmEventView(*existing)
+		view := s.ToEnrichedAlarmEventView(ctx, *existing)
 		return &view, nil
 	}
 
@@ -976,6 +1006,7 @@ func (s *Service) AcknowledgeAlarmEvent(ctx context.Context, siteID, eventID, us
 		s.alarmEng.SyncAckEvent(ev)
 	}
 	view := s.ToAlarmEventView(ev)
+	view.AcknowledgedByEmail = trimmedEmail
 	if s.hub != nil {
 		s.hub.PublishAlarmEvent(siteID, view)
 	}

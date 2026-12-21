@@ -82,9 +82,13 @@ func toSanitizedPortalTargetDTO(t models.VncTarget) VncTargetDTO {
 
 type VncSessionDTO struct {
 	ID          uuid.UUID  `json:"id"`
+	PortalID    *uuid.UUID `json:"portalId,omitempty"`
+	PortalName  string     `json:"portalName,omitempty"`
 	TargetID    *uuid.UUID `json:"targetId,omitempty"`
 	TargetName  string     `json:"targetName"`
 	UserID      uuid.UUID  `json:"userId"`
+	UserEmail   string     `json:"userEmail,omitempty"`
+	UserRole    string     `json:"userRole,omitempty"`
 	StartedAt   time.Time  `json:"startedAt"`
 	EndedAt     *time.Time `json:"endedAt,omitempty"`
 	BytesIn     int64      `json:"bytesIn"`
@@ -414,6 +418,10 @@ func NewPublicRouter(svc *proxy.Service, verifier *auth.Verifier, cache *sitecac
 		return nil, nil
 	})
 
+	type ListSessionsInput struct {
+		SiteID uuid.UUID `path:"siteId" format:"uuid"`
+		Limit  int       `query:"limit" minimum:"0" maximum:"200"`
+	}
 	type ListSessionsOutput struct {
 		Body struct {
 			Sessions []VncSessionDTO `json:"sessions"`
@@ -426,11 +434,19 @@ func NewPublicRouter(svc *proxy.Service, verifier *auth.Verifier, cache *sitecac
 		Summary:     "View recent and active VNC sessions on this site (Site Operator)",
 		Tags:        []string{"Site Operator"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
-	}, func(ctx context.Context, in *SiteIDInput) (*ListSessionsOutput, error) {
+	}, func(ctx context.Context, in *ListSessionsInput) (*ListSessionsOutput, error) {
 		siteID, portalID, _ := resolveOpScope(in.SiteID, authzFromCtx(ctx))
-		rows, err := svc.ListSessions(ctx, siteID, portalID, 50)
+		rows, err := svc.ListSessions(ctx, siteID, portalID, in.Limit)
 		if err != nil {
 			return nil, mapError(err)
+		}
+		userIDs := make([]uuid.UUID, 0, len(rows))
+		for _, s := range rows {
+			userIDs = append(userIDs, s.UserID)
+		}
+		emails, lookupErr := cache.LookupUserEmails(ctx, userIDs)
+		if lookupErr != nil {
+			slog.Warn("vnc_sessions_user_lookup_failed", "site_id", siteID, "error", lookupErr)
 		}
 		out := &ListSessionsOutput{}
 		out.Body.Sessions = make([]VncSessionDTO, 0, len(rows))
@@ -445,9 +461,13 @@ func NewPublicRouter(svc *proxy.Service, verifier *auth.Verifier, cache *sitecac
 			}
 			out.Body.Sessions = append(out.Body.Sessions, VncSessionDTO{
 				ID:          s.ID,
+				PortalID:    s.PortalID,
+				PortalName:  s.PortalName,
 				TargetID:    s.TargetID,
 				TargetName:  tName,
 				UserID:      s.UserID,
+				UserEmail:   emails[s.UserID],
+				UserRole:    s.UserRole,
 				StartedAt:   s.StartedAt,
 				EndedAt:     s.EndedAt,
 				BytesIn:     s.BytesIn,

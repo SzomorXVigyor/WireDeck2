@@ -1030,6 +1030,86 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		return &SiteStorageMetricsOutput{Body: *metrics}, nil
 	})
 
+	// Operational WebView write audit trail (Site Member & Site Operator register writes)
+	type WriteAuditDTO struct {
+		ID                uuid.UUID  `json:"id"`
+		SiteID            uuid.UUID  `json:"siteId"`
+		PortalID          *uuid.UUID `json:"portalId,omitempty"`
+		PortalName        string     `json:"portalName,omitempty"`
+		DeviceID          *uuid.UUID `json:"deviceId,omitempty"`
+		DeviceName        string     `json:"deviceName"`
+		RegisterMappingID *uuid.UUID `json:"registerMappingId,omitempty"`
+		RegisterName      string     `json:"registerName"`
+		Unit              string     `json:"unit,omitempty"`
+		Precision         int        `json:"precision"`
+		DataType          string     `json:"dataType,omitempty"`
+		Value             float64    `json:"value"`
+		PulseMs           int        `json:"pulseMs,omitempty"`
+		Status            string     `json:"status"`
+		ErrorMessage      string     `json:"errorMessage,omitempty"`
+		UserID            uuid.UUID  `json:"userId"`
+		UserEmail         string     `json:"userEmail,omitempty"`
+		UserRole          string     `json:"userRole,omitempty"`
+		CreatedAt         time.Time  `json:"createdAt"`
+	}
+	type ListWriteAuditsInput struct {
+		SiteID uuid.UUID `path:"siteId" format:"uuid"`
+		Limit  int       `query:"limit" minimum:"0" maximum:"200"`
+	}
+	type ListWriteAuditsOutput struct {
+		Body struct {
+			Entries []WriteAuditDTO `json:"entries"`
+		}
+	}
+	huma.Register(opGroup, huma.Operation{
+		OperationID: "webviewOperatorListWriteAudits",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/webview/sites/{siteId}/operator/write-audits",
+		Summary:     "List recent operational WebView register writes for this site or sub-site (Site Operator)",
+		Tags:        []string{"Site Operator - WebView"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *ListWriteAuditsInput) (*ListWriteAuditsOutput, error) {
+		physSiteID, portalID, _ := resolveOpScope(ctx, in.SiteID)
+		rows, err := svc.ListWriteAudits(ctx, physSiteID, portalID, in.Limit)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		userIDs := make([]uuid.UUID, 0, len(rows))
+		for _, r := range rows {
+			userIDs = append(userIDs, r.UserID)
+		}
+		emails, lookupErr := cache.LookupUserEmails(ctx, userIDs)
+		if lookupErr != nil {
+			slog.Warn("webview_write_audits_user_lookup_failed", "site_id", physSiteID, "error", lookupErr)
+		}
+		out := &ListWriteAuditsOutput{}
+		out.Body.Entries = make([]WriteAuditDTO, len(rows))
+		for i, r := range rows {
+			out.Body.Entries[i] = WriteAuditDTO{
+				ID:                r.ID,
+				SiteID:            r.SiteID,
+				PortalID:          r.PortalID,
+				PortalName:        r.PortalName,
+				DeviceID:          r.DeviceID,
+				DeviceName:        r.DeviceName,
+				RegisterMappingID: r.RegisterMappingID,
+				RegisterName:      r.RegisterName,
+				Unit:              r.Unit,
+				Precision:         r.Precision,
+				DataType:          r.DataType,
+				Value:             r.Value,
+				PulseMs:           r.PulseMs,
+				Status:            r.Status,
+				ErrorMessage:      r.ErrorMessage,
+				UserID:            r.UserID,
+				UserEmail:         emails[r.UserID],
+				UserRole:          r.UserRole,
+				CreatedAt:         r.CreatedAt,
+			}
+		}
+		return out, nil
+	})
+
 	// History entries (selected keys, poll interval, retention)
 	type ListHistoryEntriesOutput struct {
 		Body struct {
