@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import {
+  ClipboardList,
   Database,
   KeyRound,
   LogOut,
@@ -132,11 +133,12 @@ const linkLayoutClass = computed(() => {
       </RouterLink>
     </div>
 
-    <div v-if="!isSubSite" class="mt-3 border-t border-slate-800/80 pt-3 space-y-1">
+    <div class="mt-3 border-t border-slate-800/80 pt-3 space-y-1">
       <p v-if="!collapsed" class="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
         {{ t('nav.siteAdminShell.sectionMetrics') }}
       </p>
       <RouterLink
+        v-if="!isSubSite"
         :to="`/sites/${siteId}/manage/metrics`"
         :title="t('nav.siteAdminShell.siteMetrics')"
         :aria-label="collapsed ? t('nav.siteAdminShell.siteMetrics') : undefined"
@@ -147,6 +149,18 @@ const linkLayoutClass = computed(() => {
       >
         <Database class="h-4 w-4 shrink-0" />
         <span v-if="!collapsed" class="truncate">{{ t('nav.siteAdminShell.siteMetrics') }}</span>
+      </RouterLink>
+      <RouterLink
+        :to="`/sites/${siteId}/manage/audit-logs`"
+        :title="t('nav.siteAdminShell.auditLogs')"
+        :aria-label="collapsed ? t('nav.siteAdminShell.auditLogs') : undefined"
+        class="flex items-center rounded-lg text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
+        :class="linkLayoutClass"
+        active-class="bg-amber-500/15 text-amber-200 font-medium"
+        @click="emit('navigate')"
+      >
+        <ClipboardList class="h-4 w-4 shrink-0" />
+        <span v-if="!collapsed" class="truncate">{{ t('nav.siteAdminShell.auditLogs') }}</span>
       </RouterLink>
     </div>
   </nav>

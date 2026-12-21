@@ -51,6 +51,14 @@ type UserToken struct {
 	CreatedAt time.Time  `bun:"created_at,notnull,default:now()"`
 }
 
+// PendingEmailScrub records a deleted user email pending downstream notification-list removal.
+type PendingEmailScrub struct {
+	bun.BaseModel `bun:"table:pending_email_scrubs,alias:pes"`
+
+	Email     string    `bun:"email,pk"`
+	CreatedAt time.Time `bun:"created_at,notnull,default:now()"`
+}
+
 // RefreshToken tracks rotating browser sessions; ReplacedByID chains rotations to detect token reuse.
 type RefreshToken struct {
 	bun.BaseModel `bun:"table:refresh_tokens,alias:rt"`

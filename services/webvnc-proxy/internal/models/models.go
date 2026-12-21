@@ -38,6 +38,7 @@ type VncSession struct {
 	TargetID    *uuid.UUID `bun:"target_id,type:uuid"`
 	TargetName  string     `bun:"target_name,notnull,default:''"`
 	UserID      uuid.UUID  `bun:"user_id,notnull,type:uuid"`
+	UserRole    string     `bun:"user_role,notnull,default:''"`
 	StartedAt   time.Time  `bun:"started_at,notnull,default:now()"`
 	EndedAt     *time.Time `bun:"ended_at"`
 	BytesIn     int64      `bun:"bytes_in,notnull,default:0"`

@@ -204,7 +204,6 @@ type AlarmEvent struct {
 	ClearedValue         *float64
 	AcknowledgedAt       *time.Time
 	AcknowledgedByUserID *uuid.UUID `bun:",type:uuid"`
-	AcknowledgedByEmail  string     `bun:",notnull,default:''"`
 	AckNote              string     `bun:",notnull,default:''"`
 	NotifiedAt           *time.Time
 	NotifyFailed         bool   `bun:",notnull,default:false"`
@@ -218,4 +217,32 @@ type AlarmPendingState struct {
 	SiteID    uuid.UUID
 	SinceAt   time.Time
 	LastValue float64
+}
+
+const (
+	WriteAuditStatusOK     = "OK"
+	WriteAuditStatusFailed = "FAILED"
+)
+
+// WebviewWriteAudit records an operational WebView register write by a Site Member or Site Operator.
+type WebviewWriteAudit struct {
+	bun.BaseModel `bun:"table:webview_write_audits,alias:wwa"`
+
+	ID                uuid.UUID  `bun:"id,pk,type:uuid,default:gen_random_uuid()"`
+	SiteID            uuid.UUID  `bun:"site_id,notnull,type:uuid"`
+	PortalID          *uuid.UUID `bun:"portal_id,type:uuid"`
+	DeviceID          *uuid.UUID `bun:"device_id,type:uuid"`
+	DeviceName        string     `bun:"device_name,notnull,default:''"`
+	RegisterMappingID *uuid.UUID `bun:"register_mapping_id,type:uuid"`
+	RegisterName      string     `bun:"register_name,notnull,default:''"`
+	Unit              string     `bun:"unit,notnull,default:''"`
+	Precision         int        `bun:"precision,notnull,default:0"`
+	DataType          string     `bun:"data_type,notnull,default:''"`
+	Value             float64    `bun:"value,notnull"`
+	PulseMs           int        `bun:"pulse_ms,notnull,default:0"`
+	Status            string     `bun:"status,notnull"`
+	ErrorMessage      string     `bun:"error_message,notnull,default:''"`
+	UserID            uuid.UUID  `bun:"user_id,notnull,type:uuid"`
+	UserRole          string     `bun:"user_role,notnull,default:''"`
+	CreatedAt         time.Time  `bun:"created_at,notnull,default:current_timestamp"`
 }

@@ -116,6 +116,54 @@ type SiteAuthzResponse struct {
 	ExpiresAt        *time.Time          `json:"expiresAt,omitempty"`
 }
 
+// AuditRole normalizes the caller's effective site role for audit records without exposing
+// internal platform-admin status to site operators.
+func (a *SiteAuthzResponse) AuditRole() string {
+	if a == nil {
+		return ""
+	}
+	if a.IsPlatformAdmin || a.Role == "SITE_OPERATOR" {
+		return "SITE_OPERATOR"
+	}
+	if a.Role == "SITE_MEMBER" {
+		return "SITE_MEMBER"
+	}
+	return strings.TrimSpace(a.Role)
+}
+
+// ExtractUserIDSearchPrefix returns a lowercase hex prefix to match against the start of a user_id
+// only when the query explicitly targets a user reference: either prefixed with '#' (e.g. "#A3F8")
+// or an exact 8-character hex reference / full UUID. Returns "" for ordinary text searches so short
+// strings like "b" or "12" never accidentally match unrelated UUIDs.
+func ExtractUserIDSearchPrefix(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	explicitHash := strings.HasPrefix(s, "#")
+	if explicitHash {
+		s = strings.TrimPrefix(s, "#")
+	}
+	stripped := strings.ReplaceAll(s, "-", "")
+	if stripped == "" || len(stripped) > 32 {
+		return ""
+	}
+	for i := 0; i < len(stripped); i++ {
+		c := stripped[i]
+		isHex := (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+		if !isHex {
+			return ""
+		}
+	}
+	if explicitHash {
+		return strings.ToLower(stripped)
+	}
+	if len(stripped) == 8 || len(stripped) == 32 {
+		return strings.ToLower(stripped)
+	}
+	return ""
+}
+
 // SiteRuntimeState is returned by core-iam GET /internal/sites/runtime-state.
 type SiteRuntimeState struct {
 	SiteID         uuid.UUID  `json:"siteId"`
@@ -147,6 +195,26 @@ type UserSitesResponse struct {
 	IsPlatformAdmin bool              `json:"isPlatformAdmin"`
 	SiteIDs         []uuid.UUID       `json:"siteIds"`
 	PortalScopes    []UserPortalScope `json:"portalScopes,omitempty"`
+}
+
+// UserLookupRequest resolves user UUIDs to their current email addresses from core-iam,
+// or searches active user IDs whose email matches Query (case-insensitive substring).
+type UserLookupRequest struct {
+	UserIDs []uuid.UUID `json:"userIds,omitempty"`
+	Query   string      `json:"query,omitempty"`
+}
+
+// UserLookupResponse maps each existing user UUID string to their current email address.
+// Deleted users are omitted so downstream services render an anonymized reference without storing PII.
+// When Query is provided in UserLookupRequest, MatchingUserIDs holds up to 200 matching user UUIDs.
+type UserLookupResponse struct {
+	Emails          map[string]string `json:"emails"`
+	MatchingUserIDs []uuid.UUID       `json:"matchingUserIds,omitempty"`
+}
+
+// ScrubUserEmailRequest removes a deleted user's email from downstream notification recipient lists.
+type ScrubUserEmailRequest struct {
+	Email string `json:"email"`
 }
 
 // RunnerTokenPolicySpec describes one scoped data-plane token policy synced to a site's WireRelay container.

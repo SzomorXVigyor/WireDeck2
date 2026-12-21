@@ -82,6 +82,9 @@ type Service struct {
 	testEmailMu   sync.Mutex
 	testEmailLast map[string]time.Time
 
+	writeRateMu    sync.Mutex
+	writeRateTimes map[writeRateKey][]time.Time
+
 	pulseWG     sync.WaitGroup
 	pulseStopCh chan struct{}
 	pulseOnce   sync.Once
@@ -1136,6 +1139,14 @@ func (s *Service) WriteRegister(ctx context.Context, siteID, userID uuid.UUID, a
 		slog.Warn("register_write_audit", "user_id", userID, "site_id", siteID, "mapping_id", mappingID, "value", value, "result", "site_inactive")
 		return ErrSiteInactive
 	}
+	if err := s.checkWriteRateLimit(siteID, userID, time.Now().UTC()); err != nil {
+		return err
+	}
+	if pulseMs < 0 {
+		pulseMs = 0
+	} else if pulseMs > 60000 {
+		pulseMs = 60000
+	}
 
 	m := new(models.RegisterMapping)
 	if err := s.db.NewSelect().Model(m).Where("id = ? AND site_id = ? AND is_active = TRUE", mappingID, siteID).Scan(ctx); err != nil {
@@ -1144,7 +1155,45 @@ func (s *Service) WriteRegister(ctx context.Context, siteID, userID uuid.UUID, a
 		}
 		return err
 	}
+
+	unit, precision, dataType := extractMappingAuditMeta(m.ProtocolAttributes)
+	var portalID *uuid.UUID
+	if authz.ScopeType == "PORTAL" && authz.PortalID != nil {
+		pid := *authz.PortalID
+		portalID = &pid
+	}
+	// Platform Admin writes are intentionally excluded from site operator audit logs.
+	shouldAudit := !authz.IsPlatformAdmin
+	newAuditRow := func(auditID uuid.UUID, dev *models.Device, status string, writeErr error) *models.WebviewWriteAudit {
+		mid := m.ID
+		row := &models.WebviewWriteAudit{
+			ID:                auditID,
+			SiteID:            siteID,
+			PortalID:          portalID,
+			RegisterMappingID: &mid,
+			RegisterName:      m.Name,
+			Unit:              unit,
+			Precision:         precision,
+			DataType:          dataType,
+			Value:             value,
+			PulseMs:           pulseMs,
+			Status:            status,
+			ErrorMessage:      safeWriteAuditError(writeErr),
+			UserID:            userID,
+			UserRole:          authz.AuditRole(),
+		}
+		if dev != nil {
+			did := dev.ID
+			row.DeviceID = &did
+			row.DeviceName = dev.Name
+		}
+		return row
+	}
+
 	if mode, _ := m.ProtocolAttributes["accessMode"].(string); mode == "READ" {
+		if shouldAudit {
+			s.recordWriteAudit(newAuditRow(uuid.New(), nil, models.WriteAuditStatusFailed, ErrReadOnlyMapping))
+		}
 		return ErrReadOnlyMapping
 	}
 
@@ -1160,9 +1209,16 @@ func (s *Service) WriteRegister(ctx context.Context, siteID, userID uuid.UUID, a
 	if err := prov.WriteOne(ctx, *dev, *m, value); err != nil {
 		slog.Warn("register_write_audit", "user_id", userID, "site_id", siteID, "mapping_id", mappingID, "value", value, "result", "error", "error", err.Error())
 		if api.IsValidationError(err) {
+			if shouldAudit {
+				s.recordWriteAudit(newAuditRow(uuid.New(), dev, models.WriteAuditStatusFailed, err))
+			}
 			return err
 		}
-		return fmt.Errorf("%w: %v", ErrDeviceCommunication, err)
+		commErr := fmt.Errorf("%w: %v", ErrDeviceCommunication, err)
+		if shouldAudit {
+			s.recordWriteAudit(newAuditRow(uuid.New(), dev, models.WriteAuditStatusFailed, commErr))
+		}
+		return commErr
 	}
 
 	slog.Info("register_write_audit", "user_id", userID, "site_id", siteID, "mapping_id", mappingID, "value", value, "pulse_ms", pulseMs, "result", "ok")
@@ -1176,11 +1232,12 @@ func (s *Service) WriteRegister(ctx context.Context, siteID, userID uuid.UUID, a
 		Timestamp: time.Now().UTC(),
 	}})
 
-	// Server-side guaranteed pulse reset (writes 0 back after triggerTimeMs even if tab closes or service restarts).
+	auditID := uuid.New()
+	auditSaved := make(chan struct{})
+
+	// Start the server-side pulse reset timer BEFORE saving the audit row so a slow DB insert
+	// never extends how long the physical output stays active.
 	if pulseMs > 0 {
-		if pulseMs > 60000 {
-			pulseMs = 60000
-		}
 		devCopy := *dev
 		mapCopy := *m
 		s.pulseWG.Add(1)
@@ -1217,8 +1274,17 @@ func (s *Service) WriteRegister(ctx context.Context, siteID, userID uuid.UUID, a
 				}
 			}
 			slog.Error("register_pulse_reset_failed_permanently", "site_id", siteID, "mapping_id", mappingID, "error", lastErr.Error())
+			if shouldAudit {
+				<-auditSaved
+				s.markWriteAuditPulseFailed(auditID)
+			}
 		}()
 	}
+
+	if shouldAudit {
+		s.recordWriteAudit(newAuditRow(auditID, dev, models.WriteAuditStatusOK, nil))
+	}
+	close(auditSaved)
 
 	return nil
 }
@@ -1328,6 +1394,7 @@ func (s *Service) DeleteSiteData(ctx context.Context, siteID uuid.UUID) error {
 	if s.db != nil {
 		if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 			for _, model := range []any{
+				(*models.WebviewWriteAudit)(nil),
 				(*models.AlarmEvent)(nil),
 				(*models.AlarmRule)(nil),
 				(*models.HistoryEntry)(nil),
@@ -1379,6 +1446,8 @@ func (s *Service) SweepOrphanedSites(ctx context.Context, known map[uuid.UUID]st
 		SELECT DISTINCT site_id FROM alarm_events
 		UNION
 		SELECT DISTINCT site_id FROM history_entries
+		UNION
+		SELECT DISTINCT site_id FROM webview_write_audits
 	`).Scan(ctx, &localIDs); err != nil {
 		slog.Warn("orphan_site_sweep_query_failed", "error", err)
 		return

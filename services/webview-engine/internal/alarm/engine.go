@@ -387,6 +387,7 @@ type emailJob struct {
 	triggeredAt  time.Time
 	clearedAt    *time.Time
 	template     EmailTemplateConfig
+	enqueuedAt   time.Time
 }
 
 // Engine evaluates incoming telemetry samples against active alarm rules using a
@@ -421,6 +422,7 @@ type Engine struct {
 	siteEmailTimes       map[uuid.UUID][]time.Time
 	deferredEmails       map[uuid.UUID]deferredEmail
 	deferredWakeCh       chan struct{}
+	scrubbedAt           map[string]time.Time
 
 	emailCh chan emailJob
 	stopCh  chan struct{}
@@ -454,6 +456,7 @@ func NewEngine(
 		siteEmailTimes:      make(map[uuid.UUID][]time.Time),
 		deferredEmails:      make(map[uuid.UUID]deferredEmail),
 		deferredWakeCh:      make(chan struct{}, 1),
+		scrubbedAt:          make(map[string]time.Time),
 		emailCh:             make(chan emailJob, 128),
 		stopCh:              make(chan struct{}),
 	}
@@ -1317,6 +1320,9 @@ func (e *Engine) enqueueEmail(job emailJob) {
 	}
 
 	now := time.Now().UTC()
+	if job.enqueuedAt.IsZero() {
+		job.enqueuedAt = now
+	}
 	allowed, retryAt := e.tryAcquireEmailSlot(job, now)
 	if !allowed {
 		slog.Warn("alarm_email_deferred", "event_id", job.eventID, "rule_id", job.ruleID, "site_id", job.siteID, "severity", job.severity, "is_clear", job.isClear, "retry_at", retryAt)
@@ -1414,10 +1420,69 @@ func (e *Engine) deferredEmailLoop() {
 	}
 }
 
+// ScrubRecipientEmail removes email (case-insensitively) from all deferred alarm emails and marks it
+// so any already-queued jobs in emailCh skip sending to that address.
+func (e *Engine) ScrubRecipientEmail(email string) {
+	norm := strings.ToLower(strings.TrimSpace(email))
+	if norm == "" {
+		return
+	}
+	now := time.Now().UTC()
+	e.rateMu.Lock()
+	defer e.rateMu.Unlock()
+
+	if e.scrubbedAt == nil {
+		e.scrubbedAt = make(map[string]time.Time)
+	}
+	// Prune old scrub entries (>2h) since no queued/deferred job outlives the 1h budget window.
+	cutoff := now.Add(-2 * time.Hour)
+	for k, ts := range e.scrubbedAt {
+		if ts.Before(cutoff) {
+			delete(e.scrubbedAt, k)
+		}
+	}
+	e.scrubbedAt[norm] = now
+
+	for ruleID, entry := range e.deferredEmails {
+		filtered := entry.job.recipients[:0]
+		for _, r := range entry.job.recipients {
+			if strings.ToLower(strings.TrimSpace(r)) != norm {
+				filtered = append(filtered, r)
+			}
+		}
+		if len(filtered) == 0 {
+			delete(e.deferredEmails, ruleID)
+		} else {
+			entry.job.recipients = filtered
+			e.deferredEmails[ruleID] = entry
+		}
+	}
+}
+
+func (e *Engine) filterScrubbedRecipients(recipients []string, enqueuedAt time.Time) []string {
+	e.rateMu.Lock()
+	defer e.rateMu.Unlock()
+	if len(e.scrubbedAt) == 0 {
+		return recipients
+	}
+	out := make([]string, 0, len(recipients))
+	for _, r := range recipients {
+		if ts, ok := e.scrubbedAt[strings.ToLower(strings.TrimSpace(r))]; ok && !enqueuedAt.After(ts) {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
 func (e *Engine) emailWorker() {
 	defer e.wg.Done()
 	backoffs := []time.Duration{1 * time.Second, 3 * time.Second}
 	for job := range e.emailCh {
+		recipients := e.filterScrubbedRecipients(job.recipients, job.enqueuedAt)
+		if len(recipients) == 0 {
+			continue
+		}
 		siteName := job.siteID.String()[:8]
 		if e.siteNameFn != nil {
 			siteName = e.siteNameFn(job.siteID)
@@ -1451,7 +1516,7 @@ func (e *Engine) emailWorker() {
 		var err error
 		for attempt := 0; attempt <= len(backoffs); attempt++ {
 			sendCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			err = e.mailer.Send(sendCtx, job.recipients, mail)
+			err = e.mailer.Send(sendCtx, recipients, mail)
 			cancel()
 			if err == nil || attempt == len(backoffs) {
 				break

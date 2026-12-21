@@ -20,9 +20,18 @@ export interface VncSession {
   targetId?: string | null
   targetName: string
   userId: string
+  userEmail?: string
+  userRole?: string
   startedAt: string
   endedAt?: string
   bytesIn: number
   bytesOut: number
   closeReason?: string
+}
+
+export interface VncSessionsResponse {
+  sessions: VncSession[]
+  usersResolved: boolean
+  hasMore: boolean
+  nextBefore?: string
 }

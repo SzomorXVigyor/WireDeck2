@@ -141,12 +141,36 @@ func main() {
 	} else {
 		slog.Warn("alarm_mailgopher_disabled_missing_MAILGOPHER_URL")
 	}
+	// Ordered background publisher so email lookup on acknowledged alarms never stalls Modbus polling.
+	type alarmPublishMsg struct {
+		siteID uuid.UUID
+		evt    models.AlarmEvent
+	}
+	alarmPublishCh := make(chan alarmPublishMsg, 256)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case msg := <-alarmPublishCh:
+				lctx, lcancel := context.WithTimeout(ctx, 1*time.Second)
+				view := svc.ToEnrichedAlarmEventView(lctx, msg.evt)
+				lcancel()
+				hub.PublishAlarmEvent(msg.siteID, view)
+			}
+		}
+	}()
+
 	alarmEng = alarm.NewEngine(
 		alarm.NewBunRepository(dbBundle.Bun, vkClient),
 		mailer,
 		cache.SiteName,
 		func(siteID uuid.UUID, evt models.AlarmEvent) {
-			hub.PublishAlarmEvent(siteID, svc.ToAlarmEventView(evt))
+			select {
+			case alarmPublishCh <- alarmPublishMsg{siteID: siteID, evt: evt}:
+			default:
+				hub.PublishAlarmEvent(siteID, svc.ToAlarmEventView(evt))
+			}
 		},
 	)
 	alarmEng.SetDeviceNameResolver(svc.ResolveDeviceName)
@@ -229,6 +253,7 @@ func main() {
 			case <-maintTick.C:
 				svc.PruneExpiredHistory(ctx)
 				svc.PurgeOldAlarmEvents(ctx)
+				svc.PurgeOldWriteAudits(ctx)
 				if known, ok := cache.AllSiteIDs(); ok {
 					svc.SweepOrphanedSites(ctx, known)
 				}

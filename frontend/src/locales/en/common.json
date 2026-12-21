@@ -1,6 +1,8 @@
 {
   "appTitle": "WireDeck - Industrial Site Control Plane",
   "brandTagline": "Industrial Site Control Plane",
+  "deletedUserRef": "Deleted user #{ref}",
+  "unresolvedUserRef": "User #{ref}",
   "actions": {
     "save": "Save",
     "saving": "Saving...",

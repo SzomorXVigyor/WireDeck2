@@ -1048,13 +1048,7 @@ func (s *Service) WritePortalRegister(ctx context.Context, userID uuid.UUID, az 
 	if err := s.verifyPortalMappingsLinked(ctx, az.SiteID, *az.PortalID, az.AllowedEndpoints, []uuid.UUID{mappingID}); err != nil {
 		return ErrWriteForbidden
 	}
-	execAuthz := &internalclient.SiteAuthzResponse{
-		Allowed:        true,
-		Role:           "SITE_OPERATOR",
-		IsActive:       az.IsActive,
-		WebviewEnabled: true,
-	}
-	return s.WriteRegister(ctx, az.SiteID, userID, execAuthz, mappingID, value, pulseMs)
+	return s.WriteRegister(ctx, az.SiteID, userID, az, mappingID, value, pulseMs)
 }
 
 func (s *Service) portalAllowedHistoryMappingIDs(ctx context.Context, az *internalclient.SiteAuthzResponse) (map[uuid.UUID]struct{}, error) {
@@ -1216,16 +1210,16 @@ func (s *Service) queryPortalActiveAlarmRows(ctx context.Context, az *internalcl
 	return active, err
 }
 
-func (s *Service) listPortalAlarmEventsWithActive(ctx context.Context, az *internalclient.SiteAuthzResponse, filter AlarmEventFilter) ([]activeAlarmRow, []AlarmEventView, error) {
+func (s *Service) listPortalAlarmEventsWithActive(ctx context.Context, az *internalclient.SiteAuthzResponse, filter AlarmEventFilter) ([]activeAlarmRow, []AlarmEventView, bool, error) {
 	if az == nil || az.PortalID == nil || !az.WebviewEnabled {
-		return nil, []AlarmEventView{}, nil
+		return nil, []AlarmEventView{}, true, nil
 	}
 	allowed, err := s.portalLinkedAlarmRuleIDs(ctx, az.SiteID, *az.PortalID, az.AllowedEndpoints)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 	if len(allowed) == 0 {
-		return nil, []AlarmEventView{}, nil
+		return nil, []AlarmEventView{}, true, nil
 	}
 	ruleIDs := make([]uuid.UUID, 0, len(allowed))
 	for rid := range allowed {
@@ -1238,7 +1232,7 @@ func (s *Service) listPortalAlarmEventsWithActive(ctx context.Context, az *inter
 		Column("id", "site_id", "severity", "acknowledged_at").
 		Where("site_id = ? AND rule_id IN (?) AND state = ?", az.SiteID, bun.List(ruleIDs), models.AlarmStateActive).
 		Scan(ctx, &active); err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 
 	limit := filter.Limit
@@ -1272,7 +1266,7 @@ func (s *Service) listPortalAlarmEventsWithActive(ctx context.Context, az *inter
 		Limit(int64(limit)).
 		Offset(int64(offset)).
 		Scan(ctx, &rows); err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 
 	hideOp := shouldHidePortalOperatorIdentity(az)
@@ -1284,17 +1278,24 @@ func (s *Service) listPortalAlarmEventsWithActive(ctx context.Context, az *inter
 		if _, ok := allowed[*ev.RuleID]; !ok {
 			continue
 		}
-		out = append(out, projectAlarmViewForPortal(s.ToAlarmEventView(ev), *az.PortalID, az.DisplayName, hideOp))
+		out = append(out, s.ToAlarmEventView(ev))
 	}
-	return active, out, nil
+	usersResolved := true
+	if !hideOp {
+		usersResolved = s.enrichAlarmEventUserEmails(ctx, out)
+	}
+	for i := range out {
+		out[i] = projectAlarmViewForPortal(out[i], *az.PortalID, az.DisplayName, hideOp)
+	}
+	return active, out, usersResolved, nil
 }
 
-func (s *Service) ListPortalAlarmEvents(ctx context.Context, az *internalclient.SiteAuthzResponse, filter AlarmEventFilter) ([]AlarmEventView, AlarmSummary, error) {
-	active, out, err := s.listPortalAlarmEventsWithActive(ctx, az, filter)
+func (s *Service) ListPortalAlarmEvents(ctx context.Context, az *internalclient.SiteAuthzResponse, filter AlarmEventFilter) ([]AlarmEventView, AlarmSummary, bool, error) {
+	active, out, resolved, err := s.listPortalAlarmEventsWithActive(ctx, az, filter)
 	if err != nil {
-		return nil, AlarmSummary{}, err
+		return nil, AlarmSummary{}, false, err
 	}
-	return out, summarizeActiveAlarms(active), nil
+	return out, summarizeActiveAlarms(active), resolved, nil
 }
 
 func (s *Service) AcknowledgePortalAlarmEvent(ctx context.Context, az *internalclient.SiteAuthzResponse, eventID, userID uuid.UUID, userEmail, note string) (*AlarmEventView, error) {
@@ -1462,7 +1463,7 @@ func (s *Service) ReorderPortalWidgets(ctx context.Context, siteID, portalID, da
 	})
 }
 
-// DeletePortalData disconnects portal WebSocket clients and purges all portal-owned dashboards, links, and member policies.
+// DeletePortalData disconnects portal WebSocket clients and purges all portal-owned dashboards, links, and write audits.
 func (s *Service) DeletePortalData(ctx context.Context, portalID uuid.UUID) error {
 	if s.hub != nil {
 		s.hub.DisconnectPortal(portalID)
@@ -1472,6 +1473,7 @@ func (s *Service) DeletePortalData(ctx context.Context, portalID uuid.UUID) erro
 	}
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		for _, m := range []any{
+			(*models.WebviewWriteAudit)(nil),
 			(*models.PortalAlarmLink)(nil),
 			(*models.PortalHistoryLink)(nil),
 			(*models.PortalMappingLink)(nil),

@@ -328,8 +328,9 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 	}
 	type AlarmEventsOutput struct {
 		Body struct {
-			Events  []engine.AlarmEventView `json:"events"`
-			Summary engine.AlarmSummary     `json:"summary"`
+			Events        []engine.AlarmEventView `json:"events"`
+			Summary       engine.AlarmSummary     `json:"summary"`
+			UsersResolved bool                    `json:"usersResolved"`
 		}
 	}
 	huma.Register(userGroup, huma.Operation{
@@ -353,7 +354,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 			}
 			siteFilter = &parsed
 		}
-		events, summary, err := svc.ListGlobalAlarmEvents(ctx, userID, engine.AlarmEventFilter{
+		events, summary, usersResolved, err := svc.ListGlobalAlarmEvents(ctx, userID, engine.AlarmEventFilter{
 			SiteID:       siteFilter,
 			State:        in.State,
 			Severity:     in.Severity,
@@ -367,6 +368,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		out := &AlarmEventsOutput{}
 		out.Body.Events = events
 		out.Body.Summary = summary
+		out.Body.UsersResolved = usersResolved
 		return out, nil
 	})
 
@@ -630,11 +632,12 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		}
 		var events []engine.AlarmEventView
 		var summary engine.AlarmSummary
+		var usersResolved bool
 		var err error
 		if authz != nil && authz.ScopeType == "PORTAL" {
-			events, summary, err = svc.ListPortalAlarmEvents(ctx, authz, filter)
+			events, summary, usersResolved, err = svc.ListPortalAlarmEvents(ctx, authz, filter)
 		} else {
-			events, summary, err = svc.ListSiteAlarmEvents(ctx, in.SiteID, filter)
+			events, summary, usersResolved, err = svc.ListSiteAlarmEvents(ctx, in.SiteID, filter)
 		}
 		if err != nil {
 			return nil, mapError(err)
@@ -642,6 +645,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		out := &AlarmEventsOutput{}
 		out.Body.Events = events
 		out.Body.Summary = summary
+		out.Body.UsersResolved = usersResolved
 		return out, nil
 	})
 
@@ -1028,6 +1032,118 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 			return nil, mapError(err)
 		}
 		return &SiteStorageMetricsOutput{Body: *metrics}, nil
+	})
+
+	// Operational WebView write audit trail (Site Member & Site Operator register writes)
+	type WriteAuditDTO struct {
+		ID                uuid.UUID  `json:"id"`
+		SiteID            uuid.UUID  `json:"siteId"`
+		DeviceID          *uuid.UUID `json:"deviceId,omitempty"`
+		DeviceName        string     `json:"deviceName"`
+		RegisterMappingID *uuid.UUID `json:"registerMappingId,omitempty"`
+		RegisterName      string     `json:"registerName"`
+		Unit              string     `json:"unit,omitempty"`
+		Precision         int        `json:"precision"`
+		DataType          string     `json:"dataType,omitempty"`
+		Value             float64    `json:"value"`
+		PulseMs           int        `json:"pulseMs,omitempty"`
+		Status            string     `json:"status"`
+		ErrorMessage      string     `json:"errorMessage,omitempty"`
+		UserID            uuid.UUID  `json:"userId"`
+		UserEmail         string     `json:"userEmail,omitempty"`
+		UserRole          string     `json:"userRole,omitempty"`
+		CreatedAt         time.Time  `json:"createdAt"`
+	}
+	type ListWriteAuditsInput struct {
+		SiteID uuid.UUID `path:"siteId" format:"uuid"`
+		Limit  int       `query:"limit" minimum:"0" maximum:"200"`
+		Before string    `query:"before" doc:"Optional RFC3339 cursor timestamp (returns writes created before this timestamp)"`
+		Role   string    `query:"role" enum:",SITE_MEMBER,SITE_OPERATOR"`
+		Q      string    `query:"q" maxLength:"120"`
+	}
+	type ListWriteAuditsOutput struct {
+		Body struct {
+			Entries       []WriteAuditDTO `json:"entries"`
+			UsersResolved bool            `json:"usersResolved"`
+			HasMore       bool            `json:"hasMore"`
+			NextBefore    *time.Time      `json:"nextBefore,omitempty"`
+		}
+	}
+	huma.Register(opGroup, huma.Operation{
+		OperationID: "webviewOperatorListWriteAudits",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/webview/sites/{siteId}/operator/write-audits",
+		Summary:     "List recent operational WebView register writes for this site or sub-site (Site Operator)",
+		Tags:        []string{"Site Operator - WebView"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *ListWriteAuditsInput) (*ListWriteAuditsOutput, error) {
+		physSiteID, portalID, _ := resolveOpScope(ctx, in.SiteID)
+		var before *time.Time
+		if rawBefore := strings.TrimSpace(in.Before); rawBefore != "" {
+			parsed, err := time.Parse(time.RFC3339Nano, rawBefore)
+			if err != nil {
+				return nil, huma.Error400BadRequest("invalid before timestamp (RFC3339 required)")
+			}
+			u := parsed.UTC()
+			before = &u
+		}
+		var matchingUserIDs []uuid.UUID
+		emailSearchFailed := false
+		if q := strings.TrimSpace(in.Q); q != "" && cache != nil {
+			if ids, err := cache.SearchUserIDsByEmail(ctx, q); err == nil {
+				matchingUserIDs = ids
+			} else {
+				emailSearchFailed = true
+				slog.Warn("webview_write_audits_user_search_failed", "site_id", physSiteID, "error", err)
+			}
+		}
+		rows, hasMore, err := svc.ListWriteAudits(ctx, engine.ListWriteAuditsFilter{
+			SiteID:          physSiteID,
+			PortalID:        portalID,
+			Role:            in.Role,
+			Query:           in.Q,
+			MatchingUserIDs: matchingUserIDs,
+			Before:          before,
+			Limit:           in.Limit,
+		})
+		if err != nil {
+			return nil, mapError(err)
+		}
+		userIDs := make([]uuid.UUID, 0, len(rows))
+		for _, r := range rows {
+			userIDs = append(userIDs, r.UserID)
+		}
+		emails, lookupResolved := svc.LookupUserEmails(ctx, userIDs)
+		out := &ListWriteAuditsOutput{}
+		out.Body.UsersResolved = !emailSearchFailed && lookupResolved
+		out.Body.HasMore = hasMore
+		if hasMore && len(rows) > 0 {
+			nb := rows[len(rows)-1].CreatedAt.UTC()
+			out.Body.NextBefore = &nb
+		}
+		out.Body.Entries = make([]WriteAuditDTO, len(rows))
+		for i, r := range rows {
+			out.Body.Entries[i] = WriteAuditDTO{
+				ID:                r.ID,
+				SiteID:            r.SiteID,
+				DeviceID:          r.DeviceID,
+				DeviceName:        r.DeviceName,
+				RegisterMappingID: r.RegisterMappingID,
+				RegisterName:      r.RegisterName,
+				Unit:              r.Unit,
+				Precision:         r.Precision,
+				DataType:          r.DataType,
+				Value:             r.Value,
+				PulseMs:           r.PulseMs,
+				Status:            r.Status,
+				ErrorMessage:      r.ErrorMessage,
+				UserID:            r.UserID,
+				UserEmail:         emails[r.UserID],
+				UserRole:          r.UserRole,
+				CreatedAt:         r.CreatedAt,
+			}
+		}
+		return out, nil
 	})
 
 	// History entries (selected keys, poll interval, retention)

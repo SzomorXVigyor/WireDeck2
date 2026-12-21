@@ -92,3 +92,43 @@ func TestCheckAuthz_404ReturnsDeniedAnd500ReturnsError(t *testing.T) {
 		t.Fatalf("expected 2 upstream hits (404 not cached), got %d", hits)
 	}
 }
+
+func TestLookupUserEmails(t *testing.T) {
+	activeID := uuid.New()
+	deletedID := uuid.New()
+
+	var gotIDs []uuid.UUID
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/internal/users/lookup" {
+			http.NotFound(w, r)
+			return
+		}
+		var req internalclient.UserLookupRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		gotIDs = req.UserIDs
+		_ = json.NewEncoder(w).Encode(internalclient.UserLookupResponse{
+			Emails: map[string]string{
+				activeID.String(): "alice@example.com",
+			},
+		})
+	}))
+	defer srv.Close()
+
+	c := New(internalclient.NewHTTPClient(srv.URL, "x", time.Second), nil)
+	emails, err := c.LookupUserEmails(context.Background(), []uuid.UUID{activeID, deletedID, activeID, uuid.Nil})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(gotIDs) != 2 {
+		t.Fatalf("expected 2 deduplicated non-nil IDs sent, got %d", len(gotIDs))
+	}
+	if emails[activeID] != "alice@example.com" {
+		t.Fatalf("expected active user email, got %q", emails[activeID])
+	}
+	if _, ok := emails[deletedID]; ok {
+		t.Fatalf("expected deleted user omitted from lookup map")
+	}
+}

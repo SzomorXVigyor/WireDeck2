@@ -154,6 +154,11 @@ const router = createRouter({
           name: 'site-operator-metrics',
           component: () => import('../modules/site-admin/SiteMetricsView.vue'),
         },
+        {
+          path: 'audit-logs',
+          name: 'site-operator-audit-logs',
+          component: () => import('../modules/site-admin/audit/SiteAuditLogsView.vue'),
+        },
       ],
     },
 

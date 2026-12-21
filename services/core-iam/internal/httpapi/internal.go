@@ -122,6 +122,23 @@ func NewInternalRouter(svc *service.IAMService, internalToken string, readyCheck
 			writeJSON(w, http.StatusOK, res)
 		})
 
+		ir.Post("/users/lookup", func(w http.ResponseWriter, r *http.Request) {
+			var req internalclient.UserLookupRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				http.Error(w, "invalid JSON payload", http.StatusBadRequest)
+				return
+			}
+			emails, matching, err := svc.InternalLookupUsers(r.Context(), req.UserIDs, req.Query)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			writeJSON(w, http.StatusOK, internalclient.UserLookupResponse{
+				Emails:          emails,
+				MatchingUserIDs: matching,
+			})
+		})
+
 		// Universal orchestrator node synchronization and telemetry
 		handleHeartbeat := func(w http.ResponseWriter, r *http.Request) {
 			var req internalclient.VPNNodeHeartbeatRequest

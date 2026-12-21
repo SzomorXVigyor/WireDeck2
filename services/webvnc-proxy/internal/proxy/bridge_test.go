@@ -448,3 +448,19 @@ func TestRevalidateActiveSessions_DisconnectsOn404KeepsAliveOn500(t *testing.T) 
 		t.Fatalf("expected cancelReason=access_revoked on 404, got %q", cancelReason)
 	}
 }
+
+func TestAuditRole(t *testing.T) {
+	var nilAz *internalclient.SiteAuthzResponse
+	if got := nilAz.AuditRole(); got != "" {
+		t.Fatalf("nil authz: want empty, got %q", got)
+	}
+	if got := (&internalclient.SiteAuthzResponse{Role: "SITE_MEMBER"}).AuditRole(); got != "SITE_MEMBER" {
+		t.Fatalf("member: want SITE_MEMBER, got %q", got)
+	}
+	if got := (&internalclient.SiteAuthzResponse{Role: "SITE_OPERATOR"}).AuditRole(); got != "SITE_OPERATOR" {
+		t.Fatalf("operator: want SITE_OPERATOR, got %q", got)
+	}
+	if got := (&internalclient.SiteAuthzResponse{IsPlatformAdmin: true, Role: "SITE_MEMBER"}).AuditRole(); got != "SITE_OPERATOR" {
+		t.Fatalf("platform admin: want SITE_OPERATOR, got %q", got)
+	}
+}

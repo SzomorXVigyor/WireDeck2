@@ -75,6 +75,19 @@ func NewInternalRouter(svc *engine.Service, internalToken string, dbPing func(co
 			w.WriteHeader(http.StatusNoContent)
 		})
 
+		ir.Post("/users/scrub-email", func(w http.ResponseWriter, req *http.Request) {
+			var body internalclient.ScrubUserEmailRequest
+			if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+				http.Error(w, "invalid body", http.StatusBadRequest)
+				return
+			}
+			if _, err := svc.ScrubNotificationEmail(req.Context(), body.Email); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
+
 		ir.Get("/history/usage", func(w http.ResponseWriter, req *http.Request) {
 			report, err := svc.GetTSDBUsage(req.Context())
 			if err != nil {
