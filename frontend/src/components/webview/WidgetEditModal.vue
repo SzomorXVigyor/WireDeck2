@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Pencil, Plus, Trash2, X } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2, X } from 'lucide-vue-next'
 import type {
   ColorOption,
   FontSizeOption,
@@ -9,6 +9,7 @@ import type {
   GraphTimeRange,
   LampMode,
   LampStateConfig,
+  MultiStateItemConfig,
   RegisterMapping,
   TelemetrySample,
   TileAccent,
@@ -17,12 +18,15 @@ import type {
   WebviewWidget,
   WidgetType,
 } from '../../types/webview'
-import { clampPrecision, effectiveDisplayBounds } from '../../utils/precision'
+import { clampPrecision, effectiveDisplayBounds, isSignedDataType, rawTypeBounds } from '../../utils/precision'
 import {
   extractGraphSeries,
+  extractMultiStates,
   GRAPH_DEFAULT_SERIES_COLORS,
   GRAPH_TIME_RANGES,
   MAX_GRAPH_SERIES,
+  MAX_MULTISTATE_STATES,
+  MULTISTATE_DEFAULT_COLORS,
   resolveGraphTimeRange,
   resolveStateColorValue,
   resolveStateVisual,
@@ -45,6 +49,7 @@ import NumericTextInput from '../NumericTextInput.vue'
 import RegisterPicker from '../RegisterPicker.vue'
 import WidgetTileRenderer from '../widgets/WidgetTileRenderer.vue'
 import ColorMatrixPicker from './ColorMatrixPicker.vue'
+import MultiStateEditorSection, { type MultiStateDraft } from './MultiStateEditorSection.vue'
 
 export interface WidgetDraftPayload {
   id?: string
@@ -79,6 +84,8 @@ const TILE_TYPE_OPTIONS = computed<SelectOption<WidgetType>[]>(() => [
   { value: 'switch', label: t('siteAdmin.widgetEditor.types.switch') },
   { value: 'button', label: t('siteAdmin.widgetEditor.types.button') },
   { value: 'number_input', label: t('siteAdmin.widgetEditor.types.number_input') },
+  { value: 'multistate_display', label: t('siteAdmin.widgetEditor.types.multistate_display') },
+  { value: 'multistate_selector', label: t('siteAdmin.widgetEditor.types.multistate_selector') },
   { value: 'graph', label: t('siteAdmin.widgetEditor.types.graph') },
 ])
 
@@ -275,6 +282,32 @@ function removeGraphSeriesRow(uid: number) {
   widGraphSeries.value = widGraphSeries.value.filter((s) => s.uid !== uid)
 }
 
+// Multi-state (up to 10 states: match register value, text, color)
+let multiStateSeq = 1
+const widMultiStates = ref<MultiStateDraft[]>([])
+const previewMultiStateIdx = ref(0)
+
+function createDefaultMultiStates(): MultiStateDraft[] {
+  return [
+    {
+      uid: multiStateSeq++,
+      value: '0',
+      text: t('siteAdmin.widgetEditor.multiState.defaultState0'),
+      color: MULTISTATE_DEFAULT_COLORS[0],
+    },
+    {
+      uid: multiStateSeq++,
+      value: '1',
+      text: t('siteAdmin.widgetEditor.multiState.defaultState1'),
+      color: MULTISTATE_DEFAULT_COLORS[1],
+    },
+  ]
+}
+
+const isMultiStateType = computed(
+  () => widType.value === 'multistate_display' || widType.value === 'multistate_selector',
+)
+
 // Preview interactive state for Lamp, Switch & Button
 const previewBoolState = ref(true)
 const previewBtnTriggered = ref(false)
@@ -316,6 +349,7 @@ const fieldErrors = computed<Record<string, string | null>>(() => {
     graphSeries: null,
     graphYMin: null,
     graphYMax: null,
+    multiStates: null,
   }
 
   if (widType.value === 'display' || widType.value === 'number_input') {
@@ -406,6 +440,53 @@ const fieldErrors = computed<Record<string, string | null>>(() => {
     }
   }
 
+  if (isMultiStateType.value) {
+    if (widMultiStates.value.length === 0 || widMultiStates.value.length > MAX_MULTISTATE_STATES) {
+      errs.multiStates = t('siteAdmin.widgetEditor.multiState.errors.stateCount', { max: MAX_MULTISTATE_STATES })
+    } else {
+      const dt = boundMapping.value?.protocolAttributes?.dataType
+      const bounds = dt ? rawTypeBounds(dt) : null
+      const signed = !dt || isSignedDataType(dt)
+      const allowDecimal = !dt || dt === 'FLOAT32'
+      const seen = new Set<number>()
+      for (let i = 0; i < widMultiStates.value.length; i++) {
+        const row = widMultiStates.value[i]
+        const num = Number(row.value)
+        if (row.value.trim() === '' || !Number.isFinite(num)) {
+          errs.multiStates = t('siteAdmin.widgetEditor.multiState.errors.invalidValue', { num: i + 1 })
+          break
+        }
+        if (!signed && num < 0) {
+          errs.multiStates = t('siteAdmin.widgetEditor.multiState.errors.valueUnsigned', { num: i + 1 })
+          break
+        }
+        if (!allowDecimal && !Number.isInteger(num)) {
+          errs.multiStates = t('siteAdmin.widgetEditor.multiState.errors.valueInteger', { num: i + 1 })
+          break
+        }
+        if (bounds && (num < bounds.min || num > bounds.max)) {
+          errs.multiStates = t('siteAdmin.widgetEditor.multiState.errors.valueOutOfRange', {
+            num: i + 1,
+            min: bounds.min,
+            max: bounds.max,
+          })
+          break
+        }
+        const norm = num === 0 ? 0 : num
+        if (seen.has(norm)) {
+          errs.multiStates = t('siteAdmin.widgetEditor.multiState.errors.duplicateValue')
+          break
+        }
+        seen.add(norm)
+        const trimmed = row.text.trim()
+        if (!trimmed || trimmed.length > 64) {
+          errs.multiStates = t('siteAdmin.widgetEditor.multiState.errors.invalidText', { num: i + 1 })
+          break
+        }
+      }
+    }
+  }
+
   return errs
 })
 
@@ -477,6 +558,20 @@ function buildStyleAndExtra(): { style: Record<string, unknown>; extra: Record<s
     if (widGraphYMax.value.trim() !== '' && Number.isFinite(Number(widGraphYMax.value))) {
       extra.yMax = Number(widGraphYMax.value)
     }
+  } else if (widType.value === 'multistate_display' || widType.value === 'multistate_selector') {
+    style.fontSize = widFontSize.value
+    const states: MultiStateItemConfig[] = widMultiStates.value
+      .slice(0, MAX_MULTISTATE_STATES)
+      .filter((s) => s.value.trim() !== '' && Number.isFinite(Number(s.value)) && s.text.trim() !== '')
+      .map((s) => {
+        const num = Number(s.value)
+        return {
+          value: num === 0 ? 0 : num,
+          text: s.text.trim(),
+          color: s.color,
+        }
+      })
+    extra.states = states
   }
 
   return { style, extra }
@@ -510,6 +605,10 @@ function defaultPlaceholderName(widgetType: WidgetType): string {
       return t('siteAdmin.widgetEditor.placeholders.button')
     case 'number_input':
       return t('siteAdmin.widgetEditor.placeholders.number_input')
+    case 'multistate_display':
+      return t('siteAdmin.widgetEditor.placeholders.multistate_display')
+    case 'multistate_selector':
+      return t('siteAdmin.widgetEditor.placeholders.multistate_selector')
     case 'graph':
       return t('siteAdmin.widgetEditor.placeholders.graph')
     default:
@@ -537,6 +636,7 @@ function hydrateFromProps() {
   touched.value = {}
   previewBoolState.value = true
   previewBtnTriggered.value = false
+  previewMultiStateIdx.value = 0
   const w = props.widget
   if (!w) {
     widName.value = ''
@@ -577,6 +677,7 @@ function hydrateFromProps() {
     widGraphYMin.value = ''
     widGraphYMax.value = ''
     widGraphSmooth.value = false
+    widMultiStates.value = createDefaultMultiStates()
     return
   }
 
@@ -646,9 +747,26 @@ function hydrateFromProps() {
   widGraphYMin.value = w.extra?.yMin !== undefined && w.extra?.yMin !== null ? String(w.extra.yMin) : ''
   widGraphYMax.value = w.extra?.yMax !== undefined && w.extra?.yMax !== null ? String(w.extra.yMax) : ''
   widGraphSmooth.value = Boolean(w.extra?.smooth)
+
+  const existingStates = extractMultiStates(w)
+  widMultiStates.value =
+    existingStates.length > 0
+      ? existingStates.map((s) => ({
+          uid: multiStateSeq++,
+          value: String(s.value),
+          text: s.text,
+          color: s.color,
+        }))
+      : createDefaultMultiStates()
 }
 
 watch(widType, (next, prev) => {
+  if (next === 'multistate_display' || next === 'multistate_selector') {
+    if (widMultiStates.value.length === 0) {
+      widMultiStates.value = createDefaultMultiStates()
+    }
+    previewMultiStateIdx.value = 0
+  }
   if (next === 'graph') {
     if (widGraphSeries.value.length === 0) {
       const firstId = widMappingId.value || props.mappings[0]?.id || ''
@@ -670,6 +788,23 @@ watch(widType, (next, prev) => {
     }
   }
 })
+
+watch(
+  () => widMultiStates.value.length,
+  (len) => {
+    if (len === 0) {
+      previewMultiStateIdx.value = 0
+    } else if (previewMultiStateIdx.value >= len) {
+      previewMultiStateIdx.value = len - 1
+    }
+  },
+)
+
+function stepPreviewMultiState(delta: -1 | 1) {
+  const len = widMultiStates.value.length
+  if (len <= 1) return
+  previewMultiStateIdx.value = (previewMultiStateIdx.value + delta + len) % len
+}
 
 watch(
   () => [props.open, props.widget] as const,
@@ -1090,6 +1225,35 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
               </p>
             </div>
 
+            <!-- MULTI-STATE DISPLAY & SELECTOR EXTRA PARAMS -->
+            <div v-else-if="isMultiStateType" class="space-y-4">
+              <div class="space-y-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+                <p class="text-[11px] font-semibold uppercase tracking-wider text-sky-300">
+                  {{
+                    widType === 'multistate_display'
+                      ? t('siteAdmin.widgetEditor.multiState.displayOptionsTitle')
+                      : t('siteAdmin.widgetEditor.multiState.selectorOptionsTitle')
+                  }}
+                </p>
+                <div class="max-w-xs">
+                  <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.widgetEditor.valueTextScale') }}</label>
+                  <CustomSelect
+                    v-model="widFontSize"
+                    :options="FONT_SIZE_OPTIONS"
+                    :aria-label="t('siteAdmin.widgetEditor.valueTextScaleAria')"
+                    trigger-class="bg-slate-900"
+                  />
+                </div>
+              </div>
+
+              <MultiStateEditorSection
+                v-model="widMultiStates"
+                :tile-accent="widTileColor"
+                :bound-mapping="boundMapping"
+                :error="showErr('multiStates')"
+              />
+            </div>
+
             <!-- GRAPH EXTRA PARAMS (Scale & Compact Register List + Separate Register Edit Modal) -->
             <div v-else-if="widType === 'graph'" class="space-y-4">
               <!-- Graph Scale & Axes -->
@@ -1279,6 +1443,47 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                   {{ t('siteAdmin.widgetEditor.preview.triggered') }}
                 </button>
               </div>
+
+              <div
+                v-else-if="isMultiStateType && widMultiStates.length > 0"
+                class="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-[11px]"
+              >
+                <button
+                  type="button"
+                  :disabled="widMultiStates.length <= 1"
+                  :aria-label="t('siteAdmin.widgetEditor.multiState.previewPrev')"
+                  class="flex h-6 w-6 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-800 hover:text-white disabled:opacity-35"
+                  @click="stepPreviewMultiState(-1)"
+                >
+                  <ChevronLeft class="h-3.5 w-3.5" />
+                </button>
+                <span class="inline-flex max-w-[140px] items-center gap-1.5 px-1.5 font-medium text-sky-200">
+                  <span
+                    class="h-2 w-2 shrink-0 rounded-full"
+                    :style="{
+                      backgroundColor: resolveStateVisual(
+                        widMultiStates[previewMultiStateIdx]?.color,
+                        widTileColor,
+                      ).hex,
+                    }"
+                  />
+                  <span class="truncate">
+                    {{ widMultiStates[previewMultiStateIdx]?.text || `#${previewMultiStateIdx + 1}` }}
+                  </span>
+                  <span class="shrink-0 font-mono text-[10px] text-slate-400">
+                    ({{ previewMultiStateIdx + 1 }}/{{ widMultiStates.length }})
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  :disabled="widMultiStates.length <= 1"
+                  :aria-label="t('siteAdmin.widgetEditor.multiState.previewNext')"
+                  class="flex h-6 w-6 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-800 hover:text-white disabled:opacity-35"
+                  @click="stepPreviewMultiState(1)"
+                >
+                  <ChevronRight class="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
 
             <!-- Centered Preview Stage -->
@@ -1291,11 +1496,12 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                   :widget="previewWidget"
                   :mapping="boundMapping"
                   :mappings-by-id="mappingsById"
-                  :sample="widType === 'lamp' || widType === 'switch' ? undefined : boundSample"
+                  :sample="widType === 'lamp' || widType === 'switch' || isMultiStateType ? undefined : boundSample"
                   :samples="samples"
                   :preview="true"
                   :preview-state="previewBoolState"
                   :preview-triggered="previewBtnTriggered"
+                  :preview-multi-state-index="previewMultiStateIdx"
                 />
               </div>
             </div>

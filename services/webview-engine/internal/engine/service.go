@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
@@ -908,6 +909,9 @@ func validateWidgetConfig(w *models.Widget) error {
 	if err := validateJSONSize(w.Extra, "extra", maxJSONFieldBytes); err != nil {
 		return err
 	}
+	if w.WidgetType == "multistate_display" || w.WidgetType == "multistate_selector" {
+		return validateMultiStateWidgetExtra(w.Extra)
+	}
 	if w.WidgetType != "graph" || w.Extra == nil {
 		return nil
 	}
@@ -964,6 +968,102 @@ func validateWidgetConfig(w *models.Widget) error {
 	}
 	if hasMin && hasMax && yMin >= yMax {
 		return api.NewValidationError("graph Y-axis min must be less than max")
+	}
+	return nil
+}
+
+const maxMultiStateEntries = 10
+
+func isValidWidgetStateColor(raw string) bool {
+	c := strings.TrimSpace(raw)
+	if c == "" {
+		return true
+	}
+	switch c {
+	case "tile_accent", "default", "emerald", "sky", "amber", "rose", "slate", "indigo":
+		return true
+	}
+	if len(c) != 7 || c[0] != '#' {
+		return false
+	}
+	for i := 1; i < 7; i++ {
+		ch := c[i]
+		if !((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
+func toFiniteFloat64(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		if math.IsNaN(n) || math.IsInf(n, 0) {
+			return 0, false
+		}
+		return n, true
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case json.Number:
+		f, err := n.Float64()
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			return 0, false
+		}
+		return f, true
+	default:
+		return 0, false
+	}
+}
+
+func validateMultiStateWidgetExtra(extra map[string]any) error {
+	if extra == nil {
+		return api.NewValidationError("multistate tile requires between 1 and 10 states")
+	}
+	rawStates, ok := extra["states"]
+	if !ok || rawStates == nil {
+		return api.NewValidationError("multistate tile requires between 1 and 10 states")
+	}
+	list, ok := rawStates.([]any)
+	if !ok {
+		return api.NewValidationError("multistate states must be a list")
+	}
+	if len(list) == 0 || len(list) > maxMultiStateEntries {
+		return api.NewValidationError(fmt.Sprintf("multistate tile supports between 1 and %d states", maxMultiStateEntries))
+	}
+	seenValues := make(map[float64]struct{}, len(list))
+	for _, item := range list {
+		entry, ok := item.(map[string]any)
+		if !ok {
+			return api.NewValidationError("invalid multistate entry")
+		}
+		val, ok := toFiniteFloat64(entry["value"])
+		if !ok {
+			return api.NewValidationError("each state must define a finite numeric register value")
+		}
+		if val == 0 {
+			val = 0 // normalize -0 to +0 for duplicate checks
+		}
+		if _, dup := seenValues[val]; dup {
+			return api.NewValidationError("duplicate register values are not allowed in the same multistate tile")
+		}
+		seenValues[val] = struct{}{}
+
+		text, ok := entry["text"].(string)
+		if !ok {
+			return api.NewValidationError("each state must define a non-empty text label")
+		}
+		trimmedText := strings.TrimSpace(text)
+		if trimmedText == "" || utf8.RuneCountInString(trimmedText) > 64 {
+			return api.NewValidationError("state text must be between 1 and 64 characters")
+		}
+		if rawColor, exists := entry["color"]; exists && rawColor != nil {
+			colorStr, ok := rawColor.(string)
+			if !ok || !isValidWidgetStateColor(colorStr) {
+				return api.NewValidationError("state color must be a valid preset or #rrggbb hex value")
+			}
+		}
 	}
 	return nil
 }

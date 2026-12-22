@@ -10,6 +10,7 @@ export interface SelectOption<T extends string | number = string> {
   value: T
   label: string
   description?: string
+  color?: string
   disabled?: boolean
 }
 
@@ -209,8 +210,15 @@ onUnmounted(() => {
       @click="toggle"
       @keydown="onTriggerKeydown"
     >
-      <span class="min-w-0 truncate" :class="selectedOption ? 'text-white' : 'text-slate-500'">
-        {{ selectedOption ? selectedOption.label : placeholder || t('common.actions.select') }}
+      <span class="flex min-w-0 items-center gap-2 truncate" :class="selectedOption ? 'text-white' : 'text-slate-500'">
+        <span
+          v-if="selectedOption?.color"
+          class="h-2.5 w-2.5 shrink-0 rounded-full border border-white/25"
+          :style="{ backgroundColor: selectedOption.color }"
+        />
+        <span class="truncate">
+          {{ selectedOption ? selectedOption.label : placeholder || t('common.actions.select') }}
+        </span>
       </span>
       <ChevronDown
         class="h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-150"
@@ -247,9 +255,16 @@ onUnmounted(() => {
           @mouseenter="activeIndex = idx"
           @click="selectOption(opt)"
         >
-          <div class="min-w-0">
-            <p class="truncate">{{ opt.label }}</p>
-            <p v-if="opt.description" class="truncate text-[10px] text-slate-400">{{ opt.description }}</p>
+          <div class="flex min-w-0 items-center gap-2">
+            <span
+              v-if="opt.color"
+              class="h-2.5 w-2.5 shrink-0 rounded-full border border-white/25"
+              :style="{ backgroundColor: opt.color }"
+            />
+            <div class="min-w-0">
+              <p class="truncate">{{ opt.label }}</p>
+              <p v-if="opt.description" class="truncate text-[10px] text-slate-400">{{ opt.description }}</p>
+            </div>
           </div>
           <Check v-if="opt.value === modelValue" class="h-3.5 w-3.5 shrink-0 text-sky-400" aria-hidden="true" />
         </button>

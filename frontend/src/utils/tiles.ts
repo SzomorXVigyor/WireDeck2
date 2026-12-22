@@ -6,6 +6,7 @@ import type {
   FontSizeOption,
   GraphSeriesConfig,
   GraphTimeRange,
+  MultiStateItemConfig,
   TileAccent,
   TileAccentPreset,
   TileDensity,
@@ -33,6 +34,20 @@ export const TILE_SIZES: TileSizeMeta[] = [
 ]
 
 export const MAX_GRAPH_SERIES = 5
+export const MAX_MULTISTATE_STATES = 10
+
+export const MULTISTATE_DEFAULT_COLORS: string[] = [
+  '#64748b', // Slate
+  '#10b981', // Emerald
+  '#0ea5e9', // Sky
+  '#f59e0b', // Amber
+  '#f43f5e', // Rose
+  '#6366f1', // Indigo
+  '#22d3ee', // Cyan
+  '#a3e635', // Lime
+  '#fb923c', // Orange
+  '#c084fc', // Purple
+]
 
 export const GRAPH_DEFAULT_SERIES_COLORS: string[] = [
   '#38bdf8', // Sky
@@ -262,6 +277,45 @@ export function extractGraphSeries(widget: Pick<WebviewWidget, 'extra' | 'regist
     })
   }
   return out
+}
+
+// Normalizes widget.extra.states (capped at MAX_MULTISTATE_STATES, deduplicated by numeric value).
+export function extractMultiStates(widget: Pick<WebviewWidget, 'extra'> | undefined): MultiStateItemConfig[] {
+  const raw = widget?.extra?.states
+  const out: MultiStateItemConfig[] = []
+  if (!Array.isArray(raw)) return out
+  const seen = new Set<number>()
+  for (let i = 0; i < raw.length && out.length < MAX_MULTISTATE_STATES; i++) {
+    const item = raw[i]
+    if (!item || typeof item !== 'object') continue
+    const rec = item as Record<string, unknown>
+    const num = Number(rec.value)
+    if (!Number.isFinite(num)) continue
+    const normalizedVal = num === 0 ? 0 : num
+    if (seen.has(normalizedVal)) continue
+    const text = typeof rec.text === 'string' ? rec.text.trim() : ''
+    if (!text) continue
+    seen.add(normalizedVal)
+    const fallbackColor = MULTISTATE_DEFAULT_COLORS[out.length % MULTISTATE_DEFAULT_COLORS.length]
+    const color = resolveStateColorValue(rec.color, fallbackColor)
+    out.push({ value: normalizedVal, text, color })
+  }
+  return out
+}
+
+export function findMatchingMultiState(
+  states: MultiStateItemConfig[],
+  rawValue: number | null | undefined,
+): MultiStateItemConfig | null {
+  if (rawValue === null || rawValue === undefined || !Number.isFinite(rawValue)) {
+    return null
+  }
+  for (const st of states) {
+    if (Math.abs(st.value - rawValue) < 1e-6) {
+      return st
+    }
+  }
+  return null
 }
 
 // Returns all mapping IDs a widget depends on so WS subscriptions and history fetches cover multi-series graphs.
@@ -524,5 +578,55 @@ export function resolveNumericAffixClass(fontSize: FontSizeOption, tileSize: Til
       return 'text-xl sm:text-2xl'
     default:
       return 'text-lg sm:text-xl'
+  }
+}
+
+export function resolveMultiStateTextClass(fontSize: FontSizeOption, tileSize: TileSize): string {
+  if (tileSize === 'lg') {
+    switch (fontSize) {
+      case 'sm':
+        return 'text-xl sm:text-2xl'
+      case 'md':
+        return 'text-2xl sm:text-3xl'
+      case 'xl':
+        return 'text-3xl sm:text-4xl'
+      default:
+        return 'text-2xl sm:text-4xl'
+    }
+  }
+  if (tileSize === 'sm') {
+    switch (fontSize) {
+      case 'sm':
+        return 'text-xs sm:text-sm'
+      case 'md':
+        return 'text-sm sm:text-base'
+      case 'xl':
+        return 'text-base sm:text-lg'
+      default:
+        return 'text-sm sm:text-lg'
+    }
+  }
+  if (tileSize === 'tall') {
+    switch (fontSize) {
+      case 'sm':
+        return 'text-base sm:text-lg'
+      case 'md':
+        return 'text-lg sm:text-xl'
+      case 'xl':
+        return 'text-xl sm:text-2xl'
+      default:
+        return 'text-lg sm:text-2xl'
+    }
+  }
+  // wide (2x1) and xl (4x2)
+  switch (fontSize) {
+    case 'sm':
+      return 'text-base sm:text-lg'
+    case 'md':
+      return 'text-lg sm:text-xl'
+    case 'xl':
+      return 'text-2xl sm:text-3xl'
+    default:
+      return 'text-xl sm:text-2xl'
   }
 }

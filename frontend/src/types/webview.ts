@@ -47,7 +47,15 @@ export interface HistoryEntry {
   createdAt: string
 }
 
-export type WidgetType = 'display' | 'lamp' | 'switch' | 'button' | 'number_input' | 'graph'
+export type WidgetType =
+  | 'display'
+  | 'lamp'
+  | 'switch'
+  | 'button'
+  | 'number_input'
+  | 'graph'
+  | 'multistate_display'
+  | 'multistate_selector'
 export type GraphTimeRange = '5m' | '15m' | '1h' | '6h' | '24h' | '7d'
 export type FontSizeOption = 'sm' | 'md' | 'lg' | 'xl'
 export type LampMode = 'off' | 'blink' | 'on'
@@ -75,6 +83,12 @@ export interface LampStateConfig {
   mode: LampMode
   color: ColorOption
   text: string
+}
+
+export interface MultiStateItemConfig {
+  value: number
+  text: string
+  color: ColorOption
 }
 
 export interface WebviewWidget {

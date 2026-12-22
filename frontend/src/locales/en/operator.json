@@ -311,6 +311,23 @@
       "enterValuePlaceholder": "Enter value",
       "allowedRange": "Allowed range: {min} to {max} ({dataType}, 10^{exp})"
     },
+    "multiState": {
+      "unknown": "Unknown"
+    },
+    "multiStateDisplay": {
+      "untitled": "Untitled State Display",
+      "fallback": "Multi-State"
+    },
+    "multiStateSelector": {
+      "untitled": "Untitled State Selector",
+      "fallback": "State Selector",
+      "selectState": "Select State",
+      "selectStateTitle": "Change state",
+      "selectStatePlaceholder": "Select a state...",
+      "applyState": "Set State",
+      "statesCount": "{count} states",
+      "noStatesConfigured": "No states are configured for this tile."
+    },
     "graph": {
       "untitled": "Register Graph",
       "registerIndex": "Register {index}",

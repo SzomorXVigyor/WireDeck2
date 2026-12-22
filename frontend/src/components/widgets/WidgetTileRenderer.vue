@@ -6,6 +6,8 @@ import WidgetSwitch from './WidgetSwitch.vue'
 import WidgetButton from './WidgetButton.vue'
 import WidgetNumberInput from './WidgetNumberInput.vue'
 import WidgetGraph from './WidgetGraph.vue'
+import WidgetMultiStateDisplay from './WidgetMultiStateDisplay.vue'
+import WidgetMultiStateSelector from './WidgetMultiStateSelector.vue'
 
 defineProps<{
   widget: WebviewWidget
@@ -17,6 +19,7 @@ defineProps<{
   preview?: boolean
   previewState?: boolean
   previewTriggered?: boolean
+  previewMultiStateIndex?: number
 }>()
 
 const emit = defineEmits<{
@@ -73,5 +76,22 @@ const emit = defineEmits<{
     :mappings-by-id="mappingsById"
     :samples="samples"
     :preview="preview"
+  />
+  <WidgetMultiStateDisplay
+    v-else-if="widget.widgetType === 'multistate_display'"
+    :widget="widget"
+    :mapping="mapping"
+    :sample="sample"
+    :preview="preview"
+    :preview-state-index="previewMultiStateIndex"
+  />
+  <WidgetMultiStateSelector
+    v-else-if="widget.widgetType === 'multistate_selector'"
+    :widget="widget"
+    :mapping="mapping"
+    :sample="sample"
+    :preview="preview"
+    :preview-state-index="previewMultiStateIndex"
+    @write="(mid, val) => emit('write', mid, val)"
   />
 </template>

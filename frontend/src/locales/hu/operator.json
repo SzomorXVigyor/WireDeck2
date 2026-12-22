@@ -311,6 +311,23 @@
       "enterValuePlaceholder": "Érték megadása",
       "allowedRange": "Engedélyezett tartomány: {min} - {max} ({dataType}, 10^{exp})"
     },
+    "multiState": {
+      "unknown": "Ismeretlen"
+    },
+    "multiStateDisplay": {
+      "untitled": "Névtelen állapotkijelző",
+      "fallback": "Többállapotú"
+    },
+    "multiStateSelector": {
+      "untitled": "Névtelen állapotválasztó",
+      "fallback": "Állapotválasztó",
+      "selectState": "Állapot kiválasztása",
+      "selectStateTitle": "Állapot módosítása",
+      "selectStatePlaceholder": "Válasszon állapotot...",
+      "applyState": "Állapot beállítása",
+      "statesCount": "{count} állapot",
+      "noStatesConfigured": "Ehhez a csempéhez nincs beállított állapot."
+    },
     "graph": {
       "untitled": "Regiszter grafikon",
       "registerIndex": "Regiszter {index}",
