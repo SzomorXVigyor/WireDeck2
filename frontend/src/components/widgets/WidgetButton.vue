@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Lock, Zap } from 'lucide-vue-next'
-
-const { t } = useI18n()
+import { Lock } from 'lucide-vue-next'
 import type { ColorOption, RegisterMapping, TelemetrySample, WebviewWidget } from '../../types/webview'
 import {
   getTileAccentVisual,
   resolveStateColorValue,
   resolveStateVisual,
   resolveTileAccent,
+  resolveTilePaddingClass,
   resolveTileSize,
+  resolveTileTitleClass,
 } from '../../utils/tiles'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   widget: WebviewWidget
@@ -31,6 +33,8 @@ let pulseTimer: number | null = null
 const tileSize = computed(() => resolveTileSize(props.widget))
 const accent = computed(() => resolveTileAccent(props.widget))
 const accentVisual = computed(() => getTileAccentVisual(accent.value))
+const paddingClass = computed(() => resolveTilePaddingClass(tileSize.value))
+const titleClass = computed(() => resolveTileTitleClass(tileSize.value))
 
 const label = computed(() => String(props.widget.extra?.label || props.widget.name || t('operator.widgets.button.defaultLabel')))
 const triggeredLabel = computed(() => {
@@ -49,7 +53,20 @@ const writable = computed(
   () => !props.preview && Boolean(props.mapping) && props.mapping?.protocolAttributes?.accessMode === 'READ_WRITE',
 )
 
-const isHero = computed(() => tileSize.value === 'lg' || tileSize.value === 'tall')
+const buttonTextClass = computed(() => {
+  switch (tileSize.value) {
+    case 'xl':
+      return 'px-5 py-4 text-2xl sm:text-3xl'
+    case 'lg':
+      return 'px-4 py-4 text-xl sm:text-2xl'
+    case 'wide':
+      return 'px-3.5 py-2.5 text-base sm:text-lg'
+    case 'tall':
+      return 'px-3 py-3 text-base sm:text-lg'
+    default:
+      return 'px-2.5 py-2 text-sm sm:text-base'
+  }
+})
 
 function trigger() {
   if (!writable.value || !props.mapping || pulsing.value) return
@@ -68,8 +85,8 @@ onUnmounted(() => {
 
 <template>
   <div
-    class="wd-tile-surface flex h-full w-full flex-col justify-between border transition-colors"
-    :class="[accentVisual.surfaceClass, tileSize === 'sm' ? 'p-3' : 'p-3.5 sm:p-4']"
+    class="wd-tile-surface flex h-full w-full flex-col border transition-colors"
+    :class="[accentVisual.surfaceClass, paddingClass]"
     :style="accentVisual.surfaceStyle"
   >
     <div
@@ -79,11 +96,8 @@ onUnmounted(() => {
     />
 
     <!-- Header -->
-    <div class="flex items-start justify-between gap-2 pt-0.5">
-      <p
-        class="font-semibold leading-snug tracking-tight text-slate-200"
-        :class="tileSize === 'sm' ? 'line-clamp-2 text-[11px] sm:text-xs' : 'truncate text-xs sm:text-[13px]'"
-      >
+    <div class="flex shrink-0 items-start justify-between gap-2 pt-0.5">
+      <p class="font-semibold leading-snug tracking-tight text-slate-200" :class="titleClass">
         {{ widget.name || t('operator.widgets.button.untitled') }}
       </p>
       <div class="flex shrink-0 items-center gap-1">
@@ -95,25 +109,20 @@ onUnmounted(() => {
     </div>
 
     <!-- Action Button -->
-    <div class="flex flex-1 flex-col justify-end pt-2.5">
+    <div class="flex min-h-0 flex-1 pt-2.5">
       <button
         type="button"
         :disabled="(!preview && !writable) || pulsing"
-        class="inline-flex w-full items-center justify-center gap-1.5 rounded-lg font-semibold transition hover:brightness-110 active:scale-[0.985] disabled:opacity-55"
+        class="inline-flex h-full w-full items-center justify-center rounded-lg font-semibold transition hover:brightness-110 active:scale-[0.985] disabled:opacity-55"
         :class="[
-          isHero
-            ? 'h-full min-h-[68px] flex-col gap-2 px-4 py-4 text-sm sm:text-base'
-            : tileSize === 'sm'
-              ? 'min-h-[38px] px-2.5 py-2 text-xs'
-              : 'min-h-[44px] px-3.5 py-2.5 text-xs sm:text-sm',
+          buttonTextClass,
           preview ? 'pointer-events-none' : '',
           isTriggered ? 'ring-2 ring-white/40 brightness-95' : '',
         ]"
         :style="buttonVisual.buttonStyle"
         @click="trigger"
       >
-        <Zap v-if="isHero" class="h-5 w-5 shrink-0" :class="isTriggered ? 'animate-pulse' : ''" />
-        <span class="truncate">{{ isTriggered ? triggeredLabel : label }}</span>
+        <span class="line-clamp-2 break-words text-center">{{ isTriggered ? triggeredLabel : label }}</span>
       </button>
     </div>
   </div>

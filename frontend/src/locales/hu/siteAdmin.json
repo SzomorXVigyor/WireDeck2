@@ -448,6 +448,8 @@
       "switch": "Kapcsoló",
       "button": "Gomb",
       "number_input": "Értékbevitel",
+      "multistate_display": "Többállapotú kijelző",
+      "multistate_selector": "Többállapotú választó",
       "graph": "Grafikon"
     },
     "placeholders": {
@@ -456,6 +458,8 @@
       "switch": "Főszelep",
       "button": "Riasztás nyugtázása",
       "number_input": "Cél alapjel",
+      "multistate_display": "Üzemmód",
+      "multistate_selector": "Rendszermód",
       "graph": "Folyamat trend"
     },
     "tileSizeLabel": "Csempe mérete",
@@ -534,6 +538,45 @@
       "triggerTimeField": "Impulzusidő",
       "buttonColor": "Gomb színe",
       "pulseHint": "Azonnal 1-et küld, majd az impulzusidő elteltével automatikusan visszaáll és 0-t küld."
+    },
+    "multiState": {
+      "displayOptionsTitle": "Többállapotú kijelző beállításai",
+      "selectorOptionsTitle": "Többállapotú választó beállításai",
+      "defaultState0": "Leállítva",
+      "defaultState1": "Fut",
+      "statesCount": "Állapotok ({count} / {max})",
+      "addState": "Állapot hozzáadása",
+      "stateNumber": "Állapot #{num}",
+      "valuePrefix": "Érték: {value}",
+      "moveUp": "Állapot mozgatása fel",
+      "moveDown": "Állapot mozgatása le",
+      "editState": "Állapot szerkesztése",
+      "removeState": "Állapot eltávolítása",
+      "emptyStates": "Még nincs hozzáadott állapot. Kattintson az Állapot hozzáadása gombra legfeljebb {max} állapot felvételéhez.",
+      "previewPrev": "Előző állapot előnézete",
+      "previewNext": "Következő állapot előnézete",
+      "errors": {
+        "stateCount": "Adjon meg 1 és {max} közötti állapotot.",
+        "invalidValue": "A(z) #{num} állapothoz érvényes numerikus regiszterérték szükséges.",
+        "valueUnsigned": "A(z) #{num} állapot értéke nem lehet negatív a hozzárendelt regisztertípusnál.",
+        "valueInteger": "A(z) #{num} állapot értékének egész számnak kell lennie a hozzárendelt regisztertípusnál.",
+        "valueOutOfRange": "A(z) #{num} állapot értékének {min} és {max} közé kell esnie.",
+        "duplicateValue": "Minden állapotnak eltérő regiszterértéket kell használnia.",
+        "invalidText": "A(z) #{num} állapot szövegének 1 és 64 karakter közöttinek kell lennie."
+      },
+      "modal": {
+        "addTitle": "Állapot hozzáadása",
+        "editTitle": "Állapot szerkesztése",
+        "matchValueLabel": "Egyező regiszterérték",
+        "stateTextLabel": "Állapot szövege",
+        "stateTextField": "Állapot szövege",
+        "stateTextPlaceholder": "pl. Fut, Hiba, Készenlét",
+        "stateColorLabel": "Állapot színe (felülírja a csempe kiemelést)",
+        "saveState": "Állapot mentése",
+        "valueRequired": "A regiszterérték megadása kötelező.",
+        "valueOutOfRange": "Az értéknek {min} és {max} közé kell esnie.",
+        "duplicateValue": "Egy másik állapot már használja ezt a regiszterértéket."
+      }
     },
     "graph": {
       "scaleWindowTitle": "Grafikon skála és időablak",

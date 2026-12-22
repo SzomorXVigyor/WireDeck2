@@ -1440,7 +1440,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		DashboardID uuid.UUID `path:"dashboardId" format:"uuid"`
 		Body        struct {
 			Name              string         `json:"name" minLength:"1" maxLength:"100"`
-			WidgetType        string         `json:"widgetType" enum:"lamp,display,switch,button,number_input,graph"`
+			WidgetType        string         `json:"widgetType" enum:"lamp,display,switch,button,number_input,graph,multistate_display,multistate_selector"`
 			RegisterMappingID *uuid.UUID     `json:"registerMappingId,omitempty" format:"uuid"`
 			SortOrder         int            `json:"sortOrder,omitempty"`
 			Style             map[string]any `json:"style,omitempty"`
@@ -1515,7 +1515,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		WidgetID uuid.UUID `path:"widgetId" format:"uuid"`
 		Body     struct {
 			Name              *string        `json:"name,omitempty" minLength:"1" maxLength:"100"`
-			WidgetType        *string        `json:"widgetType,omitempty" enum:"lamp,display,switch,button,number_input,graph"`
+			WidgetType        *string        `json:"widgetType,omitempty" enum:"lamp,display,switch,button,number_input,graph,multistate_display,multistate_selector"`
 			RegisterMappingID *uuid.UUID     `json:"registerMappingId,omitempty" format:"uuid"`
 			SortOrder         *int           `json:"sortOrder,omitempty"`
 			Style             map[string]any `json:"style,omitempty"`
@@ -2141,7 +2141,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		Body        struct {
 			RegisterMappingID *uuid.UUID     `json:"registerMappingId,omitempty" format:"uuid"`
 			Name              string         `json:"name" minLength:"1" maxLength:"100"`
-			WidgetType        string         `json:"widgetType" enum:"lamp,display,switch,button,number_input,graph"`
+			WidgetType        string         `json:"widgetType" enum:"lamp,display,switch,button,number_input,graph,multistate_display,multistate_selector"`
 			SortOrder         int            `json:"sortOrder,omitempty"`
 			Style             map[string]any `json:"style,omitempty"`
 			Extra             map[string]any `json:"extra,omitempty"`
@@ -2154,7 +2154,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		Body     struct {
 			RegisterMappingID *uuid.UUID     `json:"registerMappingId,omitempty" format:"uuid"`
 			Name              *string        `json:"name,omitempty" minLength:"1" maxLength:"100"`
-			WidgetType        *string        `json:"widgetType,omitempty" enum:"lamp,display,switch,button,number_input,graph"`
+			WidgetType        *string        `json:"widgetType,omitempty" enum:"lamp,display,switch,button,number_input,graph,multistate_display,multistate_selector"`
 			SortOrder         *int           `json:"sortOrder,omitempty"`
 			Style             map[string]any `json:"style,omitempty"`
 			Extra             map[string]any `json:"extra,omitempty"`

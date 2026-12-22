@@ -284,32 +284,42 @@
       "triggered": "Aktív..."
     },
     "display": {
-      "untitled": "Névtelen kijelző",
-      "fallback": "Kijelző"
+      "untitled": "Névtelen kijelző"
     },
     "lamp": {
       "untitled": "Névtelen jelzőlámpa",
-      "fallback": "Állapotjelző",
       "on": "BE",
       "off": "KI",
       "noData": "Nincs adat"
     },
     "switch": {
       "untitled": "Névtelen kapcsoló",
-      "fallback": "Kapcsoló",
       "ariaFallback": "Kapcsoló",
       "on": "BE",
       "off": "KI"
     },
     "numberInput": {
       "untitled": "Névtelen értékbevitel",
-      "fallback": "Alapjel",
       "setValue": "Érték beállítása",
       "setValueTitle": "Érték beállítása",
       "currentValue": "Jelenlegi érték",
       "newValue": "Új érték",
       "enterValuePlaceholder": "Érték megadása",
       "allowedRange": "Engedélyezett tartomány: {min} - {max} ({dataType}, 10^{exp})"
+    },
+    "multiState": {
+      "unknown": "Ismeretlen"
+    },
+    "multiStateDisplay": {
+      "untitled": "Névtelen állapotkijelző"
+    },
+    "multiStateSelector": {
+      "untitled": "Névtelen állapotválasztó",
+      "selectState": "Állapot kiválasztása",
+      "selectStateTitle": "Állapot módosítása",
+      "selectStatePlaceholder": "Válasszon állapotot...",
+      "applyState": "Állapot beállítása",
+      "noStatesConfigured": "Ehhez a csempéhez nincs beállított állapot."
     },
     "graph": {
       "untitled": "Regiszter grafikon",

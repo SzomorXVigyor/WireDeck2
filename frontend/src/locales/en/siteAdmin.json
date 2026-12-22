@@ -448,6 +448,8 @@
       "switch": "Switch",
       "button": "Button",
       "number_input": "Number Input",
+      "multistate_display": "Multi-State Display",
+      "multistate_selector": "Multi-State Selector",
       "graph": "Graph"
     },
     "placeholders": {
@@ -456,6 +458,8 @@
       "switch": "Main Valve",
       "button": "Reset Alarm",
       "number_input": "Target Setpoint",
+      "multistate_display": "Operating Mode",
+      "multistate_selector": "System Mode",
       "graph": "Process Trend"
     },
     "tileSizeLabel": "Tile Size",
@@ -534,6 +538,45 @@
       "triggerTimeField": "Trigger time",
       "buttonColor": "Button Color",
       "pulseHint": "Sends 1 immediately, then automatically resets and sends 0 after the trigger time."
+    },
+    "multiState": {
+      "displayOptionsTitle": "Multi-State Display Options",
+      "selectorOptionsTitle": "Multi-State Selector Options",
+      "defaultState0": "Stopped",
+      "defaultState1": "Running",
+      "statesCount": "States ({count} / {max})",
+      "addState": "Add State",
+      "stateNumber": "State #{num}",
+      "valuePrefix": "Value: {value}",
+      "moveUp": "Move state up",
+      "moveDown": "Move state down",
+      "editState": "Edit state",
+      "removeState": "Remove state",
+      "emptyStates": "No states added yet. Click Add State to define up to {max} states.",
+      "previewPrev": "Previous state preview",
+      "previewNext": "Next state preview",
+      "errors": {
+        "stateCount": "Define between 1 and {max} states.",
+        "invalidValue": "State #{num} must have a valid numeric register value.",
+        "valueUnsigned": "State #{num} value cannot be negative for the bound register type.",
+        "valueInteger": "State #{num} value must be a whole number for the bound register type.",
+        "valueOutOfRange": "State #{num} value must be between {min} and {max}.",
+        "duplicateValue": "Each state must use a different register value.",
+        "invalidText": "State #{num} text must be between 1 and 64 characters."
+      },
+      "modal": {
+        "addTitle": "Add State",
+        "editTitle": "Edit State",
+        "matchValueLabel": "Match Register Value",
+        "stateTextLabel": "State Text",
+        "stateTextField": "State text",
+        "stateTextPlaceholder": "e.g. Running, Fault, Standby",
+        "stateColorLabel": "State Color (overrides tile accent)",
+        "saveState": "Save State",
+        "valueRequired": "Register value is required.",
+        "valueOutOfRange": "Value must be between {min} and {max}.",
+        "duplicateValue": "Another state already uses this register value."
+      }
     },
     "graph": {
       "scaleWindowTitle": "Graph Scale & Window",

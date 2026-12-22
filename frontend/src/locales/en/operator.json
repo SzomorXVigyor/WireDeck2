@@ -284,32 +284,42 @@
       "triggered": "Triggered..."
     },
     "display": {
-      "untitled": "Untitled Display",
-      "fallback": "Display"
+      "untitled": "Untitled Display"
     },
     "lamp": {
       "untitled": "Untitled Lamp",
-      "fallback": "Status Lamp",
       "on": "ON",
       "off": "OFF",
       "noData": "No data"
     },
     "switch": {
       "untitled": "Untitled Switch",
-      "fallback": "Toggle Switch",
       "ariaFallback": "Switch",
       "on": "ON",
       "off": "OFF"
     },
     "numberInput": {
       "untitled": "Untitled Input",
-      "fallback": "Setpoint",
       "setValue": "Set Value",
       "setValueTitle": "Set value",
       "currentValue": "Current Value",
       "newValue": "New Value",
       "enterValuePlaceholder": "Enter value",
       "allowedRange": "Allowed range: {min} to {max} ({dataType}, 10^{exp})"
+    },
+    "multiState": {
+      "unknown": "Unknown"
+    },
+    "multiStateDisplay": {
+      "untitled": "Untitled State Display"
+    },
+    "multiStateSelector": {
+      "untitled": "Untitled State Selector",
+      "selectState": "Select State",
+      "selectStateTitle": "Change state",
+      "selectStatePlaceholder": "Select a state...",
+      "applyState": "Set State",
+      "noStatesConfigured": "No states are configured for this tile."
     },
     "graph": {
       "untitled": "Register Graph",
