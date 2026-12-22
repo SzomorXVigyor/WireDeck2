@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Lock } from 'lucide-vue-next'
 import type { ColorOption, RegisterMapping, TelemetrySample, WebviewWidget } from '../../types/webview'
@@ -11,8 +11,10 @@ import {
   resolveTileSize,
   resolveTileTitleClass,
 } from '../../utils/tiles'
+import TileQualityBadge from './TileQualityBadge.vue'
+import { useTileSurface } from './useTileSurface'
 
-const { t, te } = useI18n()
+const { t } = useI18n()
 
 const props = defineProps<{
   widget: WebviewWidget
@@ -32,11 +34,6 @@ const tileAccent = computed(() => resolveTileAccent(props.widget))
 const paddingClass = computed(() => resolveTilePaddingClass(tileSize.value))
 const titleClass = computed(() => resolveTileTitleClass(tileSize.value))
 
-const quality = computed(() => {
-  if (props.sample) return props.sample.quality
-  return props.preview ? 'GOOD' : 'STALE'
-})
-
 const isOn = computed(() => {
   if (props.sample) return (props.sample.value ?? 0) !== 0
   if (props.preview) return props.previewState ?? true
@@ -52,26 +49,16 @@ const offLabel = computed(() => String(props.widget.extra?.offLabel || t('operat
 const onColor = computed<ColorOption>(() => resolveStateColorValue(props.widget.style?.color, 'tile_accent'))
 const offColor = computed<ColorOption>(() => resolveStateColorValue(props.widget.style?.offColor, 'tile_accent'))
 
+// Both ON and OFF switch state colors override the base tile accent entirely when quality is GOOD.
 const activeStateVisual = computed(() =>
   resolveStateVisual(isOn.value ? onColor.value : offColor.value, tileAccent.value, 'tile_accent'),
 )
 
-// Both ON and OFF switch state colors override the base tile accent entirely when quality is GOOD.
-const surfaceClass = computed(() => {
-  if (quality.value === 'BAD') return 'border-rose-500/45 bg-rose-950/25'
-  if (quality.value === 'STALE') return 'border-amber-500/35 bg-slate-900/75'
-  return activeStateVisual.value.surfaceClass
-})
-
-const surfaceStyle = computed(() => (quality.value === 'GOOD' ? activeStateVisual.value.surfaceStyle : undefined))
-
-const topBarClass = computed(() => {
-  if (quality.value === 'BAD') return 'bg-rose-500'
-  if (quality.value === 'STALE') return 'bg-amber-400/80'
-  return activeStateVisual.value.barClass
-})
-
-const topBarStyle = computed(() => (quality.value === 'GOOD' ? activeStateVisual.value.barStyle : undefined))
+const { quality, surfaceClass, surfaceStyle, topBarClass, topBarStyle } = useTileSurface(
+  toRef(props, 'sample'),
+  toRef(props, 'preview'),
+  activeStateVisual,
+)
 
 const trackClass = computed(() => {
   if (isOn.value) return ''
@@ -142,14 +129,7 @@ function toggle() {
           class="h-3.5 w-3.5 text-slate-500"
           :title="t('operator.widgets.readOnly')"
         />
-        <span
-          v-if="quality !== 'GOOD'"
-          class="rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide"
-          :class="quality === 'BAD' ? 'bg-rose-500/20 text-rose-300' : 'bg-amber-500/20 text-amber-300'"
-          :title="sample?.error || t('operator.widgets.waitingTelemetry')"
-        >
-          {{ te(`operator.widgets.quality.${quality}`) ? t(`operator.widgets.quality.${quality}`) : quality }}
-        </span>
+        <TileQualityBadge :quality="quality" :error="sample?.error" />
       </div>
     </div>
 

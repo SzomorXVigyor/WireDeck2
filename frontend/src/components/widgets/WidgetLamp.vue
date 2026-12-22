@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { ColorOption, LampMode, LampStateConfig, RegisterMapping, TelemetrySample, WebviewWidget } from '../../types/webview'
 import {
@@ -10,8 +10,10 @@ import {
   resolveTileSize,
   resolveTileTitleClass,
 } from '../../utils/tiles'
+import TileQualityBadge from './TileQualityBadge.vue'
+import { useTileSurface } from './useTileSurface'
 
-const { t, te } = useI18n()
+const { t } = useI18n()
 
 const props = defineProps<{
   widget: WebviewWidget
@@ -25,11 +27,6 @@ const tileSize = computed(() => resolveTileSize(props.widget))
 const tileAccent = computed(() => resolveTileAccent(props.widget))
 const paddingClass = computed(() => resolveTilePaddingClass(tileSize.value))
 const titleClass = computed(() => resolveTileTitleClass(tileSize.value))
-
-const quality = computed(() => {
-  if (props.sample) return props.sample.quality
-  return props.preview ? 'GOOD' : 'STALE'
-})
 
 const hasData = computed(() => Boolean(props.sample) || Boolean(props.preview))
 
@@ -56,7 +53,15 @@ function readStateCfg(key: 'on' | 'off'): LampStateConfig {
 }
 
 const activeState = computed<LampStateConfig>(() => readStateCfg(isOn.value ? 'on' : 'off'))
+// Both ON and OFF lamp state colors override the base tile accent entirely when data is GOOD.
 const stateVisual = computed(() => resolveStateVisual(activeState.value.color as ColorOption, tileAccent.value, 'tile_accent'))
+
+const { quality, surfaceClass, surfaceStyle, topBarClass, topBarStyle } = useTileSurface(
+  toRef(props, 'sample'),
+  toRef(props, 'preview'),
+  stateVisual,
+)
+
 const isLit = computed(() => quality.value === 'GOOD' && hasData.value && activeState.value.mode !== 'off')
 
 const dotClass = computed(() => {
@@ -100,23 +105,6 @@ const labelSizeClass = computed(() => {
       return 'text-base sm:text-lg'
   }
 })
-
-// Both ON and OFF lamp state colors override the base tile accent entirely when data is GOOD.
-const surfaceClass = computed(() => {
-  if (quality.value === 'BAD') return 'border-rose-500/45 bg-rose-950/25'
-  if (quality.value === 'STALE') return 'border-amber-500/35 bg-slate-900/75'
-  return stateVisual.value.surfaceClass
-})
-
-const surfaceStyle = computed(() => (quality.value === 'GOOD' ? stateVisual.value.surfaceStyle : undefined))
-
-const topBarClass = computed(() => {
-  if (quality.value === 'BAD') return 'bg-rose-500'
-  if (quality.value === 'STALE') return 'bg-amber-400/80'
-  return stateVisual.value.barClass
-})
-
-const topBarStyle = computed(() => (quality.value === 'GOOD' ? stateVisual.value.barStyle : undefined))
 </script>
 
 <template>
@@ -132,14 +120,7 @@ const topBarStyle = computed(() => (quality.value === 'GOOD' ? stateVisual.value
       <p class="font-semibold leading-snug tracking-tight text-slate-200" :class="titleClass">
         {{ widget.name || t('operator.widgets.lamp.untitled') }}
       </p>
-      <span
-        v-if="quality !== 'GOOD'"
-        class="shrink-0 rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide"
-        :class="quality === 'BAD' ? 'bg-rose-500/20 text-rose-300' : 'bg-amber-500/20 text-amber-300'"
-        :title="sample?.error || t('operator.widgets.waitingTelemetry')"
-      >
-        {{ te(`operator.widgets.quality.${quality}`) ? t(`operator.widgets.quality.${quality}`) : quality }}
-      </span>
+      <TileQualityBadge :quality="quality" :error="sample?.error" />
     </div>
 
     <!-- Lamp Beacon + Status Text -->

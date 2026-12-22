@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { FontSizeOption, RegisterMapping, TelemetrySample, WebviewWidget } from '../../types/webview'
 import {
@@ -13,8 +13,10 @@ import {
   resolveTileSize,
   resolveTileTitleClass,
 } from '../../utils/tiles'
+import TileQualityBadge from './TileQualityBadge.vue'
+import { useTileSurface } from './useTileSurface'
 
-const { t, te } = useI18n()
+const { t } = useI18n()
 
 const props = defineProps<{
   widget: WebviewWidget
@@ -22,17 +24,18 @@ const props = defineProps<{
   sample?: TelemetrySample
   preview?: boolean
   previewStateIndex?: number
+  interactive?: boolean
+  untitledLabel?: string
+}>()
+
+const emit = defineEmits<{
+  activate: []
 }>()
 
 const tileSize = computed(() => resolveTileSize(props.widget))
 const tileAccent = computed(() => resolveTileAccent(props.widget))
 const accentVisual = computed(() => getTileAccentVisual(tileAccent.value))
 const states = computed(() => extractMultiStates(props.widget))
-
-const quality = computed(() => {
-  if (props.sample) return props.sample.quality
-  return props.preview ? 'GOOD' : 'STALE'
-})
 
 const matchedState = computed(() => {
   if (props.sample) {
@@ -45,8 +48,16 @@ const matchedState = computed(() => {
   return null
 })
 
-const stateVisual = computed(() =>
-  matchedState.value ? resolveStateVisual(matchedState.value.color, tileAccent.value, 'tile_accent') : null,
+const effectiveVisual = computed(() =>
+  matchedState.value
+    ? resolveStateVisual(matchedState.value.color, tileAccent.value, 'tile_accent')
+    : accentVisual.value,
+)
+
+const { quality, surfaceClass, surfaceStyle, topBarClass, topBarStyle } = useTileSurface(
+  toRef(props, 'sample'),
+  toRef(props, 'preview'),
+  effectiveVisual,
 )
 
 const hasNumericSample = computed(
@@ -65,51 +76,30 @@ const fontSize = computed<FontSizeOption>(() => (props.widget.style?.fontSize as
 const textClass = computed(() => resolveMultiStateTextClass(fontSize.value, tileSize.value))
 const paddingClass = computed(() => resolveTilePaddingClass(tileSize.value))
 const titleClass = computed(() => resolveTileTitleClass(tileSize.value))
-
-const surfaceClass = computed(() => {
-  if (quality.value === 'BAD') return 'border-rose-500/45 bg-rose-950/25'
-  if (quality.value === 'STALE') return 'border-amber-500/35 bg-slate-900/75'
-  return stateVisual.value ? stateVisual.value.surfaceClass : accentVisual.value.surfaceClass
-})
-
-const surfaceStyle = computed(() => {
-  if (quality.value !== 'GOOD') return undefined
-  return stateVisual.value ? stateVisual.value.surfaceStyle : accentVisual.value.surfaceStyle
-})
-
-const topBarClass = computed(() => {
-  if (quality.value === 'BAD') return 'bg-rose-500'
-  if (quality.value === 'STALE') return 'bg-amber-400/80'
-  return stateVisual.value ? stateVisual.value.barClass : accentVisual.value.barClass
-})
-
-const topBarStyle = computed(() => {
-  if (quality.value !== 'GOOD') return undefined
-  return stateVisual.value ? stateVisual.value.barStyle : accentVisual.value.barStyle
-})
 </script>
 
 <template>
   <div
-    class="wd-tile-surface flex h-full w-full flex-col border transition-colors"
-    :class="[surfaceClass, paddingClass]"
+    class="wd-tile-surface group flex h-full w-full flex-col border transition-colors"
+    :class="[
+      surfaceClass,
+      paddingClass,
+      interactive ? 'cursor-pointer hover:border-sky-500/60' : '',
+    ]"
     :style="surfaceStyle"
+    @click="interactive && emit('activate')"
   >
     <div class="pointer-events-none absolute inset-x-0 top-0 h-[3px] transition-colors" :class="topBarClass" :style="topBarStyle" />
 
     <!-- Header -->
     <div class="flex shrink-0 items-start justify-between gap-2 pt-0.5">
       <p class="font-semibold leading-snug tracking-tight text-slate-200" :class="titleClass">
-        {{ widget.name || t('operator.widgets.multiStateDisplay.untitled') }}
+        {{ widget.name || untitledLabel || t('operator.widgets.multiStateDisplay.untitled') }}
       </p>
-      <span
-        v-if="quality !== 'GOOD'"
-        class="shrink-0 rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide"
-        :class="quality === 'BAD' ? 'bg-rose-500/20 text-rose-300' : 'bg-amber-500/20 text-amber-300'"
-        :title="sample?.error || t('operator.widgets.waitingTelemetry')"
-      >
-        {{ te(`operator.widgets.quality.${quality}`) ? t(`operator.widgets.quality.${quality}`) : quality }}
-      </span>
+      <div class="flex shrink-0 items-center gap-1">
+        <slot name="header-actions" />
+        <TileQualityBadge :quality="quality" :error="sample?.error" />
+      </div>
     </div>
 
     <!-- State Readout -->
@@ -125,5 +115,7 @@ const topBarStyle = computed(() => {
         {{ displayText }}
       </span>
     </div>
+
+    <slot />
   </div>
 </template>

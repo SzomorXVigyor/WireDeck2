@@ -343,7 +343,7 @@ onUnmounted(() => document.removeEventListener('keydown', onGlobalKeydown, true)
               placeholder="0"
               input-class="bg-slate-950"
               :external-error="showDraftErr('value')"
-              @blur="draftTouched.value = true"
+              @blur="draftTouched['value'] = true"
             />
             <p v-if="typeBounds && dataType" class="mt-1 text-[11px] text-slate-500">
               {{

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { FontSizeOption, RegisterMapping, TelemetrySample, WebviewWidget } from '../../types/webview'
 import { clampPrecision, formatPrecisionValue } from '../../utils/precision'
@@ -12,23 +12,33 @@ import {
   resolveTileSize,
   resolveTileTitleClass,
 } from '../../utils/tiles'
+import TileQualityBadge from './TileQualityBadge.vue'
+import { useTileSurface } from './useTileSurface'
 
-const { t, te } = useI18n()
+const { t } = useI18n()
 
 const props = defineProps<{
   widget: WebviewWidget
   mapping?: RegisterMapping
   sample?: TelemetrySample
   preview?: boolean
+  interactive?: boolean
+  untitledLabel?: string
+  previewSampleValue?: number
+}>()
+
+const emit = defineEmits<{
+  activate: []
 }>()
 
 const tileSize = computed(() => resolveTileSize(props.widget))
 const accentVisual = computed(() => getTileAccentVisual(resolveTileAccent(props.widget)))
 
-const quality = computed(() => {
-  if (props.sample) return props.sample.quality
-  return props.preview ? 'GOOD' : 'STALE'
-})
+const { quality, surfaceClass, surfaceStyle, topBarClass, topBarStyle } = useTileSurface(
+  toRef(props, 'sample'),
+  toRef(props, 'preview'),
+  accentVisual,
+)
 
 const precision = computed(() => {
   const raw = props.widget.extra?.precision
@@ -49,7 +59,8 @@ const displayValue = computed(() => {
   }
   if (props.preview) {
     const p = precision.value
-    const sampleRaw = p > 0 ? Math.round(24.5 * Math.pow(10, p)) : 42
+    const base = props.previewSampleValue ?? (p > 0 ? 24.5 : 42)
+    const sampleRaw = p > 0 ? Math.round(base * Math.pow(10, p)) : base
     return formatPrecisionValue(sampleRaw, p)
   }
   return formatPrecisionValue(undefined, precision.value)
@@ -60,45 +71,30 @@ const valueClass = computed(() => resolveNumericValueClass(fontSize.value, tileS
 const affixClass = computed(() => resolveNumericAffixClass(fontSize.value, tileSize.value))
 const paddingClass = computed(() => resolveTilePaddingClass(tileSize.value))
 const titleClass = computed(() => resolveTileTitleClass(tileSize.value))
-
-const surfaceClass = computed(() => {
-  if (quality.value === 'BAD') return 'border-rose-500/45 bg-rose-950/25'
-  if (quality.value === 'STALE') return 'border-amber-500/35 bg-slate-900/75'
-  return accentVisual.value.surfaceClass
-})
-
-const surfaceStyle = computed(() => (quality.value === 'GOOD' ? accentVisual.value.surfaceStyle : undefined))
-
-const topBarClass = computed(() => {
-  if (quality.value === 'BAD') return 'bg-rose-500'
-  if (quality.value === 'STALE') return 'bg-amber-400/80'
-  return accentVisual.value.barClass
-})
-
-const topBarStyle = computed(() => (quality.value === 'GOOD' ? accentVisual.value.barStyle : undefined))
 </script>
 
 <template>
   <div
-    class="wd-tile-surface flex h-full w-full flex-col border transition-colors"
-    :class="[surfaceClass, paddingClass]"
+    class="wd-tile-surface group flex h-full w-full flex-col border transition-colors"
+    :class="[
+      surfaceClass,
+      paddingClass,
+      interactive ? 'cursor-pointer hover:border-sky-500/60' : '',
+    ]"
     :style="surfaceStyle"
+    @click="interactive && emit('activate')"
   >
     <div class="pointer-events-none absolute inset-x-0 top-0 h-[3px]" :class="topBarClass" :style="topBarStyle" />
 
     <!-- Header -->
     <div class="flex shrink-0 items-start justify-between gap-2 pt-0.5">
       <p class="font-semibold leading-snug tracking-tight text-slate-200" :class="titleClass">
-        {{ widget.name || t('operator.widgets.display.untitled') }}
+        {{ widget.name || untitledLabel || t('operator.widgets.display.untitled') }}
       </p>
-      <span
-        v-if="quality !== 'GOOD'"
-        class="shrink-0 rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide"
-        :class="quality === 'BAD' ? 'bg-rose-500/20 text-rose-300' : 'bg-amber-500/20 text-amber-300'"
-        :title="sample?.error || t('operator.widgets.waitingTelemetry')"
-      >
-        {{ te(`operator.widgets.quality.${quality}`) ? t(`operator.widgets.quality.${quality}`) : quality }}
-      </span>
+      <div class="flex shrink-0 items-center gap-1">
+        <slot name="header-actions" />
+        <TileQualityBadge :quality="quality" :error="sample?.error" />
+      </div>
     </div>
 
     <!-- Metric Readout -->
@@ -118,5 +114,7 @@ const topBarStyle = computed(() => (quality.value === 'GOOD' ? accentVisual.valu
         </span>
       </div>
     </div>
+
+    <slot />
   </div>
 </template>
