@@ -13,6 +13,11 @@ import type {
 } from '../../types/webview'
 import { clampPrecision, decodePrecision, formatPrecisionValue } from '../../utils/precision'
 import {
+  buildAlignedAxisTooltipHtml,
+  formatChartValue,
+  type ChartTooltipSeries,
+} from '../../utils/chartTooltip'
+import {
   extractGraphSeries,
   getTileAccentVisual,
   graphTimeRangeMs,
@@ -110,10 +115,7 @@ let noDataTimer: number | null = null
 let historyFetchSeq = 0
 
 function formatDecoded(val: number | null | undefined, precision: number, unit: string): string {
-  if (val === null || val === undefined || !Number.isFinite(val)) return '-'
-  const digits = precision > 0 ? precision : 0
-  const txt = digits > 0 ? val.toFixed(digits) : String(Math.round(val * 100) / 100)
-  return unit ? `${txt} ${unit}` : txt
+  return formatChartValue(val, precision, unit)
 }
 
 function buildPreviewPoints(idx: number): Array<[number, number]> {
@@ -360,8 +362,16 @@ function renderChart() {
 
   const compact = tileSize.value === 'sm' || tileSize.value === 'wide' || (chartEl.value.clientHeight || 0) < 120
 
+  const tooltipSeries: ChartTooltipSeries[] = []
   const chartSeries: echarts.SeriesOption[] = resolvedSeries.value.map((s, idx) => {
     const pts = props.preview ? buildPreviewPoints(idx) : seriesBuffers.value[s.registerMappingId] || []
+    tooltipSeries.push({
+      name: s.label,
+      colorHex: s.colorHex,
+      unit: s.unit,
+      precision: s.precision,
+      points: pts,
+    })
     return {
       name: s.label,
       type: 'line',
@@ -384,7 +394,7 @@ function renderChart() {
     }
   })
 
-  const metaByName = new Map(resolvedSeries.value.map((s) => [s.label, s]))
+  const includeDate = timeRange.value === '24h' || timeRange.value === '7d'
 
   const option: echarts.EChartsOption = {
     animation: false,
@@ -405,26 +415,12 @@ function renderChart() {
           borderColor: tooltipBorder,
           textStyle: { color: tooltipText, fontSize: 11 },
           axisPointer: { type: 'line', lineStyle: { color: textColor, width: 1, type: 'dashed' } },
-          formatter: (params: unknown) => {
-            const list = Array.isArray(params) ? params : [params]
-            if (list.length === 0) return ''
-            const first = list[0] as { value?: [number, number | null] }
-            const ts = first?.value?.[0]
-            const header = echarts.format.encodeHTML(ts ? new Date(ts).toLocaleTimeString() : '')
-            const rows = list.map((item) => {
-              const p = item as { marker?: string; seriesName?: string; value?: [number, number | null] }
-              const meta = p.seriesName ? metaByName.get(p.seriesName) : undefined
-              const safeName = echarts.format.encodeHTML(p.seriesName || '')
-              const valStr = echarts.format.encodeHTML(
-                formatDecoded(p.value?.[1], meta?.precision ?? 0, meta?.unit ?? ''),
-              )
-              return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-                <span>${p.marker || ''}${safeName}</span>
-                <strong style="font-family:monospace;">${valStr}</strong>
-              </div>`
-            })
-            return `<div style="font-size:10px;opacity:0.75;margin-bottom:3px;">${header}</div>${rows.join('')}`
-          },
+          formatter: (params: unknown) =>
+            buildAlignedAxisTooltipHtml({
+              params,
+              seriesList: tooltipSeries,
+              formatTimestamp: (ts) => (includeDate ? new Date(ts).toLocaleString() : new Date(ts).toLocaleTimeString()),
+            }),
         },
     xAxis: {
       type: 'time',

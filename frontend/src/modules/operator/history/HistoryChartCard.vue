@@ -6,6 +6,11 @@ import { useLocaleStore } from '../../../stores/locale'
 import { useThemeStore } from '../../../stores/theme'
 import type { HistoryQueryResponse } from '../../../types/webview'
 import { clampPrecision, decodePrecision } from '../../../utils/precision'
+import {
+  buildAlignedAxisTooltipHtml,
+  type ChartTimePoint,
+  type ChartTooltipSeries,
+} from '../../../utils/chartTooltip'
 
 const props = defineProps<{
   result: HistoryQueryResponse | null
@@ -22,12 +27,21 @@ const chartEl = ref<HTMLDivElement | null>(null)
 let chartInstance: echarts.ECharts | null = null
 let resizeObserver: ResizeObserver | null = null
 let lastChartCompact: boolean | null = null
+const hiddenSeriesNames = new Set<string>()
 
 // Rebuilds the ECharts option; when preserveZoom is set (silent poll), keeps the active dataZoom slice and disables animation.
 function renderChart(preserveZoom = false) {
   if (!chartEl.value) return
   if (!chartInstance) {
     chartInstance = echarts.init(chartEl.value)
+    chartInstance.on('legendselectchanged', (ev: unknown) => {
+      const selected = (ev as { selected?: Record<string, boolean> })?.selected
+      if (!selected) return
+      hiddenSeriesNames.clear()
+      for (const [name, visible] of Object.entries(selected)) {
+        if (!visible) hiddenSeriesNames.add(name)
+      }
+    })
   }
 
   let savedZoom: { start?: number; end?: number } | null = null
@@ -46,12 +60,21 @@ function renderChart(preserveZoom = false) {
   const tooltipBorder = isDark ? '#334155' : '#cbd5e1'
   const tooltipText = isDark ? '#f1f5f9' : '#0f172a'
 
+  const tooltipSeries: ChartTooltipSeries[] = []
   const seriesData = (props.result?.series || []).map((ser) => {
     const prec = clampPrecision(ser.precision)
     const label = `${ser.deviceName} / ${ser.registerName}${ser.unit ? ` (${ser.unit})` : ''}`
-    const pts = ser.points.map((pt) => {
+    const colorHex = props.colorForMapping(ser.registerMappingId)
+    const pts: ChartTimePoint[] = ser.points.map((pt) => {
       const y = pt.value !== null && pt.value !== undefined ? decodePrecision(pt.value, prec) : null
       return [new Date(pt.time).getTime(), y]
+    })
+    tooltipSeries.push({
+      name: label,
+      colorHex,
+      unit: ser.unit || '',
+      precision: prec,
+      points: pts,
     })
     return {
       name: label,
@@ -61,10 +84,22 @@ function renderChart(preserveZoom = false) {
       smooth: false,
       connectNulls: false,
       lineStyle: { width: 2 },
-      itemStyle: { color: props.colorForMapping(ser.registerMappingId) },
+      itemStyle: { color: colorHex },
       data: pts,
     }
   })
+
+  if (!preserveZoom) {
+    hiddenSeriesNames.clear()
+  }
+  const activeNames = new Set(tooltipSeries.map((s) => s.name))
+  for (const name of Array.from(hiddenSeriesNames)) {
+    if (!activeNames.has(name)) hiddenSeriesNames.delete(name)
+  }
+  const legendSelected: Record<string, boolean> | undefined =
+    hiddenSeriesNames.size > 0
+      ? Object.fromEntries(tooltipSeries.map((s) => [s.name, !hiddenSeriesNames.has(s.name)]))
+      : undefined
 
   const isCompact = (chartEl.value?.clientWidth ?? 800) < 520
 
@@ -78,10 +113,18 @@ function renderChart(preserveZoom = false) {
       borderColor: tooltipBorder,
       textStyle: { color: tooltipText, fontSize: 12 },
       axisPointer: { type: 'cross', lineStyle: { color: textColor } },
+      formatter: (params: unknown) =>
+        buildAlignedAxisTooltipHtml({
+          params,
+          seriesList: tooltipSeries,
+          formatTimestamp: (ts) => new Date(ts).toLocaleString(),
+          hiddenSeriesNames,
+        }),
     },
     legend: {
       type: 'scroll',
       bottom: 34,
+      ...(legendSelected ? { selected: legendSelected } : {}),
       textStyle: { color: textColor, fontSize: 11 },
       pageTextStyle: { color: textColor },
     },
