@@ -284,7 +284,8 @@ services:
       wiredeck-control:
         aliases:
           - runner-orchestrator-ctrl
-      wiredeck-runners: {}
+      wiredeck-runners:
+        ipv4_address: ${ORCHESTRATOR_RUNNERS_IP:-172.30.255.250}
     logging: *default-logging
     read_only: true
     security_opt:

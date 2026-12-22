@@ -92,6 +92,7 @@ Leaves `172.21.0.0/16` and `172.22.0.0/16` free for remote site LANs:
 docker network create --driver bridge --internal --subnet=172.30.248.0/24 --ipv6=false wiredeck-control
 docker network create --driver bridge --subnet=172.30.252.0/22 --ipv6=false wiredeck-runners
 ```
+*(If you use a custom subnet for `wiredeck-runners`, also set `ORCHESTRATOR_RUNNERS_IP` in `.env` to a free high IP in that subnet; by default `runner-orchestrator` pins `172.30.255.250` so stack upgrades never change `WG_ORCHESTRATOR_IP` and never restart managed WireGuard servers.)*
 
 ### B. Load the `wireguard` Kernel Module (Prod & Staging)
 Site runners and managed `site-vpn` servers only receive `NET_ADMIN` (not `SYS_MODULE`), so the host kernel must already have the `wireguard` module loaded:

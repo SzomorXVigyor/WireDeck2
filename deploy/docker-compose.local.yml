@@ -235,7 +235,8 @@ services:
       wiredeck-control:
         aliases:
           - runner-orchestrator-ctrl
-      wiredeck-runners: {}
+      wiredeck-runners:
+        ipv4_address: ${ORCHESTRATOR_RUNNERS_IP:-172.30.255.250}
     environment:
       INTERNAL_ADDR: ":8081"
       BIND_SUBNET: ${CONTROL_NET_CIDR:-172.30.248.0/24}

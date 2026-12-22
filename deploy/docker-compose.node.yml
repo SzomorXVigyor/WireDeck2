@@ -71,7 +71,8 @@ services:
     container_name: wiredeck-node-orchestrator
     networks:
       wiredeck-node-internal: {}
-      wiredeck-node-workloads: {}
+      wiredeck-node-workloads:
+        ipv4_address: ${ORCHESTRATOR_RUNNERS_IP:-172.30.255.250}
     logging: *default-logging
     read_only: true
     security_opt:
