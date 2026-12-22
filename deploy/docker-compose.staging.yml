@@ -190,7 +190,7 @@ services:
   # Internal HTTP Router (Upstream Proxy Terminates TLS on 443)
   # ---------------------------------------------------------------------------
   traefik:
-    image: traefik:v3.8.2
+    image: traefik:v3.8.3
     container_name: wiredeck-staging-traefik
     networks: [wiredeck-control, wiredeck-ingress]
     logging: *default-logging
