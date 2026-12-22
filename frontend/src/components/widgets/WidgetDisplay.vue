@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-
-const { t, te } = useI18n()
 import type { FontSizeOption, RegisterMapping, TelemetrySample, WebviewWidget } from '../../types/webview'
 import { clampPrecision, formatPrecisionValue } from '../../utils/precision'
 import {
@@ -10,8 +8,12 @@ import {
   resolveNumericAffixClass,
   resolveNumericValueClass,
   resolveTileAccent,
+  resolveTilePaddingClass,
   resolveTileSize,
+  resolveTileTitleClass,
 } from '../../utils/tiles'
+
+const { t, te } = useI18n()
 
 const props = defineProps<{
   widget: WebviewWidget
@@ -46,9 +48,8 @@ const displayValue = computed(() => {
     return formatPrecisionValue(props.sample.value, precision.value)
   }
   if (props.preview) {
-    // Realistic sample value scaled for the active precision
     const p = precision.value
-    const sampleRaw = p > 0 ? Math.round(24.5 * Math.pow(10, p)) : p < 0 ? 42 : 42
+    const sampleRaw = p > 0 ? Math.round(24.5 * Math.pow(10, p)) : 42
     return formatPrecisionValue(sampleRaw, p)
   }
   return formatPrecisionValue(undefined, precision.value)
@@ -57,6 +58,8 @@ const displayValue = computed(() => {
 const fontSize = computed<FontSizeOption>(() => (props.widget.style?.fontSize as FontSizeOption) || 'lg')
 const valueClass = computed(() => resolveNumericValueClass(fontSize.value, tileSize.value))
 const affixClass = computed(() => resolveNumericAffixClass(fontSize.value, tileSize.value))
+const paddingClass = computed(() => resolveTilePaddingClass(tileSize.value))
+const titleClass = computed(() => resolveTileTitleClass(tileSize.value))
 
 const surfaceClass = computed(() => {
   if (quality.value === 'BAD') return 'border-rose-500/45 bg-rose-950/25'
@@ -73,24 +76,19 @@ const topBarClass = computed(() => {
 })
 
 const topBarStyle = computed(() => (quality.value === 'GOOD' ? accentVisual.value.barStyle : undefined))
-
-const isHero = computed(() => tileSize.value === 'lg' || tileSize.value === 'tall')
 </script>
 
 <template>
   <div
-    class="wd-tile-surface flex h-full w-full flex-col justify-between border transition-colors"
-    :class="[surfaceClass, tileSize === 'sm' ? 'p-3' : 'p-3.5 sm:p-4']"
+    class="wd-tile-surface flex h-full w-full flex-col border transition-colors"
+    :class="[surfaceClass, paddingClass]"
     :style="surfaceStyle"
   >
     <div class="pointer-events-none absolute inset-x-0 top-0 h-[3px]" :class="topBarClass" :style="topBarStyle" />
 
     <!-- Header -->
-    <div class="flex items-start justify-between gap-2 pt-0.5">
-      <p
-        class="font-semibold leading-snug tracking-tight text-slate-200"
-        :class="tileSize === 'sm' ? 'line-clamp-2 text-[11px] sm:text-xs' : 'truncate text-xs sm:text-[13px]'"
-      >
+    <div class="flex shrink-0 items-start justify-between gap-2 pt-0.5">
+      <p class="font-semibold leading-snug tracking-tight text-slate-200" :class="titleClass">
         {{ widget.name || t('operator.widgets.display.untitled') }}
       </p>
       <span
@@ -104,11 +102,8 @@ const isHero = computed(() => tileSize.value === 'lg' || tileSize.value === 'tal
     </div>
 
     <!-- Metric Readout -->
-    <div
-      class="flex min-w-0 flex-1 flex-col"
-      :class="isHero ? 'justify-center py-2' : 'justify-end pt-2'"
-    >
-      <div class="flex min-w-0 flex-wrap items-baseline gap-x-1 gap-y-0.5">
+    <div class="flex min-w-0 flex-1 items-center justify-center pt-1 text-center">
+      <div class="flex min-w-0 flex-wrap items-baseline justify-center gap-x-1.5 gap-y-0.5">
         <span v-if="prefix" :class="affixClass" class="shrink-0 font-semibold leading-none text-slate-400">
           {{ prefix }}
         </span>
@@ -122,17 +117,6 @@ const isHero = computed(() => tileSize.value === 'lg' || tileSize.value === 'tal
           {{ unit }}
         </span>
       </div>
-    </div>
-
-    <!-- Subtle Footer on Tall / Large Tiles -->
-    <div
-      v-if="isHero"
-      class="flex items-center justify-between gap-2 border-t border-slate-800/60 pt-2 text-[10px] text-slate-400"
-    >
-      <span class="truncate font-mono">{{ mapping?.name || t('operator.widgets.display.fallback') }}</span>
-      <span v-if="mapping?.protocolAttributes?.dataType" class="shrink-0 font-mono uppercase text-slate-500">
-        {{ mapping.protocolAttributes.dataType }}
-      </span>
     </div>
   </div>
 </template>

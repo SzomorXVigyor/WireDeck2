@@ -498,12 +498,158 @@ export function resolveDashboardLayout(layout: Record<string, unknown> | undefin
   return { density }
 }
 
+export function resolveTilePaddingClass(tileSize: TileSize): string {
+  if (tileSize === 'sm') return 'p-3'
+  if (tileSize === 'lg' || tileSize === 'xl') return 'p-4 sm:p-5'
+  return 'p-3.5 sm:p-4'
+}
+
+export function resolveTileTitleClass(tileSize: TileSize): string {
+  if (tileSize === 'sm' || tileSize === 'tall') return 'line-clamp-2 text-[11px] sm:text-xs'
+  if (tileSize === 'lg' || tileSize === 'xl') return 'truncate text-xs sm:text-sm'
+  return 'truncate text-xs sm:text-[13px]'
+}
+
+export function resolveTileEditButtonClass(tileSize: TileSize): string {
+  if (tileSize === 'lg' || tileSize === 'xl') return 'bottom-3.5 right-3.5 h-9 w-9 rounded-xl'
+  if (tileSize === 'sm') return 'bottom-2 right-2 h-7 w-7 rounded-lg'
+  return 'bottom-2.5 right-2.5 h-8 w-8 rounded-lg'
+}
+
+export function resolveTileEditIconClass(tileSize: TileSize): string {
+  if (tileSize === 'lg' || tileSize === 'xl') return 'h-4 w-4'
+  return 'h-3.5 w-3.5'
+}
+
 /**
  * Responsive typography scale for numeric Display & Number Input tiles.
  * Combines the user's chosen fontSize with the tile's grid footprint so
- * 1x1 tiles stay legible without clipping and 2x2 hero tiles command attention.
+ * every tile size uses its available space consistently without clipping.
  */
 export function resolveNumericValueClass(fontSize: FontSizeOption, tileSize: TileSize): string {
+  if (tileSize === 'xl') {
+    switch (fontSize) {
+      case 'sm':
+        return 'text-4xl sm:text-5xl'
+      case 'md':
+        return 'text-5xl sm:text-6xl'
+      case 'xl':
+        return 'text-6xl sm:text-8xl'
+      default:
+        return 'text-6xl sm:text-7xl'
+    }
+  }
+  if (tileSize === 'lg') {
+    switch (fontSize) {
+      case 'sm':
+        return 'text-3xl sm:text-4xl'
+      case 'md':
+        return 'text-4xl sm:text-5xl'
+      case 'xl':
+        return 'text-5xl sm:text-7xl'
+      default:
+        return 'text-5xl sm:text-6xl'
+    }
+  }
+  if (tileSize === 'sm') {
+    switch (fontSize) {
+      case 'sm':
+        return 'text-lg sm:text-xl'
+      case 'md':
+        return 'text-xl sm:text-2xl'
+      case 'xl':
+        return 'text-3xl sm:text-4xl'
+      default:
+        return 'text-2xl sm:text-3xl'
+    }
+  }
+  if (tileSize === 'tall') {
+    switch (fontSize) {
+      case 'sm':
+        return 'text-xl sm:text-2xl'
+      case 'md':
+        return 'text-2xl sm:text-3xl'
+      case 'xl':
+        return 'text-3xl sm:text-5xl'
+      default:
+        return 'text-3xl sm:text-4xl'
+    }
+  }
+  // wide (2x1)
+  switch (fontSize) {
+    case 'sm':
+      return 'text-xl sm:text-2xl'
+    case 'md':
+      return 'text-2xl sm:text-3xl'
+    case 'xl':
+      return 'text-4xl sm:text-5xl'
+    default:
+      return 'text-3xl sm:text-4xl'
+  }
+}
+
+export function resolveNumericAffixClass(fontSize: FontSizeOption, tileSize: TileSize): string {
+  if (tileSize === 'xl') {
+    switch (fontSize) {
+      case 'sm':
+        return 'text-xl sm:text-2xl'
+      case 'md':
+        return 'text-2xl sm:text-3xl'
+      case 'xl':
+        return 'text-4xl sm:text-5xl'
+      default:
+        return 'text-3xl sm:text-4xl'
+    }
+  }
+  if (tileSize === 'lg') {
+    switch (fontSize) {
+      case 'sm':
+        return 'text-lg sm:text-xl'
+      case 'md':
+        return 'text-xl sm:text-2xl'
+      case 'xl':
+        return 'text-3xl sm:text-4xl'
+      default:
+        return 'text-2xl sm:text-3xl'
+    }
+  }
+  if (tileSize === 'sm') {
+    switch (fontSize) {
+      case 'sm':
+        return 'text-sm'
+      case 'md':
+        return 'text-sm sm:text-base'
+      case 'xl':
+        return 'text-lg sm:text-xl'
+      default:
+        return 'text-base sm:text-lg'
+    }
+  }
+  switch (fontSize) {
+    case 'sm':
+      return 'text-base sm:text-lg'
+    case 'md':
+      return 'text-lg sm:text-xl'
+    case 'xl':
+      return 'text-2xl sm:text-3xl'
+    default:
+      return 'text-xl sm:text-2xl'
+  }
+}
+
+export function resolveMultiStateTextClass(fontSize: FontSizeOption, tileSize: TileSize): string {
+  if (tileSize === 'xl') {
+    switch (fontSize) {
+      case 'sm':
+        return 'text-3xl sm:text-4xl'
+      case 'md':
+        return 'text-4xl sm:text-5xl'
+      case 'xl':
+        return 'text-5xl sm:text-7xl'
+      default:
+        return 'text-5xl sm:text-6xl'
+    }
+  }
   if (tileSize === 'lg') {
     switch (fontSize) {
       case 'sm':
@@ -511,21 +657,21 @@ export function resolveNumericValueClass(fontSize: FontSizeOption, tileSize: Til
       case 'md':
         return 'text-3xl sm:text-4xl'
       case 'xl':
-        return 'text-4xl sm:text-5xl'
+        return 'text-4xl sm:text-6xl'
       default:
-        return 'text-3xl sm:text-5xl'
+        return 'text-4xl sm:text-5xl'
     }
   }
   if (tileSize === 'sm') {
     switch (fontSize) {
       case 'sm':
-        return 'text-base sm:text-lg'
+        return 'text-sm sm:text-base'
       case 'md':
-        return 'text-lg sm:text-xl'
+        return 'text-base sm:text-lg'
       case 'xl':
         return 'text-xl sm:text-2xl'
       default:
-        return 'text-lg sm:text-2xl'
+        return 'text-lg sm:text-xl'
     }
   }
   if (tileSize === 'tall') {
@@ -535,9 +681,9 @@ export function resolveNumericValueClass(fontSize: FontSizeOption, tileSize: Til
       case 'md':
         return 'text-xl sm:text-2xl'
       case 'xl':
-        return 'text-2xl sm:text-3xl'
+        return 'text-2xl sm:text-4xl'
       default:
-        return 'text-xl sm:text-3xl'
+        return 'text-2xl sm:text-3xl'
     }
   }
   // wide (2x1)
@@ -550,83 +696,5 @@ export function resolveNumericValueClass(fontSize: FontSizeOption, tileSize: Til
       return 'text-3xl sm:text-4xl'
     default:
       return 'text-2xl sm:text-3xl'
-  }
-}
-
-export function resolveNumericAffixClass(fontSize: FontSizeOption, tileSize: TileSize): string {
-  if (tileSize === 'lg') {
-    switch (fontSize) {
-      case 'sm':
-        return 'text-base sm:text-lg'
-      case 'md':
-        return 'text-lg sm:text-xl'
-      case 'xl':
-        return 'text-2xl sm:text-3xl'
-      default:
-        return 'text-xl sm:text-2xl'
-    }
-  }
-  if (tileSize === 'sm') {
-    return fontSize === 'xl' ? 'text-sm sm:text-base' : 'text-xs sm:text-sm'
-  }
-  switch (fontSize) {
-    case 'sm':
-      return 'text-sm sm:text-base'
-    case 'md':
-      return 'text-base sm:text-lg'
-    case 'xl':
-      return 'text-xl sm:text-2xl'
-    default:
-      return 'text-lg sm:text-xl'
-  }
-}
-
-export function resolveMultiStateTextClass(fontSize: FontSizeOption, tileSize: TileSize): string {
-  if (tileSize === 'lg') {
-    switch (fontSize) {
-      case 'sm':
-        return 'text-xl sm:text-2xl'
-      case 'md':
-        return 'text-2xl sm:text-3xl'
-      case 'xl':
-        return 'text-3xl sm:text-4xl'
-      default:
-        return 'text-2xl sm:text-4xl'
-    }
-  }
-  if (tileSize === 'sm') {
-    switch (fontSize) {
-      case 'sm':
-        return 'text-xs sm:text-sm'
-      case 'md':
-        return 'text-sm sm:text-base'
-      case 'xl':
-        return 'text-base sm:text-lg'
-      default:
-        return 'text-sm sm:text-lg'
-    }
-  }
-  if (tileSize === 'tall') {
-    switch (fontSize) {
-      case 'sm':
-        return 'text-base sm:text-lg'
-      case 'md':
-        return 'text-lg sm:text-xl'
-      case 'xl':
-        return 'text-xl sm:text-2xl'
-      default:
-        return 'text-lg sm:text-2xl'
-    }
-  }
-  // wide (2x1) and xl (4x2)
-  switch (fontSize) {
-    case 'sm':
-      return 'text-base sm:text-lg'
-    case 'md':
-      return 'text-lg sm:text-xl'
-    case 'xl':
-      return 'text-2xl sm:text-3xl'
-    default:
-      return 'text-xl sm:text-2xl'
   }
 }

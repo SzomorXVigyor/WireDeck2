@@ -9,7 +9,9 @@ import {
   resolveMultiStateTextClass,
   resolveStateVisual,
   resolveTileAccent,
+  resolveTilePaddingClass,
   resolveTileSize,
+  resolveTileTitleClass,
 } from '../../utils/tiles'
 
 const { t, te } = useI18n()
@@ -61,6 +63,8 @@ const displayText = computed(() => {
 
 const fontSize = computed<FontSizeOption>(() => (props.widget.style?.fontSize as FontSizeOption) || 'lg')
 const textClass = computed(() => resolveMultiStateTextClass(fontSize.value, tileSize.value))
+const paddingClass = computed(() => resolveTilePaddingClass(tileSize.value))
+const titleClass = computed(() => resolveTileTitleClass(tileSize.value))
 
 const surfaceClass = computed(() => {
   if (quality.value === 'BAD') return 'border-rose-500/45 bg-rose-950/25'
@@ -83,24 +87,19 @@ const topBarStyle = computed(() => {
   if (quality.value !== 'GOOD') return undefined
   return stateVisual.value ? stateVisual.value.barStyle : accentVisual.value.barStyle
 })
-
-const isHero = computed(() => tileSize.value === 'lg' || tileSize.value === 'tall')
 </script>
 
 <template>
   <div
-    class="wd-tile-surface flex h-full w-full flex-col justify-between border transition-colors"
-    :class="[surfaceClass, tileSize === 'sm' ? 'p-3' : 'p-3.5 sm:p-4']"
+    class="wd-tile-surface flex h-full w-full flex-col border transition-colors"
+    :class="[surfaceClass, paddingClass]"
     :style="surfaceStyle"
   >
     <div class="pointer-events-none absolute inset-x-0 top-0 h-[3px] transition-colors" :class="topBarClass" :style="topBarStyle" />
 
     <!-- Header -->
-    <div class="flex items-start justify-between gap-2 pt-0.5">
-      <p
-        class="font-semibold leading-snug tracking-tight text-slate-200"
-        :class="tileSize === 'sm' ? 'line-clamp-2 text-[11px] sm:text-xs' : 'truncate text-xs sm:text-[13px]'"
-      >
+    <div class="flex shrink-0 items-start justify-between gap-2 pt-0.5">
+      <p class="font-semibold leading-snug tracking-tight text-slate-200" :class="titleClass">
         {{ widget.name || t('operator.widgets.multiStateDisplay.untitled') }}
       </p>
       <span
@@ -114,32 +113,17 @@ const isHero = computed(() => tileSize.value === 'lg' || tileSize.value === 'tal
     </div>
 
     <!-- State Readout -->
-    <div
-      class="flex min-w-0 flex-1 flex-col"
-      :class="isHero ? 'justify-center py-2' : 'justify-end pt-2'"
-    >
-      <div class="flex min-w-0 items-center gap-2">
-        <span
-          v-if="stateVisual && quality === 'GOOD'"
-          class="shrink-0 rounded-full border border-white/25"
-          :class="tileSize === 'sm' ? 'h-2.5 w-2.5' : isHero ? 'h-3.5 w-3.5' : 'h-3 w-3'"
-          :style="{ backgroundColor: stateVisual.hex }"
-        />
-        <span
-          :class="[textClass, matchedState ? 'text-white' : 'text-slate-400']"
-          class="min-w-0 line-clamp-2 break-words font-bold leading-tight tracking-tight"
-        >
-          {{ displayText }}
-        </span>
-      </div>
-    </div>
-
-    <!-- Subtle Footer on Tall / Large Tiles -->
-    <div
-      v-if="isHero"
-      class="flex items-center justify-between gap-2 border-t border-slate-800/60 pt-2 text-[10px] text-slate-400"
-    >
-      <span class="truncate font-mono">{{ mapping?.name || t('operator.widgets.multiStateDisplay.fallback') }}</span>
+    <div class="flex min-w-0 flex-1 items-center justify-center pt-1 text-center">
+      <span
+        :class="[
+          textClass,
+          matchedState ? 'text-white' : 'text-slate-400',
+          tileSize === 'sm' || tileSize === 'wide' ? 'line-clamp-2' : 'line-clamp-3',
+        ]"
+        class="min-w-0 break-words font-bold leading-tight tracking-tight"
+      >
+        {{ displayText }}
+      </span>
     </div>
   </div>
 </template>

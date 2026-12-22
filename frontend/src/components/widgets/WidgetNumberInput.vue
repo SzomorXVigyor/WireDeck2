@@ -2,8 +2,6 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Lock, Pencil } from 'lucide-vue-next'
-
-const { t, te } = useI18n()
 import type { FontSizeOption, RegisterMapping, TelemetrySample, WebviewWidget } from '../../types/webview'
 import { clampPrecision, formatPrecisionValue } from '../../utils/precision'
 import {
@@ -11,9 +9,15 @@ import {
   resolveNumericAffixClass,
   resolveNumericValueClass,
   resolveTileAccent,
+  resolveTileEditButtonClass,
+  resolveTileEditIconClass,
+  resolveTilePaddingClass,
   resolveTileSize,
+  resolveTileTitleClass,
 } from '../../utils/tiles'
 import NumberInputModal from './NumberInputModal.vue'
+
+const { t, te } = useI18n()
 
 const props = defineProps<{
   widget: WebviewWidget
@@ -67,6 +71,10 @@ const writable = computed(
 const fontSize = computed<FontSizeOption>(() => (props.widget.style?.fontSize as FontSizeOption) || 'lg')
 const valueClass = computed(() => resolveNumericValueClass(fontSize.value, tileSize.value))
 const affixClass = computed(() => resolveNumericAffixClass(fontSize.value, tileSize.value))
+const paddingClass = computed(() => resolveTilePaddingClass(tileSize.value))
+const titleClass = computed(() => resolveTileTitleClass(tileSize.value))
+const editBtnClass = computed(() => resolveTileEditButtonClass(tileSize.value))
+const editIconClass = computed(() => resolveTileEditIconClass(tileSize.value))
 
 const surfaceClass = computed(() => {
   if (quality.value === 'BAD') return 'border-rose-500/45 bg-rose-950/25'
@@ -84,8 +92,6 @@ const topBarClass = computed(() => {
 
 const topBarStyle = computed(() => (quality.value === 'GOOD' ? accentVisual.value.barStyle : undefined))
 
-const isHero = computed(() => tileSize.value === 'lg' || tileSize.value === 'tall')
-
 function openModal() {
   if (!writable.value) return
   modalOpen.value = true
@@ -99,10 +105,10 @@ function handleSubmit(rawValue: number) {
 
 <template>
   <div
-    class="wd-tile-surface group flex h-full w-full flex-col justify-between border transition-colors"
+    class="wd-tile-surface group flex h-full w-full flex-col border transition-colors"
     :class="[
       surfaceClass,
-      tileSize === 'sm' ? 'p-3' : 'p-3.5 sm:p-4',
+      paddingClass,
       writable ? 'cursor-pointer hover:border-sky-500/60' : '',
     ]"
     :style="surfaceStyle"
@@ -111,11 +117,8 @@ function handleSubmit(rawValue: number) {
     <div class="pointer-events-none absolute inset-x-0 top-0 h-[3px]" :class="topBarClass" :style="topBarStyle" />
 
     <!-- Header -->
-    <div class="flex items-start justify-between gap-2 pt-0.5">
-      <p
-        class="font-semibold leading-snug tracking-tight text-slate-200"
-        :class="tileSize === 'sm' ? 'line-clamp-2 text-[11px] sm:text-xs' : 'truncate text-xs sm:text-[13px]'"
-      >
+    <div class="flex shrink-0 items-start justify-between gap-2 pt-0.5">
+      <p class="font-semibold leading-snug tracking-tight text-slate-200" :class="titleClass">
         {{ widget.name || t('operator.widgets.numberInput.untitled') }}
       </p>
       <div class="flex shrink-0 items-center gap-1">
@@ -131,12 +134,9 @@ function handleSubmit(rawValue: number) {
       </div>
     </div>
 
-    <!-- Value + Set Value Affordance -->
-    <div
-      class="flex min-w-0 flex-1 items-end justify-between gap-2"
-      :class="isHero ? 'items-center py-2' : 'pt-2'"
-    >
-      <div class="flex min-w-0 flex-wrap items-baseline gap-x-1 gap-y-0.5">
+    <!-- Value Readout -->
+    <div class="flex min-w-0 flex-1 items-center justify-center pt-1 text-center">
+      <div class="flex min-w-0 flex-wrap items-baseline justify-center gap-x-1.5 gap-y-0.5">
         <span v-if="prefix" :class="affixClass" class="shrink-0 font-semibold leading-none text-slate-400">
           {{ prefix }}
         </span>
@@ -150,30 +150,19 @@ function handleSubmit(rawValue: number) {
           {{ unit }}
         </span>
       </div>
-
-      <button
-        v-if="writable || preview"
-        type="button"
-        :title="t('operator.widgets.numberInput.setValueTitle')"
-        :aria-label="t('operator.widgets.numberInput.setValueTitle')"
-        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-700/70 bg-slate-800/70 text-slate-300 transition hover:border-sky-500/50 hover:bg-sky-500/15 hover:text-sky-300 group-hover:border-sky-500/40 group-hover:text-sky-300"
-        :class="preview ? 'pointer-events-none' : ''"
-        @click.stop="openModal"
-      >
-        <Pencil class="h-3.5 w-3.5" />
-      </button>
     </div>
 
-    <!-- Subtle Footer on Tall / Large Tiles -->
-    <div
-      v-if="isHero"
-      class="flex items-center justify-between gap-2 border-t border-slate-800/60 pt-2 text-[10px] text-slate-400"
+    <button
+      v-if="writable || preview"
+      type="button"
+      :title="t('operator.widgets.numberInput.setValueTitle')"
+      :aria-label="t('operator.widgets.numberInput.setValueTitle')"
+      class="absolute z-10 flex items-center justify-center border border-slate-700/70 bg-slate-800/75 text-slate-300 backdrop-blur-xs transition hover:border-sky-500/50 hover:bg-sky-500/15 hover:text-sky-300 group-hover:border-sky-500/40 group-hover:text-sky-300"
+      :class="[editBtnClass, preview ? 'pointer-events-none' : '']"
+      @click.stop="openModal"
     >
-      <span class="truncate font-mono">{{ mapping?.name || t('operator.widgets.numberInput.fallback') }}</span>
-      <span v-if="widget.extra?.min !== undefined || widget.extra?.max !== undefined" class="shrink-0 font-mono text-slate-500">
-        {{ widget.extra?.min ?? '*' }}..{{ widget.extra?.max ?? '*' }}
-      </span>
-    </div>
+      <Pencil :class="editIconClass" />
+    </button>
 
     <NumberInputModal
       v-if="!preview"
