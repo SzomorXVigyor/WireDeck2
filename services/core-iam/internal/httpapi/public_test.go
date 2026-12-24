@@ -77,6 +77,21 @@ func TestOpenAPISchemaAndAdminSeparation(t *testing.T) {
 	if _, leaked := paths["/api/v1/iam/sites/{siteId}/admin/conf"]; leaked {
 		t.Fatal("WireGuard conf route must exist strictly under /api/v1/iam/admin/sites/{siteId}/conf")
 	}
+	// Site Operator VPN peer PATCH schema must expose isEnabled alongside name & notes
+	rawSpec := rec.Body.String()
+	if opPeerPath, ok := paths["/api/v1/iam/sites/{siteId}/operator/vpn/peers/{peerId}"].(map[string]any); !ok || opPeerPath["patch"] == nil {
+		t.Fatalf("expected PATCH operation on operator VPN peer path, got %v", opPeerPath)
+	}
+	if !bytes.Contains([]byte(rawSpec), []byte(`"siteOperatorUpdateVPNPeer"`)) {
+		t.Fatal("expected siteOperatorUpdateVPNPeer operationId in OpenAPI spec")
+	}
+	if schemas, ok := spec["components"].(map[string]any)["schemas"].(map[string]any); ok {
+		opPeerPatchReq, _ := schemas["OperatorUpdateVPNPeerReqBody"].(map[string]any)
+		props, _ := opPeerPatchReq["properties"].(map[string]any)
+		if _, hasIsEnabled := props["isEnabled"]; !hasIsEnabled {
+			t.Fatalf("expected OperatorUpdateVPNPeerReqBody to expose isEnabled, got properties: %v", props)
+		}
+	}
 
 	// 2. Strict schema validation rejects invalid email & unknown fields with 422
 	badReq := httptest.NewRequest(http.MethodPost, "/api/v1/iam/auth/login",
@@ -357,16 +372,22 @@ func TestOpenAPISchemaAndAdminSeparation(t *testing.T) {
 			body:   `{"name":"New Name","isActive":false}`,
 		},
 		{
-			name:   "operator vpn peer patch rejects isEnabled",
+			name:   "operator vpn peer patch rejects non-boolean isEnabled",
 			method: http.MethodPatch,
 			path:   "/api/v1/iam/sites/" + siteID.String() + "/operator/vpn/peers/" + peerID.String(),
-			body:   `{"name":"Boiler Router","isEnabled":false}`,
+			body:   `{"isEnabled":"false"}`,
 		},
 		{
 			name:   "operator vpn peer patch rejects configFormat",
 			method: http.MethodPatch,
 			path:   "/api/v1/iam/sites/" + siteID.String() + "/operator/vpn/peers/" + peerID.String(),
 			body:   `{"name":"Boiler Router","configFormat":"WIREGUARD"}`,
+		},
+		{
+			name:   "operator vpn peer patch rejects deviceTemplateKey",
+			method: http.MethodPatch,
+			path:   "/api/v1/iam/sites/" + siteID.String() + "/operator/vpn/peers/" + peerID.String(),
+			body:   `{"name":"Boiler Router","deviceTemplateKey":"hex"}`,
 		},
 		{
 			name:   "operator vpn peer patch rejects adminPassword",

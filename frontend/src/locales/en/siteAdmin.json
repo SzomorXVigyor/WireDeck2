@@ -209,7 +209,7 @@
   },
   "vpn": {
     "title": "VPN Endpoints",
-    "subtitle": "Managed WireGuard endpoints, live connection status, endpoint naming, and configuration downloads.",
+    "subtitle": "Managed WireGuard endpoints, live connection status, endpoint access control, naming, and configuration downloads.",
     "externalServerNotice": "This site uses an external WireGuard server. Managed VPN endpoints are not configured.",
     "endpointsTitle": "Endpoints",
     "onlineCount": "{connected} / {total} online",
@@ -233,6 +233,12 @@
     "statusOffline": "Offline",
     "downloadConf": "Download .conf",
     "downloadRsc": "Download .rsc",
+    "enableAction": "Enable",
+    "disableAction": "Disable",
+    "enableTooltip": "Enable endpoint on the VPN server",
+    "disableTooltip": "Disable endpoint on the VPN server",
+    "enableAria": "Enable endpoint {name}",
+    "disableAria": "Disable endpoint {name}",
     "editAction": "Edit",
     "editTooltip": "Rename endpoint or update notes",
     "editAria": "Edit endpoint {name}",
@@ -266,7 +272,10 @@
       "loadFailed": "Failed to load VPN endpoints",
       "downloadFailed": "Failed to download endpoint config",
       "updated": "Updated endpoint \"{name}\".",
-      "updateFailed": "Failed to update endpoint"
+      "updateFailed": "Failed to update endpoint",
+      "peerEnabled": "{name} enabled live.",
+      "peerDisabled": "{name} disabled live.",
+      "peerStateFailed": "Failed to update endpoint state"
     }
   },
   "vncTargets": {

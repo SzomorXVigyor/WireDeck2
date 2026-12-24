@@ -209,7 +209,7 @@
   },
   "vpn": {
     "title": "VPN végpontok",
-    "subtitle": "Felügyelt WireGuard végpontok, élő kapcsolati állapot, elnevezés és konfigurációk letöltése.",
+    "subtitle": "Felügyelt WireGuard végpontok, élő kapcsolati állapot, hozzáférés-kezelés, elnevezés és konfigurációk letöltése.",
     "externalServerNotice": "Ez a telephely külső WireGuard szervert használ. Felügyelt VPN végpontok nincsenek beállítva.",
     "endpointsTitle": "Végpontok",
     "onlineCount": "{connected} / {total} elérhető",
@@ -233,6 +233,12 @@
     "statusOffline": "Nem elérhető",
     "downloadConf": ".conf letöltése",
     "downloadRsc": ".rsc letöltése",
+    "enableAction": "Engedélyezés",
+    "disableAction": "Letiltás",
+    "enableTooltip": "Végpont engedélyezése a VPN szerveren",
+    "disableTooltip": "Végpont letiltása a VPN szerveren",
+    "enableAria": "{name} végpont engedélyezése",
+    "disableAria": "{name} végpont letiltása",
     "editAction": "Szerkesztés",
     "editTooltip": "Végpont átnevezése vagy megjegyzés szerkesztése",
     "editAria": "{name} végpont szerkesztése",
@@ -266,7 +272,10 @@
       "loadFailed": "A VPN végpontok betöltése sikertelen",
       "downloadFailed": "A végpont konfigurációjának letöltése sikertelen",
       "updated": "A(z) \"{name}\" végpont frissítve.",
-      "updateFailed": "A végpont frissítése sikertelen"
+      "updateFailed": "A végpont frissítése sikertelen",
+      "peerEnabled": "{name} élőben engedélyezve.",
+      "peerDisabled": "{name} élőben letiltva.",
+      "peerStateFailed": "A végpont állapotának frissítése sikertelen"
     }
   },
   "vncTargets": {

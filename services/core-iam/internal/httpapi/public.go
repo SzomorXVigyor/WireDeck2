@@ -749,29 +749,36 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 		SiteID uuid.UUID `path:"siteId" format:"uuid"`
 		PeerID uuid.UUID `path:"peerId" format:"uuid"`
 		Body   struct {
-			Name  *string `json:"name,omitempty" minLength:"2" maxLength:"100"`
-			Notes *string `json:"notes,omitempty" maxLength:"500"`
+			Name      *string `json:"name,omitempty" minLength:"2" maxLength:"100"`
+			Notes     *string `json:"notes,omitempty" maxLength:"500"`
+			IsEnabled *bool   `json:"isEnabled,omitempty"`
 		}
 	}
 	type OperatorUpdateVPNPeerOutput struct {
 		Body struct {
-			Peer service.VPNPeerView `json:"peer"`
+			Peer     service.VPNPeerView `json:"peer"`
+			Warnings []string            `json:"warnings,omitempty"`
 		}
 	}
 	huma.Register(siteOpGroup, huma.Operation{
 		OperationID: "siteOperatorUpdateVPNPeer",
 		Method:      http.MethodPatch,
 		Path:        "/api/v1/iam/sites/{siteId}/operator/vpn/peers/{peerId}",
-		Summary:     "Rename or update notes on a non-system VPN endpoint (Site Operator; hidden system peers return 404)",
+		Summary:     "Update a non-system VPN endpoint's name, notes, or enabled status (Site Operator; hidden system peers return 404)",
 		Tags:        []string{"Site Operator"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *OperatorUpdateVPNPeerReq) (*OperatorUpdateVPNPeerOutput, error) {
-		peer, err := svc.OperatorUpdateVPNPeer(ctx, in.SiteID, in.PeerID, in.Body.Name, in.Body.Notes)
+		peer, warnings, err := svc.OperatorUpdateVPNPeer(ctx, in.SiteID, in.PeerID, service.OperatorUpdateVPNPeerInput{
+			Name:      in.Body.Name,
+			Notes:     in.Body.Notes,
+			IsEnabled: in.Body.IsEnabled,
+		})
 		if err != nil {
 			return nil, mapError(err)
 		}
 		out := &OperatorUpdateVPNPeerOutput{}
 		out.Body.Peer = *peer
+		out.Body.Warnings = warnings
 		return out, nil
 	})
 

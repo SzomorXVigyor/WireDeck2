@@ -1,6 +1,7 @@
 package service
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -184,5 +185,24 @@ func TestEffectiveMaxChildPeers(t *testing.T) {
 				t.Fatalf("effectiveMaxChildPeers(%+v) = %d, want %d", tc.limits, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestVPNPeerSyncWarningRedaction(t *testing.T) {
+	const nodeName = "vpn-eu-west-01"
+
+	for _, enabled := range []bool{true, false} {
+		adminMsg := vpnPeerSyncWarning(enabled, nodeName, true)
+		if !strings.Contains(adminMsg, nodeName) {
+			t.Fatalf("expected admin warning to contain node name %q, got %q", nodeName, adminMsg)
+		}
+
+		opMsg := vpnPeerSyncWarning(enabled, nodeName, false)
+		if strings.Contains(opMsg, nodeName) {
+			t.Fatalf("operator warning must not leak node name %q, got %q", nodeName, opMsg)
+		}
+		if strings.TrimSpace(opMsg) == "" {
+			t.Fatal("operator warning should not be empty")
+		}
 	}
 }

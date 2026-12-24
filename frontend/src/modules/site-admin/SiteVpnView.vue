@@ -25,6 +25,7 @@ const loadingVpn = ref(false)
 const activeFilter = ref<'ALL' | 'USER' | 'MANAGEMENT' | 'SITE'>('ALL')
 const activeConfig = ref<VpnPeerConfigDownload | null>(null)
 const editingPeer = ref<VpnPeer | null>(null)
+const togglingPeerIds = ref<Record<string, boolean>>({})
 
 let pollTimer: number | null = null
 
@@ -92,6 +93,33 @@ async function downloadConfig(p: VpnPeer) {
 async function handlePeerSaved() {
   editingPeer.value = null
   await loadOperatorVpn(true)
+}
+
+async function togglePeerEnabled(p: VpnPeer) {
+  if (togglingPeerIds.value[p.id]) return
+  togglingPeerIds.value = { ...togglingPeerIds.value, [p.id]: true }
+  try {
+    const res = await apiRequest<{ peer: VpnPeer; warnings?: string[] }>(
+      `/api/v1/iam/sites/${siteId.value}/operator/vpn/peers/${p.id}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ isEnabled: !p.isEnabled }),
+      },
+    )
+    toast.success(
+      res.peer.isEnabled
+        ? t('siteAdmin.vpn.toasts.peerEnabled', { name: res.peer.name })
+        : t('siteAdmin.vpn.toasts.peerDisabled', { name: res.peer.name }),
+    )
+    if (res.warnings?.length) toast.warning(res.warnings.join(' '))
+    await loadOperatorVpn(true)
+  } catch (err) {
+    toast.error(err, t('siteAdmin.vpn.toasts.peerStateFailed'))
+  } finally {
+    const next = { ...togglingPeerIds.value }
+    delete next[p.id]
+    togglingPeerIds.value = next
+  }
 }
 
 function peerBadge(peerType: VpnPeerType) {
@@ -226,7 +254,12 @@ watch(siteId, async () => {
                     :class="!p.isEnabled ? 'bg-rose-500' : p.connected ? 'bg-emerald-400' : 'bg-slate-600'"
                     aria-hidden="true"
                   />
-                  <span class="truncate text-sm font-semibold text-white">{{ p.name }}</span>
+                  <span
+                    class="truncate text-sm font-semibold text-white"
+                    :class="{ 'line-through opacity-60': !p.isEnabled }"
+                  >
+                    {{ p.name }}
+                  </span>
                 </div>
                 <p v-if="p.parentPeerId" class="mt-0.5 text-[11px] text-slate-400">
                   {{
@@ -258,10 +291,29 @@ watch(siteId, async () => {
               </span>
             </div>
 
-            <div class="grid grid-cols-2 gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+                :disabled="Boolean(togglingPeerIds[p.id])"
+                :title="p.isEnabled ? t('siteAdmin.vpn.disableTooltip') : t('siteAdmin.vpn.enableTooltip')"
+                :aria-label="
+                  p.isEnabled
+                    ? t('siteAdmin.vpn.disableAria', { name: p.name })
+                    : t('siteAdmin.vpn.enableAria', { name: p.name })
+                "
+                class="inline-flex h-10 flex-1 items-center justify-center rounded-lg border px-3 text-xs font-medium transition disabled:opacity-50"
+                :class="
+                  p.isEnabled
+                    ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                    : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                "
+                @click="togglePeerEnabled(p)"
+              >
+                {{ p.isEnabled ? t('siteAdmin.vpn.disableAction') : t('siteAdmin.vpn.enableAction') }}
+              </button>
+              <button
+                type="button"
+                class="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
                 @click="editingPeer = p"
               >
                 <Pencil class="h-3.5 w-3.5" aria-hidden="true" />
@@ -271,7 +323,7 @@ watch(siteId, async () => {
                 v-if="p.canDownloadConfig"
                 type="button"
                 :title="downloadTooltip(p)"
-                class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-medium text-amber-200 transition hover:bg-amber-500/25"
+                class="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-medium text-amber-200 transition hover:bg-amber-500/25"
                 @click="downloadConfig(p)"
               >
                 <Download class="h-3.5 w-3.5" aria-hidden="true" />
@@ -312,7 +364,13 @@ watch(siteId, async () => {
                       :class="!p.isEnabled ? 'bg-rose-500' : p.connected ? 'bg-emerald-400' : 'bg-slate-600'"
                       aria-hidden="true"
                     />
-                    <span class="truncate font-medium text-white" :title="p.name">{{ p.name }}</span>
+                    <span
+                      class="truncate font-medium text-white"
+                      :class="{ 'line-through opacity-60': !p.isEnabled }"
+                      :title="p.name"
+                    >
+                      {{ p.name }}
+                    </span>
                   </div>
                   <p v-if="p.parentPeerId" class="mt-0.5 truncate text-[11px] text-slate-400">
                     {{
@@ -350,6 +408,25 @@ watch(siteId, async () => {
                 </td>
                 <td class="whitespace-nowrap px-4 py-3 text-right sm:px-5">
                   <div class="inline-flex items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      :disabled="Boolean(togglingPeerIds[p.id])"
+                      :title="p.isEnabled ? t('siteAdmin.vpn.disableTooltip') : t('siteAdmin.vpn.enableTooltip')"
+                      :aria-label="
+                        p.isEnabled
+                          ? t('siteAdmin.vpn.disableAria', { name: p.name })
+                          : t('siteAdmin.vpn.enableAria', { name: p.name })
+                      "
+                      class="inline-flex h-7 items-center rounded border px-2 text-[11px] font-medium transition disabled:opacity-50"
+                      :class="
+                        p.isEnabled
+                          ? 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
+                          : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                      "
+                      @click="togglePeerEnabled(p)"
+                    >
+                      {{ p.isEnabled ? t('siteAdmin.vpn.disableAction') : t('siteAdmin.vpn.enableAction') }}
+                    </button>
                     <button
                       type="button"
                       :title="t('siteAdmin.vpn.editTooltip')"

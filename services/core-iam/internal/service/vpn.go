@@ -1863,31 +1863,7 @@ func (s *IAMService) UpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID
 
 	var warnings []string
 	if peer.IsEnabled != prevEnabled {
-		if fullPayload, err := s.buildFullVPNServerPayload(ctx, srv); err == nil {
-			if peer.IsEnabled {
-				req := internalclient.VPNUpsertPeerRequest{
-					Peer: internalclient.VPNPeerSyncSpec{
-						PublicKey:    peer.PublicKey,
-						PresharedKey: secrets.PresharedKey,
-						AllowedIPs:   []string{peer.AssignedIP + "/32"},
-					},
-					UpdatedServer: fullPayload,
-				}
-				if _, err := s.vpnNodeClient(node).DoJSON(ctx, http.MethodPost, "/vpn-servers/"+siteID.String()+"/peers", req, nil); err != nil {
-					warnings = append(warnings, fmt.Sprintf("Updated peer, but node %s will sync when online.", node.Name))
-				}
-			} else {
-				req := internalclient.VPNRemovePeerRequest{
-					PublicKey:     peer.PublicKey,
-					UpdatedServer: fullPayload,
-				}
-				if _, err := s.vpnNodeClient(node).DoJSON(ctx, http.MethodPost, "/vpn-servers/"+siteID.String()+"/peers/remove", req, nil); err != nil {
-					warnings = append(warnings, fmt.Sprintf("Disabled peer, but node %s will sync when online.", node.Name))
-				}
-			}
-		} else {
-			warnings = append(warnings, vpnPayloadBuildFailed(siteID, node.Name, err))
-		}
+		warnings = s.syncVPNPeerEnabledState(ctx, srv, node, peer, secrets.PresharedKey, true)
 	}
 
 	details, err := s.GetSiteVPNDetails(ctx, siteID, true)
@@ -1902,10 +1878,81 @@ func (s *IAMService) UpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID
 	return nil, warnings, ErrNotFound
 }
 
-// OperatorUpdateVPNPeer lets a Site Operator rename or annotate any non-system VPN endpoint on a managed site.
+type OperatorUpdateVPNPeerInput struct {
+	Name      *string
+	Notes     *string
+	IsEnabled *bool
+}
+
+func vpnPeerSyncWarning(enabled bool, nodeName string, includeNodeName bool) string {
+	if includeNodeName {
+		if enabled {
+			return fmt.Sprintf("Updated peer, but node %s will sync when online.", nodeName)
+		}
+		return fmt.Sprintf("Disabled peer, but node %s will sync when online.", nodeName)
+	}
+	if enabled {
+		return "Updated endpoint, but the VPN server will sync automatically when reachable."
+	}
+	return "Disabled endpoint, but the VPN server will sync automatically when reachable."
+}
+
+func vpnPayloadBuildWarning(siteID uuid.UUID, nodeName string, err error, includeNodeName bool) string {
+	if includeNodeName {
+		return vpnPayloadBuildFailed(siteID, nodeName, err)
+	}
+	slog.Warn("vpn_build_payload_failed", "site_id", siteID, "node", nodeName, "error", err)
+	return "Saved, but the change could not be pushed to the VPN server right now. It will sync automatically."
+}
+
+func (s *IAMService) syncVPNPeerEnabledState(
+	ctx context.Context,
+	srv *models.SiteVPNServer,
+	node *models.VPNNode,
+	peer models.SiteVPNPeer,
+	presharedKey string,
+	includeNodeName bool,
+) []string {
+	var warnings []string
+	fullPayload, err := s.buildFullVPNServerPayload(ctx, srv)
+	if err != nil {
+		return append(warnings, vpnPayloadBuildWarning(srv.SiteID, node.Name, err, includeNodeName))
+	}
+
+	if peer.IsEnabled {
+		req := internalclient.VPNUpsertPeerRequest{
+			Peer: internalclient.VPNPeerSyncSpec{
+				PublicKey:    peer.PublicKey,
+				PresharedKey: presharedKey,
+				AllowedIPs:   []string{peer.AssignedIP + "/32"},
+			},
+			UpdatedServer: fullPayload,
+		}
+		if _, err := s.vpnNodeClient(node).DoJSON(ctx, http.MethodPost, "/vpn-servers/"+srv.SiteID.String()+"/peers", req, nil); err != nil {
+			slog.Warn("vpn_peer_sync_failed", "site_id", srv.SiteID, "peer_id", peer.ID, "node", node.Name, "enabled", true, "error", err)
+			warnings = append(warnings, vpnPeerSyncWarning(true, node.Name, includeNodeName))
+		}
+	} else {
+		req := internalclient.VPNRemovePeerRequest{
+			PublicKey:     peer.PublicKey,
+			UpdatedServer: fullPayload,
+		}
+		if _, err := s.vpnNodeClient(node).DoJSON(ctx, http.MethodPost, "/vpn-servers/"+srv.SiteID.String()+"/peers/remove", req, nil); err != nil {
+			slog.Warn("vpn_peer_sync_failed", "site_id", srv.SiteID, "peer_id", peer.ID, "node", node.Name, "enabled", false, "error", err)
+			warnings = append(warnings, vpnPeerSyncWarning(false, node.Name, includeNodeName))
+		}
+	}
+	return warnings
+}
+
+// OperatorUpdateVPNPeer lets a Site Operator rename, annotate, or enable/disable any non-system VPN endpoint on a managed site.
 // Hidden system peers return ErrNotFound to prevent UUID enumeration.
-func (s *IAMService) OperatorUpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID, name, notes *string) (*VPNPeerView, error) {
-	var peer models.SiteVPNPeer
+func (s *IAMService) OperatorUpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID, in OperatorUpdateVPNPeerInput) (*VPNPeerView, []string, error) {
+	var (
+		peer         models.SiteVPNPeer
+		prevEnabled  bool
+		presharedKey string
+	)
 	if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		if err := tx.NewSelect().Model(&peer).Where("id = ? AND site_id = ?", peerID, siteID).For("UPDATE").Scan(ctx); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
@@ -1918,22 +1965,34 @@ func (s *IAMService) OperatorUpdateVPNPeer(ctx context.Context, siteID, peerID u
 		}
 
 		prevName := peer.Name
+		prevEnabled = peer.IsEnabled
 		cols := []string{"updated_at"}
-		if name != nil {
-			n := strings.TrimSpace(*name)
+		if in.Name != nil {
+			n := strings.TrimSpace(*in.Name)
 			if len(n) < 2 || len(n) > 100 {
 				return api.NewValidationError("endpoint name must be 2 to 100 characters")
 			}
 			peer.Name = n
 			cols = append(cols, "name")
 		}
-		if notes != nil {
-			trimmedNotes := strings.TrimSpace(*notes)
+		if in.Notes != nil {
+			trimmedNotes := strings.TrimSpace(*in.Notes)
 			if len(trimmedNotes) > 500 {
 				return api.NewValidationError("notes must be 500 characters or fewer")
 			}
 			peer.Notes = trimmedNotes
 			cols = append(cols, "notes")
+		}
+		if in.IsEnabled != nil {
+			peer.IsEnabled = *in.IsEnabled
+			cols = append(cols, "is_enabled")
+			if peer.IsEnabled && !prevEnabled {
+				decSecrets, err := s.decryptPeerSecrets(peer.SecretsEncrypted)
+				if err != nil {
+					return err
+				}
+				presharedKey = decSecrets.PresharedKey
+			}
 		}
 
 		peer.UpdatedAt = time.Now().UTC()
@@ -1952,19 +2011,30 @@ func (s *IAMService) OperatorUpdateVPNPeer(ctx context.Context, siteID, peerID u
 		}
 		return nil
 	}); err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+
+	var warnings []string
+	if peer.IsEnabled != prevEnabled {
+		srv, node, err := s.loadSiteVPNServerWithNode(ctx, siteID)
+		if err != nil {
+			slog.Warn("vpn_operator_peer_sync_server_lookup_failed", "site_id", siteID, "peer_id", peer.ID, "error", err)
+			warnings = append(warnings, "Saved, but the change could not be pushed to the VPN server right now. It will sync automatically.")
+		} else {
+			warnings = s.syncVPNPeerEnabledState(ctx, srv, node, peer, presharedKey, false)
+		}
 	}
 
 	details, err := s.GetSiteVPNDetails(ctx, siteID, false)
 	if err != nil {
-		return nil, err
+		return nil, warnings, err
 	}
 	for i := range details.Peers {
 		if details.Peers[i].ID == peer.ID {
-			return &details.Peers[i], nil
+			return &details.Peers[i], warnings, nil
 		}
 	}
-	return nil, ErrNotFound
+	return nil, warnings, ErrNotFound
 }
 
 func (s *IAMService) RotateVPNPeerKeys(ctx context.Context, siteID, peerID uuid.UUID) (*VPNPeerView, *VPNPeerConfigDownload, []string, error) {
