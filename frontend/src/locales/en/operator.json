@@ -302,7 +302,6 @@
       "untitled": "Untitled Input",
       "setValue": "Set Value",
       "setValueTitle": "Set value",
-      "currentValue": "Current Value",
       "newValue": "New Value",
       "enterValuePlaceholder": "Enter value",
       "allowedRange": "Allowed range: {min} to {max} ({dataType}, 10^{exp})"

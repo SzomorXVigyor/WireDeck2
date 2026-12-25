@@ -302,7 +302,6 @@
       "untitled": "Névtelen értékbevitel",
       "setValue": "Érték beállítása",
       "setValueTitle": "Érték beállítása",
-      "currentValue": "Jelenlegi érték",
       "newValue": "Új érték",
       "enterValuePlaceholder": "Érték megadása",
       "allowedRange": "Engedélyezett tartomány: {min} - {max} ({dataType}, 10^{exp})"

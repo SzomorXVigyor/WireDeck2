@@ -56,7 +56,6 @@ const allowDecimal = computed(() => precision.value > 0 || dataType.value === 'F
 const allowNegative = computed(() => isSignedDataType(dataType.value))
 
 const bounds = computed(() => effectiveDisplayBounds(dataType.value, precision.value, cardMin.value, cardMax.value))
-const currentFormatted = computed(() => formatPrecisionValue(props.sample?.value, precision.value))
 
 const validation = computed(() =>
   validateDisplayNumber(inputText.value, dataType.value, precision.value, cardMin.value, cardMax.value),
@@ -137,43 +136,32 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           </button>
         </div>
 
-        <div class="space-y-4 px-5 py-4">
-          <div>
-            <p class="text-[11px] font-medium uppercase tracking-wider text-slate-500">{{ t('operator.widgets.numberInput.currentValue') }}</p>
-            <div class="mt-1 flex items-baseline gap-1 font-mono text-2xl font-bold text-white">
-              <span v-if="prefix" class="text-slate-300">{{ prefix }}</span>
-              <span>{{ currentFormatted }}</span>
-              <span v-if="unit" class="text-base font-medium text-slate-400">{{ unit }}</span>
-            </div>
+        <div class="px-5 py-4">
+          <label class="block text-xs font-medium text-slate-300">{{ t('operator.widgets.numberInput.newValue') }}</label>
+          <div class="mt-1.5 flex items-center gap-2">
+            <span v-if="prefix" class="text-sm text-slate-400">{{ prefix }}</span>
+            <input
+              ref="inputEl"
+              :value="inputText"
+              type="text"
+              inputmode="decimal"
+              :placeholder="t('operator.widgets.numberInput.enterValuePlaceholder')"
+              class="w-full rounded-lg border bg-slate-950 px-3 py-2 font-mono text-sm text-white focus:outline-none"
+              :class="
+                touched && !validation.valid
+                  ? 'border-rose-500 focus:border-rose-400'
+                  : 'border-slate-700 focus:border-sky-500'
+              "
+              @input="onInput"
+            />
+            <span v-if="unit" class="shrink-0 text-xs font-medium text-slate-400">{{ unit }}</span>
           </div>
-
-          <div class="border-t border-slate-800 pt-4">
-            <label class="block text-xs font-medium text-slate-300">{{ t('operator.widgets.numberInput.newValue') }}</label>
-            <div class="mt-1.5 flex items-center gap-2">
-              <span v-if="prefix" class="text-sm text-slate-400">{{ prefix }}</span>
-              <input
-                ref="inputEl"
-                :value="inputText"
-                type="text"
-                inputmode="decimal"
-                :placeholder="t('operator.widgets.numberInput.enterValuePlaceholder')"
-                class="w-full rounded-lg border bg-slate-950 px-3 py-2 font-mono text-sm text-white focus:outline-none"
-                :class="
-                  touched && !validation.valid
-                    ? 'border-rose-500 focus:border-rose-400'
-                    : 'border-slate-700 focus:border-sky-500'
-                "
-                @input="onInput"
-              />
-              <span v-if="unit" class="shrink-0 text-xs font-medium text-slate-400">{{ unit }}</span>
-            </div>
-            <p v-if="touched && validation.error" class="mt-1.5 text-xs text-rose-400">
-              {{ validation.error }}
-            </p>
-            <p class="mt-1.5 text-[11px] text-slate-500">
-              {{ t('operator.widgets.numberInput.allowedRange', { min: bounds.min, max: bounds.max, dataType: dataType || 'UINT16', exp: -precision }) }}
-            </p>
-          </div>
+          <p v-if="touched && validation.error" class="mt-1.5 text-xs text-rose-400">
+            {{ validation.error }}
+          </p>
+          <p class="mt-1.5 text-[11px] text-slate-500">
+            {{ t('operator.widgets.numberInput.allowedRange', { min: bounds.min, max: bounds.max, dataType: dataType || 'UINT16', exp: -precision }) }}
+          </p>
         </div>
 
         <div class="flex justify-end gap-2 border-t border-slate-800 px-5 py-3.5">
