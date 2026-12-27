@@ -129,3 +129,50 @@ func TestQueryHistoryAndPortalHistoryEnforceMaxHistorySeries(t *testing.T) {
 		t.Fatalf("QueryPortalHistory: expected validation error for %d series, got %v", len(ids), err)
 	}
 }
+
+func TestFilterImportablePortalResources_RequiresParentEntityLinked(t *testing.T) {
+	devLinked := models.Device{ID: uuid.New(), Name: "PLC-1", Host: "10.0.0.10"}
+	devUnlinked := models.Device{ID: uuid.New(), Name: "PLC-2", Host: "10.0.0.11"}
+
+	mapLinked := models.RegisterMapping{ID: uuid.New(), DeviceID: devLinked.ID, Name: "Temp1"}
+	mapOnLinkedDev := models.RegisterMapping{ID: uuid.New(), DeviceID: devLinked.ID, Name: "Temp2"}
+	mapOnUnlinkedDev := models.RegisterMapping{ID: uuid.New(), DeviceID: devUnlinked.ID, Name: "Temp3"}
+
+	histLinked := models.HistoryEntry{ID: uuid.New(), RegisterMappingID: mapLinked.ID}
+	histOnLinkedMap := models.HistoryEntry{ID: uuid.New(), RegisterMappingID: mapLinked.ID}
+	histOnUnlinkedMap := models.HistoryEntry{ID: uuid.New(), RegisterMappingID: mapOnLinkedDev.ID}
+	histOnUnlinkedDev := models.HistoryEntry{ID: uuid.New(), RegisterMappingID: mapOnUnlinkedDev.ID}
+
+	alarmLinked := models.AlarmRule{ID: uuid.New(), RegisterMappingID: mapLinked.ID, Name: "Already"}
+	alarmOnLinkedMap := models.AlarmRule{ID: uuid.New(), RegisterMappingID: mapLinked.ID, Name: "Eligible"}
+	alarmOnUnlinkedMap := models.AlarmRule{ID: uuid.New(), RegisterMappingID: mapOnLinkedDev.ID, Name: "BlockedByMap"}
+	alarmOnUnlinkedDev := models.AlarmRule{ID: uuid.New(), RegisterMappingID: mapOnUnlinkedDev.ID, Name: "BlockedByDev"}
+
+	avail := &PortalAvailableResources{
+		Devices:        []models.Device{devLinked, devUnlinked},
+		Mappings:       []models.RegisterMapping{mapLinked, mapOnLinkedDev, mapOnUnlinkedDev},
+		HistoryEntries: []models.HistoryEntry{histLinked, histOnLinkedMap, histOnUnlinkedMap, histOnUnlinkedDev},
+		AlarmRules:     []models.AlarmRule{alarmLinked, alarmOnLinkedMap, alarmOnUnlinkedMap, alarmOnUnlinkedDev},
+	}
+	links := &portalLinkSets{
+		devices:  map[uuid.UUID]struct{}{devLinked.ID: {}},
+		mappings: map[uuid.UUID]struct{}{mapLinked.ID: {}},
+		history:  map[uuid.UUID]struct{}{histLinked.ID: {}},
+		alarms:   map[uuid.UUID]struct{}{alarmLinked.ID: {}},
+	}
+
+	out, rules := filterImportablePortalResources(avail, links)
+
+	if len(out.Devices) != 1 || out.Devices[0].ID != devUnlinked.ID {
+		t.Fatalf("expected only devUnlinked in importable devices, got %+v", out.Devices)
+	}
+	if len(out.Mappings) != 1 || out.Mappings[0].ID != mapOnLinkedDev.ID {
+		t.Fatalf("expected only mapOnLinkedDev in importable mappings, got %+v", out.Mappings)
+	}
+	if len(out.HistoryEntries) != 1 || out.HistoryEntries[0].ID != histOnLinkedMap.ID {
+		t.Fatalf("expected only histOnLinkedMap in importable history, got %+v", out.HistoryEntries)
+	}
+	if len(rules) != 1 || rules[0].ID != alarmOnLinkedMap.ID {
+		t.Fatalf("expected only alarmOnLinkedMap in importable alarms, got %+v", rules)
+	}
+}

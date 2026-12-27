@@ -240,17 +240,13 @@ func (s *Service) ListPortalLinkedResources(ctx context.Context, siteID, portalI
 	return out, nil
 }
 
-// ListPortalImportableResources returns parent-site resources eligible by VPN endpoints that are NOT yet linked to portalID.
-func (s *Service) ListPortalImportableResources(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string) (*PortalImportableResources, error) {
-	avail, err := s.ListPortalAvailableResources(ctx, siteID, allowedEndpoints)
-	if err != nil {
-		return nil, err
-	}
-	links, err := s.loadPortalLinkSets(ctx, siteID, portalID)
-	if err != nil {
-		return nil, err
-	}
-
+// filterImportablePortalResources returns the subset of parent-site eligible resources
+// that can be imported into a portal given its current links:
+//   - Devices: eligible parent devices not yet linked
+//   - Mappings: eligible parent mappings not yet linked whose device is ALREADY linked
+//   - HistoryEntries: eligible parent history entries not yet linked whose register (and device) is ALREADY linked
+//   - AlarmRules: eligible parent alarm rules not yet linked whose register (and device) is ALREADY linked
+func filterImportablePortalResources(avail *PortalAvailableResources, links *portalLinkSets) (*PortalImportableResources, []models.AlarmRule) {
 	devByID := make(map[uuid.UUID]models.Device, len(avail.Devices))
 	for _, d := range avail.Devices {
 		devByID[d.ID] = d
@@ -273,34 +269,75 @@ func (s *Service) ListPortalImportableResources(ctx context.Context, siteID, por
 		}
 	}
 	for _, m := range avail.Mappings {
-		if _, already := links.mappings[m.ID]; !already {
-			d := devByID[m.DeviceID]
-			out.Mappings = append(out.Mappings, ImportableMappingItem{
-				RegisterMapping: m,
-				DeviceName:      d.Name,
-				DeviceHost:      d.Host,
-			})
+		if _, already := links.mappings[m.ID]; already {
+			continue
 		}
+		if _, devLinked := links.devices[m.DeviceID]; !devLinked {
+			continue
+		}
+		d := devByID[m.DeviceID]
+		out.Mappings = append(out.Mappings, ImportableMappingItem{
+			RegisterMapping: m,
+			DeviceName:      d.Name,
+			DeviceHost:      d.Host,
+		})
 	}
 	for _, h := range avail.HistoryEntries {
-		if _, already := links.history[h.ID]; !already {
-			m := mapByID[h.RegisterMappingID]
-			d := devByID[m.DeviceID]
-			out.HistoryEntries = append(out.HistoryEntries, ImportableHistoryItem{
-				HistoryEntry: h,
-				RegisterName: m.Name,
-				DeviceName:   d.Name,
-				DeviceHost:   d.Host,
-			})
+		if _, already := links.history[h.ID]; already {
+			continue
 		}
+		if _, mapLinked := links.mappings[h.RegisterMappingID]; !mapLinked {
+			continue
+		}
+		m, ok := mapByID[h.RegisterMappingID]
+		if !ok {
+			continue
+		}
+		if _, devLinked := links.devices[m.DeviceID]; !devLinked {
+			continue
+		}
+		d := devByID[m.DeviceID]
+		out.HistoryEntries = append(out.HistoryEntries, ImportableHistoryItem{
+			HistoryEntry: h,
+			RegisterName: m.Name,
+			DeviceName:   d.Name,
+			DeviceHost:   d.Host,
+		})
 	}
 
 	var unlinkedRules []models.AlarmRule
 	for _, r := range avail.AlarmRules {
-		if _, already := links.alarms[r.ID]; !already {
-			unlinkedRules = append(unlinkedRules, r)
+		if _, already := links.alarms[r.ID]; already {
+			continue
 		}
+		if _, mapLinked := links.mappings[r.RegisterMappingID]; !mapLinked {
+			continue
+		}
+		m, ok := mapByID[r.RegisterMappingID]
+		if !ok {
+			continue
+		}
+		if _, devLinked := links.devices[m.DeviceID]; !devLinked {
+			continue
+		}
+		unlinkedRules = append(unlinkedRules, r)
 	}
+	return out, unlinkedRules
+}
+
+// ListPortalImportableResources returns parent-site resources eligible by VPN endpoints that are NOT yet linked to portalID,
+// filtered to require parent dependencies (device for registers; register for history and alarms) to already be linked.
+func (s *Service) ListPortalImportableResources(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string) (*PortalImportableResources, error) {
+	avail, err := s.ListPortalAvailableResources(ctx, siteID, allowedEndpoints)
+	if err != nil {
+		return nil, err
+	}
+	links, err := s.loadPortalLinkSets(ctx, siteID, portalID)
+	if err != nil {
+		return nil, err
+	}
+
+	out, unlinkedRules := filterImportablePortalResources(avail, links)
 	if len(unlinkedRules) > 0 {
 		views, err := s.enrichAlarmRules(ctx, siteID, unlinkedRules)
 		if err != nil {
@@ -311,8 +348,9 @@ func (s *Service) ListPortalImportableResources(ctx context.Context, siteID, por
 	return out, nil
 }
 
-// ImportPortalResources links selected parent-site resources (and their upstream device/register dependencies)
-// into portalID after validating every ID is inside allowedEndpoints.
+// ImportPortalResources links selected parent-site resources into portalID after validating
+// every ID is inside allowedEndpoints and that prerequisite entities (device for registers,
+// register for history/alarms) are already linked or included in the same import batch.
 func (s *Service) ImportPortalResources(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, in PortalImportInput) (*PortalImportResult, error) {
 	if len(in.DeviceIDs) == 0 && len(in.RegisterMappingIDs) == 0 && len(in.HistoryEntryIDs) == 0 && len(in.AlarmRuleIDs) == 0 {
 		return &PortalImportResult{}, nil
@@ -322,6 +360,10 @@ func (s *Service) ImportPortalResources(ctx context.Context, siteID, portalID uu
 	}
 
 	avail, err := s.ListPortalAvailableResources(ctx, siteID, allowedEndpoints)
+	if err != nil {
+		return nil, err
+	}
+	links, err := s.loadPortalLinkSets(ctx, siteID, portalID)
 	if err != nil {
 		return nil, err
 	}
@@ -358,30 +400,36 @@ func (s *Service) ImportPortalResources(ctx context.Context, siteID, portalID uu
 		if !ok {
 			return nil, api.ValidationErrorf("register mapping %s is not eligible for import on this sub-site", id)
 		}
+		_, devAlreadyLinked := links.devices[m.DeviceID]
+		_, devInBatch := devSet[m.DeviceID]
+		if !devAlreadyLinked && !devInBatch {
+			return nil, api.ValidationErrorf("device for register %q must be added to this sub-site before importing the register", m.Name)
+		}
 		mapSet[id] = struct{}{}
-		devSet[m.DeviceID] = struct{}{}
 	}
 	for _, id := range in.HistoryEntryIDs {
 		h, ok := histByID[id]
 		if !ok {
 			return nil, api.ValidationErrorf("history entry %s is not eligible for import on this sub-site", id)
 		}
-		histSet[id] = struct{}{}
-		mapSet[h.RegisterMappingID] = struct{}{}
-		if m, ok := mapByID[h.RegisterMappingID]; ok {
-			devSet[m.DeviceID] = struct{}{}
+		_, mapAlreadyLinked := links.mappings[h.RegisterMappingID]
+		_, mapInBatch := mapSet[h.RegisterMappingID]
+		if !mapAlreadyLinked && !mapInBatch {
+			return nil, api.ValidationErrorf("register for history entry %s must be imported on this sub-site first", id)
 		}
+		histSet[id] = struct{}{}
 	}
 	for _, id := range in.AlarmRuleIDs {
 		r, ok := ruleByID[id]
 		if !ok {
 			return nil, api.ValidationErrorf("alarm rule %s is not eligible for import on this sub-site", id)
 		}
-		ruleSet[id] = struct{}{}
-		mapSet[r.RegisterMappingID] = struct{}{}
-		if m, ok := mapByID[r.RegisterMappingID]; ok {
-			devSet[m.DeviceID] = struct{}{}
+		_, mapAlreadyLinked := links.mappings[r.RegisterMappingID]
+		_, mapInBatch := mapSet[r.RegisterMappingID]
+		if !mapAlreadyLinked && !mapInBatch {
+			return nil, api.ValidationErrorf("register for alarm rule %q must be imported on this sub-site first", r.Name)
 		}
+		ruleSet[id] = struct{}{}
 	}
 
 	now := time.Now().UTC()

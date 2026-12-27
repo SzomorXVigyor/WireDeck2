@@ -45,6 +45,7 @@ const meta = computed(() => {
     searchPlaceholder: t(`${key}.searchPlaceholder`),
     searchAria: t(`${key}.searchAria`),
     emptyEligible: t(`${key}.emptyEligible`),
+    emptyEligibleHint: t(`${key}.emptyEligibleHint`),
     emptyMatches: t(`${key}.emptyMatches`),
     importedToastKey: `${key}.importedToast`,
   }
@@ -334,7 +335,7 @@ onUnmounted(() => {
           <div v-else-if="allRows.length === 0" class="py-10 text-center text-xs text-slate-400">
             <p class="font-medium text-slate-300">{{ meta.emptyEligible }}</p>
             <p class="mt-1 text-slate-500">
-              {{ t('siteAdmin.subSiteImport.emptyEligibleHint') }}
+              {{ meta.emptyEligibleHint }}
             </p>
           </div>
 

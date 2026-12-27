@@ -25,6 +25,7 @@ import (
 	"wiredeck/pkg/version"
 	"wiredeck/services/webview-engine/internal/engine"
 	"wiredeck/services/webview-engine/internal/history"
+	"wiredeck/services/webview-engine/internal/importer"
 	"wiredeck/services/webview-engine/internal/models"
 )
 
@@ -918,6 +919,57 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 			}
 		}
 		return &MappingOutput{Body: toMappingDTO(*m)}, nil
+	})
+
+	type ListRegisterImportFormatsOutput struct {
+		Body struct {
+			Formats []importer.FormatMetadata `json:"formats"`
+		}
+	}
+	huma.Register(opGroup, huma.Operation{
+		OperationID: "webviewOperatorListMappingImportFormats",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/webview/sites/{siteId}/operator/mappings/import-formats",
+		Summary:     "List supported register table import file formats (Site Operator)",
+		Tags:        []string{"Site Operator - WebView"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *SiteIDInput) (*ListRegisterImportFormatsOutput, error) {
+		out := &ListRegisterImportFormatsOutput{}
+		out.Body.Formats = svc.ListRegisterImportFormats()
+		return out, nil
+	})
+
+	type ImportMappingsFileInput struct {
+		SiteID uuid.UUID `path:"siteId" format:"uuid"`
+		Body   struct {
+			DeviceID uuid.UUID `json:"deviceId" format:"uuid"`
+			Format   string    `json:"format" minLength:"1" maxLength:"64"`
+			Content  string    `json:"content" minLength:"1" maxLength:"2097152"`
+			DryRun   bool      `json:"dryRun,omitempty"`
+		}
+	}
+	type ImportMappingsFileOutput struct {
+		Body engine.ImportMappingsFileResult
+	}
+	huma.Register(opGroup, huma.Operation{
+		OperationID: "webviewOperatorImportMappingsFile",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/webview/sites/{siteId}/operator/mappings/import",
+		Summary:     "Preview (dryRun=true) or bulk-import register mappings from a supported register table file for an existing device (Site Operator)",
+		Tags:        []string{"Site Operator - WebView"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *ImportMappingsFileInput) (*ImportMappingsFileOutput, error) {
+		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
+		if portalID != nil {
+			if err := svc.VerifyPortalDeviceLinked(ctx, physSiteID, *portalID, subnets, in.Body.DeviceID); err != nil {
+				return nil, mapError(err)
+			}
+		}
+		res, err := svc.ImportMappingsFromFile(ctx, physSiteID, portalID, in.Body.DeviceID, in.Body.Format, []byte(in.Body.Content), in.Body.DryRun)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &ImportMappingsFileOutput{Body: *res}, nil
 	})
 
 	type UpdateMappingInput struct {

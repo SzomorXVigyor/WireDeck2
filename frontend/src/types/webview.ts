@@ -37,6 +37,37 @@ export interface RegisterMapping {
   isActive: boolean
 }
 
+export interface RegisterImportFormat {
+  id: string
+  name: string
+  description: string
+  extensions: string[]
+  protocol: DeviceProtocol
+}
+
+export interface ImportedRegisterPreviewItem {
+  line: number
+  name: string
+  originalName: string
+  renamed: boolean
+  protocolAttributes: ModbusTCPAttributes & Record<string, unknown>
+  description?: string
+}
+
+export interface RegisterFileImportResult {
+  dryRun: boolean
+  format: string
+  deviceId: string
+  totalParsed: number
+  importedCount: number
+  renamedCount: number
+  skippedCount: number
+  remainingQuota: number
+  exceedsQuota: boolean
+  warnings?: string[]
+  items: ImportedRegisterPreviewItem[]
+}
+
 export interface HistoryEntry {
   id: string
   siteId: string

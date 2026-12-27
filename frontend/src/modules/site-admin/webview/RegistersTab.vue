@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Download, Edit3, Play, Plus, Trash2 } from 'lucide-vue-next'
+import { Download, Edit3, Play, Plus, Trash2, Upload } from 'lucide-vue-next'
 import { apiRequest } from '../../../services/api'
 import { useToastStore } from '../../../stores/toast'
 import type {
@@ -23,6 +23,7 @@ import {
 import BaseModal from '../../../components/BaseModal.vue'
 import CustomSelect, { type SelectOption } from '../../../components/CustomSelect.vue'
 import NumericTextInput from '../../../components/NumericTextInput.vue'
+import RegisterFileImportModal from '../../../components/webview/RegisterFileImportModal.vue'
 import TablePagination from '../../../components/TablePagination.vue'
 import { usePagination } from '../../../composables/usePagination'
 import type { WebviewDeleteRequest } from './types'
@@ -79,6 +80,7 @@ const deviceSelectOptions = computed<SelectOption<string>[]>(() =>
 
 const mappingsPag = usePagination(() => props.mappings)
 const testingId = ref<string | null>(null)
+const fileImportOpen = ref(false)
 
 const regModalOpen = ref(false)
 const editingRegId = ref<string | null>(null)
@@ -280,6 +282,14 @@ async function testRead(m: RegisterMapping) {
           @click="emit('open-import', 'mappings')"
         >
           <Download class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.importFromParent') }}
+        </button>
+        <button
+          type="button"
+          :disabled="devices.length === 0 || (!isSubSite && maxRegisters !== undefined && mappings.length >= maxRegisters)"
+          class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 disabled:opacity-40 sm:h-9"
+          @click="fileImportOpen = true"
+        >
+          <Upload class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.registers.importFileButton') }}
         </button>
         <button
           type="button"
@@ -614,5 +624,13 @@ async function testRead(m: RegisterMapping) {
         </div>
       </form>
     </BaseModal>
+
+    <RegisterFileImportModal
+      :open="fileImportOpen"
+      :site-id="siteId"
+      :devices="devices"
+      :on-imported="onReload"
+      @close="fileImportOpen = false"
+    />
   </div>
 </template>

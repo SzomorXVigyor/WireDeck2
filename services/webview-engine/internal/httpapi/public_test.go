@@ -61,6 +61,8 @@ func TestWebViewOpenAPI_RoleSeparationAndPreUpgradeWSAuth(t *testing.T) {
 		"/api/v1/webview/sites/{siteId}/alarms",
 		"/api/v1/webview/sites/{siteId}/alarms/{eventId}/ack",
 		"/api/v1/webview/sites/{siteId}/operator/alarm-rules",
+		"/api/v1/webview/sites/{siteId}/operator/mappings/import-formats",
+		"/api/v1/webview/sites/{siteId}/operator/mappings/import",
 	} {
 		if _, ok := paths[want]; !ok {
 			t.Fatalf("expected OpenAPI spec to contain %s", want)
@@ -73,6 +75,7 @@ func TestWebViewOpenAPI_RoleSeparationAndPreUpgradeWSAuth(t *testing.T) {
 	for _, opPath := range []string{
 		"/api/v1/webview/sites/" + siteID + "/operator/devices",
 		"/api/v1/webview/sites/" + siteID + "/operator/alarm-rules",
+		"/api/v1/webview/sites/" + siteID + "/operator/mappings/import-formats",
 	} {
 		req := httptest.NewRequest(http.MethodGet, opPath, nil)
 		req.Header.Set("Authorization", "Bearer "+tok)

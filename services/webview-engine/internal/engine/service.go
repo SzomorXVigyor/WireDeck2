@@ -29,6 +29,7 @@ import (
 	"wiredeck/pkg/wireguard"
 	"wiredeck/services/webview-engine/internal/alarm"
 	"wiredeck/services/webview-engine/internal/history"
+	"wiredeck/services/webview-engine/internal/importer"
 	"wiredeck/services/webview-engine/internal/models"
 	"wiredeck/services/webview-engine/internal/provider"
 )
@@ -67,6 +68,7 @@ type Service struct {
 	reloadRunMu  sync.Mutex
 	db           *bun.DB
 	providers    *provider.Registry
+	importers    *importer.Registry
 	cache        *sitecache.Cache
 	hub          *TelemetryHub
 	scheduler    *Scheduler
@@ -141,6 +143,7 @@ func NewService(
 	s := &Service{
 		db:            db,
 		providers:     providers,
+		importers:     importer.NewDefaultRegistry(),
 		cache:         cache,
 		hub:           hub,
 		scheduler:     scheduler,
