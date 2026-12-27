@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
@@ -138,5 +139,98 @@ func TestToSanitizedPortalMappingDTO_PreservesDataTypeAndNameWhileStrippingModbu
 		if _, leaked := dto.ProtocolAttributes[forbidden]; leaked {
 			t.Fatalf("expected %s stripped from sanitized portal mapping DTO", forbidden)
 		}
+	}
+}
+
+func TestSubSitePortalRejectsDirectResourceCreation(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer := auth.NewSignerFromKey(key, "k1", 5*time.Minute)
+	verifier := auth.NewLocalVerifier("k1", signer.PublicKey())
+
+	physSiteID := uuid.New()
+	portalID := uuid.New()
+	iamMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(internalclient.SiteAuthzResponse{
+			Allowed:          true,
+			SiteID:           physSiteID,
+			PortalID:         &portalID,
+			ScopeType:        "PORTAL",
+			Role:             "SITE_OPERATOR",
+			IsActive:         true,
+			WebviewEnabled:   true,
+			LanSubnets:       []string{"172.21.0.0/24"},
+			AllowedEndpoints: []string{"172.21.0.10/32"},
+		})
+	}))
+	defer iamMock.Close()
+
+	cache := sitecache.New(internalclient.NewHTTPClient(iamMock.URL, "tok", 5*time.Second), nil)
+	hub := engine.NewTelemetryHub(30*time.Second, nil)
+	svc := engine.NewService(nil, nil, cache, hub, nil, false)
+	handler := NewPublicRouter(svc, hub, verifier, cache, false)
+
+	tok, _, err := signer.IssueAccessToken(uuid.New(), "op@example.com", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dummyID := uuid.New().String()
+	base := "/api/v1/webview/sites/" + portalID.String() + "/operator"
+	cases := []struct {
+		name string
+		path string
+		body string
+	}{
+		{
+			name: "create device",
+			path: base + "/devices",
+			body: `{"name":"PLC","host":"172.21.0.10","port":502,"protocol":"MODBUS_TCP"}`,
+		},
+		{
+			name: "create mapping",
+			path: base + "/mappings",
+			body: `{"deviceId":"` + dummyID + `","name":"Temp","protocolAttributes":{"slaveAddress":1,"functionCode":"READ_HOLDING","registerAddress":0,"dataType":"INT16","wordOrder":"BIG","accessMode":"READ"}}`,
+		},
+		{
+			name: "import mapping file",
+			path: base + "/mappings/import",
+			body: `{"deviceId":"` + dummyID + `","format":"controlcore_txt","content":"Modbus Addresses for Device: comm.IO(1)\n00001, AV1, C, X10,"}`,
+		},
+		{
+			name: "create dashboard",
+			path: base + "/dashboards",
+			body: `{"name":"Overview"}`,
+		},
+		{
+			name: "create widget",
+			path: base + "/dashboards/" + dummyID + "/widgets",
+			body: `{"name":"Tile","widgetType":"display"}`,
+		},
+		{
+			name: "create history entry",
+			path: base + "/history-entries",
+			body: `{"registerMappingId":"` + dummyID + `","pollIntervalSeconds":60,"retentionDays":30}`,
+		},
+		{
+			name: "create alarm rule",
+			path: base + "/alarm-rules",
+			body: `{"registerMappingId":"` + dummyID + `","name":"High Temp","condition":"GT","threshold":80,"severity":"WARNING"}`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, tc.path, bytes.NewBufferString(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+tok)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("expected 400 on sub-site %s, got %d: %s", tc.name, rec.Code, rec.Body.String())
+			}
+		})
 	}
 }

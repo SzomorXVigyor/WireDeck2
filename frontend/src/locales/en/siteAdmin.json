@@ -369,59 +369,35 @@
     "defaultHint": "Only one dashboard can be default per site. Enabling this replaces any previous default."
   },
   "subSiteImport": {
-    "types": {
-      "devices": {
-        "title": "Import Devices from Parent",
-        "dependencyHint": "Only parent devices on this sub-site's attached VPN endpoints are shown.",
-        "searchPlaceholder": "Search devices...",
-        "searchAria": "Search devices",
-        "emptyEligible": "No eligible devices available to import.",
-        "emptyEligibleHint": "Only parent site devices on this sub-site's attached VPN endpoints that are not yet added appear here.",
-        "emptyMatches": "No matching devices.",
-        "importedToast": "Imported {count} devices into this sub-site."
-      },
-      "mappings": {
-        "title": "Import Registers from Parent",
-        "dependencyHint": "Only registers belonging to devices already added to this sub-site are shown.",
-        "searchPlaceholder": "Search registers...",
-        "searchAria": "Search registers",
-        "emptyEligible": "No eligible registers available to import.",
-        "emptyEligibleHint": "Add the parent device to this sub-site first; only unlinked registers on already added devices appear here.",
-        "emptyMatches": "No matching registers.",
-        "importedToast": "Imported {count} registers into this sub-site."
-      },
-      "history": {
-        "title": "Import History Keys from Parent",
-        "dependencyHint": "Only history keys for registers already added to this sub-site are shown.",
-        "searchPlaceholder": "Search history keys...",
-        "searchAria": "Search history keys",
-        "emptyEligible": "No eligible history keys available to import.",
-        "emptyEligibleHint": "Import the register to this sub-site first; only unlinked history keys for already imported registers appear here.",
-        "emptyMatches": "No matching history keys.",
-        "importedToast": "Imported {count} history keys into this sub-site."
-      },
-      "alarms": {
-        "title": "Import Alarm Rules from Parent",
-        "dependencyHint": "Only alarm rules for registers already added to this sub-site are shown.",
-        "searchPlaceholder": "Search alarm rules...",
-        "searchAria": "Search alarm rules",
-        "emptyEligible": "No eligible alarm rules available to import.",
-        "emptyEligibleHint": "Import the register to this sub-site first; only unlinked alarm rules for already imported registers appear here.",
-        "emptyMatches": "No matching alarm rules.",
-        "importedToast": "Imported {count} alarm rules into this sub-site."
-      }
+    "title": "Import from Parent",
+    "subtitle": "Linked by reference - required parent devices and registers are included automatically.",
+    "tabs": {
+      "devices": "Devices",
+      "mappings": "Registers",
+      "dashboards": "Dashboards",
+      "history": "History",
+      "alarms": "Alarms"
     },
-    "pollMeta": "poll {poll} | keep {days}d",
+    "searchPlaceholder": "Search...",
+    "searchAria": "Search importable items",
+    "allDevices": "All devices",
+    "deviceFilterAria": "Filter by device",
+    "requiredByOne": "Required by {name}",
+    "requiredByMany": "Required by {count} items",
+    "emptyCategory": "No items available to import.",
+    "emptyMatches": "No matching items.",
+    "tileCount": "{count} tiles",
+    "pollMeta": "{poll} | {days}d",
     "pollSec": "{n}s",
     "pollMin": "{n}m",
     "pollHour": "{n}h",
     "loadFailed": "Failed to load importable items",
     "importFailed": "Import failed",
+    "importedSummaryToast": "Imported {count} items from parent site.",
     "deselectAll": "Deselect All",
     "selectAllCount": "Select All ({count})",
-    "selectedCount": "{count} selected",
     "importing": "Importing...",
-    "importSelected": "Import Selected ({count})"
+    "importCount": "Import ({count})"
   },
   "colorPicker": {
     "lines": {
@@ -838,7 +814,9 @@
       "emptyStrip": "No dashboards created yet.",
       "newButton": "New Dashboard",
       "emptyTitle": "Create your first dashboard",
+      "emptyTitleSubSite": "Import dashboards from the parent site",
       "emptyDesc": "Build live telemetry and control tile boards with drag-and-drop arrangement and modular tile sizes.",
+      "emptyDescSubSite": "Link parent site dashboards whose registers have already been imported to this sub-site.",
       "defaultBadge": "Default",
       "settingsButton": "Settings",
       "liveViewButton": "Live View",
@@ -847,7 +825,9 @@
       "addTileButton": "Add Tile",
       "deleteModal": {
         "title": "Delete Dashboard",
-        "description": "All tiles on this dashboard will be permanently removed."
+        "subSiteTitle": "Remove Dashboard from Sub-Site",
+        "description": "All tiles on this dashboard will be permanently removed.",
+        "subSiteDesc": "Removes this dashboard link from this sub-site only. The parent site dashboard and its tiles are not affected."
       },
       "deleteTileModal": {
         "title": "Remove Tile",
@@ -860,7 +840,9 @@
         "saveFailed": "Failed to save dashboard",
         "layoutFailed": "Failed to update dashboard layout",
         "deleted": "Deleted dashboard \"{name}\".",
+        "removedSubSite": "Removed dashboard \"{name}\" from this sub-site.",
         "deleteFailed": "Failed to delete dashboard",
+        "removeFailed": "Failed to remove dashboard from sub-site",
         "tileUpdated": "Updated tile \"{name}\".",
         "tileAdded": "Added tile \"{name}\".",
         "tileSaveFailed": "Failed to save tile",

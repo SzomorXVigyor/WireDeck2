@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Database, Download, Edit3, Plus, Trash2 } from 'lucide-vue-next'
+import { Database, Edit3, Plus, Trash2 } from 'lucide-vue-next'
 import { apiRequest } from '../../../services/api'
 import { useToastStore } from '../../../stores/toast'
 import type { HistoryEntry, RegisterMapping, WebviewDevice } from '../../../types/webview'
@@ -272,15 +272,7 @@ function confirmDeleteHistoryEntry(he: HistoryEntry) {
           {{ t('siteAdmin.webviewManage.history.subtitle') }}
         </p>
       </div>
-      <div class="flex shrink-0 flex-wrap items-center gap-2 self-start sm:self-auto">
-        <button
-          v-if="isSubSite"
-          type="button"
-          class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 sm:h-9"
-          @click="emit('open-import', 'history')"
-        >
-          <Download class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.importFromParent') }}
-        </button>
+      <div v-if="!isSubSite" class="flex shrink-0 flex-wrap items-center gap-2 self-start sm:self-auto">
         <button
           type="button"
           :disabled="availableHistoryMappings.length === 0"

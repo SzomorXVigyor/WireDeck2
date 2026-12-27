@@ -369,59 +369,35 @@
     "defaultHint": "Telephelyenként csak egy alapértelmezett adatpanel lehet. Ennek bekapcsolása lecseréli a korábbit."
   },
   "subSiteImport": {
-    "types": {
-      "devices": {
-        "title": "Eszközök importálása a szülő telephelyről",
-        "dependencyHint": "Csak a szülő telephely azon eszközei jelennek meg, amelyek az altelephelyhez csatolt VPN végpontokon találhatók.",
-        "searchPlaceholder": "Eszközök keresése...",
-        "searchAria": "Eszközök keresése",
-        "emptyEligible": "Nincs importálható eszköz.",
-        "emptyEligibleHint": "Itt csak a szülő telephely azon eszközei jelennek meg, amelyek az altelephelyhez csatolt VPN végpontokon találhatók, és még nem lettek hozzáadva.",
-        "emptyMatches": "Nincs egyező eszköz.",
-        "importedToast": "{count} eszköz importálva erre az altelephelyre."
-      },
-      "mappings": {
-        "title": "Regiszterek importálása a szülő telephelyről",
-        "dependencyHint": "Csak az altelephelyhez már hozzáadott eszközök regiszterei jelennek meg.",
-        "searchPlaceholder": "Regiszterek keresése...",
-        "searchAria": "Regiszterek keresése",
-        "emptyEligible": "Nincs importálható regiszter.",
-        "emptyEligibleHint": "Először adja hozzá a szülő eszközt ehhez az altelephelyhez; itt csak a már hozzáadott eszközök még nem importált regiszterei jelennek meg.",
-        "emptyMatches": "Nincs egyező regiszter.",
-        "importedToast": "{count} regiszter importálva erre az altelephelyre."
-      },
-      "history": {
-        "title": "Előzménykulcsok importálása a szülő telephelyről",
-        "dependencyHint": "Csak az altelephelyre már importált regiszterek előzménykulcsai jelennek meg.",
-        "searchPlaceholder": "Előzménykulcsok keresése...",
-        "searchAria": "Előzménykulcsok keresése",
-        "emptyEligible": "Nincs importálható előzménykulcs.",
-        "emptyEligibleHint": "Először importálja a regisztert erre az altelephelyre; itt csak a már importált regiszterek még nem hozzáadott előzménykulcsai jelennek meg.",
-        "emptyMatches": "Nincs egyező előzménykulcs.",
-        "importedToast": "{count} előzménykulcs importálva erre az altelephelyre."
-      },
-      "alarms": {
-        "title": "Riasztási szabályok importálása a szülő telephelyről",
-        "dependencyHint": "Csak az altelephelyre már importált regiszterek riasztási szabályai jelennek meg.",
-        "searchPlaceholder": "Riasztási szabályok keresése...",
-        "searchAria": "Riasztási szabályok keresése",
-        "emptyEligible": "Nincs importálható riasztási szabály.",
-        "emptyEligibleHint": "Először importálja a regisztert erre az altelephelyre; itt csak a már importált regiszterek még nem hozzáadott riasztási szabályai jelennek meg.",
-        "emptyMatches": "Nincs egyező riasztási szabály.",
-        "importedToast": "{count} riasztási szabály importálva erre az altelephelyre."
-      }
+    "title": "Importálás a szülő telephelyről",
+    "subtitle": "Hivatkozásként csatolva - a szükséges szülő eszközök és regiszterek automatikusan bekerülnek.",
+    "tabs": {
+      "devices": "Eszközök",
+      "mappings": "Regiszterek",
+      "dashboards": "Adatpanelek",
+      "history": "Előzmények",
+      "alarms": "Riasztások"
     },
-    "pollMeta": "lekérdezés {poll} | megőrzés {days} n",
+    "searchPlaceholder": "Keresés...",
+    "searchAria": "Importálható elemek keresése",
+    "allDevices": "Összes eszköz",
+    "deviceFilterAria": "Szűrés eszköz szerint",
+    "requiredByOne": "Szükséges ehhez: {name}",
+    "requiredByMany": "Szükséges {count} elemhez",
+    "emptyCategory": "Nincs importálható elem.",
+    "emptyMatches": "Nincs egyező elem.",
+    "tileCount": "{count} csempe",
+    "pollMeta": "{poll} | {days} n",
     "pollSec": "{n} mp",
     "pollMin": "{n} p",
     "pollHour": "{n} ó",
     "loadFailed": "Az importálható elemek betöltése sikertelen",
     "importFailed": "Az importálás sikertelen",
+    "importedSummaryToast": "{count} elem importálva a szülő telephelyről.",
     "deselectAll": "Kijelölés törlése",
     "selectAllCount": "Összes kijelölése ({count})",
-    "selectedCount": "{count} kijelölve",
     "importing": "Importálás...",
-    "importSelected": "Kijelöltek importálása ({count})"
+    "importCount": "Importálás ({count})"
   },
   "colorPicker": {
     "lines": {
@@ -838,7 +814,9 @@
       "emptyStrip": "Még nincs létrehozott adatpanel.",
       "newButton": "Új adatpanel",
       "emptyTitle": "Hozza létre az első adatpaneljét",
+      "emptyTitleSubSite": "Importáljon adatpaneleket a szülő telephelyről",
       "emptyDesc": "Állítson össze élő telemetriai és vezérlő adatpaneleket húzással rendezhető, moduláris méretű csempékkel.",
+      "emptyDescSubSite": "Csatoljon a szülő telephelyről olyan adatpaneleket, amelyek regiszterei már importálva lettek erre az altelephelyre.",
       "defaultBadge": "Alapértelmezett",
       "settingsButton": "Beállítások",
       "liveViewButton": "Élő nézet",
@@ -847,7 +825,9 @@
       "addTileButton": "Csempe hozzáadása",
       "deleteModal": {
         "title": "Adatpanel törlése",
-        "description": "Az adatpanelen lévő összes csempe véglegesen törlődik."
+        "subSiteTitle": "Adatpanel eltávolítása az altelephelyről",
+        "description": "Az adatpanelen lévő összes csempe véglegesen törlődik.",
+        "subSiteDesc": "Csak erről az altelephelyről távolítja el az adatpanel hivatkozását. A szülő telephely adatpanelje és csempéi érintetlenek maradnak."
       },
       "deleteTileModal": {
         "title": "Csempe eltávolítása",
@@ -860,7 +840,9 @@
         "saveFailed": "Az adatpanel mentése sikertelen",
         "layoutFailed": "Az adatpanel elrendezésének frissítése sikertelen",
         "deleted": "A(z) \"{name}\" adatpanel törölve.",
+        "removedSubSite": "A(z) \"{name}\" adatpanel eltávolítva erről az altelephelyről.",
         "deleteFailed": "Az adatpanel törlése sikertelen",
+        "removeFailed": "Az adatpanel eltávolítása sikertelen",
         "tileUpdated": "A(z) \"{name}\" csempe frissítve.",
         "tileAdded": "A(z) \"{name}\" csempe hozzáadva.",
         "tileSaveFailed": "A csempe mentése sikertelen",

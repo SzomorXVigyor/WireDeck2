@@ -226,6 +226,10 @@ async function loadData() {
     if (siteStore.sites.length === 0) {
       await siteStore.fetchSites()
     }
+    if (isCreateMode.value && site.value?.scopeType === 'PORTAL') {
+      await router.replace(backRoute.value)
+      return
+    }
     const [dRes, mRes, memRes, rulesRes] = await Promise.all([
       apiRequest<{ devices: WebviewDevice[] }>(`/api/v1/webview/sites/${siteId.value}/operator/devices`),
       apiRequest<{ mappings: RegisterMapping[] }>(`/api/v1/webview/sites/${siteId.value}/operator/mappings`),

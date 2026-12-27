@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Bell, Cpu, Database, LayoutGrid, Sliders } from 'lucide-vue-next'
+import { Bell, Cpu, Database, Download, LayoutGrid, Sliders } from 'lucide-vue-next'
 import { apiRequest } from '../../../services/api'
 import { useSiteStore } from '../../../stores/sites'
 import { useToastStore } from '../../../stores/toast'
@@ -185,11 +185,21 @@ watch(
 
 <template>
   <div class="w-full space-y-5 sm:space-y-6">
-    <div>
-      <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('siteAdmin.webviewManage.title') }}</h1>
-      <p class="mt-0.5 text-xs text-slate-400">
-        {{ t('siteAdmin.webviewManage.subtitle') }}
-      </p>
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div class="min-w-0">
+        <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('siteAdmin.webviewManage.title') }}</h1>
+        <p class="mt-0.5 text-xs text-slate-400">
+          {{ t('siteAdmin.webviewManage.subtitle') }}
+        </p>
+      </div>
+      <button
+        v-if="isSubSite"
+        type="button"
+        class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 sm:h-9 sm:self-auto"
+        @click="openImportModal(activeTab)"
+      >
+        <Download class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.importFromParent') }}
+      </button>
     </div>
 
     <!-- Tabs (horizontally scrollable strip with fade on mobile, wrapped on sm+) -->
@@ -310,6 +320,7 @@ watch(
       v-else-if="activeTab === 'dashboards'"
       :selected-dash-id="selectedDashId"
       :site-id="siteId"
+      :is-sub-site="isSubSite"
       :devices="devices"
       :mappings="mappings"
       :dashboards="dashboards"
@@ -318,6 +329,7 @@ watch(
       :on-select-dash-id="handleSelectDashId"
       :on-dashboards-reordered="handleDashboardsReordered"
       :on-dashboard-widgets-updated="handleDashboardWidgetsUpdated"
+      @open-import="openImportModal"
       @request-delete="handleRequestDelete"
     />
 
@@ -352,9 +364,9 @@ watch(
     <SubSiteImportModal
       :open="importModalOpen"
       :site-id="siteId"
-      :entity-type="importModalEntity"
+      :initial-tab="importModalEntity"
+      :on-imported="loadAll"
       @close="importModalOpen = false"
-      @imported="loadAll"
     />
 
     <!-- Delete Confirmation Modal -->

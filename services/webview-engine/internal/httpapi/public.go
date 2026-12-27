@@ -762,6 +762,9 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		Security:      []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *CreateDeviceInput) (*DeviceOutput, error) {
 		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
+		if portalID != nil {
+			return nil, huma.Error400BadRequest("devices must be created on the parent site and imported into this sub-site")
+		}
 		d, err := svc.CreateDevice(ctx, engine.CreateDeviceInput{
 			SiteID:     physSiteID,
 			Name:       in.Body.Name,
@@ -772,11 +775,6 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		})
 		if err != nil {
 			return nil, mapError(err)
-		}
-		if portalID != nil {
-			if err := svc.LinkPortalDevice(ctx, physSiteID, *portalID, d.ID); err != nil {
-				return nil, mapError(err)
-			}
 		}
 		return &DeviceOutput{Body: toDeviceDTO(*d)}, nil
 	})
@@ -903,20 +901,13 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		DefaultStatus: http.StatusCreated,
 		Security:      []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *CreateMappingInput) (*MappingOutput, error) {
-		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
+		physSiteID, portalID, _ := resolveOpScope(ctx, in.SiteID)
 		if portalID != nil {
-			if err := svc.VerifyPortalDeviceLinked(ctx, physSiteID, *portalID, subnets, in.Body.DeviceID); err != nil {
-				return nil, mapError(err)
-			}
+			return nil, huma.Error400BadRequest("registers must be created on the parent site and imported into this sub-site")
 		}
 		m, err := svc.CreateMapping(ctx, physSiteID, in.Body.DeviceID, in.Body.Name, in.Body.ProtocolAttributes)
 		if err != nil {
 			return nil, mapError(err)
-		}
-		if portalID != nil {
-			if err := svc.LinkPortalMapping(ctx, physSiteID, *portalID, m.DeviceID, m.ID); err != nil {
-				return nil, mapError(err)
-			}
 		}
 		return &MappingOutput{Body: toMappingDTO(*m)}, nil
 	})
@@ -959,13 +950,11 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		Tags:        []string{"Site Operator - WebView"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *ImportMappingsFileInput) (*ImportMappingsFileOutput, error) {
-		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
+		physSiteID, portalID, _ := resolveOpScope(ctx, in.SiteID)
 		if portalID != nil {
-			if err := svc.VerifyPortalDeviceLinked(ctx, physSiteID, *portalID, subnets, in.Body.DeviceID); err != nil {
-				return nil, mapError(err)
-			}
+			return nil, huma.Error400BadRequest("register files must be imported on the parent site and then imported into this sub-site")
 		}
-		res, err := svc.ImportMappingsFromFile(ctx, physSiteID, portalID, in.Body.DeviceID, in.Body.Format, []byte(in.Body.Content), in.Body.DryRun)
+		res, err := svc.ImportMappingsFromFile(ctx, physSiteID, nil, in.Body.DeviceID, in.Body.Format, []byte(in.Body.Content), in.Body.DryRun)
 		if err != nil {
 			return nil, mapError(err)
 		}
@@ -1255,23 +1244,13 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		DefaultStatus: http.StatusCreated,
 		Security:      []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *CreateHistoryEntryInput) (*HistoryEntryOutput, error) {
-		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
+		physSiteID, portalID, _ := resolveOpScope(ctx, in.SiteID)
 		if portalID != nil {
-			if err := svc.VerifyPortalMappingLinked(ctx, physSiteID, *portalID, subnets, in.Body.RegisterMappingID); err != nil {
-				return nil, mapError(err)
-			}
+			return nil, huma.Error400BadRequest("history entries must be created on the parent site and imported into this sub-site")
 		}
 		he, err := svc.CreateHistoryEntry(ctx, physSiteID, in.Body.RegisterMappingID, in.Body.PollIntervalSeconds, in.Body.RetentionDays)
 		if err != nil {
-			if portalID != nil && errors.Is(err, engine.ErrConflict) {
-				return nil, huma.Error409Conflict("a history entry already exists on the parent site for this register; use Import from Parent to attach it")
-			}
 			return nil, mapError(err)
-		}
-		if portalID != nil {
-			if err := svc.LinkPortalHistoryEntry(ctx, physSiteID, *portalID, he.ID); err != nil {
-				return nil, mapError(err)
-			}
 		}
 		return &HistoryEntryOutput{Body: toHistoryEntryDTO(*he)}, nil
 	})
@@ -1346,11 +1325,11 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		Tags:        []string{"Site Operator - WebView"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *SiteIDInput) (*ListDashboardsOutput, error) {
-		physSiteID, portalID, _ := resolveOpScope(ctx, in.SiteID)
+		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
 		var list []models.Dashboard
 		var err error
 		if portalID != nil {
-			list, err = svc.ListPortalDashboards(ctx, physSiteID, *portalID)
+			list, err = svc.ListPortalDashboards(ctx, physSiteID, *portalID, subnets)
 		} else {
 			list, err = svc.ListDashboards(ctx, physSiteID)
 		}
@@ -1387,13 +1366,10 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		Security:      []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *CreateDashboardInput) (*DashboardOutput, error) {
 		physSiteID, portalID, _ := resolveOpScope(ctx, in.SiteID)
-		var d *models.Dashboard
-		var err error
 		if portalID != nil {
-			d, err = svc.CreatePortalDashboard(ctx, physSiteID, *portalID, in.Body.Name, in.Body.IsDefault, in.Body.PollIntervalMs, in.Body.Layout)
-		} else {
-			d, err = svc.CreateDashboard(ctx, physSiteID, in.Body.Name, in.Body.IsDefault, in.Body.PollIntervalMs, in.Body.Layout)
+			return nil, huma.Error400BadRequest("dashboards must be created on the parent site and imported into this sub-site")
 		}
+		d, err := svc.CreateDashboard(ctx, physSiteID, in.Body.Name, in.Body.IsDefault, in.Body.PollIntervalMs, in.Body.Layout)
 		if err != nil {
 			return nil, mapError(err)
 		}
@@ -1477,7 +1453,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		physSiteID, portalID, _ := resolveOpScope(ctx, in.SiteID)
 		var err error
 		if portalID != nil {
-			err = svc.DeletePortalDashboard(ctx, physSiteID, *portalID, in.DashboardID)
+			err = svc.UnlinkPortalDashboard(ctx, physSiteID, *portalID, in.DashboardID)
 		} else {
 			err = svc.DeleteDashboard(ctx, physSiteID, in.DashboardID)
 		}
@@ -1511,7 +1487,10 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		DefaultStatus: http.StatusCreated,
 		Security:      []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *CreateWidgetInput) (*WidgetOutput, error) {
-		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
+		physSiteID, portalID, _ := resolveOpScope(ctx, in.SiteID)
+		if portalID != nil {
+			return nil, huma.Error400BadRequest("widgets must be added on the parent site")
+		}
 		wModel := &models.Widget{
 			RegisterMappingID: in.Body.RegisterMappingID,
 			Name:              in.Body.Name,
@@ -1520,13 +1499,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 			Style:             in.Body.Style,
 			Extra:             in.Body.Extra,
 		}
-		var w *models.Widget
-		var err error
-		if portalID != nil {
-			w, err = svc.CreatePortalWidget(ctx, physSiteID, *portalID, in.DashboardID, subnets, wModel)
-		} else {
-			w, err = svc.CreateWidget(ctx, physSiteID, in.DashboardID, wModel)
-		}
+		w, err := svc.CreateWidget(ctx, physSiteID, in.DashboardID, wModel)
 		if err != nil {
 			return nil, mapError(err)
 		}
@@ -1706,11 +1679,9 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		DefaultStatus: http.StatusCreated,
 		Security:      []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *CreateAlarmRuleReq) (*AlarmRuleOutput, error) {
-		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
+		physSiteID, portalID, _ := resolveOpScope(ctx, in.SiteID)
 		if portalID != nil {
-			if err := svc.VerifyPortalMappingLinked(ctx, physSiteID, *portalID, subnets, in.Body.RegisterMappingID); err != nil {
-				return nil, mapError(err)
-			}
+			return nil, huma.Error400BadRequest("alarm rules must be created on the parent site and imported into this sub-site")
 		}
 		view, err := svc.CreateAlarmRule(ctx, physSiteID, engine.CreateAlarmRuleInput{
 			RegisterMappingID:         in.Body.RegisterMappingID,
@@ -1733,11 +1704,6 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		})
 		if err != nil {
 			return nil, mapError(err)
-		}
-		if portalID != nil {
-			if err := svc.LinkPortalAlarmRule(ctx, physSiteID, *portalID, view.ID); err != nil {
-				return nil, mapError(err)
-			}
 		}
 		return &AlarmRuleOutput{Body: *view}, nil
 	})
@@ -1908,23 +1874,32 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 	}
 	type ImportableHistoryDTO struct {
 		HistoryEntryDTO
-		RegisterName string `json:"registerName"`
-		DeviceName   string `json:"deviceName"`
-		DeviceHost   string `json:"deviceHost"`
+		DeviceID     uuid.UUID `json:"deviceId"`
+		RegisterName string    `json:"registerName"`
+		DeviceName   string    `json:"deviceName"`
+		DeviceHost   string    `json:"deviceHost"`
+	}
+	type ImportableDashboardDTO struct {
+		ID                 uuid.UUID   `json:"id"`
+		Name               string      `json:"name"`
+		PollIntervalMs     int         `json:"pollIntervalMs"`
+		WidgetCount        int         `json:"widgetCount"`
+		RegisterMappingIDs []uuid.UUID `json:"registerMappingIds"`
 	}
 	type ListImportableOutput struct {
 		Body struct {
-			Devices        []DeviceDTO            `json:"devices"`
-			Mappings       []ImportableMappingDTO `json:"mappings"`
-			HistoryEntries []ImportableHistoryDTO `json:"historyEntries"`
-			AlarmRules     []engine.AlarmRuleView `json:"alarmRules"`
+			Devices        []DeviceDTO                  `json:"devices"`
+			Mappings       []ImportableMappingDTO       `json:"mappings"`
+			Dashboards     []ImportableDashboardDTO     `json:"dashboards"`
+			HistoryEntries []ImportableHistoryDTO       `json:"historyEntries"`
+			AlarmRules     []engine.ImportableAlarmItem `json:"alarmRules"`
 		}
 	}
 	huma.Register(opGroup, huma.Operation{
 		OperationID: "webviewOperatorListImportable",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/webview/sites/{siteId}/operator/importable",
-		Summary:     "List parent-site devices, registers, history entries, and alarm rules eligible to import into this sub-site (Site Operator)",
+		Summary:     "List parent-site devices, registers, dashboards, history entries, and alarm rules eligible to import into this sub-site (Site Operator)",
 		Tags:        []string{"Site Operator - WebView"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *SiteIDInput) (*ListImportableOutput, error) {
@@ -1949,10 +1924,21 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 				DeviceHost: m.DeviceHost,
 			}
 		}
+		out.Body.Dashboards = make([]ImportableDashboardDTO, len(res.Dashboards))
+		for i, d := range res.Dashboards {
+			out.Body.Dashboards[i] = ImportableDashboardDTO{
+				ID:                 d.ID,
+				Name:               d.Name,
+				PollIntervalMs:     d.PollIntervalMs,
+				WidgetCount:        d.WidgetCount,
+				RegisterMappingIDs: d.RegisterMappingIDs,
+			}
+		}
 		out.Body.HistoryEntries = make([]ImportableHistoryDTO, len(res.HistoryEntries))
 		for i, h := range res.HistoryEntries {
 			out.Body.HistoryEntries[i] = ImportableHistoryDTO{
 				HistoryEntryDTO: toHistoryEntryDTO(h.HistoryEntry),
+				DeviceID:        h.DeviceID,
 				RegisterName:    h.RegisterName,
 				DeviceName:      h.DeviceName,
 				DeviceHost:      h.DeviceHost,
@@ -1960,7 +1946,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		}
 		out.Body.AlarmRules = res.AlarmRules
 		if out.Body.AlarmRules == nil {
-			out.Body.AlarmRules = []engine.AlarmRuleView{}
+			out.Body.AlarmRules = []engine.ImportableAlarmItem{}
 		}
 		return out, nil
 	})
@@ -1970,6 +1956,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		Body   struct {
 			DeviceIDs          []uuid.UUID `json:"deviceIds,omitempty" maxItems:"500"`
 			RegisterMappingIDs []uuid.UUID `json:"registerMappingIds,omitempty" maxItems:"1000"`
+			DashboardIDs       []uuid.UUID `json:"dashboardIds,omitempty" maxItems:"500"`
 			HistoryEntryIDs    []uuid.UUID `json:"historyEntryIds,omitempty" maxItems:"1000"`
 			AlarmRuleIDs       []uuid.UUID `json:"alarmRuleIds,omitempty" maxItems:"1000"`
 		}
@@ -1981,7 +1968,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		OperationID: "webviewOperatorImportResources",
 		Method:      http.MethodPost,
 		Path:        "/api/v1/webview/sites/{siteId}/operator/import",
-		Summary:     "Import selected eligible parent-site devices, registers, history entries, or alarm rules into this sub-site (Site Operator)",
+		Summary:     "Import selected eligible parent-site devices, registers, dashboards, history entries, or alarm rules into this sub-site as references (Site Operator)",
 		Tags:        []string{"Site Operator - WebView"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *ImportPortalResourcesReq) (*ImportPortalResourcesOutput, error) {
@@ -1992,6 +1979,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		res, err := svc.ImportPortalResources(ctx, physSiteID, *portalID, subnets, engine.PortalImportInput{
 			DeviceIDs:          in.Body.DeviceIDs,
 			RegisterMappingIDs: in.Body.RegisterMappingIDs,
+			DashboardIDs:       in.Body.DashboardIDs,
 			HistoryEntryIDs:    in.Body.HistoryEntryIDs,
 			AlarmRuleIDs:       in.Body.AlarmRuleIDs,
 		})
@@ -2087,14 +2075,15 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		OperationID: "webviewOperatorPortalConfig",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/webview/sites/{siteId}/operator/portals/{portalId}/config",
-		Summary:     "Fetch dedicated sub-site dashboards (Site Operator)",
+		Summary:     "Fetch linked sub-site dashboards (Site Operator)",
 		Tags:        []string{"Site Operator - WebView"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *SitePortalInput) (*PortalConfigOutput, error) {
-		if _, err := resolvePortalScope(ctx, in.SiteID, in.PortalID); err != nil {
+		paz, err := resolvePortalScope(ctx, in.SiteID, in.PortalID)
+		if err != nil {
 			return nil, err
 		}
-		cfg, err := svc.GetPortalWebviewConfig(ctx, in.SiteID, in.PortalID)
+		cfg, err := svc.GetPortalWebviewConfig(ctx, in.SiteID, in.PortalID, paz.AllowedEndpoints)
 		if err != nil {
 			return nil, mapError(err)
 		}
@@ -2137,7 +2126,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		OperationID:   "webviewOperatorCreatePortalDashboard",
 		Method:        http.MethodPost,
 		Path:          "/api/v1/webview/sites/{siteId}/operator/portals/{portalId}/dashboards",
-		Summary:       "Create a dedicated dashboard inside a sub-site portal (Site Operator)",
+		Summary:       "Disabled: dashboards must be created on the parent site and imported into a sub-site",
 		Tags:          []string{"Site Operator - WebView"},
 		DefaultStatus: http.StatusCreated,
 		Security:      []map[string][]string{{"BearerAuth": {}}},
@@ -2145,17 +2134,13 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		if _, err := resolvePortalScope(ctx, in.SiteID, in.PortalID); err != nil {
 			return nil, err
 		}
-		d, err := svc.CreatePortalDashboard(ctx, in.SiteID, in.PortalID, in.Body.Name, in.Body.IsDefault, in.Body.PollIntervalMs, in.Body.Layout)
-		if err != nil {
-			return nil, mapError(err)
-		}
-		return &DashboardOutput{Body: toDashboardDTO(*d)}, nil
+		return nil, huma.Error400BadRequest("dashboards must be created on the parent site and imported into this sub-site")
 	})
 	huma.Register(opGroup, huma.Operation{
 		OperationID: "webviewOperatorUpdatePortalDashboard",
 		Method:      http.MethodPatch,
 		Path:        "/api/v1/webview/sites/{siteId}/operator/portals/{portalId}/dashboards/{dashboardId}",
-		Summary:     "Update a dedicated sub-site portal dashboard (Site Operator)",
+		Summary:     "Update a linked sub-site portal dashboard (Site Operator)",
 		Tags:        []string{"Site Operator - WebView"},
 		Security:    []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *UpdatePortalDashboardInput) (*DashboardOutput, error) {
@@ -2172,7 +2157,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		OperationID:   "webviewOperatorDeletePortalDashboard",
 		Method:        http.MethodDelete,
 		Path:          "/api/v1/webview/sites/{siteId}/operator/portals/{portalId}/dashboards/{dashboardId}",
-		Summary:       "Delete a dedicated sub-site portal dashboard (Site Operator)",
+		Summary:       "Detach a linked dashboard from a sub-site portal (Site Operator)",
 		Tags:          []string{"Site Operator - WebView"},
 		DefaultStatus: http.StatusNoContent,
 		Security:      []map[string][]string{{"BearerAuth": {}}},
@@ -2180,7 +2165,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		if _, err := resolvePortalScope(ctx, in.SiteID, in.PortalID); err != nil {
 			return nil, err
 		}
-		if err := svc.DeletePortalDashboard(ctx, in.SiteID, in.PortalID, in.DashboardID); err != nil {
+		if err := svc.UnlinkPortalDashboard(ctx, in.SiteID, in.PortalID, in.DashboardID); err != nil {
 			return nil, mapError(err)
 		}
 		return nil, nil
@@ -2221,27 +2206,15 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		OperationID:   "webviewOperatorCreatePortalWidget",
 		Method:        http.MethodPost,
 		Path:          "/api/v1/webview/sites/{siteId}/operator/portals/{portalId}/dashboards/{dashboardId}/widgets",
-		Summary:       "Add a widget to a dedicated sub-site portal dashboard (validated against attached VPN endpoints)",
+		Summary:       "Disabled: widgets must be added on the parent site",
 		Tags:          []string{"Site Operator - WebView"},
 		DefaultStatus: http.StatusCreated,
 		Security:      []map[string][]string{{"BearerAuth": {}}},
 	}, func(ctx context.Context, in *CreatePortalWidgetInput) (*WidgetOutput, error) {
-		paz, err := resolvePortalScope(ctx, in.SiteID, in.PortalID)
-		if err != nil {
+		if _, err := resolvePortalScope(ctx, in.SiteID, in.PortalID); err != nil {
 			return nil, err
 		}
-		w, err := svc.CreatePortalWidget(ctx, in.SiteID, in.PortalID, in.DashboardID, paz.AllowedEndpoints, &models.Widget{
-			RegisterMappingID: in.Body.RegisterMappingID,
-			Name:              in.Body.Name,
-			WidgetType:        in.Body.WidgetType,
-			SortOrder:         in.Body.SortOrder,
-			Style:             in.Body.Style,
-			Extra:             in.Body.Extra,
-		})
-		if err != nil {
-			return nil, mapError(err)
-		}
-		return &WidgetOutput{Body: toWidgetDTO(*w)}, nil
+		return nil, huma.Error400BadRequest("widgets must be added on the parent site")
 	})
 	huma.Register(opGroup, huma.Operation{
 		OperationID: "webviewOperatorUpdatePortalWidget",

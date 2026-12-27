@@ -120,6 +120,18 @@ type PortalAlarmLink struct {
 	CreatedAt   time.Time `bun:"created_at,notnull,default:current_timestamp"`
 }
 
+// PortalDashboardLink opts one parent physical site dashboard into a sub-site portal as a reference.
+type PortalDashboardLink struct {
+	bun.BaseModel `bun:"table:portal_dashboards,alias:pdb"`
+
+	PortalID    uuid.UUID `bun:"portal_id,pk,type:uuid"`
+	SiteID      uuid.UUID `bun:"site_id,notnull,type:uuid"`
+	DashboardID uuid.UUID `bun:"dashboard_id,pk,type:uuid"`
+	SortOrder   int       `bun:"sort_order,notnull,default:0"`
+	IsDefault   bool      `bun:"is_default,notnull,default:false"`
+	CreatedAt   time.Time `bun:"created_at,notnull,default:current_timestamp"`
+}
+
 // Widget is a dashboard tile; RegisterMappingID is nil for multi-series graph widgets whose bindings live in Extra.series.
 type Widget struct {
 	bun.BaseModel `bun:"table:widgets,alias:w"`

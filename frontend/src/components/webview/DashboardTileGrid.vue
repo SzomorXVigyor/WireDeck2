@@ -21,6 +21,7 @@ const props = defineProps<{
   mappingsById: Record<string, RegisterMapping>
   samples?: Record<string, TelemetrySample>
   editing: boolean
+  allowAdd?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -206,6 +207,7 @@ function cycleSize(w: WebviewWidget) {
 
       <!-- Inline Ghost Tile: Add New Tile -->
       <button
+        v-if="allowAdd !== false"
         type="button"
         class="wd-tile-slot wd-tile-wide flex h-full w-full flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-slate-700/80 bg-slate-900/35 px-4 py-6 text-slate-400 transition hover:border-amber-400/75 hover:bg-amber-500/[0.06] hover:text-amber-200"
         @click="emit('add')"

@@ -294,17 +294,31 @@ export interface ImportableMapping extends RegisterMapping {
   deviceHost: string
 }
 
+export interface ImportableDashboard {
+  id: string
+  name: string
+  pollIntervalMs: number
+  widgetCount: number
+  registerMappingIds: string[]
+}
+
 export interface ImportableHistoryEntry extends HistoryEntry {
+  deviceId: string
   registerName: string
   deviceName: string
   deviceHost: string
 }
 
+export interface ImportableAlarmRule extends AlarmRule {
+  deviceId: string
+}
+
 export interface PortalImportableResponse {
   devices: WebviewDevice[]
   mappings: ImportableMapping[]
+  dashboards: ImportableDashboard[]
   historyEntries: ImportableHistoryEntry[]
-  alarmRules: AlarmRule[]
+  alarmRules: ImportableAlarmRule[]
 }
 
 export interface HistoryEntryStorageEstimate {
@@ -356,6 +370,7 @@ export interface SiteStorageMetrics {
 export interface PortalImportResult {
   importedDevices: number
   importedMappings: number
+  importedDashboards: number
   importedHistoryEntries: number
   importedAlarmRules: number
 }

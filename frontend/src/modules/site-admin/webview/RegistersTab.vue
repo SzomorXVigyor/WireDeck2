@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Download, Edit3, Play, Plus, Trash2, Upload } from 'lucide-vue-next'
+import { Edit3, Play, Plus, Trash2, Upload } from 'lucide-vue-next'
 import { apiRequest } from '../../../services/api'
 import { useToastStore } from '../../../stores/toast'
 import type {
@@ -274,18 +274,10 @@ async function testRead(m: RegisterMapping) {
           {{ t('siteAdmin.webviewManage.registers.subtitle') }}
         </p>
       </div>
-      <div class="flex shrink-0 flex-wrap items-center gap-2 self-start sm:self-auto">
-        <button
-          v-if="isSubSite"
-          type="button"
-          class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 sm:h-9"
-          @click="emit('open-import', 'mappings')"
-        >
-          <Download class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.importFromParent') }}
-        </button>
+      <div v-if="!isSubSite" class="flex shrink-0 flex-wrap items-center gap-2 self-start sm:self-auto">
         <button
           type="button"
-          :disabled="devices.length === 0 || (!isSubSite && maxRegisters !== undefined && mappings.length >= maxRegisters)"
+          :disabled="devices.length === 0 || (maxRegisters !== undefined && mappings.length >= maxRegisters)"
           class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 disabled:opacity-40 sm:h-9"
           @click="fileImportOpen = true"
         >
@@ -293,7 +285,7 @@ async function testRead(m: RegisterMapping) {
         </button>
         <button
           type="button"
-          :disabled="devices.length === 0 || (!isSubSite && maxRegisters !== undefined && mappings.length >= maxRegisters)"
+          :disabled="devices.length === 0 || (maxRegisters !== undefined && mappings.length >= maxRegisters)"
           class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:h-9"
           @click="openCreateRegister"
         >
@@ -626,6 +618,7 @@ async function testRead(m: RegisterMapping) {
     </BaseModal>
 
     <RegisterFileImportModal
+      v-if="!isSubSite"
       :open="fileImportOpen"
       :site-id="siteId"
       :devices="devices"
