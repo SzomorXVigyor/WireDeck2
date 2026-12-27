@@ -21,7 +21,6 @@ const props = defineProps<{
   defaultIfNew?: boolean
   /** Sub-sites own only the default flag; the rest is shared with the parent site. */
   defaultOnly?: boolean
-  submitLabel?: string
 }>()
 
 const emit = defineEmits<{
@@ -201,7 +200,7 @@ function handleSubmit() {
           type="submit"
           class="h-9 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 hover:bg-amber-400"
         >
-          {{ submitLabel || t('common.actions.save') }}
+          {{ t('common.actions.save') }}
         </button>
       </div>
     </form>

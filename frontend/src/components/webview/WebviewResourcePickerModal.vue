@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ArrowRight, CheckSquare, Download, Search, Square, Upload, X } from 'lucide-vue-next'
+import { ArrowRight, CheckSquare, Download, Search, Square, X } from 'lucide-vue-next'
 import LoadErrorBanner from '../LoadErrorBanner.vue'
 import BaseModal from '../BaseModal.vue'
 import CustomSelect, { type SelectOption } from '../CustomSelect.vue'
@@ -26,8 +26,7 @@ const props = withDefaults(
     error?: string | null
     emptyCategoryText?: string
     confirmLabel?: string
-    confirmIcon?: 'download' | 'upload' | 'arrow' | 'none'
-    confirmDisabled?: boolean
+    confirmIcon?: 'download' | 'arrow'
     customView?: boolean
     maxWidth?: '2xl' | '3xl' | '4xl' | '5xl'
   }>(),
@@ -41,7 +40,6 @@ const props = withDefaults(
     emptyCategoryText: '',
     confirmLabel: '',
     confirmIcon: 'download',
-    confirmDisabled: false,
     customView: false,
     maxWidth: '3xl',
   },
@@ -314,7 +312,7 @@ function handleClose() {
 }
 
 function handleConfirm() {
-  if (totalSelectedCount.value === 0 || props.submitting || props.confirmDisabled) return
+  if (totalSelectedCount.value === 0 || props.submitting) return
   emit('confirm', effectiveSelection.value)
 }
 
@@ -472,8 +470,6 @@ defineExpose({
           </button>
         </div>
 
-        <slot name="before-list" />
-
         <!-- Flat Hairline-Divided Scrollable List -->
         <div class="min-h-[280px] flex-1 overflow-y-auto">
           <div v-if="loading" class="divide-y divide-slate-800/60 px-5">
@@ -587,13 +583,12 @@ defineExpose({
             <slot name="footer-secondary" />
             <button
               type="button"
-              :disabled="totalSelectedCount === 0 || submitting || confirmDisabled"
+              :disabled="totalSelectedCount === 0 || submitting"
               class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:h-9"
               @click="handleConfirm"
             >
               <Download v-if="confirmIcon === 'download'" class="h-3.5 w-3.5" aria-hidden="true" />
-              <Upload v-else-if="confirmIcon === 'upload'" class="h-3.5 w-3.5" aria-hidden="true" />
-              <ArrowRight v-else-if="confirmIcon === 'arrow'" class="h-3.5 w-3.5" aria-hidden="true" />
+              <ArrowRight v-else class="h-3.5 w-3.5" aria-hidden="true" />
               {{ confirmLabel || t('siteAdmin.subSiteImport.importCount', { count: totalSelectedCount }) }}
             </button>
           </div>

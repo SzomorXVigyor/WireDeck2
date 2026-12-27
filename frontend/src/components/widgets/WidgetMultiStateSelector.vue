@@ -47,7 +47,6 @@ function handleSubmit(rawValue: number) {
 <template>
   <WidgetMultiStateDisplay
     :widget="widget"
-    :mapping="mapping"
     :sample="sample"
     :preview="preview"
     :preview-state-index="previewStateIndex"
@@ -75,7 +74,6 @@ function handleSubmit(rawValue: number) {
       v-if="!preview"
       :open="modalOpen"
       :widget="widget"
-      :mapping="mapping"
       :sample="sample"
       @close="modalOpen = false"
       @submit="handleSubmit"

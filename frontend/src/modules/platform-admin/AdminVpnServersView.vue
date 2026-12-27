@@ -120,7 +120,7 @@ onUnmounted(() => {
               </span>
             </template>
             <template #aside>
-              <StatusBadge :status="(srv.status as any) || 'UNKNOWN'" class="shrink-0" />
+              <StatusBadge :status="srv.status || 'UNKNOWN'" class="shrink-0" />
             </template>
             <dl class="wd-facts">
               <div>
@@ -191,7 +191,7 @@ onUnmounted(() => {
                   <p v-if="srv.nodeLabel" class="truncate text-[10px] text-slate-500">{{ srv.nodeLabel }}</p>
                 </td>
                 <td class="space-y-1 px-4 py-3">
-                  <StatusBadge :status="(srv.status as any) || 'UNKNOWN'" />
+                  <StatusBadge :status="srv.status || 'UNKNOWN'" />
                   <p class="text-[11px] text-slate-500">
                     {{ srv.isActive ? t('common.status.ACTIVE') : t('common.status.STOPPED') }}
                   </p>

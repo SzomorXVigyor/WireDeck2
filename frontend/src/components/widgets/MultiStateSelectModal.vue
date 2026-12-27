@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ListChecks } from 'lucide-vue-next'
 import BaseModal from '../BaseModal.vue'
-import type { RegisterMapping, TelemetrySample, WebviewWidget } from '../../types/webview'
+import type { TelemetrySample, WebviewWidget } from '../../types/webview'
 import {
   extractMultiStates,
   findMatchingMultiState,
@@ -17,7 +17,6 @@ const { t } = useI18n()
 const props = defineProps<{
   open: boolean
   widget: WebviewWidget
-  mapping?: RegisterMapping
   sample?: TelemetrySample
 }>()
 

@@ -11,7 +11,6 @@ import type {
   LampStateConfig,
   MultiStateItemConfig,
   RegisterMapping,
-  TelemetrySample,
   TileAccent,
   TileSize,
   WebviewDevice,
@@ -67,8 +66,6 @@ const props = defineProps<{
   widget: WebviewWidget | null
   devices: WebviewDevice[]
   mappings: RegisterMapping[]
-  samples?: Record<string, TelemetrySample>
-  submitLabel?: string
 }>()
 
 const emit = defineEmits<{
@@ -325,7 +322,6 @@ const mappingsById = computed<Record<string, RegisterMapping>>(() => {
   return out
 })
 const boundMapping = computed(() => props.mappings.find((m) => m.id === widMappingId.value) ?? undefined)
-const boundSample = computed(() => (widMappingId.value && props.samples ? props.samples[widMappingId.value] : undefined))
 const colorPickerHex = computed(() => resolveTileAccentHex(widTileColor.value))
 
 const effectivePrecision = computed(() => {
@@ -1498,8 +1494,6 @@ useFocusTrap(
                   :widget="previewWidget"
                   :mapping="boundMapping"
                   :mappings-by-id="mappingsById"
-                  :sample="widType === 'lamp' || widType === 'switch' || isMultiStateType ? undefined : boundSample"
-                  :samples="samples"
                   :preview="true"
                   :preview-state="previewBoolState"
                   :preview-triggered="previewBtnTriggered"
@@ -1568,10 +1562,7 @@ useFocusTrap(
               type="submit"
               class="h-9 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400"
             >
-              {{
-                submitLabel ||
-                (isEditing ? t('siteAdmin.widgetEditor.footer.saveTile') : t('siteAdmin.widgetEditor.footer.addTile'))
-              }}
+              {{ isEditing ? t('siteAdmin.widgetEditor.footer.saveTile') : t('siteAdmin.widgetEditor.footer.addTile') }}
             </button>
           </div>
         </div>

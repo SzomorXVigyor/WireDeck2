@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { ColorOption, LampMode, LampStateConfig, RegisterMapping, TelemetrySample, WebviewWidget } from '../../types/webview'
+import type { ColorOption, LampMode, LampStateConfig, TelemetrySample, WebviewWidget } from '../../types/webview'
 import {
   resolveStateColorValue,
   resolveStateVisual,
@@ -17,7 +17,6 @@ const { t } = useI18n()
 
 const props = defineProps<{
   widget: WebviewWidget
-  mapping?: RegisterMapping
   sample?: TelemetrySample
   preview?: boolean
   previewState?: boolean

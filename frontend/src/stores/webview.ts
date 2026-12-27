@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref, shallowRef } from 'vue'
+import { shallowRef } from 'vue'
 import { ApiError, apiRequest } from '../services/api'
 import { globalT } from '../locales'
 import type { AlarmEvent, TelemetrySample } from '../types/webview'
@@ -7,7 +7,6 @@ import { useAlarmStore } from './alarms'
 import { useToastStore } from './toast'
 
 export const useWebviewStore = defineStore('webview', () => {
-  const connectionState = ref<'disconnected' | 'connecting' | 'connected' | 'error'>('disconnected')
   // shallowRef avoids deep reactivity overhead on high-frequency telemetry frames; applySamples replaces the map reference.
   const samples = shallowRef<Record<string, TelemetrySample>>({})
   const alarmListeners = new Set<(ev: AlarmEvent) => void>()
@@ -94,7 +93,6 @@ export const useWebviewStore = defineStore('webview', () => {
     activeSiteId = ''
     subscribedIds = []
     connectionErrorNotified = false
-    connectionState.value = 'disconnected'
   }
 
   // Acquires a single-use 30s WS ticket before opening the socket; connectSeq discards stale async completions.
@@ -104,7 +102,6 @@ export const useWebviewStore = defineStore('webview', () => {
     teardownSocket(ws)
     ws = null
 
-    connectionState.value = 'connecting'
     try {
       const ticket = await apiRequest<{ ticket: string; expiresAt: string }>(
         `/api/v1/webview/sites/${siteId}/ws-ticket`,
@@ -120,7 +117,6 @@ export const useWebviewStore = defineStore('webview', () => {
       sock.onopen = () => {
         if (ws !== sock || seq !== connectSeq) return
         reconnectAttempt = 0
-        connectionState.value = 'connected'
         connectionErrorNotified = false
         if (!document.hidden && subscribedIds.length > 0) {
           sock.send(JSON.stringify({ type: 'subscribe', mappingIds: subscribedIds, pollIntervalMs: activePollIntervalMs }))
@@ -159,7 +155,6 @@ export const useWebviewStore = defineStore('webview', () => {
         clearTimers()
         if (seq !== connectSeq || intentionalClose || activeSiteId !== siteId) return
 
-        connectionState.value = 'error'
         // Stop retrying on terminal auth/policy close codes
         if (ev.code === 1008 || ev.code === 4001 || ev.code === 4003 || ev.code === 4004) {
           return
@@ -177,7 +172,6 @@ export const useWebviewStore = defineStore('webview', () => {
       }
     } catch (err) {
       if (seq !== connectSeq || intentionalClose || activeSiteId !== siteId) return
-      connectionState.value = 'error'
       // Do not loop forever on terminal authorization/not-found failures (e.g. disabled site or expired session)
       if (err instanceof ApiError && (err.status === 401 || err.status === 403 || err.status === 404)) {
         return
@@ -241,7 +235,6 @@ export const useWebviewStore = defineStore('webview', () => {
   }
 
   return {
-    connectionState,
     samples,
     subscribeAlarmEvents,
     connect,

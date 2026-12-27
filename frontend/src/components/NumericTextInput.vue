@@ -15,7 +15,6 @@ const props = withDefaults(
     allowNegative?: boolean
     required?: boolean
     placeholder?: string
-    disabled?: boolean
     inputClass?: string
     externalError?: string | null
     hideError?: boolean
@@ -26,7 +25,6 @@ const props = withDefaults(
     allowNegative: false,
     required: false,
     placeholder: '',
-    disabled: false,
     inputClass: '',
     externalError: null,
     hideError: false,
@@ -131,9 +129,8 @@ function onInput(e: Event) {
       type="text"
       :inputmode="allowDecimal ? 'decimal' : 'numeric'"
       :placeholder="placeholder"
-      :disabled="disabled"
       :required="required"
-      class="h-10 w-full rounded-lg border px-3 font-mono text-xs tabular-nums text-white disabled:opacity-50 sm:h-9"
+      class="h-10 w-full rounded-lg border px-3 font-mono text-xs tabular-nums text-white sm:h-9"
       :class="[
         inputClass || 'bg-slate-950',
         externalError || (touched && validationError)

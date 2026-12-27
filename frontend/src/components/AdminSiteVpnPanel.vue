@@ -741,7 +741,7 @@ function peerTypeBadge(peerType: VpnPeerType) {
           <div>
             <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.vpnPanel.serverTitle') }}</h2>
-              <StatusBadge :status="(details.server.status as any) || 'UNKNOWN'" />
+              <StatusBadge :status="details.server.status || 'UNKNOWN'" />
               <span class="font-mono text-xs text-slate-300">
                 {{ details.server.nodeName }}
               </span>

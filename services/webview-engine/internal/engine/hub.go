@@ -216,10 +216,6 @@ func NewTelemetryHub(ticketTTL time.Duration, onSubChange func(uuid.UUID, []uuid
 	return h
 }
 
-func (h *TelemetryHub) IssueTicket(siteID, userID uuid.UUID) (string, time.Time, error) {
-	return h.IssueScopedTicket(WSTicket{UserID: userID, SiteID: siteID, ScopeID: siteID})
-}
-
 func (h *TelemetryHub) IssueScopedTicket(ticket WSTicket) (string, time.Time, error) {
 	raw, _, err := wcrypto.GenerateToken(32)
 	if err != nil {

@@ -215,7 +215,7 @@ watch(siteId, async () => {
               })
             }}
           </span>
-          <StatusBadge :status="(vpnDetails.server.status as any) || 'UNKNOWN'" />
+          <StatusBadge :status="vpnDetails.server.status || 'UNKNOWN'" />
         </div>
       </div>
 

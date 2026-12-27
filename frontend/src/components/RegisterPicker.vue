@@ -12,15 +12,11 @@ const props = withDefaults(
     devices: WebviewDevice[]
     mappings: RegisterMapping[]
     registerLabel?: string
-    allowClear?: boolean
     placeholder?: string
-    invalid?: boolean
   }>(),
   {
     registerLabel: '',
-    allowClear: true,
     placeholder: '',
-    invalid: false,
   },
 )
 
@@ -213,11 +209,9 @@ onUnmounted(() => {
         type="button"
         class="flex min-h-[36px] w-full items-center justify-between gap-2 rounded-lg border bg-slate-950 px-3 py-2 text-left text-xs text-white transition focus:outline-none"
         :class="
-          invalid
-            ? 'border-rose-500 focus:border-rose-400'
-            : dropdownOpen
-              ? 'border-amber-500/80'
-              : 'border-slate-700 hover:border-slate-600 focus:border-amber-500'
+          dropdownOpen
+            ? 'border-amber-500/80'
+            : 'border-slate-700 hover:border-slate-600 focus:border-amber-500'
         "
         @click="toggleDropdown"
       >
@@ -226,7 +220,7 @@ onUnmounted(() => {
         </span>
         <span class="flex shrink-0 items-center gap-1">
           <span
-            v-if="allowClear && selectedMapping"
+            v-if="selectedMapping"
             class="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
             :title="t('siteAdmin.registerPicker.clearTitle')"
             @click.stop="clearSelection"
