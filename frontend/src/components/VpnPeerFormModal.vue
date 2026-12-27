@@ -2,12 +2,13 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Eye, EyeOff, Plus, Sparkles, Trash2 } from 'lucide-vue-next'
-import { apiRequest } from '../services/api'
+import { ApiError, apiRequest } from '../services/api'
 import { useToastStore } from '../stores/toast'
 import type {
   MikrotikSettings,
   MikrotikTemplateSummary,
   SiteLimits,
+  SiteVpnDetails,
   VpnConfigFormat,
   VpnPeer,
   VpnPeerConfigDownload,
@@ -50,6 +51,10 @@ interface ExtraInterfaceDraft {
   origName?: string
   origNotes?: string
   markedForDelete?: boolean
+  /** Created since the dialog was opened. */
+  added?: boolean
+  /** Sent, but no usable answer came back: the server may or may not have created it. */
+  unconfirmed?: boolean
 }
 
 let draftSeq = 0
@@ -191,6 +196,40 @@ function resetForm() {
   extraInterfaceDrafts.value = []
 }
 
+function draftFromPeer(ch: VpnPeer, fallbackIndex: number): ExtraInterfaceDraft {
+  const wgIndex = ch.wgInterfaceIndex || fallbackIndex
+  return {
+    key: ch.id,
+    peerId: ch.id,
+    wgIndex,
+    wgLabel: ch.wgInterfaceName || `wg${wgIndex}`,
+    name: ch.name,
+    assignedIp: ch.assignedIp,
+    notes: ch.notes || '',
+    origName: ch.name,
+    origNotes: ch.notes || '',
+    markedForDelete: false,
+  }
+}
+
+/** Looks up whether the interface without an answer exists after all, so it is never created twice. */
+async function resolveUnconfirmedDraft(routerId: string) {
+  // Interfaces are sent one by one and the first failure stops the save, so there is at most one.
+  const draft = extraInterfaceDrafts.value.find((d) => d.unconfirmed)
+  if (!draft) return
+  const { peers } = await apiRequest<SiteVpnDetails>(`/api/v1/iam/admin/sites/${props.siteId}/vpn`)
+  const known = new Set(extraInterfaceDrafts.value.map((d) => d.peerId))
+  const created = peers.find((p) => p.parentPeerId === routerId && !known.has(p.id))
+  if (!created) return
+  // What was typed since then is kept and saved as a change.
+  Object.assign(draft, draftFromPeer(created, draft.wgIndex || 2), {
+    name: draft.name.trim() || created.name,
+    notes: draft.notes,
+    added: true,
+    unconfirmed: false,
+  })
+}
+
 function loadPeer(p: VpnPeer) {
   const nt = p.peerType
   formType.value = nt === 'MANAGEMENT' || nt === 'SITE' ? nt : 'USER'
@@ -203,18 +242,7 @@ function loadPeer(p: VpnPeer) {
   loadDeviceSettings(p.deviceSettings)
   extraInterfaceDrafts.value = props.peers
     .filter((ch) => ch.parentPeerId === p.id)
-    .map((ch, idx) => ({
-      key: ch.id,
-      peerId: ch.id,
-      wgIndex: ch.wgInterfaceIndex || idx + 2,
-      wgLabel: ch.wgInterfaceName || `wg${ch.wgInterfaceIndex || idx + 2}`,
-      name: ch.name,
-      assignedIp: ch.assignedIp,
-      notes: ch.notes || '',
-      origName: ch.name,
-      origNotes: ch.notes || '',
-      markedForDelete: false,
-    }))
+    .map((ch, idx) => draftFromPeer(ch, idx + 2))
 }
 
 watch(
@@ -330,13 +358,22 @@ async function submitPeerForm() {
       const router = props.peer
       const isRouterRootEdit = isRouterTypeForm.value && !router.parentPeerId
 
+      // Each finished step is recorded in the drafts, so saving again after a failure does only what is left.
+      await resolveUnconfirmedDraft(router.id)
+
       // 1. Delete existing extra interfaces marked for removal first (allows mode switch if all removed)
       if (isRouterRootEdit) {
         const toDelete = extraInterfaceDrafts.value.filter((d) => Boolean(d.peerId) && d.markedForDelete)
         for (const d of toDelete) {
-          await apiRequest(`/api/v1/iam/admin/sites/${props.siteId}/vpn/peers/${d.peerId}`, {
-            method: 'DELETE',
-          })
+          try {
+            await apiRequest(`/api/v1/iam/admin/sites/${props.siteId}/vpn/peers/${d.peerId}`, {
+              method: 'DELETE',
+            })
+          } catch (err) {
+            // Already gone is what was asked for.
+            if (!(err instanceof ApiError && err.status === 404)) throw err
+          }
+          extraInterfaceDrafts.value = extraInterfaceDrafts.value.filter((x) => x.key !== d.key)
         }
       }
 
@@ -364,7 +401,6 @@ async function submitPeerForm() {
 
       // 3. Patch edited existing extra interfaces & create newly added extra interfaces
       const warnings: string[] = []
-      let addedCount = 0
       let lastAddedConfig: VpnPeerConfigDownload | null = null
       if (isRouterRootEdit && formConfigFormat.value === 'MIKROTIK') {
         const existingToUpdate = extraInterfaceDrafts.value.filter(
@@ -374,13 +410,13 @@ async function submitPeerForm() {
             (d.name.trim() !== (d.origName || '') || d.notes.trim() !== (d.origNotes || '')),
         )
         for (const d of existingToUpdate) {
+          const changes = { name: d.name.trim(), notes: d.notes.trim() }
           await apiRequest(`/api/v1/iam/admin/sites/${props.siteId}/vpn/peers/${d.peerId}`, {
             method: 'PATCH',
-            body: JSON.stringify({
-              name: d.name.trim(),
-              notes: d.notes.trim(),
-            }),
+            body: JSON.stringify(changes),
           })
+          d.origName = changes.name
+          d.origNotes = changes.notes
         }
 
         const newDrafts = extraInterfaceDrafts.value.filter((d) => !d.peerId && !d.markedForDelete)
@@ -389,6 +425,7 @@ async function submitPeerForm() {
           if (d.name.trim()) addPayload.name = d.name.trim()
           if (d.assignedIp.trim()) addPayload.assignedIp = d.assignedIp.trim()
           if (d.notes.trim()) addPayload.notes = d.notes.trim()
+          d.unconfirmed = true
           const addRes = await apiRequest<{
             peer: VpnPeer
             config?: VpnPeerConfigDownload
@@ -396,13 +433,18 @@ async function submitPeerForm() {
           }>(`/api/v1/iam/admin/sites/${props.siteId}/vpn/peers/${router.id}/interfaces`, {
             method: 'POST',
             body: JSON.stringify(addPayload),
+          }).catch((err: unknown) => {
+            // A refusal is a clear answer: nothing was created.
+            if (err instanceof ApiError && err.status < 500) d.unconfirmed = false
+            throw err
           })
-          addedCount += 1
+          Object.assign(d, draftFromPeer(addRes.peer, d.wgIndex || 2), { added: true, unconfirmed: false })
           if (addRes.config) lastAddedConfig = addRes.config
           if (addRes.warnings?.length) warnings.push(...addRes.warnings)
         }
       }
 
+      const addedCount = extraInterfaceDrafts.value.filter((d) => d.added).length
       emit('close')
       toast.success(
         addedCount > 0
@@ -417,7 +459,7 @@ async function submitPeerForm() {
       }
       if (addedCount === 1 && lastAddedConfig) {
         emit('config', lastAddedConfig)
-      } else if (addedCount > 1) {
+      } else if (addedCount > 0) {
         try {
           emit(
             'config',
@@ -431,6 +473,12 @@ async function submitPeerForm() {
     }
   } catch (err) {
     toast.error(err, t('platformAdmin.vpnPanel.toast.saveFailed'))
+    // Part of an edit may have been saved already.
+    if (props.peer) {
+      // If this fails too, the next save looks it up before it sends anything.
+      await resolveUnconfirmedDraft(props.peer.id).catch(() => {})
+      emit('changed')
+    }
   } finally {
     savingPeer.value = false
   }
