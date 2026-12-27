@@ -6,20 +6,18 @@ import { apiRequest } from '../../services/api'
 import { useSiteStore } from '../../stores/sites'
 import { useToastStore } from '../../stores/toast'
 import type { PortalDetail, Site } from '../../types/iam'
-import { validateOptionalText, validateRequiredText } from '../../utils/validation'
+import { SITE_SERVICES, type ServiceKey } from '../../utils/siteServices'
+import { firstError, validateOptionalText, validateRequiredText } from '../../utils/validation'
 import BaseModal from '../BaseModal.vue'
-
-type ServiceKey = 'vncEnabled' | 'webviewEnabled'
-
-interface ServiceDef {
-  key: ServiceKey
-  name: string
-  description: string
-}
+import CustomSelect, { type SelectOption } from '../CustomSelect.vue'
 
 const props = defineProps<{
   open: boolean
-  site: Site | null | undefined
+  apiScope: 'operator' | 'admin'
+  /** Fixed parent site. */
+  site?: Site | null
+  /** Parent sites to choose from when there is no fixed one. */
+  sites?: Site[]
   onCreated?: (portal: PortalDetail) => void | Promise<void>
 }>()
 
@@ -33,6 +31,7 @@ const toast = useToastStore()
 
 const nameInputRef = ref<HTMLInputElement | null>(null)
 const creating = ref(false)
+const parentId = ref('')
 const newName = ref('')
 const newDesc = ref('')
 const newServices = ref<Record<ServiceKey, boolean>>({
@@ -42,29 +41,44 @@ const newServices = ref<Record<ServiceKey, boolean>>({
 const newActive = ref(true)
 const submitted = ref(false)
 
-const serviceDefs = computed<ServiceDef[]>(() => [
-  {
-    key: 'vncEnabled',
-    name: 'WebVNC',
-    description: t('siteAdmin.settings.subSite.services.vncDesc'),
-  },
-  {
-    key: 'webviewEnabled',
-    name: 'WebView',
-    description: t('siteAdmin.settings.subSite.services.webviewDesc'),
-  },
-])
+const parent = computed(() => props.site ?? props.sites?.find((s) => s.id === parentId.value) ?? null)
+const parentOptions = computed<SelectOption<string>[]>(() =>
+  (props.sites ?? []).map((s) => ({
+    value: s.id,
+    label: `${s.name} (${s.vpnMode === 'MANAGED' ? t('platformAdmin.sites.mode.managed') : t('platformAdmin.sites.mode.external')})`,
+  })),
+)
 
-const nameErr = computed(() =>
-  submitted.value
-    ? validateRequiredText(newName.value, t('siteAdmin.settings.subSite.nameField'), { min: 1, max: 120 })
-    : null,
+const errors = computed(() => ({
+  parent: parent.value ? null : t('platformAdmin.sites.validation.selectParentSite'),
+  name: validateRequiredText(newName.value, t('siteAdmin.settings.subSite.nameField'), { min: 1, max: 120 }),
+  desc: validateOptionalText(newDesc.value, t('siteAdmin.settings.subSite.descriptionField'), 500),
+}))
+const parentErr = computed(() => (submitted.value ? errors.value.parent : null))
+const nameErr = computed(() => (submitted.value ? errors.value.name : null))
+const descErr = computed(() => (submitted.value ? errors.value.desc : null))
+
+// Static classes per area: indigo in the admin area, amber in site management.
+const accent = computed(() =>
+  props.apiScope === 'admin'
+    ? {
+        focus: 'focus:border-indigo-500',
+        checkbox: 'accent-indigo-500',
+        button: 'bg-indigo-500 text-white hover:bg-indigo-400',
+      }
+    : {
+        focus: 'focus:border-amber-400',
+        checkbox: 'accent-amber-500',
+        button: 'bg-amber-500 text-slate-950 hover:bg-amber-400',
+      },
 )
-const descErr = computed(() =>
-  submitted.value
-    ? validateOptionalText(newDesc.value, t('siteAdmin.settings.subSite.descriptionField'), 500)
-    : null,
-)
+
+function resetServices() {
+  newServices.value = {
+    vncEnabled: Boolean(parent.value?.vncEnabled),
+    webviewEnabled: Boolean(parent.value?.webviewEnabled),
+  }
+}
 
 watch(
   () => props.open,
@@ -73,16 +87,15 @@ watch(
     submitted.value = false
     newName.value = ''
     newDesc.value = ''
-    newServices.value = {
-      vncEnabled: Boolean(props.site?.vncEnabled),
-      webviewEnabled: Boolean(props.site?.webviewEnabled),
-    }
     newActive.value = true
+    if (!parent.value) parentId.value = props.sites?.[0]?.id ?? ''
+    resetServices()
   },
 )
+watch(() => parent.value?.id, resetServices)
 
 function toggleService(key: ServiceKey) {
-  if (!props.site?.[key]) return
+  if (!parent.value?.[key]) return
   newServices.value = {
     ...newServices.value,
     [key]: !newServices.value[key],
@@ -90,23 +103,24 @@ function toggleService(key: ServiceKey) {
 }
 
 async function submit() {
-  if (!props.site || creating.value) return
+  if (creating.value) return
   submitted.value = true
-  const nErr = validateRequiredText(newName.value, t('siteAdmin.settings.subSite.nameField'), { min: 1, max: 120 })
-  const dErr = validateOptionalText(newDesc.value, t('siteAdmin.settings.subSite.descriptionField'), 500)
-  if (nErr || dErr) {
-    toast.error(nErr || dErr || t('siteAdmin.members.validationErrorTitle'), t('siteAdmin.members.validationErrorTitle'))
+  const err = firstError(errors.value)
+  if (err || !parent.value) {
+    toast.error(err, t('siteAdmin.members.validationErrorTitle'))
     return
   }
+  const { id, vncEnabled, webviewEnabled } = parent.value
   creating.value = true
   try {
-    const created = await apiRequest<PortalDetail>(`/api/v1/iam/sites/${props.site.id}/operator/portals`, {
+    const url = props.apiScope === 'admin' ? `/api/v1/iam/admin/sites/${id}/portals` : `/api/v1/iam/sites/${id}/operator/portals`
+    const created = await apiRequest<PortalDetail>(url, {
       method: 'POST',
       body: JSON.stringify({
         name: newName.value.trim(),
         description: newDesc.value.trim(),
-        vncEnabled: Boolean(props.site.vncEnabled && newServices.value.vncEnabled),
-        webviewEnabled: Boolean(props.site.webviewEnabled && newServices.value.webviewEnabled),
+        vncEnabled: Boolean(vncEnabled && newServices.value.vncEnabled),
+        webviewEnabled: Boolean(webviewEnabled && newServices.value.webviewEnabled),
         isActive: newActive.value,
       }),
     })
@@ -125,7 +139,7 @@ async function submit() {
   <BaseModal
     :open="open"
     :title="t('siteAdmin.subSites.createModal.title')"
-    :subtitle="t('siteAdmin.subSites.createModal.subtitle')"
+    :subtitle="site ? t('siteAdmin.subSites.createModal.subtitle') : undefined"
     :close-aria-label="t('siteAdmin.subSites.createModal.closeAria')"
     :busy="creating"
     :initial-focus-ref="nameInputRef"
@@ -134,6 +148,18 @@ async function submit() {
   >
     <form novalidate class="flex min-h-0 flex-1 flex-col" @submit.prevent="submit">
       <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+        <div v-if="!site">
+          <p class="mb-1 text-xs text-slate-400">{{ t('platformAdmin.sites.createSubSiteModal.parentSite') }}</p>
+          <CustomSelect
+            v-model="parentId"
+            :options="parentOptions"
+            :invalid="Boolean(parentErr)"
+            :placeholder="t('platformAdmin.sites.createSubSiteModal.parentSitePlaceholder')"
+            :aria-label="t('platformAdmin.sites.createSubSiteModal.parentSite')"
+          />
+          <p v-if="parentErr" role="alert" class="mt-1 text-[11px] text-rose-400">{{ parentErr }}</p>
+        </div>
+
         <div>
           <label for="subsite-create-name" class="mb-1 block text-xs text-slate-400">
             {{ t('siteAdmin.settings.subSite.nameLabel') }}
@@ -146,7 +172,7 @@ async function submit() {
             maxlength="120"
             :placeholder="t('siteAdmin.subSites.createModal.namePlaceholder')"
             class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white"
-            :class="nameErr ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-amber-400'"
+            :class="nameErr ? 'border-rose-500 focus:border-rose-400' : ['border-slate-700', accent.focus]"
           />
           <p v-if="nameErr" role="alert" class="mt-1 text-[11px] text-rose-400">{{ nameErr }}</p>
         </div>
@@ -162,7 +188,7 @@ async function submit() {
             maxlength="500"
             :placeholder="t('siteAdmin.settings.subSite.descriptionPlaceholder')"
             class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white"
-            :class="descErr ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-amber-400'"
+            :class="descErr ? 'border-rose-500 focus:border-rose-400' : ['border-slate-700', accent.focus]"
           />
           <p v-if="descErr" role="alert" class="mt-1 text-[11px] text-rose-400">{{ descErr }}</p>
         </div>
@@ -174,7 +200,7 @@ async function submit() {
           </p>
           <div class="divide-y divide-slate-800/80 overflow-hidden rounded-xl border border-slate-800 bg-slate-950/60">
             <div
-              v-for="svc in serviceDefs"
+              v-for="svc in SITE_SERVICES"
               :key="svc.key"
               class="flex items-center justify-between gap-3 px-3.5 py-3"
             >
@@ -182,29 +208,29 @@ async function submit() {
                 <div class="flex flex-wrap items-center gap-1.5">
                   <span class="text-xs font-medium text-white">{{ svc.name }}</span>
                   <span
-                    v-if="!site?.[svc.key]"
+                    v-if="parent && !parent[svc.key]"
                     class="font-mono text-xs text-amber-300"
                   >
                     {{ t('siteAdmin.settings.subSite.services.disabledOnParent') }}
                   </span>
                 </div>
-                <p class="mt-0.5 text-[11px] text-slate-400">{{ svc.description }}</p>
+                <p class="mt-0.5 text-[11px] text-slate-400">{{ t(svc.subSiteDescKey) }}</p>
               </div>
               <button
                 type="button"
-                :disabled="!site?.[svc.key]"
+                :disabled="!parent?.[svc.key]"
                 class="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40"
                 :class="
-                  site?.[svc.key] && newServices[svc.key]
+                  parent?.[svc.key] && newServices[svc.key]
                     ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
                     : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
                 "
                 @click="toggleService(svc.key)"
               >
-                <Minus v-if="site?.[svc.key] && newServices[svc.key]" class="h-3 w-3" aria-hidden="true" />
+                <Minus v-if="parent?.[svc.key] && newServices[svc.key]" class="h-3 w-3" aria-hidden="true" />
                 <Plus v-else class="h-3 w-3" aria-hidden="true" />
                 {{
-                  site?.[svc.key] && newServices[svc.key]
+                  parent?.[svc.key] && newServices[svc.key]
                     ? t('siteAdmin.settings.subSite.services.enabled')
                     : t('siteAdmin.settings.subSite.services.disabled')
                 }}
@@ -217,7 +243,8 @@ async function submit() {
           <input
             v-model="newActive"
             type="checkbox"
-            class="h-4 w-4 rounded border-slate-600 bg-slate-950 text-amber-500 focus:ring-amber-500"
+            class="h-4 w-4 rounded border-slate-600 bg-slate-950"
+            :class="accent.checkbox"
           />
           <span>{{ t('siteAdmin.subSites.createModal.activeImmediately') }}</span>
         </label>
@@ -235,7 +262,8 @@ async function submit() {
         <button
           type="submit"
           :disabled="creating"
-          class="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-50 sm:h-9 sm:w-auto"
+          class="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 sm:h-9 sm:w-auto"
+          :class="accent.button"
         >
           {{ creating ? t('siteAdmin.subSites.createModal.creating') : t('siteAdmin.subSites.createButton') }}
         </button>

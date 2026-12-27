@@ -244,6 +244,7 @@ onUnmounted(() => {
         <div
           v-if="dropdownOpen"
           ref="menuRef"
+          data-popup
           :style="menuStyle"
           class="fixed z-[75] overflow-hidden rounded-xl border border-slate-700 bg-slate-900 shadow-2xl"
         >

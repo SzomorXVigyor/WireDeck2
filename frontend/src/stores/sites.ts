@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { apiRequest } from '../services/api'
+import { globalT } from '../locales'
 import type { Site } from '../types/iam'
 import { useViewPrefs } from '../composables/useViewPrefs'
 import { useAuthStore } from './auth'
@@ -26,7 +27,7 @@ export const useSiteStore = defineStore('sites', () => {
         directSite.value = refreshed
       }
     } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to load sites'
+      error.value = err instanceof Error ? err.message : globalT('operator.sitesHome.loadFailed')
     } finally {
       loading.value = false
       loaded.value = true

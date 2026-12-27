@@ -2,8 +2,10 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { AlertCircle, AlertTriangle, ExternalLink, Eye, KeyRound, Lock, Monitor, Pencil } from 'lucide-vue-next'
-import StatusBadge from '../../components/StatusBadge.vue'
+import { ExternalLink, Monitor, Pencil } from 'lucide-vue-next'
+import LoadErrorBanner from '../../components/LoadErrorBanner.vue'
+import SiteStatusBanner from '../../components/SiteStatusBanner.vue'
+import VncTargetFlags from '../../components/VncTargetFlags.vue'
 import ViewLayoutSwitch from '../../components/ViewLayoutSwitch.vue'
 import { useViewPrefs } from '../../composables/useViewPrefs'
 import { apiRequest } from '../../services/api'
@@ -19,42 +21,6 @@ const site = computed(() => siteStore.byId(siteId.value))
 const isPortal = computed(() => site.value?.scopeType === 'PORTAL')
 const canOperate = computed(() => siteStore.canOperateSite(siteId.value))
 const editVncRoute = computed(() => `/sites/${siteId.value}/manage/vnc-targets`)
-
-const statusBanner = computed(() => {
-  const s = site.value
-  if (!s) return null
-  if (!s.isActive) {
-    return {
-      status: 'INACTIVE',
-      tone: 'border-slate-700 bg-slate-900/70 text-slate-200',
-      iconTone: 'text-slate-400',
-      message: t('operator.vnc.bannerInactive'),
-    }
-  }
-  if (s.status === 'ONLINE') return null
-  if (s.status === 'DEGRADED') {
-    return {
-      status: s.status,
-      tone: 'border-amber-500/40 bg-amber-500/10 text-amber-200',
-      iconTone: 'text-amber-400',
-      message: t('operator.vnc.bannerDegraded'),
-    }
-  }
-  if (s.status === 'OFFLINE') {
-    return {
-      status: s.status,
-      tone: 'border-rose-500/40 bg-rose-500/10 text-rose-200',
-      iconTone: 'text-rose-400',
-      message: t('operator.vnc.bannerOffline'),
-    }
-  }
-  return {
-    status: s.status,
-    tone: 'border-slate-700 bg-slate-900/70 text-slate-200',
-    iconTone: 'text-slate-400',
-    message: t('operator.vnc.bannerUnknown'),
-  }
-})
 
 const targets = ref<VncTarget[]>([])
 const loading = ref(false)
@@ -83,18 +49,7 @@ function sessionHref(targetId: string) {
 
 <template>
   <div class="w-full space-y-5 sm:space-y-6">
-    <section
-      v-if="statusBanner"
-      role="status"
-      class="flex flex-col justify-between gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:px-5"
-      :class="statusBanner.tone"
-    >
-      <div class="flex min-w-0 items-center gap-3">
-        <AlertTriangle class="h-4.5 w-4.5 shrink-0" :class="statusBanner.iconTone" aria-hidden="true" />
-        <p class="text-xs leading-relaxed sm:text-sm">{{ statusBanner.message }}</p>
-      </div>
-      <StatusBadge :status="statusBanner.status" class="shrink-0 self-start sm:self-center" />
-    </section>
+    <SiteStatusBanner :site="site" page="vnc" />
 
     <div class="flex items-center justify-between gap-4">
       <div class="min-w-0">
@@ -116,23 +71,7 @@ function sessionHref(targetId: string) {
       </div>
     </div>
 
-    <div
-      v-if="error"
-      role="alert"
-      class="flex flex-col justify-between gap-3 rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200 sm:flex-row sm:items-center"
-    >
-      <div class="flex min-w-0 items-center gap-2.5">
-        <AlertCircle class="h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
-        <span class="break-words">{{ error }}</span>
-      </div>
-      <button
-        type="button"
-        class="inline-flex h-10 shrink-0 items-center justify-center rounded-lg border border-rose-500/40 bg-rose-500/15 px-3.5 font-medium text-rose-200 transition hover:bg-rose-500/25 sm:h-8 sm:px-3"
-        @click="loadTargets"
-      >
-        {{ t('common.actions.retry') }}
-      </button>
-    </div>
+    <LoadErrorBanner v-if="error" :message="error" @retry="loadTargets" />
 
     <!-- Loading Skeleton -->
     <div
@@ -200,14 +139,7 @@ function sessionHref(targetId: string) {
           <ExternalLink class="h-4 w-4 shrink-0 text-slate-500 transition group-hover:text-emerald-400" aria-hidden="true" />
         </span>
         <span class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-800/80 pt-3 text-xs text-slate-400">
-          <span v-if="target.host" class="inline-flex items-center gap-1" :class="target.hasPassword ? 'text-emerald-300' : ''">
-            <component :is="target.hasPassword ? Lock : KeyRound" class="h-3 w-3 shrink-0" aria-hidden="true" />
-            {{ target.hasPassword ? t('operator.vnc.serverSideAuth') : t('operator.vnc.promptOnConnect') }}
-          </span>
-          <span v-if="target.viewOnly" class="inline-flex items-center gap-1 text-amber-300">
-            <Eye class="h-3 w-3 shrink-0" aria-hidden="true" />
-            {{ t('operator.vnc.readOnly') }}
-          </span>
+          <VncTargetFlags :target="target" />
           <span class="ml-auto shrink-0 font-medium text-emerald-300">{{ t('operator.vnc.openConsole') }}</span>
         </span>
       </a>
@@ -227,14 +159,7 @@ function sessionHref(targetId: string) {
           <span class="block truncate text-sm font-medium text-slate-100 sm:w-72 sm:shrink-0" :title="target.name">{{ target.name }}</span>
           <span class="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-400 sm:mt-0">
             <span v-if="target.host" class="truncate font-mono sm:w-44">{{ target.host }}:{{ target.port }}</span>
-            <span v-if="target.host" class="inline-flex items-center gap-1" :class="target.hasPassword ? 'text-emerald-300' : ''">
-              <component :is="target.hasPassword ? Lock : KeyRound" class="h-3 w-3 shrink-0" aria-hidden="true" />
-              {{ target.hasPassword ? t('operator.vnc.serverSideAuth') : t('operator.vnc.promptOnConnect') }}
-            </span>
-            <span v-if="target.viewOnly" class="inline-flex items-center gap-1 text-amber-300">
-              <Eye class="h-3 w-3 shrink-0" aria-hidden="true" />
-              {{ t('operator.vnc.readOnly') }}
-            </span>
+            <VncTargetFlags :target="target" />
           </span>
         </span>
         <span class="hidden shrink-0 text-xs font-medium text-emerald-300 sm:inline">{{ t('operator.vnc.openConsole') }}</span>

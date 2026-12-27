@@ -13,16 +13,8 @@ import { apiRequest } from '../../services/api'
 import { useSiteStore } from '../../stores/sites'
 import { useToastStore } from '../../stores/toast'
 import type { PortalDetail } from '../../types/iam'
+import { SITE_SERVICES, type SiteService } from '../../utils/siteServices'
 import ConfirmActionModal from '../ConfirmActionModal.vue'
-
-type ServiceKey = 'vncEnabled' | 'webviewEnabled'
-
-interface ServiceDef {
-  key: ServiceKey
-  parentKey: 'parentVncEnabled' | 'parentWebviewEnabled'
-  name: string
-  description: string
-}
 
 const props = defineProps<{
   portal: PortalDetail
@@ -37,22 +29,7 @@ const siteStore = useSiteStore()
 const toast = useToastStore()
 
 const saving = computed(() => savingServicePortals.has(props.portal.id))
-const pendingService = ref<ServiceDef | null>(null)
-
-const services = computed<ServiceDef[]>(() => [
-  {
-    key: 'vncEnabled',
-    parentKey: 'parentVncEnabled',
-    name: 'WebVNC',
-    description: t('siteAdmin.settings.subSite.services.vncDesc'),
-  },
-  {
-    key: 'webviewEnabled',
-    parentKey: 'parentWebviewEnabled',
-    name: 'WebView',
-    description: t('siteAdmin.settings.subSite.services.webviewDesc'),
-  },
-])
+const pendingService = ref<SiteService | null>(null)
 
 const pendingEnabling = computed(() =>
   pendingService.value ? !props.portal[pendingService.value.key] : false,
@@ -64,7 +41,7 @@ const apiUrl = computed(() =>
     : `/api/v1/iam/sites/${props.parentSiteId}/operator/portals/${props.portal.id}`,
 )
 
-function requestToggle(svc: ServiceDef) {
+function requestToggle(svc: SiteService) {
   if (saving.value) return
   if (!props.portal[svc.parentKey] && !props.portal[svc.key]) return
   pendingService.value = svc
@@ -107,7 +84,7 @@ async function confirmToggle() {
 
     <div class="wd-rows">
       <div
-        v-for="svc in services"
+        v-for="svc in SITE_SERVICES"
         :key="svc.key"
         class="flex items-center justify-between gap-4 px-4 py-3.5"
       >
@@ -127,7 +104,7 @@ async function confirmToggle() {
               {{ t('siteAdmin.settings.subSite.services.disabledOnParent') }}
             </span>
           </div>
-          <p class="mt-1 text-xs text-slate-400">{{ svc.description }}</p>
+          <p class="mt-1 text-xs text-slate-400">{{ t(svc.subSiteDescKey) }}</p>
         </div>
         <button
           type="button"

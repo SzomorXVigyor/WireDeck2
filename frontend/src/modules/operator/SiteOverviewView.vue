@@ -2,10 +2,10 @@
 import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { AlertTriangle, ArrowRight, Bell, ChevronRight, LineChart, Monitor, Sliders } from 'lucide-vue-next'
+import { ArrowRight, Bell, ChevronRight, LineChart, Monitor, Sliders } from 'lucide-vue-next'
 import { useAlarmStore } from '../../stores/alarms'
 import { useSiteStore } from '../../stores/sites'
-import StatusBadge from '../../components/StatusBadge.vue'
+import SiteStatusBanner from '../../components/SiteStatusBanner.vue'
 import ViewLayoutSwitch from '../../components/ViewLayoutSwitch.vue'
 import { useViewPrefs } from '../../composables/useViewPrefs'
 
@@ -49,42 +49,6 @@ watchEffect(() => {
     void router.replace({ name: 'site-vnc', params: { siteId: site.value.id } })
   }
 })
-
-const statusBanner = computed(() => {
-  const s = site.value
-  if (!s) return null
-  if (!s.isActive) {
-    return {
-      status: 'INACTIVE',
-      tone: 'border-slate-700 bg-slate-900/70 text-slate-200',
-      iconTone: 'text-slate-400',
-      message: t('operator.siteOverview.bannerInactive'),
-    }
-  }
-  if (s.status === 'ONLINE') return null
-  if (s.status === 'DEGRADED') {
-    return {
-      status: s.status,
-      tone: 'border-amber-500/40 bg-amber-500/10 text-amber-200',
-      iconTone: 'text-amber-400',
-      message: t('operator.siteOverview.bannerDegraded'),
-    }
-  }
-  if (s.status === 'OFFLINE') {
-    return {
-      status: s.status,
-      tone: 'border-rose-500/40 bg-rose-500/10 text-rose-200',
-      iconTone: 'text-rose-400',
-      message: t('operator.siteOverview.bannerOffline'),
-    }
-  }
-  return {
-    status: s.status,
-    tone: 'border-slate-700 bg-slate-900/70 text-slate-200',
-    iconTone: 'text-slate-400',
-    message: t('operator.siteOverview.bannerUnknown'),
-  }
-})
 </script>
 
 <template>
@@ -106,19 +70,7 @@ const statusBanner = computed(() => {
   </div>
 
   <div v-else-if="site" class="w-full space-y-5 sm:space-y-6">
-    <!-- Non-Online Status Banner -->
-    <section
-      v-if="statusBanner"
-      role="status"
-      class="flex flex-col justify-between gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:px-5"
-      :class="statusBanner.tone"
-    >
-      <div class="flex min-w-0 items-center gap-3">
-        <AlertTriangle class="h-4.5 w-4.5 shrink-0" :class="statusBanner.iconTone" aria-hidden="true" />
-        <p class="text-xs leading-relaxed sm:text-sm">{{ statusBanner.message }}</p>
-      </div>
-      <StatusBadge :status="statusBanner.status" class="shrink-0 self-start sm:self-center" />
-    </section>
+    <SiteStatusBanner :site="site" page="siteOverview" />
 
     <!-- Empty State: No Capabilities Enabled -->
     <div

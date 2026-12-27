@@ -22,6 +22,7 @@ import {
 import { apiRequest } from '../../services/api'
 import type { VncTarget } from '../../types/vnc'
 import CustomSelect, { type SelectOption } from '../../components/CustomSelect.vue'
+import { useFocusTrap } from '../../composables/useFocusTrap'
 
 type QualityPresetKey = 'high' | 'balanced' | 'low' | 'performance'
 
@@ -80,7 +81,6 @@ const IDLE_WARN_SECONDS = 30
 const idleWarnVisible = ref(false)
 const idleSecondsLeft = ref(0)
 const idleModalRef = ref<HTMLElement | null>(null)
-const idleContinueBtn = ref<HTMLButtonElement | null>(null)
 let sessionId = ''
 let idleCheckTimer: ReturnType<typeof setTimeout> | undefined
 let idleCountdownTimer: ReturnType<typeof setInterval> | undefined
@@ -112,7 +112,6 @@ async function checkIdle() {
     }
     idleSecondsLeft.value = res.idleRemainingSeconds
     idleWarnVisible.value = true
-    void nextTick(() => idleContinueBtn.value?.focus())
     idleCountdownTimer = setInterval(() => {
       if (idleSecondsLeft.value > 0) idleSecondsLeft.value--
     }, 1000)
@@ -237,44 +236,14 @@ function handleDocumentClick(e: MouseEvent) {
   }
 }
 
-function trapFocusIn(container: HTMLElement | null, e: KeyboardEvent) {
-  if (!container) return
-  const focusables = Array.from(
-    container.querySelectorAll<HTMLElement>(
-      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    ),
-  )
-  if (focusables.length === 0) return
-  const first = focusables[0]
-  const last = focusables[focusables.length - 1]
-  if (e.shiftKey && document.activeElement === first) {
-    e.preventDefault()
-    last.focus()
-  } else if (!e.shiftKey && document.activeElement === last) {
-    e.preventDefault()
-    first.focus()
-  }
-}
+useFocusTrap(authPromptVisible, authModalRef, {
+  initialFocusRef: computed(() => (authNeedUsername.value ? authUsernameInput.value : authPasswordInput.value)),
+  onEscape: cancelCredentials,
+})
+useFocusTrap(idleWarnVisible, idleModalRef)
 
 function handleDocumentKeydown(e: KeyboardEvent) {
-  if (authPromptVisible.value) {
-    if (e.key === 'Escape') {
-      e.preventDefault()
-      cancelCredentials()
-      return
-    }
-    if (e.key === 'Tab') {
-      trapFocusIn(authModalRef.value, e)
-      return
-    }
-  }
-  if (idleWarnVisible.value && e.key === 'Tab') {
-    trapFocusIn(idleModalRef.value, e)
-    return
-  }
-  if (e.key === 'Escape' && mobileMenuOpen.value) {
-    mobileMenuOpen.value = false
-  }
+  if (e.key === 'Escape') mobileMenuOpen.value = false
 }
 
 function clearAuthPrompt() {
@@ -383,13 +352,6 @@ async function connect() {
       authPassword.value = ''
       authPromptVisible.value = true
       statusMsg.value = t('operator.vncSession.status.passwordRequired')
-      void nextTick(() => {
-        if (authNeedUsername.value) {
-          authUsernameInput.value?.focus()
-        } else {
-          authPasswordInput.value?.focus()
-        }
-      })
     })
 
     rfb.addEventListener('securityfailure', (e) => {
@@ -893,7 +855,6 @@ onUnmounted(() => {
             </p>
             <div class="mt-5 flex justify-end">
               <button
-                ref="idleContinueBtn"
                 type="button"
                 class="min-h-10 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 sm:min-h-9"
                 @click="continueSession"

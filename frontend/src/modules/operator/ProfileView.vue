@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { AlertTriangle, KeyRound, Trash2, X } from 'lucide-vue-next'
+import { AlertTriangle, KeyRound, Trash2 } from 'lucide-vue-next'
 import { useAuthStore } from '../../stores/auth'
 import { useSiteStore } from '../../stores/sites'
 import { useAlarmStore } from '../../stores/alarms'
 import { useToastStore } from '../../stores/toast'
+import BaseModal from '../../components/BaseModal.vue'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -28,8 +29,6 @@ const deletePassword = ref('')
 const deleteError = ref<string | null>(null)
 const deleting = ref(false)
 const confirmEmailInput = ref<HTMLInputElement | null>(null)
-const deleteModalRef = ref<HTMLElement | null>(null)
-const deleteTriggerRef = ref<HTMLButtonElement | null>(null)
 
 const operatorSites = computed(() =>
   siteStore.sites.filter((s) => s.role === 'SITE_OPERATOR'),
@@ -50,53 +49,17 @@ const canSubmitDelete = computed(
   () => emailMatches.value && deletePassword.value.length > 0 && !deleting.value,
 )
 
-watch(showDeleteModal, async (open) => {
-  if (open) {
-    confirmEmail.value = ''
-    deletePassword.value = ''
-    deleteError.value = null
-    await nextTick()
-    confirmEmailInput.value?.focus()
-  } else {
-    await nextTick()
-    deleteTriggerRef.value?.focus()
-  }
+watch(showDeleteModal, (open) => {
+  if (!open) return
+  confirmEmail.value = ''
+  deletePassword.value = ''
+  deleteError.value = null
 })
 
-function onKeydown(e: KeyboardEvent) {
-  if (!showDeleteModal.value) return
-  if (e.key === 'Escape' && !deleting.value) {
-    showDeleteModal.value = false
-    return
-  }
-  if (e.key === 'Tab' && deleteModalRef.value) {
-    const focusables = Array.from(
-      deleteModalRef.value.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ),
-    ).filter((el) => el.offsetParent !== null)
-    if (focusables.length === 0) return
-    const first = focusables[0]
-    const last = focusables[focusables.length - 1]
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault()
-      last.focus()
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault()
-      first.focus()
-    }
-  }
-}
-
 onMounted(() => {
-  document.addEventListener('keydown', onKeydown)
   if (!auth.isPlatformAdmin && siteStore.sites.length === 0) {
     void siteStore.fetchSites()
   }
-})
-
-onUnmounted(() => {
-  document.removeEventListener('keydown', onKeydown)
 })
 
 async function onChangePassword() {
@@ -248,7 +211,6 @@ async function onDeleteProfile() {
           </p>
         </div>
         <button
-          ref="deleteTriggerRef"
           type="button"
           class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-rose-500/50 bg-rose-600/20 px-4 text-xs font-semibold text-rose-200 transition hover:bg-rose-600 hover:text-white sm:h-9"
           @click="showDeleteModal = true"
@@ -260,110 +222,89 @@ async function onDeleteProfile() {
     </section>
 
     <!-- Self-Delete Confirmation Modal -->
-    <Teleport to="body">
-      <div
-        v-if="showDeleteModal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="delete-profile-modal-title"
-        class="safe-top safe-bottom safe-x fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs sm:p-4"
-        @click.self="!deleting && (showDeleteModal = false)"
-      >
-        <div
-          ref="deleteModalRef"
-          class="wd-dialog sm:max-w-md"
-        >
-          <div class="flex shrink-0 items-center justify-between border-b border-slate-800 px-5 py-4">
-            <div class="flex min-w-0 items-center gap-3">
-              <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-400">
-                <AlertTriangle class="h-4 w-4" aria-hidden="true" />
-              </div>
-              <h3 id="delete-profile-modal-title" class="truncate text-sm font-semibold text-white">
-                {{ t('nav.profile.deleteModalTitle') }}
-              </h3>
-            </div>
-            <button
-              type="button"
-              :aria-label="t('common.actions.closeModal')"
-              :disabled="deleting"
-              class="-mr-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white disabled:opacity-40 sm:h-8 sm:w-8"
-              @click="showDeleteModal = false"
-            >
-              <X class="h-4 w-4" />
-            </button>
+    <BaseModal
+      :open="showDeleteModal"
+      :title="t('nav.profile.deleteModalTitle')"
+      :busy="deleting"
+      :initial-focus-ref="confirmEmailInput"
+      max-width="md"
+      @close="showDeleteModal = false"
+    >
+      <template #header-icon>
+        <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-400" aria-hidden="true">
+          <AlertTriangle class="h-4 w-4" />
+        </div>
+      </template>
+
+      <form class="flex min-h-0 flex-1 flex-col" @submit.prevent="onDeleteProfile">
+        <div class="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 py-4 text-xs leading-relaxed text-slate-300">
+          <p>{{ t('nav.profile.deleteModalWarning') }}</p>
+          <p
+            v-if="operatorSites.length > 0"
+            class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-200"
+          >
+            {{ t('nav.profile.deleteModalOperatorNotice', { count: operatorSites.length }, operatorSites.length) }}
+          </p>
+
+          <div class="space-y-1.5">
+            <label for="delete-confirm-email" class="block text-[11px] text-slate-300">
+              {{ t('nav.profile.deleteModalEmailLabel') }}:
+              <code class="ml-1 break-all font-mono text-xs text-rose-300">{{ userEmail }}</code>
+            </label>
+            <input
+              id="delete-confirm-email"
+              ref="confirmEmailInput"
+              v-model="confirmEmail"
+              type="email"
+              autocomplete="off"
+              spellcheck="false"
+              :placeholder="userEmail"
+              class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 font-mono text-xs text-white placeholder:text-slate-600 focus:border-rose-400 sm:h-9"
+            />
           </div>
 
-          <form class="flex min-h-0 flex-1 flex-col" @submit.prevent="onDeleteProfile">
-            <div class="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 py-4 text-xs leading-relaxed text-slate-300">
-              <p>{{ t('nav.profile.deleteModalWarning') }}</p>
-              <p
-                v-if="operatorSites.length > 0"
-                class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-200"
-              >
-                {{ t('nav.profile.deleteModalOperatorNotice', { count: operatorSites.length }, operatorSites.length) }}
-              </p>
+          <div class="space-y-1.5">
+            <label for="delete-confirm-password" class="block text-[11px] text-slate-300">
+              {{ t('nav.profile.deleteModalPasswordLabel') }}
+            </label>
+            <input
+              id="delete-confirm-password"
+              v-model="deletePassword"
+              type="password"
+              autocomplete="current-password"
+              required
+              :placeholder="t('nav.profile.deleteModalPasswordPlaceholder')"
+              class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-xs text-white placeholder:text-slate-600 focus:border-rose-400 sm:h-9"
+            />
+          </div>
 
-              <div class="space-y-1.5">
-                <label for="delete-confirm-email" class="block text-[11px] text-slate-300">
-                  {{ t('nav.profile.deleteModalEmailLabel') }}:
-                  <code class="ml-1 break-all font-mono text-xs text-rose-300">{{ userEmail }}</code>
-                </label>
-                <input
-                  id="delete-confirm-email"
-                  ref="confirmEmailInput"
-                  v-model="confirmEmail"
-                  type="email"
-                  autocomplete="off"
-                  spellcheck="false"
-                  :placeholder="userEmail"
-                  class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 font-mono text-xs text-white placeholder:text-slate-600 focus:border-rose-400 sm:h-9"
-                />
-              </div>
-
-              <div class="space-y-1.5">
-                <label for="delete-confirm-password" class="block text-[11px] text-slate-300">
-                  {{ t('nav.profile.deleteModalPasswordLabel') }}
-                </label>
-                <input
-                  id="delete-confirm-password"
-                  v-model="deletePassword"
-                  type="password"
-                  autocomplete="current-password"
-                  required
-                  :placeholder="t('nav.profile.deleteModalPasswordPlaceholder')"
-                  class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-xs text-white placeholder:text-slate-600 focus:border-rose-400 sm:h-9"
-                />
-              </div>
-
-              <p
-                v-if="deleteError"
-                role="alert"
-                class="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
-              >
-                {{ deleteError }}
-              </p>
-            </div>
-
-            <div class="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-slate-800 px-5 py-3.5">
-              <button
-                type="button"
-                :disabled="deleting"
-                class="inline-flex h-10 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 px-4 text-xs font-medium leading-none text-slate-200 transition hover:bg-slate-700 disabled:opacity-40 sm:h-9"
-                @click="showDeleteModal = false"
-              >
-                {{ t('common.actions.cancel') }}
-              </button>
-              <button
-                type="submit"
-                :disabled="!canSubmitDelete"
-                class="inline-flex h-10 items-center justify-center rounded-lg bg-rose-600 px-4 text-xs font-semibold leading-none text-white transition hover:bg-rose-500 disabled:opacity-40 sm:h-9"
-              >
-                {{ deleting ? t('common.actions.deleting') : t('nav.profile.deleteConfirmButton') }}
-              </button>
-            </div>
-          </form>
+          <p
+            v-if="deleteError"
+            role="alert"
+            class="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
+          >
+            {{ deleteError }}
+          </p>
         </div>
-      </div>
-    </Teleport>
+
+        <div class="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-slate-800 px-5 py-3.5">
+          <button
+            type="button"
+            :disabled="deleting"
+            class="inline-flex h-10 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 px-4 text-xs font-medium leading-none text-slate-200 transition hover:bg-slate-700 disabled:opacity-40 sm:h-9"
+            @click="showDeleteModal = false"
+          >
+            {{ t('common.actions.cancel') }}
+          </button>
+          <button
+            type="submit"
+            :disabled="!canSubmitDelete"
+            class="inline-flex h-10 items-center justify-center rounded-lg bg-rose-600 px-4 text-xs font-semibold leading-none text-white transition hover:bg-rose-500 disabled:opacity-40 sm:h-9"
+          >
+            {{ deleting ? t('common.actions.deleting') : t('nav.profile.deleteConfirmButton') }}
+          </button>
+        </div>
+      </form>
+    </BaseModal>
   </div>
 </template>

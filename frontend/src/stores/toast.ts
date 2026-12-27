@@ -90,11 +90,10 @@ export const useToastStore = defineStore('toast', () => {
     return push('success', message, { title, durationMs })
   }
 
-  // Accepts raw Error/API rejections and formats a user-facing message via formatErrorMessage.
-  function error(err: unknown, fallbackOrTitle?: string, durationMs?: number) {
-    const msg = formatErrorMessage(err, fallbackOrTitle || 'Operation failed.')
-    const title = err instanceof Error && fallbackOrTitle ? fallbackOrTitle : 'Error'
-    return push('error', msg, { title, durationMs })
+  // Accepts raw Error/API rejections or a ready text. Without a title the container shows its translated default.
+  function error(err: unknown, title?: string, durationMs?: number) {
+    const message = formatErrorMessage(err, title)
+    return push('error', message, { title: title === message ? undefined : title, durationMs })
   }
 
   function warning(message: string, title?: string, durationMs?: number) {

@@ -9,7 +9,8 @@ import { useLocaleStore } from '../../stores/locale'
 import { useSiteStore } from '../../stores/sites'
 import type { PortalSummary, SiteVpnDetails } from '../../types/iam'
 import type { SiteStorageMetrics } from '../../types/webview'
-import { formatBytes } from '../../utils/format'
+import LoadErrorBanner from '../../components/LoadErrorBanner.vue'
+import { formatBytes, formatPollInterval, formatRetention } from '../../utils/format'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -164,46 +165,6 @@ const capacityRows = computed<CapacityRow[]>(() => {
   return rows
 })
 
-function formatPollInterval(sec: number): string {
-  switch (sec) {
-    case 5:
-      return t('siteAdmin.webviewManage.options.poll5s')
-    case 10:
-      return t('siteAdmin.webviewManage.options.poll10s')
-    case 15:
-      return t('siteAdmin.webviewManage.options.poll15s')
-    case 30:
-      return t('siteAdmin.webviewManage.options.poll30s')
-    case 60:
-      return t('siteAdmin.webviewManage.options.poll1m')
-    case 300:
-      return t('siteAdmin.webviewManage.options.poll5m')
-    case 900:
-      return t('siteAdmin.webviewManage.options.poll15m')
-    case 3600:
-      return t('siteAdmin.webviewManage.options.poll1h')
-    default:
-      return t('siteAdmin.webviewManage.options.pollSecFallback', { sec })
-  }
-}
-
-function formatRetention(days: number): string {
-  switch (days) {
-    case 1:
-      return t('siteAdmin.webviewManage.options.retention1d')
-    case 7:
-      return t('siteAdmin.webviewManage.options.retention7d')
-    case 30:
-      return t('siteAdmin.webviewManage.options.retention30d')
-    case 90:
-      return t('siteAdmin.webviewManage.options.retention90d')
-    case 365:
-      return t('siteAdmin.webviewManage.options.retention365d')
-    default:
-      return t('siteAdmin.webviewManage.options.retentionDaysFallback', { days })
-  }
-}
-
 function formatNumber(n: number): string {
   return n.toLocaleString(localeStore.intlLocale)
 }
@@ -324,23 +285,12 @@ watch(siteId, () => {
       </div>
     </div>
 
-    <div
+    <LoadErrorBanner
       v-else-if="loadError && !storageMetrics && capacityRows.length === 0"
-      role="alert"
-      class="flex flex-col items-start justify-between gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200 sm:flex-row sm:items-center sm:p-5"
-    >
-      <div>
-        <p class="font-semibold">{{ t('siteAdmin.metrics.loadErrorTitle') }}</p>
-        <p class="mt-1 text-xs text-rose-200/80">{{ loadError }}</p>
-      </div>
-      <button
-        type="button"
-        class="inline-flex h-10 shrink-0 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3.5 text-xs font-medium text-rose-100 transition hover:bg-rose-500/30 sm:h-8"
-        @click="loadMetrics(false)"
-      >
-        {{ t('common.actions.retry') }}
-      </button>
-    </div>
+      :title="t('siteAdmin.metrics.loadErrorTitle')"
+      :message="loadError"
+      @retry="loadMetrics(false)"
+    />
 
     <template v-else>
       <!-- History Storage Wide Slide Chart -->

@@ -211,14 +211,14 @@ watch(
           class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 sm:h-9"
           @click="openImportModal(activeTab)"
         >
-          <Download class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.importFromParent') }}
+          <Download class="h-3.5 w-3.5" aria-hidden="true" /> <span>{{ t('siteAdmin.webviewManage.importFromParent') }}</span>
         </button>
         <template v-else>
           <button type="button" class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700/90 bg-slate-900/60 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 hover:text-white sm:h-9" @click="vconfImportModalOpen = true">
-            <Upload class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.importConfig') }}
+            <Upload class="h-3.5 w-3.5" aria-hidden="true" /> <span>{{ t('siteAdmin.webviewManage.importConfig') }}</span>
           </button>
           <button type="button" class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700/90 bg-slate-900/60 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 hover:text-white sm:h-9" @click="vconfExportModalOpen = true">
-            <Download class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.exportConfig') }}
+            <Download class="h-3.5 w-3.5" aria-hidden="true" /> <span>{{ t('siteAdmin.webviewManage.exportConfig') }}</span>
           </button>
         </template>
       </PageActions>

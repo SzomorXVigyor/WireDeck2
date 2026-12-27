@@ -420,13 +420,13 @@ const pageTitle = computed(() =>
           @click="mainTab !== 'trigger' && saveRule()"
         >
           <Save class="h-3.5 w-3.5" aria-hidden="true" />
-          {{
+          <span>{{
             saving
               ? t('siteAdmin.webviewManage.alarms.emailTemplate.saving')
               : isCreateMode
                 ? t('siteAdmin.webviewManage.alarms.addButton')
                 : t('siteAdmin.webviewManage.saveChanges')
-          }}
+          }}</span>
         </button>
       </PageActions>
     </div>

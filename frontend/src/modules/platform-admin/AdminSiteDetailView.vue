@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Activity,
-  AlertTriangle,
   ArrowLeft,
   Check,
   ChevronRight,
@@ -21,14 +20,14 @@ import {
   ShieldCheck,
   Trash2,
   Users,
-  X,
 } from 'lucide-vue-next'
 import { ApiError, apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
 import { useSiteStore } from '../../stores/sites'
 import { useLocaleStore } from '../../stores/locale'
 import { copyToClipboard } from '../../utils/clipboard'
-import { validateCidrList, validateOptionalText, validateRequiredText } from '../../utils/validation'
+import { SITE_SERVICES, type ServiceKey, type SiteService } from '../../utils/siteServices'
+import { validateCidrList, validateRequiredText } from '../../utils/validation'
 import type { PortalDetail, PortalSummary, Site, SiteLimits, SiteMember, SiteRole, SiteRuntimeMetricsResponse, User } from '../../types/iam'
 import type { AlarmSummary } from '../../types/webview'
 import {
@@ -38,6 +37,7 @@ import {
   formatElapsedSince,
   shortKey,
 } from '../../utils/format'
+import LoadErrorBanner from '../../components/LoadErrorBanner.vue'
 import ListRow from '../../components/ListRow.vue'
 import PageActions from '../../components/PageActions.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
@@ -45,6 +45,7 @@ import ConfirmActionModal from '../../components/ConfirmActionModal.vue'
 import CustomSelect, { type SelectOption } from '../../components/CustomSelect.vue'
 import WireguardConfEditor from '../../components/WireguardConfEditor.vue'
 import DeleteConfirmModal from '../../components/DeleteConfirmModal.vue'
+import SubSiteCreateModal from '../../components/subsite/SubSiteCreateModal.vue'
 import AdminSiteVpnPanel from '../../components/AdminSiteVpnPanel.vue'
 import TablePagination from '../../components/TablePagination.vue'
 import { usePagination } from '../../composables/usePagination'
@@ -53,30 +54,6 @@ const { t, te } = useI18n()
 const localeStore = useLocaleStore()
 
 type SiteTab = 'metrics' | 'services' | 'wireguard' | 'sub-sites' | 'members' | 'settings'
-type ServiceKey = 'webviewEnabled' | 'vncEnabled'
-
-interface PlatformServiceDef {
-  key: ServiceKey
-  name: string
-  description: string
-  badgeClass: string
-}
-
-const platformServices = computed<PlatformServiceDef[]>(() => [
-  {
-    key: 'vncEnabled',
-    name: 'WebVNC',
-    description: t('platformAdmin.sites.services.vncDesc'),
-    badgeClass: 'text-emerald-300',
-  },
-  {
-    key: 'webviewEnabled',
-    name: 'WebView',
-    description: t('platformAdmin.sites.services.webviewDesc'),
-    badgeClass: 'text-sky-300',
-  },
-])
-
 const SITE_ROLE_OPTIONS: SelectOption<SiteRole>[] = [
   { value: 'SITE_MEMBER', label: 'SITE_MEMBER' },
   { value: 'SITE_OPERATOR', label: 'SITE_OPERATOR' },
@@ -300,26 +277,6 @@ const subSitesError = ref<string | null>(null)
 const subSites = ref<PortalSummary[]>([])
 const subSitesPag = usePagination(subSites)
 const showCreateSubSite = ref(false)
-const creatingSubSite = ref(false)
-const newSubSiteName = ref('')
-const newSubSiteDesc = ref('')
-const newSubSiteServices = ref<Record<ServiceKey, boolean>>({
-  vncEnabled: true,
-  webviewEnabled: true,
-})
-const newSubSiteActive = ref(true)
-const createSubSiteSubmitted = ref(false)
-
-const newSubSiteNameErr = computed(() =>
-  createSubSiteSubmitted.value
-    ? validateRequiredText(newSubSiteName.value, t('platformAdmin.sites.validation.subSiteNameField'), { min: 1, max: 120 })
-    : null,
-)
-const newSubSiteDescErr = computed(() =>
-  createSubSiteSubmitted.value
-    ? validateOptionalText(newSubSiteDesc.value, t('platformAdmin.sites.validation.descriptionField'), 500)
-    : null,
-)
 
 async function loadSubSites() {
   if (!siteId.value) return
@@ -339,56 +296,9 @@ async function loadSubSites() {
   }
 }
 
-function openCreateSubSiteModal() {
-  createSubSiteSubmitted.value = false
-  newSubSiteName.value = ''
-  newSubSiteDesc.value = ''
-  newSubSiteServices.value = {
-    vncEnabled: Boolean(site.value?.vncEnabled),
-    webviewEnabled: Boolean(site.value?.webviewEnabled),
-  }
-  newSubSiteActive.value = true
-  showCreateSubSite.value = true
-}
-
-function toggleNewSubSiteService(key: ServiceKey) {
-  if (!site.value?.[key]) return
-  newSubSiteServices.value = {
-    ...newSubSiteServices.value,
-    [key]: !newSubSiteServices.value[key],
-  }
-}
-
-async function createSubSite() {
-  if (!site.value || creatingSubSite.value) return
-  createSubSiteSubmitted.value = true
-  const nErr = validateRequiredText(newSubSiteName.value, t('platformAdmin.sites.validation.subSiteNameField'), { min: 1, max: 120 })
-  const dErr = validateOptionalText(newSubSiteDesc.value, t('platformAdmin.sites.validation.descriptionField'), 500)
-  if (nErr || dErr) {
-    toast.error(nErr || dErr || t('siteAdmin.members.validationErrorTitle'), t('siteAdmin.members.validationErrorTitle'))
-    return
-  }
-  creatingSubSite.value = true
-  try {
-    const created = await apiRequest<PortalDetail>(`/api/v1/iam/admin/sites/${site.value.id}/portals`, {
-      method: 'POST',
-      body: JSON.stringify({
-        name: newSubSiteName.value.trim(),
-        description: newSubSiteDesc.value.trim(),
-        vncEnabled: Boolean(site.value.vncEnabled && newSubSiteServices.value.vncEnabled),
-        webviewEnabled: Boolean(site.value.webviewEnabled && newSubSiteServices.value.webviewEnabled),
-        isActive: newSubSiteActive.value,
-      }),
-    })
-    showCreateSubSite.value = false
-    toast.success(t('platformAdmin.sites.toast.createdSubSite', { name: created.name }))
-    void siteStore.fetchSites()
-    await router.push(`/admin/sites/${site.value.id}/sub-sites/${created.id}?tab=endpoints`)
-  } catch (err) {
-    toast.error(err, t('platformAdmin.sites.toast.createSubSiteFailed'))
-  } finally {
-    creatingSubSite.value = false
-  }
+async function openCreatedSubSite(created: PortalDetail) {
+  showCreateSubSite.value = false
+  await router.push(`/admin/sites/${created.siteId}/sub-sites/${created.id}?tab=endpoints`)
 }
 
 const userSelectOptions = computed<SelectOption<string>[]>(() =>
@@ -529,7 +439,7 @@ function stopPolling() {
   }
 }
 
-function requestToggleService(svc: PlatformServiceDef) {
+function requestToggleService(svc: SiteService) {
   if (!site.value || savingSettings.value) return
   const enabling = !site.value[svc.key]
   pendingConfirm.value = {
@@ -846,48 +756,7 @@ watch(siteId, () => {
   void loadAll()
 })
 
-const createSubSiteModalRef = ref<HTMLElement | null>(null)
-const createSubSiteNameInput = ref<HTMLInputElement | null>(null)
-let previouslyFocused: HTMLElement | null = null
-
-watch(showCreateSubSite, async (isOpen) => {
-  if (isOpen) {
-    previouslyFocused = document.activeElement as HTMLElement | null
-    await nextTick()
-    createSubSiteNameInput.value?.focus()
-  } else if (previouslyFocused) {
-    previouslyFocused.focus()
-    previouslyFocused = null
-  }
-})
-
-function onKeydown(e: KeyboardEvent) {
-  if (!showCreateSubSite.value) return
-  if (e.key === 'Escape') {
-    showCreateSubSite.value = false
-    return
-  }
-  if (e.key === 'Tab' && createSubSiteModalRef.value) {
-    const focusables = Array.from(
-      createSubSiteModalRef.value.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ),
-    )
-    if (focusables.length === 0) return
-    const first = focusables[0]
-    const last = focusables[focusables.length - 1]
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault()
-      last.focus()
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault()
-      first.focus()
-    }
-  }
-}
-
 onMounted(() => {
-  document.addEventListener('keydown', onKeydown)
   void loadAll()
   startPolling()
   clockTimer = window.setInterval(() => {
@@ -896,7 +765,6 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  document.removeEventListener('keydown', onKeydown)
   stopPolling()
   if (clockTimer !== null) {
     window.clearInterval(clockTimer)
@@ -954,7 +822,7 @@ onUnmounted(() => {
           class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25 sm:h-9"
         >
           <Cpu class="h-3.5 w-3.5" aria-hidden="true" />
-          {{ t('platformAdmin.siteDetail.tunnelMetrics') }}
+          <span>{{ t('platformAdmin.siteDetail.tunnelMetrics') }}</span>
         </RouterLink>
         <RouterLink
           v-if="site"
@@ -962,7 +830,7 @@ onUnmounted(() => {
           class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 sm:h-9"
         >
           <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
-          {{ t('platformAdmin.subSiteDetail.operatorView') }}
+          <span>{{ t('platformAdmin.subSiteDetail.operatorView') }}</span>
         </RouterLink>
         <template v-if="activeTab === 'metrics'">
           <button
@@ -972,7 +840,7 @@ onUnmounted(() => {
             @click="loadMetrics(true)"
           >
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshing }" aria-hidden="true" />
-            {{ t('common.actions.refresh') }}
+            <span>{{ t('common.actions.refresh') }}</span>
           </button>
         </template>
       </PageActions>
@@ -1000,26 +868,7 @@ onUnmounted(() => {
     </div>
 
     <!-- Load error -->
-    <div
-      v-else-if="loadError && !site"
-      role="alert"
-      class="flex flex-col items-start justify-between gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
-    >
-      <div class="flex items-start gap-2.5">
-        <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
-        <div>
-          <p class="font-semibold text-rose-100">{{ t('platformAdmin.siteDetail.unableToLoad') }}</p>
-          <p class="mt-0.5 text-rose-300">{{ loadError }}</p>
-        </div>
-      </div>
-      <button
-        type="button"
-        class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/20 px-3.5 text-xs font-medium text-rose-100 transition hover:bg-rose-500/30 sm:h-8"
-        @click="loadAll"
-      >
-        {{ t('common.actions.retry') }}
-      </button>
-    </div>
+    <LoadErrorBanner v-else-if="loadError && !site" :title="t('platformAdmin.siteDetail.unableToLoad')" :message="loadError" @retry="loadAll" />
 
     <template v-else-if="site">
       <!-- Metrics tab -->
@@ -1531,7 +1380,7 @@ onUnmounted(() => {
           </div>
           <div class="wd-rows">
             <div
-              v-for="svc in platformServices"
+              v-for="svc in SITE_SERVICES"
               :key="svc.key"
               class="flex items-center justify-between gap-4 px-4 py-3.5"
             >
@@ -1545,7 +1394,7 @@ onUnmounted(() => {
                     {{ site[svc.key] ? t('platformAdmin.subSiteDetail.services.enabled') : t('platformAdmin.subSiteDetail.services.disabled') }}
                   </span>
                 </div>
-                <p class="mt-1 text-xs text-slate-400">{{ svc.description }}</p>
+                <p class="mt-1 text-xs text-slate-400">{{ t(svc.siteDescKey) }}</p>
               </div>
               <button
                 type="button"
@@ -1703,7 +1552,7 @@ onUnmounted(() => {
               type="button"
               :disabled="site.limits?.maxSubSites !== undefined && subSites.length >= site.limits.maxSubSites"
               class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-indigo-500 px-3.5 text-xs font-semibold text-white transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-40 sm:h-9"
-              @click="openCreateSubSiteModal"
+              @click="showCreateSubSite = true"
             >
               <Plus class="h-4 w-4" aria-hidden="true" />
               {{ t('platformAdmin.sites.createSubSite') }}
@@ -1720,20 +1569,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div
-            v-else-if="subSitesError && subSites.length === 0"
-            role="alert"
-            class="flex flex-col items-start justify-between gap-3 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
-          >
-            <span>{{ subSitesError }}</span>
-            <button
-              type="button"
-              class="inline-flex h-10 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3.5 text-xs font-medium text-rose-100 transition hover:bg-rose-500/30 sm:h-8"
-              @click="loadSubSites"
-            >
-              {{ t('common.actions.retry') }}
-            </button>
-          </div>
+          <LoadErrorBanner v-else-if="subSitesError && subSites.length === 0" :message="subSitesError" class="m-4" @retry="loadSubSites" />
 
           <div v-else-if="subSites.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
             {{ t('platformAdmin.siteDetail.subSites.empty') }}
@@ -1744,8 +1580,8 @@ onUnmounted(() => {
             <div class="wd-rows xl:hidden">
               <ListRow v-for="p in subSitesPag.paginatedItems.value" :key="p.id" :title="p.name" :to="`/admin/sites/${site.id}/sub-sites/${p.id}`">
                 <template #meta>
-                  <template v-for="svc in platformServices" :key="svc.key">
-                    <span v-if="p[svc.key]" class="shrink-0" :class="svc.badgeClass">{{ svc.name }}</span>
+                  <template v-for="svc in SITE_SERVICES" :key="svc.key">
+                    <span v-if="p[svc.key]" class="shrink-0" :class="svc.textClass">{{ svc.name }}</span>
                   </template>
                   <span class="truncate tabular-nums">
                     {{ t('platformAdmin.siteDetail.subSites.summaryCounts', { endpoints: p.endpointCount, members: p.memberCount }) }}
@@ -1790,12 +1626,12 @@ onUnmounted(() => {
                     </td>
                     <td class="px-4 py-2.5 text-[11px]">
                       <div class="flex flex-wrap gap-1.5">
-                        <template v-for="svc in platformServices" :key="svc.key">
-                          <span v-if="p[svc.key]" class="text-xs" :class="svc.badgeClass">
+                        <template v-for="svc in SITE_SERVICES" :key="svc.key">
+                          <span v-if="p[svc.key]" class="text-xs" :class="svc.textClass">
                             {{ svc.name }}
                           </span>
                         </template>
-                        <span v-if="!platformServices.some((svc) => p[svc.key])" class="text-slate-500">
+                        <span v-if="!SITE_SERVICES.some((svc) => p[svc.key])" class="text-slate-500">
                           {{ t('platformAdmin.sites.none') }}
                         </span>
                       </div>
@@ -2227,142 +2063,12 @@ onUnmounted(() => {
       @confirm="confirmDeleteSite"
     />
 
-    <!-- Create Sub-Site Modal -->
-    <Teleport to="body">
-      <div
-        v-if="showCreateSubSite && site"
-        class="safe-top safe-bottom safe-x fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs"
-        @click.self="showCreateSubSite = false"
-      >
-        <div class="wd-dialog-wrap sm:max-w-lg">
-          <div
-            ref="createSubSiteModalRef"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="site-create-subsite-title"
-            class="wd-dialog"
-          >
-            <div class="flex shrink-0 items-start justify-between gap-2 border-b border-slate-800 px-5 py-4 sm:px-6">
-              <div class="min-w-0">
-                <h2 id="site-create-subsite-title" class="text-base font-semibold text-white">
-                  {{ t('platformAdmin.sites.createSubSiteModal.title') }}
-                </h2>
-                <p class="mt-0.5 text-xs text-slate-400">
-                  <i18n-t keypath="platformAdmin.siteDetail.subSites.parentSiteLabel" tag="span">
-                    <template #name>
-                      <span class="font-medium text-slate-200">{{ site.name }}</span>
-                    </template>
-                  </i18n-t>
-                </p>
-              </div>
-              <button
-                type="button"
-                :aria-label="t('common.actions.closeModal')"
-                class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white sm:h-8 sm:w-8"
-                @click="showCreateSubSite = false"
-              >
-                <X class="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            <form novalidate class="flex min-h-0 flex-1 flex-col" @submit.prevent="createSubSite">
-              <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
-                <div>
-                  <label for="site-subsite-name" class="mb-1 block text-xs text-slate-400">
-                    {{ t('platformAdmin.sites.createSubSiteModal.subSiteName') }}
-                  </label>
-                  <input
-                    id="site-subsite-name"
-                    ref="createSubSiteNameInput"
-                    v-model="newSubSiteName"
-                    :placeholder="t('platformAdmin.sites.createSubSiteModal.subSiteNamePlaceholder')"
-                    class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white sm:h-9"
-                    :class="newSubSiteNameErr ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-indigo-500'"
-                  />
-                  <p v-if="newSubSiteNameErr" role="alert" class="mt-1 text-[11px] text-rose-400">{{ newSubSiteNameErr }}</p>
-                </div>
-
-                <div>
-                  <label for="site-subsite-desc" class="mb-1 block text-xs text-slate-400">
-                    {{ t('platformAdmin.sites.createSubSiteModal.descriptionOptional') }}
-                  </label>
-                  <input
-                    id="site-subsite-desc"
-                    v-model="newSubSiteDesc"
-                    :placeholder="t('platformAdmin.sites.createSubSiteModal.descriptionPlaceholder')"
-                    class="h-10 w-full rounded-lg border bg-slate-950 px-3 text-sm text-white sm:h-9"
-                    :class="newSubSiteDescErr ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-indigo-500'"
-                  />
-                  <p v-if="newSubSiteDescErr" role="alert" class="mt-1 text-[11px] text-rose-400">{{ newSubSiteDescErr }}</p>
-                </div>
-
-                <div class="space-y-2 border-t border-slate-800/80 pt-3.5">
-                  <p class="text-xs font-semibold text-slate-200">
-                    {{ t('platformAdmin.sites.createSubSiteModal.subSiteServices') }}
-                  </p>
-                  <div class="divide-y divide-slate-800/80">
-                    <div
-                      v-for="svc in platformServices"
-                      :key="svc.key"
-                      class="flex items-center justify-between gap-3 py-2.5"
-                    >
-                      <div class="min-w-0">
-                        <div class="flex flex-wrap items-center gap-1.5">
-                          <p class="text-xs font-medium text-white">{{ svc.name }}</p>
-                          <span
-                            v-if="!site[svc.key]"
-                            class="font-mono text-xs text-amber-300"
-                          >
-                            {{ t('platformAdmin.sites.createSubSiteModal.disabledOnParent') }}
-                          </span>
-                        </div>
-                        <p class="text-[11px] text-slate-400">{{ svc.description }}</p>
-                      </div>
-                      <button
-                        type="button"
-                        :disabled="!site[svc.key]"
-                        class="inline-flex h-9 shrink-0 items-center gap-1 rounded-md border px-3 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40 sm:h-8"
-                        :class="
-                          site[svc.key] && newSubSiteServices[svc.key]
-                            ? 'border-rose-500/40 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20'
-                            : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20'
-                        "
-                        @click="toggleNewSubSiteService(svc.key)"
-                      >
-                        <Minus v-if="site[svc.key] && newSubSiteServices[svc.key]" class="h-3 w-3" aria-hidden="true" />
-                        <Plus v-else class="h-3 w-3" aria-hidden="true" />
-                        {{ site[svc.key] && newSubSiteServices[svc.key] ? t('platformAdmin.sites.createSiteModal.remove') : t('platformAdmin.sites.createSiteModal.add') }}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <label class="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-200">
-                  <input v-model="newSubSiteActive" type="checkbox" class="h-4 w-4 rounded border-slate-600 bg-slate-950 accent-indigo-500" />
-                  {{ t('platformAdmin.sites.createSubSiteModal.activateImmediately') }}
-                </label>
-              </div>
-
-              <div class="flex shrink-0 items-center justify-end gap-2 border-t border-slate-800 px-5 py-3.5 sm:px-6">
-                <button
-                  type="button"
-                  class="inline-flex h-10 items-center justify-center rounded-lg border border-slate-700 px-3.5 text-xs font-medium leading-none text-slate-300 transition hover:bg-slate-800 sm:h-9"
-                  @click="showCreateSubSite = false"
-                >
-                  {{ t('common.actions.cancel') }}
-                </button>
-                <button
-                  type="submit"
-                  :disabled="creatingSubSite"
-                  class="inline-flex h-10 items-center justify-center rounded-lg bg-indigo-500 px-4 text-xs font-semibold leading-none text-white transition hover:bg-indigo-400 disabled:opacity-50 sm:h-9"
-                >
-                  {{ creatingSubSite ? t('platformAdmin.sites.createSubSiteModal.creating') : t('platformAdmin.sites.createSubSite') }}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      </div>
-    </Teleport>
+    <SubSiteCreateModal
+      :open="showCreateSubSite"
+      api-scope="admin"
+      :site="site"
+      :on-created="openCreatedSubSite"
+      @close="showCreateSubSite = false"
+    />
   </div>
 </template>

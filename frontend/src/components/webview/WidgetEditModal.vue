@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2, X } from 'lucide-vue-next'
 import type {
@@ -43,7 +43,9 @@ import {
   validateOptionalText,
   validateRequiredText,
 } from '../../utils/validation'
+import { useFocusTrap } from '../../composables/useFocusTrap'
 import { useToastStore } from '../../stores/toast'
+import BaseModal from '../BaseModal.vue'
 import CustomSelect, { type SelectOption } from '../CustomSelect.vue'
 import NumericTextInput from '../NumericTextInput.vue'
 import RegisterPicker from '../RegisterPicker.vue'
@@ -836,17 +838,13 @@ function handleSubmit() {
   })
 }
 
-function onKeydown(e: KeyboardEvent) {
-  if (e.key !== 'Escape' || !props.open) return
-  if (seriesModalOpen.value) {
-    seriesModalOpen.value = false
-    return
-  }
-  emit('close')
-}
-
-onMounted(() => document.addEventListener('keydown', onKeydown))
-onUnmounted(() => document.removeEventListener('keydown', onKeydown))
+const titleId = `wd-widget-editor-title-${useId()}`
+const panelRef = ref<HTMLElement | null>(null)
+useFocusTrap(
+  computed(() => props.open),
+  panelRef,
+  { onEscape: () => emit('close') },
+)
 </script>
 
 <template>
@@ -857,7 +855,11 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
       @click.self="emit('close')"
     >
       <form
+        ref="panelRef"
         novalidate
+        role="dialog"
+        aria-modal="true"
+        :aria-labelledby="titleId"
         class="wd-dialog transition-[max-width] duration-200"
         :class="widTileSize === 'xl' ? 'sm:max-w-7xl' : 'sm:max-w-6xl'"
         @submit.prevent="handleSubmit"
@@ -865,7 +867,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
         <!-- Header -->
         <div class="flex shrink-0 items-center justify-between border-b border-slate-800 px-5 py-4">
           <div class="min-w-0">
-            <h3 class="text-sm font-semibold text-white">
+            <h3 :id="titleId" class="text-sm font-semibold text-white">
               {{ isEditing ? t('siteAdmin.widgetEditor.editTitle') : t('siteAdmin.widgetEditor.addTitle') }}
             </h3>
             <p class="mt-0.5 text-[11px] text-slate-400">
@@ -1575,36 +1577,21 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
         </div>
       </form>
     </div>
+  </Teleport>
 
-    <!-- SEPARATE MODAL: ADD / EDIT GRAPH REGISTER VARIABLE -->
-    <div
-      v-if="open && seriesModalOpen"
-      class="safe-top safe-bottom safe-x fixed inset-0 z-[60] flex items-center justify-center bg-black/75 backdrop-blur-xs sm:p-4"
-      @click.self="seriesModalOpen = false"
-    >
-      <form
-        novalidate
-        class="wd-dialog block space-y-4 overflow-y-auto p-5 sm:max-w-lg sm:p-6"
-        @submit.prevent="saveGraphSeriesModal"
-      >
-        <div class="flex items-center justify-between gap-2">
-          <h3 class="text-sm font-semibold text-white">
-            {{
-              editingSeriesUid !== null
-                ? t('siteAdmin.widgetEditor.graph.seriesModal.editTitle')
-                : t('siteAdmin.widgetEditor.graph.seriesModal.addTitle')
-            }}
-          </h3>
-          <button
-            type="button"
-            :aria-label="t('common.actions.closeModal')"
-            class="flex h-10 w-10 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white sm:h-8 sm:w-8"
-            @click="seriesModalOpen = false"
-          >
-            <X class="h-4 w-4" />
-          </button>
-        </div>
-
+  <!-- SEPARATE MODAL: ADD / EDIT GRAPH REGISTER VARIABLE -->
+  <BaseModal
+    :open="open && seriesModalOpen"
+    :title="
+      editingSeriesUid !== null
+        ? t('siteAdmin.widgetEditor.graph.seriesModal.editTitle')
+        : t('siteAdmin.widgetEditor.graph.seriesModal.addTitle')
+    "
+    max-width="lg"
+    @close="seriesModalOpen = false"
+  >
+    <form novalidate class="flex min-h-0 flex-1 flex-col" @submit.prevent="saveGraphSeriesModal">
+      <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
         <div>
           <RegisterPicker
             v-model="seriesDraftMappingId"
@@ -1679,27 +1666,27 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
             />
           </div>
         </div>
+      </div>
 
-        <div class="flex justify-end gap-2 pt-2">
-          <button
-            type="button"
-            class="h-9 rounded-lg border border-slate-700 px-3.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
-            @click="seriesModalOpen = false"
-          >
-            {{ t('common.actions.cancel') }}
-          </button>
-          <button
-            type="submit"
-            class="h-9 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 hover:bg-amber-400"
-          >
-            {{
-              editingSeriesUid !== null
-                ? t('siteAdmin.widgetEditor.graph.seriesModal.saveRegister')
-                : t('siteAdmin.widgetEditor.graph.addRegister')
-            }}
-          </button>
-        </div>
-      </form>
-    </div>
-  </Teleport>
+      <div class="flex shrink-0 justify-end gap-2 border-t border-slate-800 px-5 py-3.5">
+        <button
+          type="button"
+          class="h-9 rounded-lg border border-slate-700 px-3.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
+          @click="seriesModalOpen = false"
+        >
+          {{ t('common.actions.cancel') }}
+        </button>
+        <button
+          type="submit"
+          class="h-9 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 hover:bg-amber-400"
+        >
+          {{
+            editingSeriesUid !== null
+              ? t('siteAdmin.widgetEditor.graph.seriesModal.saveRegister')
+              : t('siteAdmin.widgetEditor.graph.addRegister')
+          }}
+        </button>
+      </div>
+    </form>
+  </BaseModal>
 </template>

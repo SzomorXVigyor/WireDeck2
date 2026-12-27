@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { AlertTriangle, ArrowLeft, Layers, Settings, ShieldCheck } from 'lucide-vue-next'
+import { ArrowLeft, Layers, Settings, ShieldCheck } from 'lucide-vue-next'
 import { apiRequest } from '../../../services/api'
 import { useLocaleStore } from '../../../stores/locale'
 import { useSiteStore } from '../../../stores/sites'
@@ -10,6 +10,7 @@ import { useToastStore } from '../../../stores/toast'
 import type { PortalDetail, Site } from '../../../types/iam'
 import { formatDateTime } from '../../../utils/format'
 import { validateOptionalText, validateRequiredText } from '../../../utils/validation'
+import LoadErrorBanner from '../../../components/LoadErrorBanner.vue'
 import StatusBadge from '../../../components/StatusBadge.vue'
 import SubSiteServicesList from '../../../components/subsite/SubSiteServicesList.vue'
 import SubSiteEndpointsPanel from '../../../components/subsite/SubSiteEndpointsPanel.vue'
@@ -223,26 +224,12 @@ onMounted(() => {
     </div>
 
     <!-- Load error -->
-    <div
+    <LoadErrorBanner
       v-else-if="loadError && !portal"
-      role="alert"
-      class="flex flex-col items-start justify-between gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
-    >
-      <div class="flex items-start gap-2.5">
-        <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
-        <div>
-          <p class="font-semibold text-rose-100">{{ t('siteAdmin.settings.subSite.unableToLoad') }}</p>
-          <p class="mt-0.5 text-rose-300">{{ loadError }}</p>
-        </div>
-      </div>
-      <button
-        type="button"
-        class="inline-flex h-10 shrink-0 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3.5 text-xs font-medium text-rose-100 transition hover:bg-rose-500/30 sm:h-8"
-        @click="loadPortal"
-      >
-        {{ t('common.actions.retry') }}
-      </button>
-    </div>
+      :title="t('siteAdmin.settings.subSite.unableToLoad')"
+      :message="loadError"
+      @retry="loadPortal"
+    />
 
     <template v-else-if="portal">
       <!-- General & Tunnel Tab -->

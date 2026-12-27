@@ -3,7 +3,6 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  AlertTriangle,
   ArrowLeft,
   ExternalLink,
   Layers,
@@ -19,6 +18,7 @@ import { useSiteStore } from '../../stores/sites'
 import { formatDateTime } from '../../utils/format'
 import { validateOptionalText, validateRequiredText } from '../../utils/validation'
 import type { PortalDetail, User } from '../../types/iam'
+import LoadErrorBanner from '../../components/LoadErrorBanner.vue'
 import ListRow from '../../components/ListRow.vue'
 import PageActions from '../../components/PageActions.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
@@ -314,14 +314,14 @@ onMounted(() => {
           class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25 sm:h-9"
         >
           <SlidersHorizontal class="h-3.5 w-3.5" aria-hidden="true" />
-          {{ t('platformAdmin.subSiteDetail.manageSite') }}
+          <span>{{ t('platformAdmin.subSiteDetail.manageSite') }}</span>
         </RouterLink>
         <RouterLink
           :to="`/sites/${portal.id}/overview`"
           class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 sm:h-9"
         >
           <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
-          {{ t('platformAdmin.subSiteDetail.operatorView') }}
+          <span>{{ t('platformAdmin.subSiteDetail.operatorView') }}</span>
         </RouterLink>
       </PageActions>
     </div>
@@ -348,26 +348,12 @@ onMounted(() => {
     </div>
 
     <!-- Load error -->
-    <div
+    <LoadErrorBanner
       v-else-if="loadError && !portal"
-      role="alert"
-      class="flex flex-col items-start justify-between gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
-    >
-      <div class="flex items-start gap-2.5">
-        <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
-        <div>
-          <p class="font-semibold text-rose-100">{{ t('platformAdmin.subSiteDetail.unableToLoad') }}</p>
-          <p class="mt-0.5 text-rose-300">{{ loadError }}</p>
-        </div>
-      </div>
-      <button
-        type="button"
-        class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/20 px-3.5 text-xs font-medium text-rose-100 transition hover:bg-rose-500/30 sm:h-8"
-        @click="loadPortal"
-      >
-        {{ t('common.actions.retry') }}
-      </button>
-    </div>
+      :title="t('platformAdmin.subSiteDetail.unableToLoad')"
+      :message="loadError"
+      @retry="loadPortal"
+    />
 
     <template v-else-if="portal">
       <!-- Services tab -->

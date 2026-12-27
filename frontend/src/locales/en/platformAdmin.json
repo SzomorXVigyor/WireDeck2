@@ -314,17 +314,10 @@
       "createSite": "Create Site"
     },
     "createSubSiteModal": {
-      "title": "Create Sub-Site",
       "parentSite": "Parent Site",
       "parentSitePlaceholder": "Select parent site...",
       "subSiteName": "Sub-Site Name",
-      "subSiteNamePlaceholder": "Partner Line A",
-      "descriptionOptional": "Description (optional)",
-      "descriptionPlaceholder": "External partner access",
-      "subSiteServices": "Sub-Site Services",
-      "disabledOnParent": "Disabled on parent",
-      "activateImmediately": "Activate sub-site immediately",
-      "creating": "Creating..."
+      "descriptionOptional": "Description (optional)"
     },
     "validation": {
       "selectParentSite": "Select a parent site.",
@@ -342,9 +335,7 @@
       "createdSite": "Created site \"{name}\".",
       "narrowingMsg": "Config uses 0.0.0.0/0. Enter the site LAN subnets to narrow AllowedIPs and submit again.",
       "narrowingTitle": "Subnet Narrowing Required",
-      "createSiteFailed": "Failed to create site",
-      "createdSubSite": "Created sub-site \"{name}\".",
-      "createSubSiteFailed": "Failed to create sub-site"
+      "createSiteFailed": "Failed to create site"
     }
   },
   "subSiteDetail": {
@@ -669,11 +660,9 @@
     },
     "subSites": {
       "subtitle": "Create scoped sub-sites sharing this site's WireRelay tunnel with isolated per-token VPN endpoint allowlists.",
-      "loading": "Loading sub-sites...",
       "empty": "No sub-sites created under this site yet.",
       "summaryCounts": "{endpoints} endpoints | {members} members",
       "colSubSite": "Sub-Site",
-      "parentSiteLabel": "Parent site: {name}",
       "limitBadge": "{used} / {max} sub-sites",
       "disabledNotice": "Sub-sites are disabled for this site (limit set to 0)."
     },

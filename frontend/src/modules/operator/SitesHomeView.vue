@@ -1,17 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import {
-  AlertCircle,
-  Bell,
-  ChevronRight,
-  Eye,
-  EyeOff,
-  Search,
-  Server,
-  Shield,
-  X,
-} from 'lucide-vue-next'
+import { Bell, ChevronRight, Eye, EyeOff, Search, Server, Shield, X } from 'lucide-vue-next'
+import LoadErrorBanner from '../../components/LoadErrorBanner.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
 import ViewLayoutSwitch from '../../components/ViewLayoutSwitch.vue'
 import { useViewPrefs } from '../../composables/useViewPrefs'
@@ -101,23 +92,7 @@ function siteCardTone(status: SiteStatus): string {
     </div>
 
     <!-- Error Banner -->
-    <div
-      v-if="siteStore.error"
-      role="alert"
-      class="flex flex-col justify-between gap-3 rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200 sm:flex-row sm:items-center"
-    >
-      <div class="flex items-center gap-2.5">
-        <AlertCircle class="h-4 w-4 shrink-0 text-rose-400" />
-        <span>{{ siteStore.error }}</span>
-      </div>
-      <button
-        type="button"
-        class="inline-flex h-10 shrink-0 items-center justify-center rounded-lg border border-rose-500/40 bg-rose-500/15 px-3.5 font-medium text-rose-200 transition hover:bg-rose-500/25 sm:h-8 sm:px-3"
-        @click="siteStore.fetchSites()"
-      >
-        {{ t('common.actions.retry') }}
-      </button>
-    </div>
+    <LoadErrorBanner v-if="siteStore.error" :message="siteStore.error" @retry="siteStore.fetchSites()" />
 
     <!-- Loading Skeleton -->
     <div

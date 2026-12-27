@@ -8,6 +8,7 @@ import { useSiteStore } from '../../../stores/sites'
 import { useToastStore } from '../../../stores/toast'
 import type { VncSession, VncSessionsResponse } from '../../../types/vnc'
 import type { WebviewWriteAudit, WebviewWriteAuditsResponse } from '../../../types/webview'
+import LoadErrorBanner from '../../../components/LoadErrorBanner.vue'
 import CustomSelect from '../../../components/CustomSelect.vue'
 import VncSessionsTable from './VncSessionsTable.vue'
 import WebviewWriteAuditsTable from './WebviewWriteAuditsTable.vue'
@@ -382,20 +383,7 @@ watch(
           </div>
         </div>
 
-        <div
-          v-if="activeTabError && !activeTabHasRows"
-          role="alert"
-          class="flex flex-col items-start justify-between gap-3 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
-        >
-          <span>{{ activeTabError }}</span>
-          <button
-            type="button"
-            class="inline-flex h-10 shrink-0 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3.5 text-xs font-medium text-rose-100 transition hover:bg-rose-500/30 sm:h-8"
-            @click="loadAuditLogs(false)"
-          >
-            {{ t('common.actions.retry') }}
-          </button>
-        </div>
+        <LoadErrorBanner v-if="activeTabError && !activeTabHasRows" :message="activeTabError" class="m-4" @retry="loadAuditLogs(false)" />
 
         <div v-else-if="loading && !activeTabHasRows" aria-busy="true" class="p-4">
           <div class="h-36 animate-pulse rounded bg-slate-800/60" />

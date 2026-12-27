@@ -6,6 +6,7 @@ import { apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
 import type { VpnNode } from '../../types/iam'
 import { formatDateTime } from '../../utils/format'
+import LoadErrorBanner from '../../components/LoadErrorBanner.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
 import ListRow from '../../components/ListRow.vue'
 import DeleteConfirmModal from '../../components/DeleteConfirmModal.vue'
@@ -122,20 +123,7 @@ onUnmounted(() => {
       </button>
     </div>
 
-    <div
-      v-if="loadError && nodes.length === 0"
-      role="alert"
-      class="flex flex-col items-start justify-between gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
-    >
-      <span>{{ loadError }}</span>
-      <button
-        type="button"
-        class="inline-flex h-10 shrink-0 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3.5 text-xs font-medium text-rose-100 transition hover:bg-rose-500/30 sm:h-8"
-        @click="loadNodes(false)"
-      >
-        {{ t('common.actions.retry') }}
-      </button>
-    </div>
+    <LoadErrorBanner v-if="loadError && nodes.length === 0" :message="loadError" @retry="loadNodes(false)" />
 
     <div class="wd-list">
       <!-- Loading Skeleton -->

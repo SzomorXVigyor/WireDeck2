@@ -3,7 +3,6 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
-  AlertTriangle,
   ArrowRight,
   ExternalLink,
   Monitor,
@@ -18,6 +17,7 @@ import { useAuthStore } from '../../stores/auth'
 import { useSiteStore } from '../../stores/sites'
 import { useToastStore } from '../../stores/toast'
 import type { PortalDetail, PortalSummary } from '../../types/iam'
+import LoadErrorBanner from '../../components/LoadErrorBanner.vue'
 import ListRow from '../../components/ListRow.vue'
 import PageActions from '../../components/PageActions.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
@@ -111,14 +111,14 @@ watch(siteId, loadPortals)
           @click="showCreateModal = true"
         >
           <Plus class="h-4 w-4" aria-hidden="true" />
-          {{ t('siteAdmin.subSites.createButton') }}
+          <span>{{ t('siteAdmin.subSites.createButton') }}</span>
         </button>
         <RouterLink
           v-if="auth.isPlatformAdmin"
           :to="`/admin/sites/${siteId}?tab=sub-sites`"
           class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3.5 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25 sm:h-9"
         >
-          {{ t('siteAdmin.subSites.manageInAdminConsole') }}
+          <span>{{ t('siteAdmin.subSites.manageInAdminConsole') }}</span>
           <ArrowRight class="h-3.5 w-3.5" aria-hidden="true" />
         </RouterLink>
       </PageActions>
@@ -128,26 +128,12 @@ watch(siteId, loadPortals)
     <div v-if="loading && portals.length === 0" aria-busy="true" class="h-44 animate-pulse wd-panel" />
 
     <!-- Load Error -->
-    <div
+    <LoadErrorBanner
       v-else-if="loadError && portals.length === 0"
-      role="alert"
-      class="flex flex-col items-start justify-between gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
-    >
-      <div class="flex items-start gap-2.5">
-        <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
-        <div>
-          <p class="font-semibold text-rose-100">{{ t('siteAdmin.subSites.loadErrorTitle') }}</p>
-          <p class="mt-0.5 text-rose-300">{{ loadError }}</p>
-        </div>
-      </div>
-      <button
-        type="button"
-        class="inline-flex h-10 shrink-0 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3.5 text-xs font-medium text-rose-100 transition hover:bg-rose-500/30 sm:h-8"
-        @click="loadPortals"
-      >
-        {{ t('common.actions.retry') }}
-      </button>
-    </div>
+      :title="t('siteAdmin.subSites.loadErrorTitle')"
+      :message="loadError"
+      @retry="loadPortals"
+    />
 
     <!-- Empty State -->
     <div
@@ -295,6 +281,7 @@ watch(siteId, loadPortals)
 
     <SubSiteCreateModal
       :open="showCreateModal"
+      api-scope="operator"
       :site="site"
       :on-created="handleCreated"
       @close="showCreateModal = false"

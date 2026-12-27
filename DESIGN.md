@@ -131,12 +131,12 @@ View choices live in `useViewPrefs` (`localStorage`, `wd2_*` keys, read and writ
 
 - **Management shells:** below `lg` the sidebar is replaced by `MobileTopBar` (back, page name, context) and `MobileTabBar` (four or five main targets). The rest sits behind **More** in a `BottomSheet`. Sidebar, tab bar and sheet read the same `ShellNavItem` list.
 - **Operator shell:** its own top bar shows the site name and state and opens the site list in a `BottomSheet`; the tab bar has the site sections, or Sites, Alarms, Profile and Preferences outside a site.
-- **Page heading:** `wd-page-head` hides its title below `lg` because the top bar already shows it. Sites, Overview and VNC keep a visible title instead, with the layout switch beside or under it. `PageActions` moves its buttons into the top bar as icon buttons; the label stays for screen readers, so every button needs an icon and a text label. It works in the management shells only.
+- **Page heading:** `wd-page-head` hides its title below `lg` because the top bar already shows it. Sites, Overview and VNC keep a visible title instead, with the layout switch beside or under it. `PageActions` moves its buttons into the top bar as icon buttons; the label stays for screen readers, so every button needs an icon and its label in a `<span>`. It works in the management shells only.
 - **Detail pages** pass `title` and `status` to `PageActions`, so the top bar shows the object's own name and state.
 - **Rows:** `ListRow` shows the name on line 1, two or three key facts on line 2 and the state at the end. Tapping opens a sheet with all facts (`wd-facts`) and all row actions as full-width buttons (`wd-sheet-btn`, `wd-sheet-btn-danger`). Pass `to` when the row only leads to a page. Put `data-keep-open` on an action whose result is visible in the sheet.
 - **Nothing is dropped:** every action and fact of the table row is in the sheet.
 - **Edges:** below `sm`, page-level lists and panels run edge to edge, and the first one starts directly under the top bar.
-- **Dialogs:** `BaseModal`, and custom dialogs with `wd-dialog-wrap` + `wd-dialog`, fill the screen below `sm`. Short confirmations and number entry stay centered cards.
+- **Dialogs:** `BaseModal` fills the screen below `sm`. Short confirmations and single inputs pass `card` and stay centered cards.
 - **Touch:** targets are at least 40px high (`h-10`), 44px in sheets. No hover-only control.
 - **Toasts** sit above the tab bar.
 
@@ -152,7 +152,12 @@ View choices live in `useViewPrefs` (`localStorage`, `wd2_*` keys, read and writ
 
 Always reuse the shared input components and validators rather than raw HTML inputs:
 
-- **Modals:** `components/BaseModal.vue` (focus trap, Escape handling, teleported backdrop).
+- **Modals:** `components/BaseModal.vue` (dialog role, focus trap, Escape, teleported backdrop), with a scrolling body and a fixed footer in its slot.
+  - A dialog that cannot use it (tile editor, VNC session) needs `role="dialog"`, `aria-modal="true"`, `aria-labelledby` and `useFocusTrap`. Never add another `keydown` listener for Escape or Tab: only the topmost dialog may react.
+  - A dropdown inside a dialog closes itself on Escape in the capture phase, stops the event and returns focus to its button. If its popup is teleported and holds an input or buttons to tab through, mark the popup with `data-popup`.
+- **Load errors:** `components/LoadErrorBanner.vue` (`message`, optional `title`, `@retry`) in place of the content that failed to load.
+- **Error toasts:** `toast.error(error or text, title)`. Always pass a translated title; it is also the text when the error has none.
+- **Site services:** `SITE_SERVICES` in `utils/siteServices.ts` is the only list of services (name, color, description).
 - **Dropdowns:** `components/CustomSelect.vue` (never native `<select>`).
 - **Site device / target IP fields:** `components/HostIpInput.vue` + `validateIpAddress` from `utils/validation.ts`.
   - Strips pasted CIDR suffixes automatically.

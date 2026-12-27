@@ -5,7 +5,7 @@ import { Database, Edit3, Plus, Trash2 } from 'lucide-vue-next'
 import { apiRequest } from '../../../services/api'
 import { useToastStore } from '../../../stores/toast'
 import type { HistoryEntry, RegisterMapping, WebviewDevice } from '../../../types/webview'
-import { formatBytes } from '../../../utils/format'
+import { formatBytes, formatPollInterval, formatRetention, POLL_INTERVALS, RETENTION_DAYS } from '../../../utils/format'
 import ListRow from '../../../components/ListRow.vue'
 import BaseModal from '../../../components/BaseModal.vue'
 import CustomSelect, { type SelectOption } from '../../../components/CustomSelect.vue'
@@ -42,81 +42,16 @@ const availableHistoryMappings = computed(() => {
   return props.mappings.filter((m) => !used.has(m.id))
 })
 
-function formatPollInterval(sec: number): string {
-  switch (sec) {
-    case 5:
-      return t('siteAdmin.webviewManage.options.poll5s')
-    case 10:
-      return t('siteAdmin.webviewManage.options.poll10s')
-    case 15:
-      return t('siteAdmin.webviewManage.options.poll15s')
-    case 30:
-      return t('siteAdmin.webviewManage.options.poll30s')
-    case 60:
-      return t('siteAdmin.webviewManage.options.poll1m')
-    case 300:
-      return t('siteAdmin.webviewManage.options.poll5m')
-    case 900:
-      return t('siteAdmin.webviewManage.options.poll15m')
-    case 3600:
-      return t('siteAdmin.webviewManage.options.poll1h')
-    default:
-      return t('siteAdmin.webviewManage.options.pollSecFallback', { sec })
-  }
-}
-
-function formatRetention(days: number): string {
-  switch (days) {
-    case 1:
-      return t('siteAdmin.webviewManage.options.retention1d')
-    case 7:
-      return t('siteAdmin.webviewManage.options.retention7d')
-    case 30:
-      return t('siteAdmin.webviewManage.options.retention30d')
-    case 90:
-      return t('siteAdmin.webviewManage.options.retention90d')
-    case 365:
-      return t('siteAdmin.webviewManage.options.retention365d')
-    default:
-      return t('siteAdmin.webviewManage.options.retentionDaysFallback', { days })
-  }
-}
-
 const HIST_POLL_OPTIONS = computed<SelectOption<number>[]>(() => {
-  const all: SelectOption<number>[] = [
-    { value: 5, label: t('siteAdmin.webviewManage.options.poll5s') },
-    { value: 10, label: t('siteAdmin.webviewManage.options.poll10s') },
-    { value: 15, label: t('siteAdmin.webviewManage.options.poll15s') },
-    { value: 30, label: t('siteAdmin.webviewManage.options.poll30s') },
-    { value: 60, label: t('siteAdmin.webviewManage.options.poll1m') },
-    { value: 300, label: t('siteAdmin.webviewManage.options.poll5m') },
-    { value: 900, label: t('siteAdmin.webviewManage.options.poll15m') },
-    { value: 3600, label: t('siteAdmin.webviewManage.options.poll1h') },
-  ]
-  const minPoll = props.minHistoryPollSeconds
-  if (!minPoll) return all
-  const filtered = all.filter((opt) => opt.value >= minPoll)
-  if (filtered.length === 0) {
-    return [{ value: minPoll, label: formatPollInterval(minPoll) }]
-  }
-  return filtered
+  const min = props.minHistoryPollSeconds || 0
+  const allowed = POLL_INTERVALS.filter((sec) => sec >= min)
+  return (allowed.length > 0 ? allowed : [min]).map((value) => ({ value, label: formatPollInterval(value) }))
 })
 
 const HIST_RETENTION_OPTIONS = computed<SelectOption<number>[]>(() => {
-  const all: SelectOption<number>[] = [
-    { value: 1, label: t('siteAdmin.webviewManage.options.retention1d') },
-    { value: 7, label: t('siteAdmin.webviewManage.options.retention7d') },
-    { value: 30, label: t('siteAdmin.webviewManage.options.retention30d') },
-    { value: 90, label: t('siteAdmin.webviewManage.options.retention90d') },
-    { value: 365, label: t('siteAdmin.webviewManage.options.retention365d') },
-  ]
-  const maxDays = props.maxHistoryRetentionDays
-  if (!maxDays) return all
-  const filtered = all.filter((opt) => opt.value <= maxDays)
-  if (filtered.length === 0) {
-    return [{ value: maxDays, label: formatRetention(maxDays) }]
-  }
-  return filtered
+  const max = props.maxHistoryRetentionDays || Infinity
+  const allowed = RETENTION_DAYS.filter((days) => days <= max)
+  return (allowed.length > 0 ? allowed : [max]).map((value) => ({ value, label: formatRetention(value) }))
 })
 
 function registerKeyLabel(m: RegisterMapping): string {

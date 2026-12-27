@@ -1,13 +1,13 @@
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
 import { ApiError, apiRequest } from '../services/api'
+import { globalT } from '../locales'
 import type { AlarmEvent, TelemetrySample } from '../types/webview'
 import { useAlarmStore } from './alarms'
 import { useToastStore } from './toast'
 
 export const useWebviewStore = defineStore('webview', () => {
   const connectionState = ref<'disconnected' | 'connecting' | 'connected' | 'error'>('disconnected')
-  const connectionError = ref('')
   // shallowRef avoids deep reactivity overhead on high-frequency telemetry frames; applySamples replaces the map reference.
   const samples = shallowRef<Record<string, TelemetrySample>>({})
   const alarmListeners = new Set<(ev: AlarmEvent) => void>()
@@ -95,7 +95,6 @@ export const useWebviewStore = defineStore('webview', () => {
     subscribedIds = []
     connectionErrorNotified = false
     connectionState.value = 'disconnected'
-    connectionError.value = ''
   }
 
   // Acquires a single-use 30s WS ticket before opening the socket; connectSeq discards stale async completions.
@@ -106,7 +105,6 @@ export const useWebviewStore = defineStore('webview', () => {
     ws = null
 
     connectionState.value = 'connecting'
-    connectionError.value = ''
     try {
       const ticket = await apiRequest<{ ticket: string; expiresAt: string }>(
         `/api/v1/webview/sites/${siteId}/ws-ticket`,
@@ -123,7 +121,6 @@ export const useWebviewStore = defineStore('webview', () => {
         if (ws !== sock || seq !== connectSeq) return
         reconnectAttempt = 0
         connectionState.value = 'connected'
-        connectionError.value = ''
         connectionErrorNotified = false
         if (!document.hidden && subscribedIds.length > 0) {
           sock.send(JSON.stringify({ type: 'subscribe', mappingIds: subscribedIds, pollIntervalMs: activePollIntervalMs }))
@@ -156,11 +153,6 @@ export const useWebviewStore = defineStore('webview', () => {
         }
       }
 
-      sock.onerror = () => {
-        if (ws !== sock || seq !== connectSeq) return
-        connectionError.value = 'Telemetry WebSocket error'
-      }
-
       sock.onclose = (ev) => {
         if (ws !== sock) return
         ws = null
@@ -174,10 +166,7 @@ export const useWebviewStore = defineStore('webview', () => {
         }
         if (!connectionErrorNotified) {
           connectionErrorNotified = true
-          useToastStore().error(
-            connectionError.value || 'Connection to live telemetry lost. Reconnecting...',
-            'Connection Problem',
-          )
+          useToastStore().error(globalT('operator.webview.connectionLost'), globalT('operator.webview.connectionProblem'))
         }
         const delay = nextBackoffMs()
         reconnectTimer = window.setTimeout(() => {
@@ -189,14 +178,13 @@ export const useWebviewStore = defineStore('webview', () => {
     } catch (err) {
       if (seq !== connectSeq || intentionalClose || activeSiteId !== siteId) return
       connectionState.value = 'error'
-      connectionError.value = err instanceof Error ? err.message : 'Failed to connect telemetry stream'
       // Do not loop forever on terminal authorization/not-found failures (e.g. disabled site or expired session)
       if (err instanceof ApiError && (err.status === 401 || err.status === 403 || err.status === 404)) {
         return
       }
       if (!connectionErrorNotified) {
         connectionErrorNotified = true
-        useToastStore().error(err, 'Connection Problem')
+        useToastStore().error(err, globalT('operator.webview.connectionProblem'))
       }
       const delay = nextBackoffMs()
       reconnectTimer = window.setTimeout(() => {
@@ -254,7 +242,6 @@ export const useWebviewStore = defineStore('webview', () => {
 
   return {
     connectionState,
-    connectionError,
     samples,
     subscribeAlarmEvents,
     connect,

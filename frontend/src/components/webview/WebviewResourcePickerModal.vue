@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { AlertTriangle, ArrowRight, CheckSquare, Download, Search, Square, Upload, X } from 'lucide-vue-next'
+import { ArrowRight, CheckSquare, Download, Search, Square, Upload, X } from 'lucide-vue-next'
+import LoadErrorBanner from '../LoadErrorBanner.vue'
 import BaseModal from '../BaseModal.vue'
 import CustomSelect, { type SelectOption } from '../CustomSelect.vue'
 import {
@@ -483,22 +484,7 @@ defineExpose({
             </div>
           </div>
 
-          <div
-            v-else-if="error"
-            class="m-5 flex flex-col items-start justify-between gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
-          >
-            <div class="flex items-start gap-2.5">
-              <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
-              <span>{{ error }}</span>
-            </div>
-            <button
-              type="button"
-              class="inline-flex h-10 shrink-0 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3 text-xs font-medium text-rose-100 hover:bg-rose-500/30 sm:h-9"
-              @click="emit('retry')"
-            >
-              {{ t('common.actions.retry') }}
-            </button>
-          </div>
+          <LoadErrorBanner v-else-if="error" :message="error" class="m-5" @retry="emit('retry')" />
 
           <div v-else-if="activeRows.length === 0" class="px-5 py-14 text-center text-xs text-slate-500">
             {{ emptyCategoryText || t('siteAdmin.subSiteImport.emptyCategory') }}
