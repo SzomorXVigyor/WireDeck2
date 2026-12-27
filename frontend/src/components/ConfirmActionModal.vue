@@ -8,6 +8,16 @@ const { t } = useI18n()
 
 type ActionTone = 'warning' | 'danger' | 'success' | 'primary'
 
+/** A question waiting for the user's yes; `run` is what happens after it. */
+export interface PendingConfirmAction {
+  title: string
+  itemName: string
+  description: string
+  confirmLabel: string
+  tone: ActionTone
+  run: () => Promise<void>
+}
+
 const props = defineProps<{
   open: boolean
   title: string
