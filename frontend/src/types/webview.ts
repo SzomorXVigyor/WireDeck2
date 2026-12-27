@@ -37,6 +37,37 @@ export interface RegisterMapping {
   isActive: boolean
 }
 
+export interface RegisterImportFormat {
+  id: string
+  name: string
+  description: string
+  extensions: string[]
+  protocol: DeviceProtocol
+}
+
+export interface ImportedRegisterPreviewItem {
+  line: number
+  name: string
+  originalName: string
+  renamed: boolean
+  protocolAttributes: ModbusTCPAttributes & Record<string, unknown>
+  description?: string
+}
+
+export interface RegisterFileImportResult {
+  dryRun: boolean
+  format: string
+  deviceId: string
+  totalParsed: number
+  importedCount: number
+  renamedCount: number
+  skippedCount: number
+  remainingQuota: number
+  exceedsQuota: boolean
+  warnings?: string[]
+  items: ImportedRegisterPreviewItem[]
+}
+
 export interface HistoryEntry {
   id: string
   siteId: string
@@ -263,17 +294,31 @@ export interface ImportableMapping extends RegisterMapping {
   deviceHost: string
 }
 
+export interface ImportableDashboard {
+  id: string
+  name: string
+  pollIntervalMs: number
+  widgetCount: number
+  registerMappingIds: string[]
+}
+
 export interface ImportableHistoryEntry extends HistoryEntry {
+  deviceId: string
   registerName: string
   deviceName: string
   deviceHost: string
 }
 
+export interface ImportableAlarmRule extends AlarmRule {
+  deviceId: string
+}
+
 export interface PortalImportableResponse {
   devices: WebviewDevice[]
   mappings: ImportableMapping[]
+  dashboards: ImportableDashboard[]
   historyEntries: ImportableHistoryEntry[]
-  alarmRules: AlarmRule[]
+  alarmRules: ImportableAlarmRule[]
 }
 
 export interface HistoryEntryStorageEstimate {
@@ -325,6 +370,7 @@ export interface SiteStorageMetrics {
 export interface PortalImportResult {
   importedDevices: number
   importedMappings: number
+  importedDashboards: number
   importedHistoryEntries: number
   importedAlarmRules: number
 }
@@ -356,4 +402,90 @@ export interface WebviewWriteAuditsResponse {
   usersResolved: boolean
   hasMore: boolean
   nextBefore?: string
+}
+
+export interface VConfExportResult {
+  filename: string
+  document: Record<string, unknown>
+}
+
+export interface VConfPreviewDevice {
+  key: string
+  name: string
+  host: string
+  port: number
+  protocol: DeviceProtocol
+  isActive: boolean
+  existsOnSite: boolean
+  suggestedName?: string
+  hostAllowed: boolean
+}
+
+export interface VConfPreviewMapping {
+  key: string
+  name: string
+  deviceName: string
+  protocolAttributes: ModbusTCPAttributes & Record<string, unknown>
+  isActive: boolean
+  existsOnSite: boolean
+  suggestedName?: string
+}
+
+export interface VConfPreviewDashboard {
+  key: string
+  name: string
+  pollIntervalMs: number
+  widgetCount: number
+  registerNames: string[]
+  existsOnSite: boolean
+  suggestedName?: string
+}
+
+export interface VConfPreviewHistory {
+  key: string
+  registerName: string
+  deviceName: string
+  pollIntervalSeconds: number
+  retentionDays: number
+  isActive: boolean
+  existsOnSite: boolean
+}
+
+export interface VConfPreviewAlarm {
+  key: string
+  name: string
+  registerName: string
+  deviceName: string
+  condition: AlarmCondition
+  threshold: number
+  severity: AlarmSeverity
+  notifyEmails: string[]
+  pollIntervalSeconds: number
+  isActive: boolean
+  existsOnSite: boolean
+  suggestedName?: string
+}
+
+export interface VConfPreviewResult {
+  sourceSiteName?: string
+  exportedAt: string
+  vpnMode?: string
+  lanSubnets: string[]
+  managedEndpoints?: string[]
+  existingDeviceNames: string[]
+  existingMappingNames: string[]
+  existingDashboardNames: string[]
+  existingAlarmNames: string[]
+  devices: VConfPreviewDevice[]
+  mappings: VConfPreviewMapping[]
+  dashboards: VConfPreviewDashboard[]
+  historyEntries: VConfPreviewHistory[]
+  alarmRules: VConfPreviewAlarm[]
+}
+
+export interface VConfImportResult {
+  created: number
+  renamed: number
+  overwritten: number
+  skipped: number
 }

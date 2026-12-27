@@ -68,7 +68,6 @@ type Dashboard struct {
 
 	ID             uuid.UUID      `bun:",pk,type:uuid,default:gen_random_uuid()"`
 	SiteID         uuid.UUID      `bun:",notnull,type:uuid"`
-	PortalID       *uuid.UUID     `bun:",type:uuid"`
 	Name           string         `bun:",notnull"`
 	Layout         map[string]any `bun:",notnull,type:jsonb"`
 	IsDefault      bool           `bun:",notnull,default:false"`
@@ -117,6 +116,18 @@ type PortalAlarmLink struct {
 	PortalID    uuid.UUID `bun:"portal_id,pk,type:uuid"`
 	SiteID      uuid.UUID `bun:"site_id,notnull,type:uuid"`
 	AlarmRuleID uuid.UUID `bun:"alarm_rule_id,pk,type:uuid"`
+	CreatedAt   time.Time `bun:"created_at,notnull,default:current_timestamp"`
+}
+
+// PortalDashboardLink opts one parent physical site dashboard into a sub-site portal as a reference.
+type PortalDashboardLink struct {
+	bun.BaseModel `bun:"table:portal_dashboards,alias:pdb"`
+
+	PortalID    uuid.UUID `bun:"portal_id,pk,type:uuid"`
+	SiteID      uuid.UUID `bun:"site_id,notnull,type:uuid"`
+	DashboardID uuid.UUID `bun:"dashboard_id,pk,type:uuid"`
+	SortOrder   int       `bun:"sort_order,notnull,default:0"`
+	IsDefault   bool      `bun:"is_default,notnull,default:false"`
 	CreatedAt   time.Time `bun:"created_at,notnull,default:current_timestamp"`
 }
 

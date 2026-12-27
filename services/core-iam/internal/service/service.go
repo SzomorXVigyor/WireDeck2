@@ -2847,20 +2847,50 @@ func (s *IAMService) InternalAuthz(ctx context.Context, siteID, userID uuid.UUID
 		}
 	}
 
+	var managedEndpoints []string
+	if site.VPNMode == models.VPNModeManaged {
+		var assignedIPs []string
+		if err := s.db.NewSelect().
+			Table("site_vpn_peers").
+			Column("assigned_ip").
+			Where("site_id = ? AND is_system = FALSE AND is_enabled = TRUE AND peer_type IN (?)",
+				site.ID, bun.List([]string{wireguard.PeerTypeSite, wireguard.PeerTypeManagement})).
+			Order("assigned_ip ASC").
+			Scan(ctx, &assignedIPs); err != nil {
+			return nil, err
+		}
+		managedEndpoints = make([]string, 0, len(assignedIPs))
+		for _, raw := range assignedIPs {
+			ipStr := strings.TrimSpace(raw)
+			if i := strings.IndexByte(ipStr, '/'); i >= 0 {
+				ipStr = ipStr[:i]
+			}
+			if addr, err := netip.ParseAddr(ipStr); err == nil {
+				bits := 32
+				if addr.Is6() {
+					bits = 128
+				}
+				managedEndpoints = append(managedEndpoints, netip.PrefixFrom(addr, bits).String())
+			}
+		}
+	}
+
 	return &internalclient.SiteAuthzResponse{
-		Allowed:         allowed,
-		ScopeType:       "SITE",
-		SiteID:          site.ID,
-		TransportID:     site.ID,
-		DisplayName:     site.Name,
-		Role:            role,
-		IsPlatformAdmin: u.IsPlatformAdmin,
-		IsActive:        site.IsActive,
-		Status:          site.Status,
-		VncEnabled:      site.VncEnabled,
-		WebviewEnabled:  site.WebviewEnabled,
-		LanSubnets:      targetLanSubnetsForSite(site),
-		Limits:          site.Limits,
+		Allowed:          allowed,
+		ScopeType:        "SITE",
+		SiteID:           site.ID,
+		TransportID:      site.ID,
+		DisplayName:      site.Name,
+		Role:             role,
+		IsPlatformAdmin:  u.IsPlatformAdmin,
+		IsActive:         site.IsActive,
+		Status:           site.Status,
+		VncEnabled:       site.VncEnabled,
+		WebviewEnabled:   site.WebviewEnabled,
+		VPNMode:          site.VPNMode,
+		LanSubnets:       targetLanSubnetsForSite(site),
+		ManagedEndpoints: managedEndpoints,
+		Limits:           site.Limits,
 	}, nil
 }
 

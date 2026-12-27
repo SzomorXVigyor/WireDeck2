@@ -19,6 +19,8 @@ const props = defineProps<{
   open: boolean
   dashboard: WebviewDashboard | null
   defaultIfNew?: boolean
+  /** Sub-sites own only the default flag; the rest is shared with the parent site. */
+  defaultOnly?: boolean
   submitLabel?: string
 }>()
 
@@ -100,7 +102,7 @@ watch(
 
 function handleSubmit() {
   submitted.value = true
-  const err = firstError(fieldErrors.value)
+  const err = props.defaultOnly ? null : firstError(fieldErrors.value)
   if (err) {
     toast.error(err, t('siteAdmin.members.validationErrorTitle'))
     return
@@ -151,7 +153,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           </button>
         </div>
 
-        <div>
+        <div v-if="!defaultOnly">
           <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.dashboardOptions.nameLabel') }}</label>
           <input
             v-model="name"
@@ -163,7 +165,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           <p v-if="showErr('name')" class="mt-1 text-[11px] text-rose-400">{{ showErr('name') }}</p>
         </div>
 
-        <div>
+        <div v-if="!defaultOnly">
           <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.dashboardOptions.pollIntervalLabel') }}</label>
           <NumericTextInput
             v-model="pollIntervalMs"
@@ -180,7 +182,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
         </div>
 
         <!-- Tile Scale / Density -->
-        <div class="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+        <div v-if="!defaultOnly" class="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
           <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             {{ t('siteAdmin.dashboardOptions.tileScaleTitle') }}
           </p>

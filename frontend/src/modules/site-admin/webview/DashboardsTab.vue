@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
+  Download,
   ExternalLink,
   GripVertical,
   LayoutGrid,
@@ -26,6 +27,7 @@ import type { WebviewDeleteRequest } from './types'
 
 const props = defineProps<{
   siteId: string
+  isSubSite: boolean
   devices: WebviewDevice[]
   mappings: RegisterMapping[]
   dashboards: WebviewDashboard[]
@@ -38,6 +40,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  'open-import': [entity: 'dashboards']
   'request-delete': [req: WebviewDeleteRequest]
 }>()
 
@@ -126,12 +129,16 @@ async function saveDashboard(payload: DashboardOptionsPayload) {
     if (editingDash.value) {
       await apiRequest(`/api/v1/webview/sites/${props.siteId}/operator/dashboards/${editingDash.value.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({
-          name: payload.name,
-          isDefault: payload.isDefault,
-          pollIntervalMs: payload.pollIntervalMs,
-          layout: payload.layout,
-        }),
+        body: JSON.stringify(
+          props.isSubSite
+            ? { isDefault: payload.isDefault }
+            : {
+                name: payload.name,
+                isDefault: payload.isDefault,
+                pollIntervalMs: payload.pollIntervalMs,
+                layout: payload.layout,
+              },
+        ),
       })
       toast.success(t('siteAdmin.webviewManage.dashboards.toasts.updated', { name: payload.name }))
     } else {
@@ -157,17 +164,30 @@ async function saveDashboard(payload: DashboardOptionsPayload) {
 
 function confirmDeleteDashboard(d: WebviewDashboard) {
   emit('request-delete', {
-    title: t('siteAdmin.webviewManage.dashboards.deleteModal.title'),
+    title: props.isSubSite
+      ? t('siteAdmin.webviewManage.dashboards.deleteModal.subSiteTitle')
+      : t('siteAdmin.webviewManage.dashboards.deleteModal.title'),
     itemName: d.name,
-    description: t('siteAdmin.webviewManage.dashboards.deleteModal.description'),
+    description: props.isSubSite
+      ? t('siteAdmin.webviewManage.dashboards.deleteModal.subSiteDesc')
+      : t('siteAdmin.webviewManage.dashboards.deleteModal.description'),
     onConfirm: async () => {
       try {
         await apiRequest(`/api/v1/webview/sites/${props.siteId}/operator/dashboards/${d.id}`, { method: 'DELETE' })
         props.onSelectDashId?.('')
-        toast.success(t('siteAdmin.webviewManage.dashboards.toasts.deleted', { name: d.name }))
+        toast.success(
+          props.isSubSite
+            ? t('siteAdmin.webviewManage.dashboards.toasts.removedSubSite', { name: d.name })
+            : t('siteAdmin.webviewManage.dashboards.toasts.deleted', { name: d.name }),
+        )
         void props.onReload?.()
       } catch (err) {
-        toast.error(err, t('siteAdmin.webviewManage.dashboards.toasts.deleteFailed'))
+        toast.error(
+          err,
+          props.isSubSite
+            ? t('siteAdmin.webviewManage.dashboards.toasts.removeFailed')
+            : t('siteAdmin.webviewManage.dashboards.toasts.deleteFailed'),
+        )
       }
     },
   })
@@ -312,6 +332,7 @@ function confirmDeleteWidget(w: WebviewWidget) {
       </div>
 
       <button
+        v-if="!isSubSite"
         type="button"
         class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-amber-500/45 bg-amber-500/15 px-3 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 sm:h-9"
         @click="openCreateDashboard"
@@ -327,11 +348,22 @@ function confirmDeleteWidget(w: WebviewWidget) {
       class="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-14 text-center"
     >
       <LayoutGrid class="h-9 w-9 text-slate-600" aria-hidden="true" />
-      <p class="mt-3 text-sm font-medium text-slate-200">{{ t('siteAdmin.webviewManage.dashboards.emptyTitle') }}</p>
+      <p class="mt-3 text-sm font-medium text-slate-200">
+        {{ isSubSite ? t('siteAdmin.webviewManage.dashboards.emptyTitleSubSite') : t('siteAdmin.webviewManage.dashboards.emptyTitle') }}
+      </p>
       <p class="mt-1 max-w-md text-xs text-slate-400">
-        {{ t('siteAdmin.webviewManage.dashboards.emptyDesc') }}
+        {{ isSubSite ? t('siteAdmin.webviewManage.dashboards.emptyDescSubSite') : t('siteAdmin.webviewManage.dashboards.emptyDesc') }}
       </p>
       <button
+        v-if="isSubSite"
+        type="button"
+        class="mt-4 inline-flex h-10 items-center gap-1.5 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 sm:h-9"
+        @click="emit('open-import', 'dashboards')"
+      >
+        <Download class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.importFromParent') }}
+      </button>
+      <button
+        v-else
         type="button"
         class="mt-4 inline-flex h-10 items-center gap-1.5 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 sm:h-9"
         @click="openCreateDashboard"
@@ -357,6 +389,7 @@ function confirmDeleteWidget(w: WebviewWidget) {
 
         <div class="flex flex-wrap items-center gap-1.5">
           <button
+            v-if="!isSubSite"
             type="button"
             class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 sm:h-9"
             @click="openCreateWidget"
@@ -393,7 +426,8 @@ function confirmDeleteWidget(w: WebviewWidget) {
         :site-id="siteId"
         :layout="selectedDash.layout"
         :mappings-by-id="mappingMap"
-        :editing="true"
+        :editing="!isSubSite"
+        :preview="isSubSite"
         @add="openCreateWidget"
         @edit="openEditWidget"
         @delete="confirmDeleteWidget"
@@ -406,6 +440,7 @@ function confirmDeleteWidget(w: WebviewWidget) {
       :open="dashModalOpen"
       :dashboard="editingDash"
       :default-if-new="dashboards.length === 0"
+      :default-only="isSubSite"
       @close="dashModalOpen = false"
       @save="saveDashboard"
     />

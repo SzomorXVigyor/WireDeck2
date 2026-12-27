@@ -21,6 +21,8 @@ const props = defineProps<{
   mappingsById: Record<string, RegisterMapping>
   samples?: Record<string, TelemetrySample>
   editing: boolean
+  /** Static tiles for screens that show a dashboard without operating it. */
+  preview?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -99,6 +101,7 @@ function cycleSize(w: WebviewWidget) {
           :mappings-by-id="mappingsById"
           :sample="w.registerMappingId && samples ? samples[w.registerMappingId] : undefined"
           :samples="samples"
+          :preview="preview"
           @write="(mid, val, pulse) => emit('write', mid, val, pulse)"
         />
       </div>

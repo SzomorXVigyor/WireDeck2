@@ -3,6 +3,7 @@ package engine
 import (
 	"testing"
 
+	"wiredeck/pkg/api"
 	"wiredeck/services/webview-engine/internal/models"
 )
 
@@ -93,5 +94,12 @@ func TestValidateWidgetConfig_MultiState(t *testing.T) {
 		},
 	}); err == nil {
 		t.Fatal("expected invalid state color to be rejected")
+	}
+}
+
+func TestValidateWidgetConfig_UnknownType(t *testing.T) {
+	err := validateWidgetConfig(&models.Widget{Name: "Boiler", WidgetType: "gauge"})
+	if !api.IsValidationError(err) {
+		t.Fatalf("expected validation error for unknown tile type, got %v", err)
 	}
 }

@@ -29,6 +29,7 @@ import (
 	"wiredeck/pkg/wireguard"
 	"wiredeck/services/webview-engine/internal/alarm"
 	"wiredeck/services/webview-engine/internal/history"
+	"wiredeck/services/webview-engine/internal/importer"
 	"wiredeck/services/webview-engine/internal/models"
 	"wiredeck/services/webview-engine/internal/provider"
 )
@@ -67,6 +68,7 @@ type Service struct {
 	reloadRunMu  sync.Mutex
 	db           *bun.DB
 	providers    *provider.Registry
+	importers    *importer.Registry
 	cache        *sitecache.Cache
 	hub          *TelemetryHub
 	scheduler    *Scheduler
@@ -141,6 +143,7 @@ func NewService(
 	s := &Service{
 		db:            db,
 		providers:     providers,
+		importers:     importer.NewDefaultRegistry(),
 		cache:         cache,
 		hub:           hub,
 		scheduler:     scheduler,
@@ -745,7 +748,7 @@ func (s *Service) ListDashboards(ctx context.Context, siteID uuid.UUID) ([]model
 		Relation("Widgets", func(q *bun.SelectQuery) *bun.SelectQuery {
 			return q.Order("sort_order ASC", "created_at ASC")
 		}).
-		Where("db.site_id = ? AND db.portal_id IS NULL", siteID).
+		Where("db.site_id = ?", siteID).
 		Order("db.sort_order ASC", "db.created_at ASC").
 		Scan(ctx)
 	return list, err
@@ -782,7 +785,7 @@ func (s *Service) CreateDashboard(ctx context.Context, siteID uuid.UUID, name st
 		if err := wdb.LockSiteQuota(ctx, tx, siteID, "dashboards"); err != nil {
 			return err
 		}
-		cnt, err := tx.NewSelect().Model((*models.Dashboard)(nil)).Where("site_id = ? AND portal_id IS NULL", siteID).Count(ctx)
+		cnt, err := tx.NewSelect().Model((*models.Dashboard)(nil)).Where("site_id = ?", siteID).Count(ctx)
 		if err != nil {
 			return err
 		}
@@ -793,7 +796,7 @@ func (s *Service) CreateDashboard(ctx context.Context, siteID uuid.UUID, name st
 		if isDefault {
 			if _, err := tx.NewUpdate().Model((*models.Dashboard)(nil)).
 				Set("is_default = FALSE, updated_at = ?", now).
-				Where("site_id = ? AND portal_id IS NULL AND is_default = TRUE", siteID).
+				Where("site_id = ? AND is_default = TRUE", siteID).
 				Exec(ctx); err != nil {
 				return err
 			}
@@ -812,7 +815,7 @@ func (s *Service) CreateDashboard(ctx context.Context, siteID uuid.UUID, name st
 
 func (s *Service) UpdateDashboard(ctx context.Context, siteID, dashboardID uuid.UUID, name *string, isDefault *bool, sortOrder *int, pollIntervalMs *int, layout map[string]any) (*models.Dashboard, error) {
 	d := new(models.Dashboard)
-	if err := s.db.NewSelect().Model(d).Where("id = ? AND site_id = ? AND portal_id IS NULL", dashboardID, siteID).Scan(ctx); err != nil {
+	if err := s.db.NewSelect().Model(d).Where("id = ? AND site_id = ?", dashboardID, siteID).Scan(ctx); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -852,7 +855,7 @@ func (s *Service) UpdateDashboard(ctx context.Context, siteID, dashboardID uuid.
 		if isDefault != nil && *isDefault {
 			if _, err := tx.NewUpdate().Model((*models.Dashboard)(nil)).
 				Set("is_default = FALSE, updated_at = ?", now).
-				Where("site_id = ? AND portal_id IS NULL AND id <> ? AND is_default = TRUE", siteID, dashboardID).
+				Where("site_id = ? AND id <> ? AND is_default = TRUE", siteID, dashboardID).
 				Exec(ctx); err != nil {
 				return err
 			}
@@ -877,7 +880,7 @@ func (s *Service) ReorderDashboards(ctx context.Context, siteID uuid.UUID, order
 		for idx, id := range orderedIDs {
 			if _, err := tx.NewUpdate().Model((*models.Dashboard)(nil)).
 				Set("sort_order = ?, updated_at = ?", idx, now).
-				Where("id = ? AND site_id = ? AND portal_id IS NULL", id, siteID).
+				Where("id = ? AND site_id = ?", id, siteID).
 				Exec(ctx); err != nil {
 				return err
 			}
@@ -888,7 +891,7 @@ func (s *Service) ReorderDashboards(ctx context.Context, siteID uuid.UUID, order
 
 func (s *Service) DeleteDashboard(ctx context.Context, siteID, dashboardID uuid.UUID) error {
 	res, err := s.db.NewDelete().Model((*models.Dashboard)(nil)).
-		Where("id = ? AND site_id = ? AND portal_id IS NULL", dashboardID, siteID).Exec(ctx)
+		Where("id = ? AND site_id = ?", dashboardID, siteID).Exec(ctx)
 	if err != nil {
 		return err
 	}
@@ -909,8 +912,12 @@ func validateWidgetConfig(w *models.Widget) error {
 	if err := validateJSONSize(w.Extra, "extra", maxJSONFieldBytes); err != nil {
 		return err
 	}
-	if w.WidgetType == "multistate_display" || w.WidgetType == "multistate_selector" {
+	switch w.WidgetType {
+	case "multistate_display", "multistate_selector":
 		return validateMultiStateWidgetExtra(w.Extra)
+	case "lamp", "display", "switch", "button", "number_input", "graph":
+	default:
+		return api.ValidationErrorf("tile %q has an unknown type %q", w.Name, w.WidgetType)
 	}
 	if w.WidgetType != "graph" || w.Extra == nil {
 		return nil
@@ -1700,7 +1707,7 @@ func (s *Service) GetSiteStorageMetrics(ctx context.Context, siteID uuid.UUID) (
 	}
 	out.TotalDevices = int(devCount)
 
-	dashCount, err := s.db.NewSelect().Model((*models.Dashboard)(nil)).Where("site_id = ? AND portal_id IS NULL", siteID).Count(ctx)
+	dashCount, err := s.db.NewSelect().Model((*models.Dashboard)(nil)).Where("site_id = ?", siteID).Count(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -1961,24 +1968,8 @@ func (s *Service) ListHistoryKeys(ctx context.Context, siteID uuid.UUID) ([]Hist
 	return out, nil
 }
 
-func dedupeUUIDs(ids []uuid.UUID) []uuid.UUID {
-	if len(ids) <= 1 {
-		return ids
-	}
-	out := make([]uuid.UUID, 0, len(ids))
-	seen := make(map[uuid.UUID]struct{}, len(ids))
-	for _, id := range ids {
-		if _, dup := seen[id]; dup {
-			continue
-		}
-		seen[id] = struct{}{}
-		out = append(out, id)
-	}
-	return out
-}
-
 func (s *Service) QueryHistory(ctx context.Context, siteID uuid.UUID, mappingIDs []uuid.UUID, from, to time.Time) (*HistoryQueryResponse, error) {
-	if len(dedupeUUIDs(mappingIDs)) > MaxHistorySeries {
+	if len(uniqueUUIDs(mappingIDs)) > MaxHistorySeries {
 		return nil, api.ValidationErrorf("at most %d series may be queried at once", MaxHistorySeries)
 	}
 	histStore := s.getHistoryStore()

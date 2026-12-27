@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Download, Edit3, Plus, Trash2 } from 'lucide-vue-next'
+import { Edit3, Plus, Trash2 } from 'lucide-vue-next'
 import { apiRequest } from '../../../services/api'
 import { useToastStore } from '../../../stores/toast'
 import type { DeviceProtocol, WebviewDevice } from '../../../types/webview'
@@ -29,7 +29,6 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  'open-import': [entity: 'devices']
   'request-delete': [req: WebviewDeleteRequest]
 }>()
 
@@ -167,15 +166,7 @@ function confirmDeleteDevice(d: WebviewDevice) {
           {{ t('siteAdmin.webviewManage.devices.subtitle') }}
         </p>
       </div>
-      <div class="flex shrink-0 flex-wrap items-center gap-2 self-start sm:self-auto">
-        <button
-          v-if="isSubSite"
-          type="button"
-          class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 sm:h-9"
-          @click="emit('open-import', 'devices')"
-        >
-          <Download class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.importFromParent') }}
-        </button>
+      <div v-if="!isSubSite" class="flex shrink-0 flex-wrap items-center gap-2 self-start sm:self-auto">
         <button
           type="button"
           class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 sm:h-9"
@@ -200,6 +191,7 @@ function confirmDeleteDevice(d: WebviewDevice) {
           <p class="font-mono text-[11px] text-slate-400">{{ d.protocol }}</p>
           <div class="flex items-center gap-2 pt-0.5">
             <button
+              v-if="!isSubSite"
               type="button"
               class="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-700 sm:h-9 sm:flex-initial"
               @click="openEditDevice(d)"
@@ -244,6 +236,7 @@ function confirmDeleteDevice(d: WebviewDevice) {
               <td class="whitespace-nowrap px-4 py-3 text-right">
                 <div class="inline-flex items-center justify-end gap-1.5">
                   <button
+                    v-if="!isSubSite"
                     type="button"
                     class="inline-flex h-7 items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2.5 text-[11px] text-slate-200 transition hover:bg-slate-700"
                     @click="openEditDevice(d)"

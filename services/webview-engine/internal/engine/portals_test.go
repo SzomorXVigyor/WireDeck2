@@ -129,3 +129,198 @@ func TestQueryHistoryAndPortalHistoryEnforceMaxHistorySeries(t *testing.T) {
 		t.Fatalf("QueryPortalHistory: expected validation error for %d series, got %v", len(ids), err)
 	}
 }
+
+func TestFilterImportablePortalResources_CascadePoolAndMultiDeviceVPNFilter(t *testing.T) {
+	devBoiler := models.Device{ID: uuid.New(), Name: "Boiler PLC", Host: "172.22.2.10"}
+	devChiller := models.Device{ID: uuid.New(), Name: "Chiller PLC", Host: "172.22.2.11"}
+	// Unattached device's mapping is NOT in avail.Mappings (filtered by allowedEndpoints).
+	offEndpointMapID := uuid.New()
+
+	mapSupply := models.RegisterMapping{ID: uuid.New(), DeviceID: devBoiler.ID, Name: "Supply Temp"}
+	mapReturn := models.RegisterMapping{ID: uuid.New(), DeviceID: devBoiler.ID, Name: "Return Temp"}
+	mapFlow := models.RegisterMapping{ID: uuid.New(), DeviceID: devChiller.ID, Name: "Chiller Flow"}
+
+	histLinked := models.HistoryEntry{ID: uuid.New(), RegisterMappingID: mapSupply.ID}
+	histChiller := models.HistoryEntry{ID: uuid.New(), RegisterMappingID: mapFlow.ID}
+
+	alarmLinked := models.AlarmRule{ID: uuid.New(), RegisterMappingID: mapSupply.ID, Name: "Already"}
+	alarmChiller := models.AlarmRule{ID: uuid.New(), RegisterMappingID: mapFlow.ID, Name: "Low Flow"}
+
+	dashLinked := models.Dashboard{
+		ID:   uuid.New(),
+		Name: "Already Linked",
+		Widgets: []models.Widget{
+			{ID: uuid.New(), RegisterMappingID: &mapSupply.ID, WidgetType: "display"},
+		},
+	}
+	// Multi-device dashboard where BOTH devices are on attached VPN endpoints -> ELIGIBLE even if Chiller PLC isn't linked yet!
+	dashMultiDeviceEligible := models.Dashboard{
+		ID:   uuid.New(),
+		Name: "HVAC Combined",
+		Widgets: []models.Widget{
+			{ID: uuid.New(), RegisterMappingID: &mapSupply.ID, WidgetType: "display"},
+			{ID: uuid.New(), RegisterMappingID: &mapFlow.ID, WidgetType: "display"},
+		},
+	}
+	// Multi-device dashboard referencing one register on a device NOT attached to this sub-site -> HIDDEN!
+	dashOffEndpointTile := models.Dashboard{
+		ID:   uuid.New(),
+		Name: "Full Site Executive",
+		Widgets: []models.Widget{
+			{ID: uuid.New(), RegisterMappingID: &mapSupply.ID, WidgetType: "display"},
+			{ID: uuid.New(), RegisterMappingID: &offEndpointMapID, WidgetType: "display"},
+		},
+	}
+	// Multi-series graph dashboard referencing one register on an unattached device -> HIDDEN!
+	dashOffEndpointGraph := models.Dashboard{
+		ID:   uuid.New(),
+		Name: "Cross-Tenant Graph",
+		Widgets: []models.Widget{
+			{
+				ID:         uuid.New(),
+				WidgetType: "graph",
+				Extra: map[string]any{
+					"series": []any{
+						map[string]any{"registerMappingId": mapSupply.ID.String()},
+						map[string]any{"registerMappingId": offEndpointMapID.String()},
+					},
+				},
+			},
+		},
+	}
+
+	avail := &PortalAvailableResources{
+		Devices:        []models.Device{devBoiler, devChiller},
+		Mappings:       []models.RegisterMapping{mapSupply, mapReturn, mapFlow},
+		Dashboards:     []models.Dashboard{dashLinked, dashMultiDeviceEligible, dashOffEndpointTile, dashOffEndpointGraph},
+		HistoryEntries: []models.HistoryEntry{histLinked, histChiller},
+		AlarmRules:     []models.AlarmRule{alarmLinked, alarmChiller},
+	}
+	links := &portalLinkSets{
+		devices:    map[uuid.UUID]struct{}{devBoiler.ID: {}},
+		mappings:   map[uuid.UUID]struct{}{mapSupply.ID: {}},
+		dashboards: map[uuid.UUID]struct{}{dashLinked.ID: {}},
+		history:    map[uuid.UUID]struct{}{histLinked.ID: {}},
+		alarms:     map[uuid.UUID]struct{}{alarmLinked.ID: {}},
+	}
+
+	out, rules, mapDev := filterImportablePortalResources(avail, links)
+
+	if len(out.Devices) != 1 || out.Devices[0].ID != devChiller.ID {
+		t.Fatalf("expected only devChiller in importable devices, got %+v", out.Devices)
+	}
+	if len(out.Mappings) != 2 {
+		t.Fatalf("expected 2 unlinked mappings (mapReturn, mapFlow), got %+v", out.Mappings)
+	}
+	if len(out.Dashboards) != 1 || out.Dashboards[0].ID != dashMultiDeviceEligible.ID || len(out.Dashboards[0].RegisterMappingIDs) != 2 {
+		t.Fatalf("expected only dashMultiDeviceEligible with 2 refs, got %+v", out.Dashboards)
+	}
+	if len(out.HistoryEntries) != 1 || out.HistoryEntries[0].ID != histChiller.ID || out.HistoryEntries[0].DeviceID != devChiller.ID {
+		t.Fatalf("expected histChiller with DeviceID=devChiller, got %+v", out.HistoryEntries)
+	}
+	if len(rules) != 1 || rules[0].ID != alarmChiller.ID || mapDev[rules[0].RegisterMappingID] != devChiller.ID {
+		t.Fatalf("expected alarmChiller mapped to devChiller, got %+v", rules)
+	}
+
+	// Cascade resolution: selecting dashMultiDeviceEligible cascades mapFlow + devChiller (and skips already-linked mapSupply + devBoiler)
+	batch, err := resolvePortalImportCascade(avail, links, PortalImportInput{
+		DashboardIDs: []uuid.UUID{dashMultiDeviceEligible.ID},
+	})
+	if err != nil {
+		t.Fatalf("unexpected cascade error: %v", err)
+	}
+	if len(batch.dashIDs) != 1 || batch.dashIDs[0] != dashMultiDeviceEligible.ID {
+		t.Fatalf("expected 1 cascaded dashboard, got %+v", batch.dashIDs)
+	}
+	if len(batch.mapIDs) != 1 || batch.mapIDs[0] != mapFlow.ID {
+		t.Fatalf("expected only unlinked mapFlow cascaded, got %+v", batch.mapIDs)
+	}
+	if len(batch.devIDs) != 1 || batch.devIDs[0] != devChiller.ID {
+		t.Fatalf("expected only unlinked devChiller cascaded, got %+v", batch.devIDs)
+	}
+
+	// Off-endpoint dashboard must be rejected by cascade resolver even if requested directly
+	if _, err := resolvePortalImportCascade(avail, links, PortalImportInput{
+		DashboardIDs: []uuid.UUID{dashOffEndpointTile.ID},
+	}); !api.IsValidationError(err) {
+		t.Fatalf("expected validation error for off-endpoint dashboard, got %v", err)
+	}
+}
+
+func TestFilterDashboardWidgetsToLinkedMappings(t *testing.T) {
+	allowedID := uuid.New()
+	blockedID := uuid.New()
+	allowed := map[uuid.UUID]struct{}{allowedID: {}}
+
+	dash := models.Dashboard{
+		ID:   uuid.New(),
+		Name: "Plant",
+		Widgets: []models.Widget{
+			{ID: uuid.New(), Name: "Allowed Tile", WidgetType: "display", RegisterMappingID: &allowedID},
+			{ID: uuid.New(), Name: "Blocked Tile", WidgetType: "display", RegisterMappingID: &blockedID},
+			{
+				ID:         uuid.New(),
+				Name:       "Mixed Graph",
+				WidgetType: "graph",
+				Extra: map[string]any{
+					"series": []any{
+						map[string]any{"registerMappingId": allowedID.String()},
+						map[string]any{"registerMappingId": blockedID.String()},
+					},
+				},
+			},
+			{
+				ID:         uuid.New(),
+				Name:       "Blocked Graph",
+				WidgetType: "graph",
+				Extra: map[string]any{
+					"series": []any{
+						map[string]any{"registerMappingId": blockedID.String()},
+					},
+				},
+			},
+		},
+	}
+
+	filtered := filterDashboardWidgetsToLinkedMappings(dash, allowed)
+	if len(filtered.Widgets) != 2 {
+		t.Fatalf("expected 2 kept widgets, got %d: %+v", len(filtered.Widgets), filtered.Widgets)
+	}
+	if filtered.Widgets[0].Name != "Allowed Tile" || filtered.Widgets[1].Name != "Mixed Graph" {
+		t.Fatalf("unexpected widgets kept: %+v", filtered.Widgets)
+	}
+	series := filtered.Widgets[1].Extra["series"].([]any)
+	if len(series) != 1 {
+		t.Fatalf("expected mixed graph to keep only 1 allowed series, got %d", len(series))
+	}
+}
+
+func TestFilterDashboardWidgetsDropsHiddenRegisterReferences(t *testing.T) {
+	linked, hidden := uuid.New(), uuid.New()
+	series := func(ids ...uuid.UUID) map[string]any {
+		list := make([]any, len(ids))
+		for i, id := range ids {
+			list[i] = map[string]any{"registerMappingId": id.String()}
+		}
+		return map[string]any{"series": list}
+	}
+	dash := models.Dashboard{Widgets: []models.Widget{
+		{Name: "Tile turned into a graph", WidgetType: "graph", RegisterMappingID: &hidden, Extra: series(linked)},
+		{Name: "Graph turned into a tile", WidgetType: "display", RegisterMappingID: &linked, Extra: series(hidden)},
+		{Name: "Hidden tile", WidgetType: "display", RegisterMappingID: &hidden},
+	}}
+
+	// Everything a sub-site may read is derived from these references.
+	got := filterDashboardWidgetsToLinkedMappings(dash, map[uuid.UUID]struct{}{linked: {}})
+	if ids := dashboardReferencedMappingIDs(got); len(got.Widgets) != 2 || len(ids) != 1 || ids[0] != linked {
+		t.Fatalf("expected 2 tiles referencing only the linked register, got %d tiles, refs %v", len(got.Widgets), ids)
+	}
+	if dash.Widgets[0].RegisterMappingID == nil || dash.Widgets[1].Extra["series"] == nil {
+		t.Fatal("filter must not modify the parent dashboard")
+	}
+
+	// No VPN endpoints attached means nothing is linked, so nothing may be shown.
+	if none := filterDashboardWidgetsToLinkedMappings(dash, nil); len(none.Widgets) != 0 {
+		t.Fatalf("expected no tiles without linked registers, got %+v", none.Widgets)
+	}
+}

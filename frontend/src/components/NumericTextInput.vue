@@ -18,6 +18,7 @@ const props = withDefaults(
     disabled?: boolean
     inputClass?: string
     externalError?: string | null
+    hideError?: boolean
   }>(),
   {
     id: undefined,
@@ -28,6 +29,7 @@ const props = withDefaults(
     disabled: false,
     inputClass: '',
     externalError: null,
+    hideError: false,
   },
 )
 
@@ -142,7 +144,7 @@ function onInput(e: Event) {
       @input="onInput"
       @blur="touched = true; emit('blur')"
     />
-    <p v-if="externalError || (touched && validationError)" role="alert" class="mt-1 text-[11px] text-rose-400">
+    <p v-if="!hideError && (externalError || (touched && validationError))" role="alert" class="mt-1 text-[11px] text-rose-400">
       {{ externalError || validationError }}
     </p>
   </div>

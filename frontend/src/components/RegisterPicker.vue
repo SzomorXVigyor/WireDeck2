@@ -83,7 +83,7 @@ const filteredMappings = computed(() => {
     if (!q) return true
     const a = m.protocolAttributes
     const devName = (m.deviceId ? deviceMap.value[m.deviceId]?.name : '') || ''
-    const haystack = `${m.name} ${devName} ${a?.functionCode || ''} ${a?.registerAddress ?? ''} ${a?.dataType || ''} unit ${a?.slaveAddress ?? ''}`.toLowerCase()
+    const haystack = `${m.name} ${devName} ${a?.functionCode || ''} ${a?.registerAddress ?? ''} ${a?.dataType || ''} ${t('siteAdmin.webviewManage.registers.unitTag', { id: a?.slaveAddress ?? 1 })}`.toLowerCase()
     return haystack.includes(q)
   })
 })
@@ -156,7 +156,7 @@ function metaText(m: RegisterMapping): string {
   const a = m.protocolAttributes
   const access = a?.accessMode === 'READ_WRITE' ? 'R/W' : 'R'
   const devName = !selectedDeviceId.value ? `${(m.deviceId ? deviceMap.value[m.deviceId]?.name : '') || ''} | ` : ''
-  return `${devName}unit ${a?.slaveAddress ?? 1} | ${a?.functionCode ?? ''}@${a?.registerAddress ?? 0} [${a?.dataType ?? ''}] (${access})`
+  return `${devName}${t('siteAdmin.webviewManage.registers.unitTag', { id: a?.slaveAddress ?? 1 })} | ${a?.functionCode ?? ''}@${a?.registerAddress ?? 0} [${a?.dataType ?? ''}] (${access})`
 }
 
 function onDocMouseDown(e: MouseEvent) {

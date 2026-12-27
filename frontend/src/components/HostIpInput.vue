@@ -1,3 +1,19 @@
+<script lang="ts">
+// Device rows of one site mount together, so they share a single request.
+const pendingVpnDetails = new Map<string, Promise<SiteVpnDetails>>()
+
+function fetchVpnDetails(siteId: string): Promise<SiteVpnDetails> {
+  let req = pendingVpnDetails.get(siteId)
+  if (!req) {
+    req = apiRequest<SiteVpnDetails>(`/api/v1/iam/sites/${siteId}/operator/vpn/peers`).finally(() =>
+      pendingVpnDetails.delete(siteId),
+    )
+    pendingVpnDetails.set(siteId, req)
+  }
+  return req
+}
+</script>
+
 <script setup lang="ts">
 // IP address field for a device inside a site. Typing an address by hand always
 // works. On managed-VPN sites the field also lists the site's VPN endpoints, and
@@ -16,8 +32,9 @@ const props = withDefaults(
     siteId: string
     placeholder?: string
     invalid?: boolean
+    inputClass?: string
   }>(),
-  { id: undefined, placeholder: '', invalid: false },
+  { id: undefined, placeholder: '', invalid: false, inputClass: 'h-10 rounded-lg px-3 sm:h-9' },
 )
 
 const emit = defineEmits<{
@@ -143,7 +160,7 @@ watch(
       return
     }
     try {
-      const details = await apiRequest<SiteVpnDetails>(`/api/v1/iam/sites/${id}/operator/vpn/peers`)
+      const details = await fetchVpnDetails(id)
       if (cancelled) return
       peers.value = (details.peers ?? []).filter(
         (p) => (p.peerType === 'MANAGEMENT' || p.peerType === 'SITE') && p.isEnabled,
@@ -181,8 +198,9 @@ onUnmounted(() => {
       autocomplete="off"
       autocapitalize="off"
       spellcheck="false"
-      class="h-10 w-full rounded-lg border bg-slate-950 px-3 font-mono text-xs text-white sm:h-9"
+      class="w-full border bg-slate-950 font-mono text-xs text-white transition focus:outline-none"
       :class="[
+        inputClass,
         invalid ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-amber-500',
         peers.length > 0 ? 'pr-8' : '',
       ]"

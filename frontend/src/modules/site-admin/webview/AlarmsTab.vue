@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { Download, Edit3, Mail, Plus, Trash2 } from 'lucide-vue-next'
+import { Edit3, Mail, Plus, Trash2 } from 'lucide-vue-next'
 import { apiRequest } from '../../../services/api'
 import { useToastStore } from '../../../stores/toast'
-import type { AlarmCondition, AlarmRule, AlarmSeverity } from '../../../types/webview'
+import type { AlarmRule, AlarmSeverity } from '../../../types/webview'
+import { conditionSymbol } from '../../../components/webview/pickerTypes'
 import TablePagination from '../../../components/TablePagination.vue'
 import { usePagination } from '../../../composables/usePagination'
 import type { WebviewDeleteRequest } from './types'
@@ -17,7 +18,6 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  'open-import': [entity: 'alarms']
   'request-delete': [req: WebviewDeleteRequest]
 }>()
 
@@ -25,25 +25,6 @@ const toast = useToastStore()
 const { t } = useI18n()
 
 const alarmsPag = usePagination(() => props.alarmRules)
-
-function alarmConditionSymbol(c: AlarmCondition): string {
-  switch (c) {
-    case 'GT':
-      return '>'
-    case 'GTE':
-      return '>='
-    case 'LT':
-      return '<'
-    case 'LTE':
-      return '<='
-    case 'EQ':
-      return '=='
-    case 'NEQ':
-      return '!='
-    default:
-      return c
-  }
-}
 
 function alarmSeverityBadgeClass(sev: AlarmSeverity): string {
   switch (sev) {
@@ -122,15 +103,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
           {{ t('siteAdmin.webviewManage.alarms.subtitle') }}
         </p>
       </div>
-      <div class="flex shrink-0 flex-wrap items-center gap-2 self-start sm:self-auto">
-        <button
-          v-if="isSubSite"
-          type="button"
-          class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 sm:h-9"
-          @click="emit('open-import', 'alarms')"
-        >
-          <Download class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.importFromParent') }}
-        </button>
+      <div v-if="!isSubSite" class="flex shrink-0 flex-wrap items-center gap-2 self-start sm:self-auto">
         <RouterLink
           v-if="hasMappings"
           :to="`/sites/${siteId}/manage/webview/alarms/new`"
@@ -179,7 +152,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                   {{ alarmRuntimeLabel(r) }}
                 </span>
                 <span class="font-mono text-[11px] text-slate-200">
-                  {{ alarmConditionSymbol(r.condition) }} {{ r.threshold }}{{ r.unit ? ` ${r.unit}` : '' }}
+                  {{ conditionSymbol(r.condition) }} {{ r.threshold }}{{ r.unit ? ` ${r.unit}` : '' }}
                 </span>
                 <span v-if="r.clearDeadband > 0" class="font-mono text-[10px] text-slate-400">
                   {{ t('siteAdmin.webviewManage.alarms.deadbandParen', { value: r.clearDeadband }) }}
@@ -198,6 +171,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
 
             <div class="flex shrink-0 items-center gap-2">
               <RouterLink
+                v-if="!isSubSite"
                 :to="`/sites/${siteId}/manage/webview/alarms/${r.id}`"
                 class="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-700 md:h-8 md:flex-initial"
               >
@@ -244,7 +218,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                 <p v-if="r.deviceName" class="truncate text-[11px] text-slate-500" :title="r.deviceName">{{ r.deviceName }}</p>
               </td>
               <td class="whitespace-nowrap px-3.5 py-3 font-mono text-slate-200">
-                <span>{{ alarmConditionSymbol(r.condition) }} {{ r.threshold }}{{ r.unit ? ` ${r.unit}` : '' }}</span>
+                <span>{{ conditionSymbol(r.condition) }} {{ r.threshold }}{{ r.unit ? ` ${r.unit}` : '' }}</span>
                 <span v-if="r.clearDeadband > 0" class="block text-[10px] text-slate-400">
                   {{
                     t('siteAdmin.webviewManage.alarms.deadbandLabel', {
@@ -286,6 +260,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
               <td class="whitespace-nowrap px-3.5 py-3 text-right">
                 <div class="inline-flex items-center justify-end gap-1.5">
                   <RouterLink
+                    v-if="!isSubSite"
                     :to="`/sites/${siteId}/manage/webview/alarms/${r.id}`"
                     class="inline-flex h-7 items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2.5 text-[11px] text-slate-200 transition hover:bg-slate-700"
                   >

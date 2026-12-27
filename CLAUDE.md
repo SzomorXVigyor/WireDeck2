@@ -6,7 +6,7 @@ WireDeck2 is a multi-site industrial remote-access platform: per-site WireGuard 
 
 ## Which docs to trust
 
-- `deploy/PRODUCTION.md` and the code are current. Read `deploy/PRODUCTION.md` for anything about environments, env vars, and orchestrator nodes.
+- `deploy/PRODUCTION.md`, `DESIGN.md`, and the code are current. Read `deploy/PRODUCTION.md` for anything about environments, env vars, and orchestrator nodes, and `DESIGN.md` for all frontend UI layout, component, typography, color, and modal conventions.
 - `docs/ARCHITECTURE.md` (v2.2) is still the authority for boundaries and contracts (roles, network segmentation, dual-port APIs, K8s seams, alarm/history semantics) and `docs/k8s-host.md` for the seams. Consult both before changing a boundary. But ARCHITECTURE.md predates several things that now exist, so do not "fix" code to match it on these points:
   - Managed VPN (WireGate VPN server containers, `site_vpn_servers`/`site_vpn_peers`, MikroTik export) contradicts D1/D3 ("WireGuard server is external", "no end-user VPN configs").
   - Valkey is in use (D4 says "no Redis"); runner/site runtime status moved out of Postgres into Valkey.
@@ -105,7 +105,7 @@ Three route trees in `src/router/index.ts`, each with its own layout and module 
 3. **Network & Key Boundaries:** Site runners and site VPN servers live ONLY on the runners network. `WG_CONF_ENCRYPTION_KEY` is exclusive to `core-iam`; `VNC_PASSWORD_ENCRYPTION_KEY` is exclusive to `webvnc-proxy`.
 4. **Database Boundaries:** Each OLTP service connects as its own Postgres role owning only its own schema. Cross-domain data goes via `:8081` internal HTTP APIs. Time-series history always goes through `HistoryStore` on the dedicated TimescaleDB instance.
 5. **K8s Seams:** Never leak Docker container IDs, host paths, or localhost URLs across service boundaries. Runners are named `site-runner-<site_id>` and listen on `:9000`; consumers obtain the dial address and per-runner token from `core-iam` (`/internal/sites/{id}/runner-auth`) rather than constructing it.
-6. **UI Guidelines & Localization (`vue-i18n`):**
+6. **UI Guidelines & Localization (`vue-i18n`):** Follow `DESIGN.md` for all UI surfaces, modals, tables, and form controls, plus these mandatory rules:
    - Never use em-dash, en-dash, or other unicode line characters in UI copy (only ASCII `-` and `_` are allowed).
    - Platform Admin site service enable/disable controls must use a dynamic list-based view (not hardcoded checkboxes) so new services can be added cleanly.
    - No native `<select>` elements; use `components/CustomSelect.vue`.
