@@ -461,6 +461,7 @@
     "errBlockedPort": "A(z) {port} port fenntartott menedzsment port.",
     "errNameEmpty": "A név megadása kötelező.",
     "errNameTooLong": "A név meghaladja a 100 bájtot.",
+    "errAlarmNameTooLong": "A név meghaladja a 120 karaktert.",
     "errNameExists": "Ez a név már létezik ezen a telephelyen.",
     "errNameDuplicate": "Duplikált név az importálásban.",
     "importing": "Importálás...",
@@ -703,6 +704,7 @@
   "webviewManage": {
     "title": "WebView konfiguráció",
     "subtitle": "Eszközök, protokoll-regiszterek, adatpanelek, csempék, időzített előzménykulcsok és riasztási szabályok kezelése.",
+    "subtitleSubSite": "A szülő telephelyről csatolt elemek. Módosításuk a szülő telephelyen lehetséges.",
     "loadingAria": "WebView beállítások betöltése",
     "importFromParent": "Importálás a szülő telephelyről",
     "exportConfig": "Exportálás",

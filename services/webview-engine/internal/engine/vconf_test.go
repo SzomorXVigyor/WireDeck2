@@ -1,8 +1,10 @@
 package engine
 
 import (
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -113,11 +115,11 @@ func TestUniqueVConfImportName(t *testing.T) {
 		"PLC-1":     {},
 		"PLC-1 (2)": {},
 	}
-	got1 := uniqueVConfImportName("PLC-1", used, 100)
+	got1 := uniqueVConfImportName("device", "PLC-1", used)
 	if got1 != "PLC-1 (3)" {
 		t.Fatalf("expected 'PLC-1 (3)', got %q", got1)
 	}
-	got2 := uniqueVConfImportName("PLC-1", used, 100)
+	got2 := uniqueVConfImportName("device", "PLC-1", used)
 	if got2 != "PLC-1 (4)" {
 		t.Fatalf("expected 'PLC-1 (4)', got %q", got2)
 	}
@@ -127,9 +129,15 @@ func TestUniqueVConfImportName(t *testing.T) {
 	for len(longUTF8) < 110 {
 		longUTF8 += "űő"
 	}
-	gotLong := uniqueVConfImportName(longUTF8, map[string]struct{}{}, 100)
-	if len(gotLong) > 100 {
-		t.Fatalf("expected <= 100 bytes, got %d (%q)", len(gotLong), gotLong)
+	gotLong := uniqueVConfImportName("device", longUTF8, map[string]struct{}{})
+	if len(gotLong) > 100 || !utf8.ValidString(gotLong) {
+		t.Fatalf("expected <= 100 valid UTF-8 bytes, got %d (%q)", len(gotLong), gotLong)
+	}
+
+	// Alarm rules allow 120 characters, so only what the suffix needs is cut.
+	gotAlarm := uniqueVConfImportName("alarm", strings.Repeat("é", 120), map[string]struct{}{})
+	if gotAlarm != strings.Repeat("é", 116)+" (2)" {
+		t.Fatalf("expected a 120-character alarm name, got %d characters (%q)", utf8.RuneCountInString(gotAlarm), gotAlarm)
 	}
 }
 
@@ -185,6 +193,15 @@ func TestResolveTargetImportName(t *testing.T) {
 	// Duplicate custom override within the same batch is rejected
 	if _, err := resolveTargetImportName("device", "PLC-3", false, "", map[string]string{"device:PLC-3": "PLC-North"}, existing, assigned2, reserved2); !api.IsValidationError(err) {
 		t.Fatalf("expected duplicate target name error, got %v", err)
+	}
+
+	// Alarm rules allow 120 characters when created, other resources 100 bytes
+	long := strings.Repeat("é", 120)
+	if _, err := resolveTargetImportName("alarm", long, false, "", nil, nil, map[string]struct{}{}, map[string]struct{}{}); err != nil {
+		t.Fatalf("expected 120-character alarm name to be accepted, got %v", err)
+	}
+	if _, err := resolveTargetImportName("device", long, false, "", nil, nil, map[string]struct{}{}, map[string]struct{}{}); !api.IsValidationError(err) {
+		t.Fatalf("expected 240-byte device name to be rejected, got %v", err)
 	}
 }
 

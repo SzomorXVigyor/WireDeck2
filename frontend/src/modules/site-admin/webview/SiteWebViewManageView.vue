@@ -193,7 +193,7 @@ watch(
       <div class="min-w-0">
         <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('siteAdmin.webviewManage.title') }}</h1>
         <p class="mt-0.5 text-xs text-slate-400">
-          {{ t('siteAdmin.webviewManage.subtitle') }}
+          {{ isSubSite ? t('siteAdmin.webviewManage.subtitleSubSite') : t('siteAdmin.webviewManage.subtitle') }}
         </p>
       </div>
       <button

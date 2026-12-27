@@ -129,12 +129,16 @@ async function saveDashboard(payload: DashboardOptionsPayload) {
     if (editingDash.value) {
       await apiRequest(`/api/v1/webview/sites/${props.siteId}/operator/dashboards/${editingDash.value.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({
-          name: payload.name,
-          isDefault: payload.isDefault,
-          pollIntervalMs: payload.pollIntervalMs,
-          layout: payload.layout,
-        }),
+        body: JSON.stringify(
+          props.isSubSite
+            ? { isDefault: payload.isDefault }
+            : {
+                name: payload.name,
+                isDefault: payload.isDefault,
+                pollIntervalMs: payload.pollIntervalMs,
+                layout: payload.layout,
+              },
+        ),
       })
       toast.success(t('siteAdmin.webviewManage.dashboards.toasts.updated', { name: payload.name }))
     } else {
@@ -422,8 +426,8 @@ function confirmDeleteWidget(w: WebviewWidget) {
         :site-id="siteId"
         :layout="selectedDash.layout"
         :mappings-by-id="mappingMap"
-        :editing="true"
-        :allow-add="!isSubSite"
+        :editing="!isSubSite"
+        :preview="isSubSite"
         @add="openCreateWidget"
         @edit="openEditWidget"
         @delete="confirmDeleteWidget"
@@ -436,6 +440,7 @@ function confirmDeleteWidget(w: WebviewWidget) {
       :open="dashModalOpen"
       :dashboard="editingDash"
       :default-if-new="dashboards.length === 0"
+      :default-only="isSubSite"
       @close="dashModalOpen = false"
       @save="saveDashboard"
     />

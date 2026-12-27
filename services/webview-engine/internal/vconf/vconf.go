@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"wiredeck/pkg/api"
 )
@@ -245,7 +246,7 @@ func Parse(raw []byte) (*Document, error) {
 	for i := range doc.AlarmRules {
 		doc.AlarmRules[i].Name = strings.TrimSpace(doc.AlarmRules[i].Name)
 		doc.AlarmRules[i].RegisterName = strings.TrimSpace(doc.AlarmRules[i].RegisterName)
-		if doc.AlarmRules[i].Name == "" || len(doc.AlarmRules[i].Name) > 120 {
+		if !ValidName("alarm", doc.AlarmRules[i].Name) {
 			return nil, api.ValidationErrorf("alarm rule #%d has an invalid name", i+1)
 		}
 		if doc.AlarmRules[i].RegisterName == "" {
@@ -280,4 +281,12 @@ func SlugFilename(siteName string, now time.Time) string {
 		slug = strings.TrimRight(slug[:48], "-")
 	}
 	return fmt.Sprintf("%s-webview-%s.vconf", slug, now.UTC().Format("20060102-1504"))
+}
+
+// ValidName applies the limit each resource has when created by hand: alarm rules 120 characters, the rest 100 bytes.
+func ValidName(category, name string) bool {
+	if category == "alarm" {
+		return name != "" && utf8.RuneCountInString(name) <= 120
+	}
+	return name != "" && len(name) <= 100
 }

@@ -912,8 +912,12 @@ func validateWidgetConfig(w *models.Widget) error {
 	if err := validateJSONSize(w.Extra, "extra", maxJSONFieldBytes); err != nil {
 		return err
 	}
-	if w.WidgetType == "multistate_display" || w.WidgetType == "multistate_selector" {
+	switch w.WidgetType {
+	case "multistate_display", "multistate_selector":
 		return validateMultiStateWidgetExtra(w.Extra)
+	case "lamp", "display", "switch", "button", "number_input", "graph":
+	default:
+		return api.ValidationErrorf("tile %q has an unknown type %q", w.Name, w.WidgetType)
 	}
 	if w.WidgetType != "graph" || w.Extra == nil {
 		return nil

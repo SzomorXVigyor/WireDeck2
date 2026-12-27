@@ -306,6 +306,7 @@ function confirmDeleteHistoryEntry(he: HistoryEntry) {
           </div>
           <div class="flex items-center gap-2 pt-0.5">
             <button
+              v-if="!isSubSite"
               type="button"
               class="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-700 sm:h-9 sm:flex-initial"
               @click="openEditHistoryEntry(he)"
@@ -365,6 +366,7 @@ function confirmDeleteHistoryEntry(he: HistoryEntry) {
               <td class="whitespace-nowrap px-4 py-3 text-right">
                 <div class="inline-flex items-center justify-end gap-1.5">
                   <button
+                    v-if="!isSubSite"
                     type="button"
                     class="inline-flex h-7 items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2.5 text-[11px] text-slate-200 transition hover:bg-slate-700"
                     @click="openEditHistoryEntry(he)"

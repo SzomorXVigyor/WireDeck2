@@ -152,7 +152,15 @@ func (s *Service) ImportMappingsFromFile(
 		result.RemainingQuota = remaining
 		result.ExceedsQuota = existingCount+len(parsed.Registers) > maxRegs
 
+		if result.ExceedsQuota {
+			if dryRun {
+				return nil // counts only; the dialog already blocks the import
+			}
+			return fmt.Errorf("%w: importing %d registers would exceed site register limit (%d/%d used)", ErrQuotaExceeded, len(parsed.Registers), existingCount, maxRegs)
+		}
+
 		taken := make(map[string]struct{}, existingCount+len(parsed.Registers))
+		next := make(map[string]int)
 		for _, n := range existingNames {
 			taken[n] = struct{}{}
 		}
@@ -160,7 +168,7 @@ func (s *Service) ImportMappingsFromFile(
 		toInsert := make([]models.RegisterMapping, 0, len(parsed.Registers))
 		renamedCount := 0
 		for i, r := range parsed.Registers {
-			resolvedName, renamed := importer.ResolveUniqueName(r.Name, r.SlaveHint, taken, 100)
+			resolvedName, renamed := importer.ResolveUniqueName(r.Name, r.SlaveHint, taken, next, 100)
 			if renamed {
 				renamedCount++
 			}
@@ -189,9 +197,6 @@ func (s *Service) ImportMappingsFromFile(
 
 		if dryRun {
 			return nil
-		}
-		if result.ExceedsQuota {
-			return fmt.Errorf("%w: importing %d registers would exceed site register limit (%d/%d used)", ErrQuotaExceeded, len(parsed.Registers), existingCount, maxRegs)
 		}
 
 		if len(toInsert) > 0 {

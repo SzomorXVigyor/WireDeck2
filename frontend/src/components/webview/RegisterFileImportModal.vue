@@ -418,7 +418,7 @@ watch(selectedFormatId, () => {
             <p v-for="(w, idx) in preview.warnings" :key="idx" class="break-words">{{ w }}</p>
           </div>
 
-          <div class="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/60">
+          <div v-if="preview.items.length > 0" class="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/60">
             <div class="max-h-72 overflow-auto">
               <table class="w-full text-left text-xs">
                 <thead class="sticky top-0 border-b border-slate-800 bg-slate-900 text-slate-400">

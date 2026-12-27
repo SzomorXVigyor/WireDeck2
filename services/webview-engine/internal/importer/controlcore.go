@@ -67,7 +67,10 @@ func (p *ControlCoreProcessor) Parse(content []byte) (*ParseResult, error) {
 			continue
 		}
 
-		if m := reControlCoreSection.FindStringSubmatch(trimmed); m != nil {
+		// A register's name or description may itself mention comm.IO(n).
+		firstCol, _, _ := strings.Cut(trimmed, ",")
+		isRegisterRow := isASCIIUnsignedInt(strings.TrimSpace(firstCol))
+		if m := reControlCoreSection.FindStringSubmatch(trimmed); m != nil && !isRegisterRow {
 			if hasSection {
 				return nil, api.ValidationErrorf("line %d: multiple comm.IO(slave) sections are not allowed", lineNo)
 			}

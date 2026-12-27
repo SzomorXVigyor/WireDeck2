@@ -397,10 +397,15 @@ func (s *Service) ExportVConf(ctx context.Context, siteID uuid.UUID, in ExportVC
 			IsActive:           m.IsActive,
 		})
 	}
+	existingMaps := make(map[uuid.UUID]struct{}, len(mapByID))
+	for id := range mapByID {
+		existingMaps[id] = struct{}{}
+	}
 	for _, d := range dashes {
 		if _, ok := selDashes[d.ID]; !ok {
 			continue
 		}
+		d = filterDashboardWidgetsToLinkedMappings(d, existingMaps)
 		widgets := make([]vconf.Widget, 0, len(d.Widgets))
 		for _, w := range d.Widgets {
 			widgets = append(widgets, exportWidgetToVConf(w, mapNameByID))
@@ -623,7 +628,7 @@ func (s *Service) PreviewVConf(ctx context.Context, siteID uuid.UUID, netCfg VCo
 		hostAllowed := ipErr == nil && !wireguard.IsMikroTikManagementPort(d.Port) && (s.devDirectDial || wireguard.ContainsHost(d.Host, allowedHostCIDRs))
 		var suggested string
 		if exists {
-			suggested = uniqueVConfImportName(d.Name, usedDevNames, vconfMaxNameBytes)
+			suggested = uniqueVConfImportName("device", d.Name, usedDevNames)
 		}
 		out.Devices = append(out.Devices, VConfPreviewDevice{
 			Key:           vconf.OverlapKey("device", d.Name),
@@ -641,7 +646,7 @@ func (s *Service) PreviewVConf(ctx context.Context, siteID uuid.UUID, netCfg VCo
 		_, exists := existingMaps[m.Name]
 		var suggested string
 		if exists {
-			suggested = uniqueVConfImportName(m.Name, usedMapNames, vconfMaxNameBytes)
+			suggested = uniqueVConfImportName("mapping", m.Name, usedMapNames)
 		}
 		out.Mappings = append(out.Mappings, VConfPreviewMapping{
 			Key:                vconf.OverlapKey("mapping", m.Name),
@@ -657,7 +662,7 @@ func (s *Service) PreviewVConf(ctx context.Context, siteID uuid.UUID, netCfg VCo
 		_, exists := existingDashes[d.Name]
 		var suggested string
 		if exists {
-			suggested = uniqueVConfImportName(d.Name, usedDashNames, vconfMaxNameBytes)
+			suggested = uniqueVConfImportName("dashboard", d.Name, usedDashNames)
 		}
 		out.Dashboards = append(out.Dashboards, VConfPreviewDashboard{
 			Key:            vconf.OverlapKey("dashboard", d.Name),
@@ -685,7 +690,7 @@ func (s *Service) PreviewVConf(ctx context.Context, siteID uuid.UUID, netCfg VCo
 		_, exists := existingAlarms[r.Name]
 		var suggested string
 		if exists {
-			suggested = uniqueVConfImportName(r.Name, usedAlarmNames, vconfMaxNameBytes)
+			suggested = uniqueVConfImportName("alarm", r.Name, usedAlarmNames)
 		}
 		out.AlarmRules = append(out.AlarmRules, VConfPreviewAlarm{
 			Key:                 vconf.OverlapKey("alarm", r.Name),
@@ -822,35 +827,16 @@ func resolveVConfSelectionCascade(doc *vconf.Document, in ImportVConfInput) (*vc
 	return batch, nil
 }
 
-const vconfMaxNameBytes = 100
-
-// truncateUTF8Bytes trims s to at most maxBytes without splitting a multi-byte UTF-8 rune.
-func truncateUTF8Bytes(s string, maxBytes int) string {
-	if maxBytes <= 0 {
-		return ""
-	}
-	if len(s) <= maxBytes {
-		return s
-	}
-	var b strings.Builder
-	for _, r := range s {
-		rl := len(string(r))
-		if b.Len()+rl > maxBytes {
-			break
-		}
-		b.WriteRune(r)
-	}
-	return strings.TrimSpace(b.String())
-}
-
 // uniqueVConfImportName produces a deterministic collision-free name ("<base> (2)", "<base> (3)", ...)
-// within maxBytes and marks it used in the provided set.
-func uniqueVConfImportName(base string, used map[string]struct{}, maxBytes int) string {
-	base = strings.TrimSpace(base)
+// within the category's name limit and marks it used in the provided set.
+func uniqueVConfImportName(category, base string, used map[string]struct{}) string {
+	prefix := []rune(strings.TrimSpace(base))
 	for n := 2; ; n++ {
 		suffix := fmt.Sprintf(" (%d)", n)
-		prefix := truncateUTF8Bytes(base, maxBytes-len(suffix))
-		candidate := prefix + suffix
+		for !vconf.ValidName(category, string(prefix)+suffix) {
+			prefix = prefix[:len(prefix)-1]
+		}
+		candidate := strings.TrimSpace(string(prefix)) + suffix
 		if _, taken := used[candidate]; !taken {
 			used[candidate] = struct{}{}
 			return candidate
@@ -872,12 +858,12 @@ func resolveTargetImportName(
 	custom := strings.TrimSpace(overrides[vconf.OverlapKey(category, originalName)])
 	if exists && act == "rename" {
 		if custom == "" {
-			cand := uniqueVConfImportName(originalName, reservedAutoSet, vconfMaxNameBytes)
+			cand := uniqueVConfImportName(category, originalName, reservedAutoSet)
 			assignedSet[cand] = struct{}{}
 			return cand, nil
 		}
-		if len(custom) > vconfMaxNameBytes {
-			return "", api.ValidationErrorf("%s %q: target name exceeds %d bytes", category, originalName, vconfMaxNameBytes)
+		if !vconf.ValidName(category, custom) {
+			return "", api.ValidationErrorf("%s %q: target name is too long", category, originalName)
 		}
 		if _, taken := existingSet[custom]; taken {
 			return "", api.ValidationErrorf("%s %q: target name %q already exists on this site", category, originalName, custom)
@@ -894,8 +880,8 @@ func resolveTargetImportName(
 	if custom != "" {
 		target = custom
 	}
-	if target == "" || len(target) > vconfMaxNameBytes {
-		return "", api.ValidationErrorf("%s %q: target name must be between 1 and %d bytes", category, originalName, vconfMaxNameBytes)
+	if !vconf.ValidName(category, target) {
+		return "", api.ValidationErrorf("%s %q: target name is empty or too long", category, originalName)
 	}
 	if _, taken := existingSet[target]; taken {
 		return "", api.ValidationErrorf("%s %q: target name %q already exists on this site", category, originalName, target)
@@ -946,11 +932,12 @@ func (s *Service) ImportVConf(ctx context.Context, siteID uuid.UUID, netCfg VCon
 	maxDashes := maxDashboardsPerSite
 	maxAlarms := maxAlarmRulesPerSite
 	maxHists := maxHistoryEntriesPerSite
-	if lim.MaxRegisters != nil && *lim.MaxRegisters < maxHists {
+	if lim.MaxRegisters != nil {
 		maxHists = *lim.MaxRegisters
 	}
 
 	result := &VConfImportResult{}
+	var deactivatedRules, changedRules []uuid.UUID
 	now := time.Now().UTC()
 
 	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
@@ -1050,12 +1037,6 @@ func (s *Service) ImportVConf(ctx context.Context, siteID uuid.UUID, netCfg VCon
 			if override, ok := in.DeviceHostOverrides[d.Name]; ok && strings.TrimSpace(override) != "" {
 				host = strings.TrimSpace(override)
 			}
-			if _, err := netip.ParseAddr(host); err != nil {
-				return api.ValidationErrorf("device %q: invalid IP address %q", d.Name, host)
-			}
-			if !s.devDirectDial && !wireguard.ContainsHost(host, netCfg.AllowedHostCIDRs()) {
-				return netCfg.HostValidationError(d.Name, host)
-			}
 
 			existing, exists := existingDevByName[d.Name]
 			act := ""
@@ -1071,6 +1052,12 @@ func (s *Service) ImportVConf(ctx context.Context, siteID uuid.UUID, netCfg VCon
 				}
 			}
 
+			if _, err := netip.ParseAddr(host); err != nil {
+				return api.ValidationErrorf("device %q: invalid IP address %q", d.Name, host)
+			}
+			if !s.devDirectDial && !wireguard.ContainsHost(host, netCfg.AllowedHostCIDRs()) {
+				return netCfg.HostValidationError(d.Name, host)
+			}
 			proto := strings.TrimSpace(d.Protocol)
 			if proto == "" {
 				proto = provider.ProtocolModbusTCP
@@ -1464,6 +1451,11 @@ func (s *Service) ImportVConf(ctx context.Context, siteID uuid.UUID, netCfg VCon
 			}
 
 			if exists && act == "overwrite" {
+				if existing.IsActive && !a.IsActive {
+					deactivatedRules = append(deactivatedRules, existing.ID)
+				} else if existing.RegisterMappingID != mid || existing.Condition != cond || existing.Threshold != a.Threshold {
+					changedRules = append(changedRules, existing.ID)
+				}
 				existing.RegisterMappingID = mid
 				existing.Condition = cond
 				existing.Threshold = a.Threshold
@@ -1544,6 +1536,14 @@ func (s *Service) ImportVConf(ctx context.Context, siteID uuid.UUID, netCfg VCon
 		return nil, err
 	}
 
+	if s.alarmEng != nil {
+		for _, id := range deactivatedRules {
+			s.alarmEng.HandleRuleDeactivated(ctx, id)
+		}
+		for _, id := range changedRules {
+			s.alarmEng.ClearRulePending(ctx, id)
+		}
+	}
 	if result.Created > 0 || result.Renamed > 0 || result.Overwritten > 0 {
 		s.reloadAsync()
 	}

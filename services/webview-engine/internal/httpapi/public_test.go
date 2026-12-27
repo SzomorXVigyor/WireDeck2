@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -250,5 +251,82 @@ func TestSubSitePortalRejectsDirectResourceCreation(t *testing.T) {
 				t.Fatalf("expected 400 on sub-site %s, got %d: %s", tc.name, rec.Code, rec.Body.String())
 			}
 		})
+	}
+}
+
+func TestSubSiteCannotModifyLinkedResources(t *testing.T) {
+	portalID := uuid.New()
+	do := newOperatorClient(t, internalclient.SiteAuthzResponse{
+		ScopeType: "PORTAL", SiteID: uuid.New(), PortalID: &portalID, AllowedEndpoints: []string{"172.21.0.10/32"},
+	})
+
+	id := uuid.NewString()
+	for _, tc := range []struct{ method, path, body string }{
+		{http.MethodPatch, "/devices/" + id, `{"name":"x"}`},
+		{http.MethodPatch, "/mappings/" + id, `{"name":"x"}`},
+		{http.MethodPatch, "/history-entries/" + id, `{"isActive":false}`},
+		{http.MethodPatch, "/alarm-rules/" + id, `{"name":"x"}`},
+		{http.MethodPatch, "/dashboards/" + id, `{"name":"x"}`},
+		{http.MethodPatch, "/dashboards/" + id, `{"isDefault":true,"pollIntervalMs":2000}`},
+		{http.MethodPatch, "/dashboards/" + id, `{"layout":{"density":"compact"}}`},
+		{http.MethodPatch, "/widgets/" + id, `{"name":"x"}`},
+		{http.MethodDelete, "/widgets/" + id, ""},
+		{http.MethodPost, "/dashboards/" + id + "/widgets/reorder", `{"widgetIds":["` + id + `"]}`},
+	} {
+		// The service has no database, so anything but an early 403 would panic.
+		if rec := do(tc.method, portalID.String()+"/operator"+tc.path, tc.body); rec.Code != http.StatusForbidden {
+			t.Errorf("%s %s %s: expected 403, got %d: %s", tc.method, tc.path, tc.body, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestUploadsAcceptAdvertisedSizes(t *testing.T) {
+	do := newOperatorClient(t, internalclient.SiteAuthzResponse{LanSubnets: []string{"172.21.0.0/24"}})
+	siteID := uuid.NewString()
+
+	// Not a valid document: 422 means the body got past the size limit and reached the parser.
+	content := strings.Repeat("x", 5<<20)
+	for _, path := range []string{"/operator/vconf/preview", "/operator/vconf/import"} {
+		if rec := do(http.MethodPost, siteID+path, `{"content":"`+content+`"}`); rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("5 MiB to %s: expected 422, got %d", path, rec.Code)
+		}
+	}
+
+	// A site may hold up to 100000 registers, and an import can select all of them.
+	names := strings.TrimSuffix(strings.Repeat(`"r",`, 100000), ",")
+	rec := do(http.MethodPost, siteID+"/operator/vconf/import", `{"content":"{}","registerNames":[`+names+`]}`)
+	if rec.Code != http.StatusUnprocessableEntity || strings.Contains(rec.Body.String(), "registerNames") {
+		t.Errorf("100000 register names: expected only the document to be rejected, got %d: %.200s", rec.Code, rec.Body.String())
+	}
+}
+
+// newOperatorClient returns a function that calls /api/v1/webview/sites/<path> as a Site Operator on a router without a database.
+func newOperatorClient(t *testing.T, authz internalclient.SiteAuthzResponse) func(method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer := auth.NewSignerFromKey(key, "k1", 5*time.Minute)
+	authz.Allowed, authz.Role, authz.IsActive, authz.WebviewEnabled = true, "SITE_OPERATOR", true, true
+	iamMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(authz)
+	}))
+	t.Cleanup(iamMock.Close)
+
+	cache := sitecache.New(internalclient.NewHTTPClient(iamMock.URL, "tok", 5*time.Second), nil)
+	hub := engine.NewTelemetryHub(30*time.Second, nil)
+	handler := NewPublicRouter(engine.NewService(nil, nil, cache, hub, nil, false), hub, auth.NewLocalVerifier("k1", signer.PublicKey()), cache, false)
+	tok, _, err := signer.IssueAccessToken(uuid.New(), "op@example.com", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func(method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "/api/v1/webview/sites/"+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+tok)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
 	}
 }

@@ -344,6 +344,7 @@ async function testRead(m: RegisterMapping) {
                 {{ testingId === m.id ? t('siteAdmin.webviewManage.registers.reading') : t('siteAdmin.webviewManage.registers.test') }}
               </button>
               <button
+                v-if="!isSubSite"
                 type="button"
                 class="inline-flex h-10 flex-1 items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-700 md:h-8 md:flex-initial"
                 @click="openEditRegister(m)"
@@ -424,6 +425,7 @@ async function testRead(m: RegisterMapping) {
                     {{ testingId === m.id ? t('siteAdmin.webviewManage.registers.reading') : t('siteAdmin.webviewManage.registers.test') }}
                   </button>
                   <button
+                    v-if="!isSubSite"
                     type="button"
                     class="inline-flex h-7 items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2.5 text-[11px] text-slate-200 transition hover:bg-slate-700"
                     @click="openEditRegister(m)"

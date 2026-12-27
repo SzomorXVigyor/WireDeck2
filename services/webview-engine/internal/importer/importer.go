@@ -109,8 +109,8 @@ func TruncateUTF8Bytes(s string, maxBytes int) string {
 
 // ResolveUniqueName returns a unique register name not present in taken (and records it in taken).
 // When baseName collides, it first appends " (<disambigHint>)" if provided, and then " #2", " #3", ...
-// while keeping the final byte length <= maxBytes.
-func ResolveUniqueName(baseName, disambigHint string, taken map[string]struct{}, maxBytes int) (string, bool) {
+// while keeping the final byte length <= maxBytes. next remembers the last number used per name across calls.
+func ResolveUniqueName(baseName, disambigHint string, taken map[string]struct{}, next map[string]int, maxBytes int) (string, bool) {
 	base := TruncateUTF8Bytes(strings.TrimSpace(baseName), maxBytes)
 	if base == "" {
 		base = "Register"
@@ -131,11 +131,14 @@ func ResolveUniqueName(baseName, disambigHint string, taken map[string]struct{},
 		prefix = candidate
 	}
 
-	for n := 2; ; n++ {
+	// Resume counting where this name left off, so n equal names cost n steps instead of n*n.
+	key := TruncateUTF8Bytes(prefix, maxBytes-8)
+	for n := max(next[key], 2); ; n++ {
 		suffix := fmt.Sprintf(" #%d", n)
 		candidate := appendWithLimit(prefix, suffix, maxBytes)
 		if _, exists := taken[candidate]; !exists {
 			taken[candidate] = struct{}{}
+			next[key] = n + 1
 			return candidate, true
 		}
 	}

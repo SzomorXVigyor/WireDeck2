@@ -157,7 +157,7 @@ func (s *Service) endpointDevices(ctx context.Context, siteID uuid.UUID, allowed
 	return filtered, byID, nil
 }
 
-// ListPortalAvailableResources returns all parent-site devices, register mappings, dashboards,
+// ListPortalAvailableResources returns all parent-site devices, register mappings,
 // history entries, and alarm rules eligible by the portal's attached VPN endpoints (importable pool).
 func (s *Service) ListPortalAvailableResources(ctx context.Context, siteID uuid.UUID, allowedEndpoints []string) (*PortalAvailableResources, error) {
 	devs, devMap, err := s.endpointDevices(ctx, siteID, allowedEndpoints)
@@ -169,24 +169,9 @@ func (s *Service) ListPortalAvailableResources(ctx context.Context, siteID uuid.
 		return &PortalAvailableResources{
 			Devices:        []models.Device{},
 			Mappings:       []models.RegisterMapping{},
-			Dashboards:     []models.Dashboard{},
 			HistoryEntries: []models.HistoryEntry{},
 			AlarmRules:     []models.AlarmRule{},
 		}, nil
-	}
-
-	var parentDashboards []models.Dashboard
-	if err := s.db.NewSelect().Model(&parentDashboards).
-		Relation("Widgets", func(q *bun.SelectQuery) *bun.SelectQuery {
-			return q.Order("sort_order ASC", "created_at ASC")
-		}).
-		Where("db.site_id = ? AND db.portal_id IS NULL", siteID).
-		Order("db.sort_order ASC", "db.created_at ASC").
-		Scan(ctx); err != nil {
-		return nil, err
-	}
-	if parentDashboards == nil {
-		parentDashboards = []models.Dashboard{}
 	}
 
 	devIDs := make([]uuid.UUID, len(devs))
@@ -235,10 +220,41 @@ func (s *Service) ListPortalAvailableResources(ctx context.Context, siteID uuid.
 	return &PortalAvailableResources{
 		Devices:        devs,
 		Mappings:       mappings,
-		Dashboards:     parentDashboards,
 		HistoryEntries: hist,
 		AlarmRules:     rules,
 	}, nil
+}
+
+// listShareableResources adds the parent site's dashboards to ListPortalAvailableResources.
+// References to deleted registers are dropped first, so a leftover graph series cannot block sharing.
+func (s *Service) listShareableResources(ctx context.Context, siteID uuid.UUID, allowedEndpoints []string) (*PortalAvailableResources, error) {
+	avail, err := s.ListPortalAvailableResources(ctx, siteID, allowedEndpoints)
+	if err != nil || len(avail.Devices) == 0 {
+		return avail, err
+	}
+	if err := s.db.NewSelect().Model(&avail.Dashboards).
+		Relation("Widgets", func(q *bun.SelectQuery) *bun.SelectQuery {
+			return q.Order("sort_order ASC", "created_at ASC")
+		}).
+		Where("db.site_id = ? AND db.portal_id IS NULL", siteID).
+		Order("db.sort_order ASC", "db.created_at ASC").
+		Scan(ctx); err != nil {
+		return nil, err
+	}
+	var mappingIDs []uuid.UUID
+	if err := s.db.NewSelect().Model((*models.RegisterMapping)(nil)).Column("id").
+		Where("site_id = ?", siteID).
+		Scan(ctx, &mappingIDs); err != nil {
+		return nil, err
+	}
+	existing := make(map[uuid.UUID]struct{}, len(mappingIDs))
+	for _, id := range mappingIDs {
+		existing[id] = struct{}{}
+	}
+	for i, d := range avail.Dashboards {
+		avail.Dashboards[i] = filterDashboardWidgetsToLinkedMappings(d, existing)
+	}
+	return avail, nil
 }
 
 // ListPortalLinkedResources returns ONLY resources explicitly linked to portalID AND still inside allowedEndpoints.
@@ -344,6 +360,7 @@ func filterDashboardWidgetsToLinkedMappings(d models.Dashboard, allowedMappings 
 			}
 			clonedExtra["series"] = filteredSeries
 			w.Extra = clonedExtra
+			w.RegisterMappingID = nil // a graph with series ignores it; may be left over from an earlier tile type
 			kept = append(kept, w)
 			continue
 		}
@@ -352,6 +369,10 @@ func filterDashboardWidgetsToLinkedMappings(d models.Dashboard, allowedMappings 
 			if _, ok := allowedMappings[*w.RegisterMappingID]; !ok {
 				continue
 			}
+		}
+		if _, ok := w.Extra["series"]; ok {
+			w.Extra = cloneMapShallow(w.Extra)
+			delete(w.Extra, "series") // only graphs use series
 		}
 		kept = append(kept, w)
 	}
@@ -455,7 +476,7 @@ func filterImportablePortalResources(avail *PortalAvailableResources, links *por
 
 // ListPortalImportableResources returns parent-site resources eligible by VPN endpoints that are NOT yet linked to portalID.
 func (s *Service) ListPortalImportableResources(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string) (*PortalImportableResources, error) {
-	avail, err := s.ListPortalAvailableResources(ctx, siteID, allowedEndpoints)
+	avail, err := s.listShareableResources(ctx, siteID, allowedEndpoints)
 	if err != nil {
 		return nil, err
 	}
@@ -624,7 +645,7 @@ func (s *Service) ImportPortalResources(ctx context.Context, siteID, portalID uu
 		return nil, api.NewValidationError("attach at least one VPN endpoint to this sub-site before importing resources")
 	}
 
-	avail, err := s.ListPortalAvailableResources(ctx, siteID, allowedEndpoints)
+	avail, err := s.listShareableResources(ctx, siteID, allowedEndpoints)
 	if err != nil {
 		return nil, err
 	}
@@ -967,16 +988,13 @@ func (s *Service) ListPortalDashboards(ctx context.Context, siteID, portalID uui
 		byID[r.ID] = r
 	}
 
-	var allowedMapSet map[uuid.UUID]struct{}
-	if allowedEndpoints != nil {
-		linked, err := s.ListPortalLinkedResources(ctx, siteID, portalID, allowedEndpoints)
-		if err != nil {
-			return nil, err
-		}
-		allowedMapSet = make(map[uuid.UUID]struct{}, len(linked.Mappings))
-		for _, m := range linked.Mappings {
-			allowedMapSet[m.ID] = struct{}{}
-		}
+	linked, err := s.ListPortalLinkedResources(ctx, siteID, portalID, allowedEndpoints)
+	if err != nil {
+		return nil, err
+	}
+	allowedMapSet := make(map[uuid.UUID]struct{}, len(linked.Mappings))
+	for _, m := range linked.Mappings {
+		allowedMapSet[m.ID] = struct{}{}
 	}
 
 	list := make([]models.Dashboard, 0, len(links))
@@ -987,10 +1005,7 @@ func (s *Service) ListPortalDashboards(ctx context.Context, siteID, portalID uui
 		}
 		d.SortOrder = l.SortOrder
 		d.IsDefault = l.IsDefault
-		if allowedMapSet != nil {
-			d = filterDashboardWidgetsToLinkedMappings(d, allowedMapSet)
-		}
-		list = append(list, d)
+		list = append(list, filterDashboardWidgetsToLinkedMappings(d, allowedMapSet))
 	}
 	return list, nil
 }
@@ -1003,69 +1018,51 @@ func (s *Service) GetPortalWebviewConfig(ctx context.Context, siteID, portalID u
 	return &PortalWebviewConfig{Dashboards: dashes}, nil
 }
 
-// UpdatePortalDashboard updates a linked parent dashboard's shared settings (name, pollIntervalMs, layout)
-// while keeping sub-site-specific isDefault and sortOrder isolated on portal_dashboards.
-func (s *Service) UpdatePortalDashboard(ctx context.Context, siteID, portalID, dashboardID uuid.UUID, name *string, isDefault *bool, sortOrder *int, pollIntervalMs *int, layout map[string]any) (*models.Dashboard, error) {
-	link := new(models.PortalDashboardLink)
-	if err := s.db.NewSelect().Model(link).
-		Where("portal_id = ? AND site_id = ? AND dashboard_id = ?", portalID, siteID, dashboardID).
-		Scan(ctx); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrNotFound
+// UpdatePortalDashboard changes the sub-site's own default flag and order for a linked parent dashboard.
+func (s *Service) UpdatePortalDashboard(ctx context.Context, siteID, portalID, dashboardID uuid.UUID, allowedEndpoints []string, isDefault *bool, sortOrder *int) (*models.Dashboard, error) {
+	if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		link := new(models.PortalDashboardLink)
+		if err := tx.NewSelect().Model(link).
+			Where("portal_id = ? AND site_id = ? AND dashboard_id = ?", portalID, siteID, dashboardID).
+			For("UPDATE").
+			Scan(ctx); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
 		}
+		if isDefault != nil {
+			if *isDefault {
+				if _, err := tx.NewUpdate().Model((*models.PortalDashboardLink)(nil)).
+					Set("is_default = FALSE").
+					Where("portal_id = ? AND site_id = ? AND dashboard_id <> ?", portalID, siteID, dashboardID).
+					Exec(ctx); err != nil {
+					return err
+				}
+			}
+			link.IsDefault = *isDefault
+		}
+		if sortOrder != nil {
+			link.SortOrder = *sortOrder
+		}
+		_, err := tx.NewUpdate().Model(link).
+			Column("is_default", "sort_order").
+			WherePK().Exec(ctx)
+		return err
+	}); err != nil {
 		return nil, err
 	}
 
-	var d *models.Dashboard
-	var err error
-	if name != nil || pollIntervalMs != nil || layout != nil {
-		d, err = s.UpdateDashboard(ctx, siteID, dashboardID, name, nil, nil, pollIntervalMs, layout)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		d = new(models.Dashboard)
-		if err := s.db.NewSelect().Model(d).
-			Relation("Widgets", func(q *bun.SelectQuery) *bun.SelectQuery {
-				return q.Order("sort_order ASC", "created_at ASC")
-			}).
-			Where("db.id = ? AND db.site_id = ? AND db.portal_id IS NULL", dashboardID, siteID).
-			Scan(ctx); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil, ErrNotFound
-			}
-			return nil, err
+	dashes, err := s.ListPortalDashboards(ctx, siteID, portalID, allowedEndpoints)
+	if err != nil {
+		return nil, err
+	}
+	for i := range dashes {
+		if dashes[i].ID == dashboardID {
+			return &dashes[i], nil
 		}
 	}
-
-	if isDefault != nil || sortOrder != nil {
-		if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-			if isDefault != nil {
-				if *isDefault {
-					if _, err := tx.NewUpdate().Model((*models.PortalDashboardLink)(nil)).
-						Set("is_default = FALSE").
-						Where("portal_id = ? AND site_id = ? AND dashboard_id <> ?", portalID, siteID, dashboardID).
-						Exec(ctx); err != nil {
-						return err
-					}
-				}
-				link.IsDefault = *isDefault
-			}
-			if sortOrder != nil {
-				link.SortOrder = *sortOrder
-			}
-			_, err := tx.NewUpdate().Model(link).
-				Column("is_default", "sort_order").
-				WherePK().Exec(ctx)
-			return err
-		}); err != nil {
-			return nil, err
-		}
-	}
-
-	d.IsDefault = link.IsDefault
-	d.SortOrder = link.SortOrder
-	return d, nil
+	return nil, ErrNotFound
 }
 
 // UnlinkPortalDashboard detaches dashboardID from portalID without deleting the underlying parent dashboard.
@@ -1178,41 +1175,6 @@ func extractWidgetMappingIDs(registerMappingID *uuid.UUID, extra map[string]any)
 		}
 	}
 	return ids
-}
-
-func (s *Service) UpdatePortalWidget(ctx context.Context, siteID, portalID, widgetID uuid.UUID, allowedEndpoints []string, patch func(*models.Widget)) (*models.Widget, error) {
-	w := new(models.Widget)
-	if err := s.db.NewSelect().Model(w).
-		Join("JOIN portal_dashboards AS pdb ON pdb.dashboard_id = w.dashboard_id").
-		Where("w.id = ? AND pdb.site_id = ? AND pdb.portal_id = ?", widgetID, siteID, portalID).
-		Scan(ctx); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrNotFound
-		}
-		return nil, err
-	}
-	preview := *w
-	patch(&preview)
-	refIDs := extractWidgetMappingIDs(preview.RegisterMappingID, preview.Extra)
-	if err := s.verifyPortalMappingsLinked(ctx, siteID, portalID, allowedEndpoints, refIDs); err != nil {
-		return nil, err
-	}
-	return s.UpdateWidget(ctx, siteID, widgetID, patch)
-}
-
-func (s *Service) DeletePortalWidget(ctx context.Context, siteID, portalID, widgetID uuid.UUID) error {
-	exists, err := s.db.NewSelect().Model((*models.Widget)(nil)).
-		Join("JOIN portal_dashboards AS pdb ON pdb.dashboard_id = w.dashboard_id").
-		Where("w.id = ? AND pdb.site_id = ? AND pdb.portal_id = ?", widgetID, siteID, portalID).
-		Exists(ctx)
-	if err != nil {
-		return err
-	}
-	if !exists {
-		return ErrNotFound
-	}
-	_, err = s.db.NewDelete().Model((*models.Widget)(nil)).Where("id = ?", widgetID).Exec(ctx)
-	return err
 }
 
 func uniqueUUIDs(in []uuid.UUID) []uuid.UUID {
@@ -1601,74 +1563,8 @@ func (s *Service) AcknowledgePortalAlarmEvent(ctx context.Context, az *internalc
 // Portal operator scope guards so standard SiteWebViewManageView routes operate safely inside
 // a sub-site portal's explicitly linked resources and attached VPN endpoints.
 
-func (s *Service) VerifyPortalDeviceLinked(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, deviceID uuid.UUID) error {
-	_, devMap, err := s.endpointDevices(ctx, siteID, allowedEndpoints)
-	if err != nil {
-		return err
-	}
-	if _, ok := devMap[deviceID]; !ok {
-		return ErrHostOutOfSubnets
-	}
-	exists, err := s.db.NewSelect().Model((*models.PortalDeviceLink)(nil)).
-		Where("portal_id = ? AND site_id = ? AND device_id = ?", portalID, siteID, deviceID).
-		Exists(ctx)
-	if err != nil {
-		return err
-	}
-	if !exists {
-		return ErrNotFound
-	}
-	return nil
-}
-
 func (s *Service) VerifyPortalMappingLinked(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, mappingID uuid.UUID) error {
 	return s.verifyPortalMappingsLinked(ctx, siteID, portalID, allowedEndpoints, []uuid.UUID{mappingID})
-}
-
-func (s *Service) VerifyPortalHistoryEntryLinked(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, entryID uuid.UUID) error {
-	he := new(models.HistoryEntry)
-	if err := s.db.NewSelect().Model(he).Where("id = ? AND site_id = ?", entryID, siteID).Scan(ctx); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
-		return err
-	}
-	if err := s.verifyPortalMappingsAllowed(ctx, siteID, allowedEndpoints, []uuid.UUID{he.RegisterMappingID}); err != nil {
-		return err
-	}
-	exists, err := s.db.NewSelect().Model((*models.PortalHistoryLink)(nil)).
-		Where("portal_id = ? AND site_id = ? AND history_entry_id = ?", portalID, siteID, entryID).
-		Exists(ctx)
-	if err != nil {
-		return err
-	}
-	if !exists {
-		return ErrNotFound
-	}
-	return nil
-}
-
-func (s *Service) VerifyPortalAlarmRuleLinked(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string, ruleID uuid.UUID) error {
-	r := new(models.AlarmRule)
-	if err := s.db.NewSelect().Model(r).Where("id = ? AND site_id = ?", ruleID, siteID).Scan(ctx); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
-		return err
-	}
-	if err := s.verifyPortalMappingsAllowed(ctx, siteID, allowedEndpoints, []uuid.UUID{r.RegisterMappingID}); err != nil {
-		return err
-	}
-	exists, err := s.db.NewSelect().Model((*models.PortalAlarmLink)(nil)).
-		Where("portal_id = ? AND site_id = ? AND alarm_rule_id = ?", portalID, siteID, ruleID).
-		Exists(ctx)
-	if err != nil {
-		return err
-	}
-	if !exists {
-		return ErrNotFound
-	}
-	return nil
 }
 
 func (s *Service) ListPortalAlarmRuleViews(ctx context.Context, siteID, portalID uuid.UUID, allowedEndpoints []string) ([]AlarmRuleView, error) {
@@ -1698,29 +1594,6 @@ func (s *Service) ReorderPortalDashboards(ctx context.Context, siteID, portalID 
 			if _, err := tx.NewUpdate().Model((*models.PortalDashboardLink)(nil)).
 				Set("sort_order = ?", idx).
 				Where("dashboard_id = ? AND site_id = ? AND portal_id = ?", id, siteID, portalID).
-				Exec(ctx); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
-func (s *Service) ReorderPortalWidgets(ctx context.Context, siteID, portalID, dashboardID uuid.UUID, orderedIDs []uuid.UUID) error {
-	exists, err := s.db.NewSelect().Model((*models.PortalDashboardLink)(nil)).
-		Where("dashboard_id = ? AND site_id = ? AND portal_id = ?", dashboardID, siteID, portalID).
-		Exists(ctx)
-	if err != nil {
-		return err
-	}
-	if !exists {
-		return ErrNotFound
-	}
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		for idx, id := range orderedIDs {
-			if _, err := tx.NewUpdate().Model((*models.Widget)(nil)).
-				Set("sort_order = ?, updated_at = NOW()", idx).
-				Where("id = ? AND dashboard_id = ?", id, dashboardID).
 				Exec(ctx); err != nil {
 				return err
 			}

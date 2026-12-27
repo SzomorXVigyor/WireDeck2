@@ -294,3 +294,33 @@ func TestFilterDashboardWidgetsToLinkedMappings(t *testing.T) {
 		t.Fatalf("expected mixed graph to keep only 1 allowed series, got %d", len(series))
 	}
 }
+
+func TestFilterDashboardWidgetsDropsHiddenRegisterReferences(t *testing.T) {
+	linked, hidden := uuid.New(), uuid.New()
+	series := func(ids ...uuid.UUID) map[string]any {
+		list := make([]any, len(ids))
+		for i, id := range ids {
+			list[i] = map[string]any{"registerMappingId": id.String()}
+		}
+		return map[string]any{"series": list}
+	}
+	dash := models.Dashboard{Widgets: []models.Widget{
+		{Name: "Tile turned into a graph", WidgetType: "graph", RegisterMappingID: &hidden, Extra: series(linked)},
+		{Name: "Graph turned into a tile", WidgetType: "display", RegisterMappingID: &linked, Extra: series(hidden)},
+		{Name: "Hidden tile", WidgetType: "display", RegisterMappingID: &hidden},
+	}}
+
+	// Everything a sub-site may read is derived from these references.
+	got := filterDashboardWidgetsToLinkedMappings(dash, map[uuid.UUID]struct{}{linked: {}})
+	if ids := dashboardReferencedMappingIDs(got); len(got.Widgets) != 2 || len(ids) != 1 || ids[0] != linked {
+		t.Fatalf("expected 2 tiles referencing only the linked register, got %d tiles, refs %v", len(got.Widgets), ids)
+	}
+	if dash.Widgets[0].RegisterMappingID == nil || dash.Widgets[1].Extra["series"] == nil {
+		t.Fatal("filter must not modify the parent dashboard")
+	}
+
+	// No VPN endpoints attached means nothing is linked, so nothing may be shown.
+	if none := filterDashboardWidgetsToLinkedMappings(dash, nil); len(none.Widgets) != 0 {
+		t.Fatalf("expected no tiles without linked registers, got %+v", none.Widgets)
+	}
+}

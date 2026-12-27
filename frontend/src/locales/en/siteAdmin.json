@@ -461,6 +461,7 @@
     "errBlockedPort": "Port {port} is a reserved management port.",
     "errNameEmpty": "Name is required.",
     "errNameTooLong": "Name exceeds 100 bytes.",
+    "errAlarmNameTooLong": "Name exceeds 120 characters.",
     "errNameExists": "Name already exists on this site.",
     "errNameDuplicate": "Duplicate name in this import.",
     "importing": "Importing...",
@@ -703,6 +704,7 @@
   "webviewManage": {
     "title": "WebView Configuration",
     "subtitle": "Manage devices, protocol-defined registers, dashboards, widgets, scheduled history keys, and alarm rules.",
+    "subtitleSubSite": "Resources linked from the parent site. Change them on the parent site.",
     "loadingAria": "Loading WebView configuration",
     "importFromParent": "Import from Parent",
     "exportConfig": "Export",

@@ -2,6 +2,7 @@ package importer
 
 import (
 	"testing"
+	"time"
 
 	"wiredeck/pkg/api"
 	"wiredeck/services/webview-engine/internal/provider"
@@ -172,28 +173,29 @@ func TestControlCoreProcessor_ValidationErrors(t *testing.T) {
 }
 
 func TestResolveUniqueName(t *testing.T) {
+	next := map[string]int{}
 	taken := map[string]struct{}{
 		"AV1": {},
 	}
 
-	got1, renamed1 := ResolveUniqueName("AV1", "10", taken, 100)
+	got1, renamed1 := ResolveUniqueName("AV1", "10", taken, next, 100)
 	if got1 != "AV1 (10)" || !renamed1 {
 		t.Fatalf("got (%q, %v), want (%q, true)", got1, renamed1, "AV1 (10)")
 	}
 
-	got2, renamed2 := ResolveUniqueName("AV1", "11", taken, 100)
+	got2, renamed2 := ResolveUniqueName("AV1", "11", taken, next, 100)
 	if got2 != "AV1 (11)" || !renamed2 {
 		t.Fatalf("got (%q, %v), want (%q, true)", got2, renamed2, "AV1 (11)")
 	}
 
 	// Same slave colliding again gets #2
-	got3, renamed3 := ResolveUniqueName("AV1", "10", taken, 100)
+	got3, renamed3 := ResolveUniqueName("AV1", "10", taken, next, 100)
 	if got3 != "AV1 (10) #2" || !renamed3 {
 		t.Fatalf("got (%q, %v), want (%q, true)", got3, renamed3, "AV1 (10) #2")
 	}
 
 	// Fresh name stays untouched
-	got4, renamed4 := ResolveUniqueName("DO1", "10", taken, 100)
+	got4, renamed4 := ResolveUniqueName("DO1", "10", taken, next, 100)
 	if got4 != "DO1" || renamed4 {
 		t.Fatalf("got (%q, %v), want (%q, false)", got4, renamed4, "DO1")
 	}
@@ -201,9 +203,35 @@ func TestResolveUniqueName(t *testing.T) {
 	// Respects maxBytes even with multi-byte UTF-8
 	longBase := "Hőmérséklet_012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
 	takenLong := map[string]struct{}{}
-	first, _ := ResolveUniqueName(longBase, "10", takenLong, 100)
-	second, ren := ResolveUniqueName(longBase, "10", takenLong, 100)
+	first, _ := ResolveUniqueName(longBase, "10", takenLong, next, 100)
+	second, ren := ResolveUniqueName(longBase, "10", takenLong, next, 100)
 	if len(first) > 100 || len(second) > 100 || !ren || first == second {
 		t.Fatalf("invalid UTF-8 bounded resolution: first=%q (%d), second=%q (%d), ren=%v", first, len(first), second, len(second), ren)
+	}
+}
+
+func TestControlCoreProcessor_RegisterTextMentioningSection(t *testing.T) {
+	res, err := NewControlCoreProcessor().Parse([]byte("Modbus Addresses for Device: comm.IO(5)\n00012, PumpStatus, , , Status from comm.IO(7)"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Registers) != 1 || res.Registers[0].SlaveHint != "5" {
+		t.Fatalf("expected 1 register on slave 5, got %+v", res.Registers)
+	}
+}
+
+func TestResolveUniqueName_ManyEqualNames(t *testing.T) {
+	const n = 50000
+	taken, next := map[string]struct{}{}, map[string]int{}
+	start := time.Now()
+	for range n {
+		ResolveUniqueName("AV1", "10", taken, next, 100)
+	}
+	if len(taken) != n {
+		t.Fatalf("expected %d unique names, got %d", n, len(taken))
+	}
+	// Takes milliseconds; restarting the counter for every name takes minutes.
+	if d := time.Since(start); d > 10*time.Second {
+		t.Fatalf("naming %d equal registers took %v", n, d)
 	}
 }

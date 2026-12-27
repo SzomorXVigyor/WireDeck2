@@ -226,7 +226,7 @@ async function loadData() {
     if (siteStore.sites.length === 0) {
       await siteStore.fetchSites()
     }
-    if (isCreateMode.value && site.value?.scopeType === 'PORTAL') {
+    if (site.value?.scopeType === 'PORTAL') {
       await router.replace(backRoute.value)
       return
     }

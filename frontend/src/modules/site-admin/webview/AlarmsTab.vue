@@ -190,6 +190,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
 
             <div class="flex shrink-0 items-center gap-2">
               <RouterLink
+                v-if="!isSubSite"
                 :to="`/sites/${siteId}/manage/webview/alarms/${r.id}`"
                 class="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-700 md:h-8 md:flex-initial"
               >
@@ -278,6 +279,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
               <td class="whitespace-nowrap px-3.5 py-3 text-right">
                 <div class="inline-flex items-center justify-end gap-1.5">
                   <RouterLink
+                    v-if="!isSubSite"
                     :to="`/sites/${siteId}/manage/webview/alarms/${r.id}`"
                     class="inline-flex h-7 items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2.5 text-[11px] text-slate-200 transition hover:bg-slate-700"
                   >

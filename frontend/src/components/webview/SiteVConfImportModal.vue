@@ -27,6 +27,7 @@ import {
 
 const MAX_VCONF_BYTES = 5 * 1024 * 1024
 const MAX_NAME_BYTES = 100
+const MAX_ALARM_NAME_CHARS = 120
 
 type ImportStage = 'upload' | 'select' | 'configure' | 'summary'
 type OverlapAction = 'skip' | 'rename' | 'overwrite'
@@ -297,10 +298,12 @@ const plannedEntries = computed<PlannedEntry[]>(() => {
 
     const rawHost = deviceHostInputs.value[d.name] !== undefined ? deviceHostInputs.value[d.name] : d.host
     const finalHost = rawHost.trim()
-    const hostError = validateHostForDevice(d, finalHost)
+    // A skipped device keeps its current address on the site, so the file's address is irrelevant.
+    const hostError = outcome === 'skip' ? undefined : validateHostForDevice(d, finalHost)
 
     const rawPort = devicePortInputs.value[d.name] !== undefined ? devicePortInputs.value[d.name] : String(d.port)
     const portCheck = validatePortForDevice(rawPort)
+    const portError = outcome === 'skip' ? undefined : portCheck.error
 
     entries.push({
       key: d.key,
@@ -313,14 +316,17 @@ const plannedEntries = computed<PlannedEntry[]>(() => {
       outcome,
       nameEditable,
       historyAttachedToRenamed: false,
-      detail: `${finalHost || d.host}:${Number.isInteger(portCheck.port) ? portCheck.port : d.port}`,
+      detail:
+        outcome === 'skip'
+          ? '-'
+          : `${finalHost || d.host}:${Number.isInteger(portCheck.port) ? portCheck.port : d.port}`,
       originalHost: d.host,
       finalHost,
       originalPort: d.port,
       finalPort: portCheck.port,
       hostError,
-      portError: portCheck.error,
-      hasIssue: Boolean(hostError || portCheck.error),
+      portError,
+      hasIssue: Boolean(hostError || portError),
     })
   }
 
@@ -443,7 +449,9 @@ const plannedEntries = computed<PlannedEntry[]>(() => {
     if (!e.nameEditable) continue
     if (!e.finalName) {
       e.nameError = t('siteAdmin.vconfImport.errNameEmpty')
-    } else if (utf8ByteLength(e.finalName) > MAX_NAME_BYTES) {
+    } else if (e.category === 'alarms' && [...e.finalName].length > MAX_ALARM_NAME_CHARS) {
+      e.nameError = t('siteAdmin.vconfImport.errAlarmNameTooLong')
+    } else if (e.category !== 'alarms' && utf8ByteLength(e.finalName) > MAX_NAME_BYTES) {
       e.nameError = t('siteAdmin.vconfImport.errNameTooLong')
     } else if (existingNameSets.value[e.category].has(e.finalName)) {
       e.nameError = t('siteAdmin.vconfImport.errNameExists')
@@ -946,7 +954,7 @@ function hasExistsFlag(payload: unknown): boolean {
                       v-if="entry.nameEditable"
                       :value="nameInputs[entry.key] !== undefined ? nameInputs[entry.key] : entry.finalName"
                       type="text"
-                      maxlength="100"
+                      :maxlength="entry.category === 'alarms' ? MAX_ALARM_NAME_CHARS : MAX_NAME_BYTES"
                       :aria-label="t('siteAdmin.vconfImport.fieldName')"
                       class="h-8 w-full rounded-md border bg-slate-950 px-2.5 text-xs text-white placeholder-slate-500 transition focus:outline-none"
                       :class="
@@ -966,7 +974,7 @@ function hasExistsFlag(payload: unknown): boolean {
                   </div>
 
                   <!-- Column 2 (+3 for devices): HostIpInput & NumericTextInput OR single-line detail -->
-                  <template v-if="group.category === 'devices'">
+                  <template v-if="group.category === 'devices' && entry.outcome !== 'skip'">
                     <HostIpInput
                       :model-value="deviceHostInputs[entry.originalName] !== undefined ? deviceHostInputs[entry.originalName] : (entry.originalHost || '')"
                       :site-id="siteId"
@@ -990,6 +998,7 @@ function hasExistsFlag(payload: unknown): boolean {
                   <span
                     v-else
                     class="truncate font-mono text-[11px] text-slate-400"
+                    :class="{ 'col-span-2': group.category === 'devices' }"
                     :title="entry.detail"
                   >
                     {{ entry.detail }}
