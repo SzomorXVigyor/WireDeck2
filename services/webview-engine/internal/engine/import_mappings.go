@@ -51,11 +51,9 @@ func (s *Service) ListRegisterImportFormats() []importer.FormatMetadata {
 
 // ImportMappingsFromFile parses a register export file using a registered FormatProcessor and either
 // previews the resolved mappings (dryRun=true) or atomically inserts them into the target device.
-// When portalID != nil, inserted mappings are also linked to the sub-site inside the same transaction.
 func (s *Service) ImportMappingsFromFile(
 	ctx context.Context,
 	siteID uuid.UUID,
-	portalID *uuid.UUID,
 	deviceID uuid.UUID,
 	formatID string,
 	content []byte,
@@ -205,20 +203,6 @@ func (s *Service) ImportMappingsFromFile(
 					return ErrConflict
 				}
 				return err
-			}
-			if portalID != nil {
-				links := make([]models.PortalMappingLink, 0, len(toInsert))
-				for _, m := range toInsert {
-					links = append(links, models.PortalMappingLink{
-						PortalID:          *portalID,
-						SiteID:            siteID,
-						RegisterMappingID: m.ID,
-						CreatedAt:         now,
-					})
-				}
-				if _, err := tx.NewInsert().Model(&links).On("CONFLICT DO NOTHING").Exec(ctx); err != nil {
-					return err
-				}
 			}
 		}
 		result.ImportedCount = len(toInsert)

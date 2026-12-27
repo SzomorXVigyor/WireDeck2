@@ -68,7 +68,6 @@ type Dashboard struct {
 
 	ID             uuid.UUID      `bun:",pk,type:uuid,default:gen_random_uuid()"`
 	SiteID         uuid.UUID      `bun:",notnull,type:uuid"`
-	PortalID       *uuid.UUID     `bun:",type:uuid"`
 	Name           string         `bun:",notnull"`
 	Layout         map[string]any `bun:",notnull,type:jsonb"`
 	IsDefault      bool           `bun:",notnull,default:false"`

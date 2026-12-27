@@ -1,3 +1,19 @@
+<script lang="ts">
+// Device rows of one site mount together, so they share a single request.
+const pendingVpnDetails = new Map<string, Promise<SiteVpnDetails>>()
+
+function fetchVpnDetails(siteId: string): Promise<SiteVpnDetails> {
+  let req = pendingVpnDetails.get(siteId)
+  if (!req) {
+    req = apiRequest<SiteVpnDetails>(`/api/v1/iam/sites/${siteId}/operator/vpn/peers`).finally(() =>
+      pendingVpnDetails.delete(siteId),
+    )
+    pendingVpnDetails.set(siteId, req)
+  }
+  return req
+}
+</script>
+
 <script setup lang="ts">
 // IP address field for a device inside a site. Typing an address by hand always
 // works. On managed-VPN sites the field also lists the site's VPN endpoints, and
@@ -144,7 +160,7 @@ watch(
       return
     }
     try {
-      const details = await apiRequest<SiteVpnDetails>(`/api/v1/iam/sites/${id}/operator/vpn/peers`)
+      const details = await fetchVpnDetails(id)
       if (cancelled) return
       peers.value = (details.peers ?? []).filter(
         (p) => (p.peerType === 'MANAGEMENT' || p.peerType === 'SITE') && p.isEnabled,

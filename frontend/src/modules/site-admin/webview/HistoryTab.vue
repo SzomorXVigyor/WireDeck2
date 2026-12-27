@@ -28,7 +28,6 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  'open-import': [entity: 'history']
   'request-delete': [req: WebviewDeleteRequest]
 }>()
 
@@ -123,14 +122,14 @@ function registerKeyLabel(m: RegisterMapping): string {
   const dev = m.deviceId ? props.deviceMap[m.deviceId] : undefined
   const a = m.protocolAttributes
   const devPart = dev ? `${dev.name} (${dev.protocol})` : t('siteAdmin.webviewManage.devices.fallbackLabel')
-  return `${devPart} / ${m.name} [unit=${a?.slaveAddress ?? 1} ${a?.functionCode ?? ''}@${a?.registerAddress ?? 0}]`
+  return `${devPart} / ${m.name} [${t('siteAdmin.webviewManage.registers.unitTag', { id: a?.slaveAddress ?? 1 })} ${a?.functionCode ?? ''}@${a?.registerAddress ?? 0}]`
 }
 
 function registerMetaLabel(m: RegisterMapping): string {
   const dev = m.deviceId ? props.deviceMap[m.deviceId] : undefined
   const a = m.protocolAttributes
   const devPart = dev ? `${dev.name} (${dev.protocol})` : t('siteAdmin.webviewManage.devices.fallbackLabel')
-  return `${devPart} | unit ${a?.slaveAddress ?? 1} ${a?.functionCode ?? ''}@${a?.registerAddress ?? 0}`
+  return `${devPart} | ${t('siteAdmin.webviewManage.registers.unitTag', { id: a?.slaveAddress ?? 1 })} ${a?.functionCode ?? ''}@${a?.registerAddress ?? 0}`
 }
 
 const histModalOpen = ref(false)

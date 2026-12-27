@@ -17,6 +17,7 @@ import WebviewResourcePickerModal from './WebviewResourcePickerModal.vue'
 import {
   conditionSymbol,
   formatPollShort,
+  registerMeta,
   isBlockedManagementPort,
   isIpInCidrs,
   utf8ByteLength,
@@ -161,8 +162,7 @@ const dataset = computed<PickerDataset | null>(() => {
       payload: dev,
     })),
     mappings: (p.mappings || []).map((m) => {
-      const a = m.protocolAttributes
-      const detail = `unit ${a?.slaveAddress ?? 1} | ${a?.functionCode ?? ''} @ ${a?.registerAddress ?? 0} [${a?.dataType ?? ''}]`
+      const detail = registerMeta(m.protocolAttributes, t)
       return {
         id: m.name,
         title: m.name,
@@ -860,7 +860,7 @@ function hasExistsFlag(payload: unknown): boolean {
             <div class="inline-flex items-center gap-1 rounded-lg bg-slate-950 p-0.5 text-xs ring-1 ring-slate-800">
               <button
                 type="button"
-                class="rounded-md px-2.5 py-1 font-medium transition"
+                class="min-h-10 rounded-md px-2.5 py-1 font-medium transition sm:min-h-0"
                 :class="configureFilter === 'all' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'"
                 @click="configureFilter = 'all'"
               >
@@ -869,7 +869,7 @@ function hasExistsFlag(payload: unknown): boolean {
               <button
                 v-if="attentionCount > 0"
                 type="button"
-                class="rounded-md px-2.5 py-1 font-medium transition"
+                class="min-h-10 rounded-md px-2.5 py-1 font-medium transition sm:min-h-0"
                 :class="configureFilter === 'issues' ? 'bg-slate-800 text-amber-300' : 'text-slate-400 hover:text-slate-200'"
                 @click="configureFilter = 'issues'"
               >
@@ -956,7 +956,7 @@ function hasExistsFlag(payload: unknown): boolean {
                       type="text"
                       :maxlength="entry.category === 'alarms' ? MAX_ALARM_NAME_CHARS : MAX_NAME_BYTES"
                       :aria-label="t('siteAdmin.vconfImport.fieldName')"
-                      class="h-8 w-full rounded-md border bg-slate-950 px-2.5 text-xs text-white placeholder-slate-500 transition focus:outline-none"
+                      class="h-10 w-full rounded-md border bg-slate-950 px-2.5 text-xs text-white placeholder-slate-500 transition focus:outline-none sm:h-9"
                       :class="
                         entry.nameError
                           ? 'border-rose-500/70 focus:border-rose-400'
@@ -980,7 +980,7 @@ function hasExistsFlag(payload: unknown): boolean {
                       :site-id="siteId"
                       :placeholder="hostPlaceholder"
                       :invalid="Boolean(entry.hostError)"
-                      input-class="h-8 rounded-md px-2.5"
+                      input-class="h-10 rounded-md px-2.5 sm:h-9"
                       @update:model-value="setHostInput(entry.originalName, $event)"
                     />
                     <NumericTextInput
@@ -990,7 +990,7 @@ function hasExistsFlag(payload: unknown): boolean {
                       required
                       placeholder="502"
                       hide-error
-                      input-class="h-8 rounded-md bg-slate-950 px-2"
+                      input-class="rounded-md bg-slate-950 px-2"
                       :external-error="entry.portError || null"
                       @update:model-value="setPortInput(entry.originalName, $event)"
                     />
@@ -1012,7 +1012,7 @@ function hasExistsFlag(payload: unknown): boolean {
                     >
                       <button
                         type="button"
-                        class="rounded px-2 py-1 text-[11px] font-medium transition"
+                        class="min-h-10 rounded px-2 py-1 text-[11px] font-medium transition sm:min-h-0"
                         :class="
                           entry.overlapAction === 'skip'
                             ? 'bg-slate-700 text-white'
@@ -1025,7 +1025,7 @@ function hasExistsFlag(payload: unknown): boolean {
                       <button
                         v-if="entry.canRename"
                         type="button"
-                        class="rounded px-2 py-1 text-[11px] font-medium transition"
+                        class="min-h-10 rounded px-2 py-1 text-[11px] font-medium transition sm:min-h-0"
                         :class="
                           entry.overlapAction === 'rename'
                             ? 'bg-emerald-500 text-slate-950'
@@ -1037,7 +1037,7 @@ function hasExistsFlag(payload: unknown): boolean {
                       </button>
                       <button
                         type="button"
-                        class="rounded px-2 py-1 text-[11px] font-medium transition"
+                        class="min-h-10 rounded px-2 py-1 text-[11px] font-medium transition sm:min-h-0"
                         :class="
                           entry.overlapAction === 'overwrite'
                             ? 'bg-amber-500 text-slate-950'
@@ -1149,7 +1149,7 @@ function hasExistsFlag(payload: unknown): boolean {
       >
         <button
           type="button"
-          class="inline-flex h-8 items-center justify-center rounded-lg border border-slate-700/90 bg-slate-900/60 px-3.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:bg-slate-800 hover:text-white"
+          class="inline-flex h-10 items-center justify-center rounded-lg border border-slate-700/90 bg-slate-900/60 px-3.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:bg-slate-800 hover:text-white sm:h-9"
           @click="handleClose"
         >
           {{ t('common.actions.cancel') }}
@@ -1163,7 +1163,7 @@ function hasExistsFlag(payload: unknown): boolean {
       >
         <button
           type="button"
-          class="inline-flex h-8 items-center justify-center rounded-lg border border-slate-700/90 bg-slate-900/60 px-3.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:bg-slate-800 hover:text-white"
+          class="inline-flex h-10 items-center justify-center rounded-lg border border-slate-700/90 bg-slate-900/60 px-3.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:bg-slate-800 hover:text-white sm:h-9"
           @click="handleClose"
         >
           {{ t('common.actions.cancel') }}
@@ -1172,7 +1172,7 @@ function hasExistsFlag(payload: unknown): boolean {
         <div class="flex items-center gap-2">
           <button
             type="button"
-            class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-slate-700/90 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+            class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-700/90 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 sm:h-9"
             @click="stage = 'select'"
           >
             <ArrowLeft class="h-3.5 w-3.5" aria-hidden="true" />
@@ -1181,7 +1181,7 @@ function hasExistsFlag(payload: unknown): boolean {
           <button
             type="button"
             :disabled="validationIssueCount > 0 || plannedEntries.length === 0"
-            class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40"
+            class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:h-9"
             @click="goToSummary"
           >
             {{ t('siteAdmin.vconfImport.nextSummary') }}
@@ -1197,7 +1197,7 @@ function hasExistsFlag(payload: unknown): boolean {
         <button
           type="button"
           :disabled="submitting"
-          class="inline-flex h-8 items-center justify-center rounded-lg border border-slate-700/90 bg-slate-900/60 px-3.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:bg-slate-800 hover:text-white disabled:opacity-50"
+          class="inline-flex h-10 items-center justify-center rounded-lg border border-slate-700/90 bg-slate-900/60 px-3.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:bg-slate-800 hover:text-white disabled:opacity-50 sm:h-9"
           @click="handleClose"
         >
           {{ t('common.actions.cancel') }}
@@ -1207,7 +1207,7 @@ function hasExistsFlag(payload: unknown): boolean {
           <button
             type="button"
             :disabled="submitting"
-            class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-slate-700/90 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-50"
+            class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-700/90 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-50 sm:h-9"
             @click="stage = 'configure'"
           >
             <ArrowLeft class="h-3.5 w-3.5" aria-hidden="true" />
@@ -1216,7 +1216,7 @@ function hasExistsFlag(payload: unknown): boolean {
           <button
             type="button"
             :disabled="submitting || validationIssueCount > 0"
-            class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40"
+            class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:h-9"
             @click="executeImport"
           >
             <Upload class="h-3.5 w-3.5" aria-hidden="true" />
@@ -1249,7 +1249,7 @@ function hasExistsFlag(payload: unknown): boolean {
       <button
         type="button"
         :disabled="submitting"
-        class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-slate-700/80 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-50"
+        class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-700/80 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-50 sm:h-9"
         @click="resetAll"
       >
         <FileUp class="h-3.5 w-3.5" aria-hidden="true" />

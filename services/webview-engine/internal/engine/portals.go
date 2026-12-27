@@ -236,7 +236,7 @@ func (s *Service) listShareableResources(ctx context.Context, siteID uuid.UUID, 
 		Relation("Widgets", func(q *bun.SelectQuery) *bun.SelectQuery {
 			return q.Order("sort_order ASC", "created_at ASC")
 		}).
-		Where("db.site_id = ? AND db.portal_id IS NULL", siteID).
+		Where("db.site_id = ?", siteID).
 		Order("db.sort_order ASC", "db.created_at ASC").
 		Scan(ctx); err != nil {
 		return nil, err
@@ -741,38 +741,7 @@ func (s *Service) ImportPortalResources(ctx context.Context, siteID, portalID uu
 	}, nil
 }
 
-func (s *Service) LinkPortalDevice(ctx context.Context, siteID, portalID, deviceID uuid.UUID) error {
-	row := &models.PortalDeviceLink{PortalID: portalID, SiteID: siteID, DeviceID: deviceID, CreatedAt: time.Now().UTC()}
-	_, err := s.db.NewInsert().Model(row).On("CONFLICT DO NOTHING").Exec(ctx)
-	return err
-}
-
-func (s *Service) LinkPortalMapping(ctx context.Context, siteID, portalID, deviceID, mappingID uuid.UUID) error {
-	now := time.Now().UTC()
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		dRow := &models.PortalDeviceLink{PortalID: portalID, SiteID: siteID, DeviceID: deviceID, CreatedAt: now}
-		if _, err := tx.NewInsert().Model(dRow).On("CONFLICT DO NOTHING").Exec(ctx); err != nil {
-			return err
-		}
-		mRow := &models.PortalMappingLink{PortalID: portalID, SiteID: siteID, RegisterMappingID: mappingID, CreatedAt: now}
-		_, err := tx.NewInsert().Model(mRow).On("CONFLICT DO NOTHING").Exec(ctx)
-		return err
-	})
-}
-
-func (s *Service) LinkPortalHistoryEntry(ctx context.Context, siteID, portalID, entryID uuid.UUID) error {
-	row := &models.PortalHistoryLink{PortalID: portalID, SiteID: siteID, HistoryEntryID: entryID, CreatedAt: time.Now().UTC()}
-	_, err := s.db.NewInsert().Model(row).On("CONFLICT DO NOTHING").Exec(ctx)
-	return err
-}
-
-func (s *Service) LinkPortalAlarmRule(ctx context.Context, siteID, portalID, ruleID uuid.UUID) error {
-	row := &models.PortalAlarmLink{PortalID: portalID, SiteID: siteID, AlarmRuleID: ruleID, CreatedAt: time.Now().UTC()}
-	_, err := s.db.NewInsert().Model(row).On("CONFLICT DO NOTHING").Exec(ctx)
-	return err
-}
-
-// UnlinkPortalDevice removes deviceID (and its dependent register/history/alarm links and single-register widgets)
+// UnlinkPortalDevice removes deviceID (and its dependent register/history/alarm links)
 // from portalID WITHOUT deleting the underlying parent site device.
 func (s *Service) UnlinkPortalDevice(ctx context.Context, siteID, portalID, deviceID uuid.UUID) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
@@ -801,7 +770,7 @@ func (s *Service) UnlinkPortalDevice(ctx context.Context, siteID, portalID, devi
 	})
 }
 
-// UnlinkPortalMapping removes mappingID (and its dependent history/alarm links and single-register widgets)
+// UnlinkPortalMapping removes mappingID (and its dependent history/alarm links)
 // from portalID WITHOUT deleting the underlying parent site register mapping.
 func (s *Service) UnlinkPortalMapping(ctx context.Context, siteID, portalID, mappingID uuid.UUID) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
@@ -816,50 +785,6 @@ func (s *Service) UnlinkPortalMapping(ctx context.Context, siteID, portalID, map
 		}
 		return unlinkPortalMappingsTx(ctx, tx, siteID, portalID, []uuid.UUID{mappingID})
 	})
-}
-
-// pruneWidgetSeriesMappings removes any series entries whose registerMappingId (or legacy mappingId)
-// is in removedSet. Returns empty=true when all series in a graph widget were removed.
-func pruneWidgetSeriesMappings(extra map[string]any, removedSet map[uuid.UUID]struct{}) (next map[string]any, changed bool, empty bool) {
-	if extra == nil || len(removedSet) == 0 {
-		return extra, false, false
-	}
-	rawSeries, ok := extra["series"].([]any)
-	if !ok {
-		return extra, false, false
-	}
-	kept := make([]any, 0, len(rawSeries))
-	for _, item := range rawSeries {
-		m, ok := item.(map[string]any)
-		if !ok {
-			kept = append(kept, item)
-			continue
-		}
-		rawID, _ := m["registerMappingId"].(string)
-		if strings.TrimSpace(rawID) == "" {
-			rawID, _ = m["mappingId"].(string)
-		}
-		parsed, err := uuid.Parse(strings.TrimSpace(rawID))
-		if err == nil {
-			if _, drop := removedSet[parsed]; drop {
-				changed = true
-				continue
-			}
-		}
-		kept = append(kept, item)
-	}
-	if !changed {
-		return extra, false, false
-	}
-	if len(kept) == 0 {
-		return nil, true, true
-	}
-	cloned := make(map[string]any, len(extra))
-	for k, v := range extra {
-		cloned[k] = v
-	}
-	cloned["series"] = kept
-	return cloned, true, false
 }
 
 func unlinkPortalMappingsTx(ctx context.Context, tx bun.Tx, siteID, portalID uuid.UUID, mappingIDs []uuid.UUID) error {
@@ -882,46 +807,6 @@ func unlinkPortalMappingsTx(ctx context.Context, tx bun.Tx, siteID, portalID uui
 			portalID, siteID, siteID, bun.List(mappingIDs)).
 		Exec(ctx); err != nil {
 		return err
-	}
-	if _, err := tx.NewDelete().Model((*models.Widget)(nil)).
-		Where("dashboard_id IN (SELECT id FROM dashboards WHERE site_id = ? AND portal_id = ?) AND register_mapping_id IN (?)",
-			siteID, portalID, bun.List(mappingIDs)).
-		Exec(ctx); err != nil {
-		return err
-	}
-
-	// Also scrub unlinked register references from multi-series graph widgets on this sub-site.
-	var graphWidgets []models.Widget
-	if err := tx.NewSelect().Model(&graphWidgets).
-		Where("dashboard_id IN (SELECT id FROM dashboards WHERE site_id = ? AND portal_id = ?) AND widget_type = 'graph'",
-			siteID, portalID).
-		Scan(ctx); err != nil {
-		return err
-	}
-	if len(graphWidgets) > 0 {
-		removedSet := make(map[uuid.UUID]struct{}, len(mappingIDs))
-		for _, id := range mappingIDs {
-			removedSet[id] = struct{}{}
-		}
-		now := time.Now().UTC()
-		for i := range graphWidgets {
-			gw := &graphWidgets[i]
-			nextExtra, changed, empty := pruneWidgetSeriesMappings(gw.Extra, removedSet)
-			if !changed {
-				continue
-			}
-			if empty {
-				if _, err := tx.NewDelete().Model((*models.Widget)(nil)).Where("id = ?", gw.ID).Exec(ctx); err != nil {
-					return err
-				}
-				continue
-			}
-			gw.Extra = nextExtra
-			gw.UpdatedAt = now
-			if _, err := tx.NewUpdate().Model(gw).Column("extra", "updated_at").WherePK().Exec(ctx); err != nil {
-				return err
-			}
-		}
 	}
 	return nil
 }
@@ -978,7 +863,7 @@ func (s *Service) ListPortalDashboards(ctx context.Context, siteID, portalID uui
 		Relation("Widgets", func(q *bun.SelectQuery) *bun.SelectQuery {
 			return q.Order("sort_order ASC", "created_at ASC")
 		}).
-		Where("db.site_id = ? AND db.portal_id IS NULL AND db.id IN (?)", siteID, bun.List(dashIDs)).
+		Where("db.site_id = ? AND db.id IN (?)", siteID, bun.List(dashIDs)).
 		Scan(ctx); err != nil {
 		return nil, err
 	}
@@ -1326,7 +1211,7 @@ func (s *Service) QueryPortalHistory(ctx context.Context, az *internalclient.Sit
 	if len(mappingIDs) == 0 {
 		return &HistoryQueryResponse{From: from.UTC(), To: to.UTC(), Resolution: "raw", Series: []HistorySeries{}}, nil
 	}
-	uniqueIDs := dedupeUUIDs(mappingIDs)
+	uniqueIDs := uniqueUUIDs(mappingIDs)
 	if len(uniqueIDs) > MaxHistorySeries {
 		return nil, api.ValidationErrorf("at most %d series may be queried at once", MaxHistorySeries)
 	}
@@ -1602,7 +1487,7 @@ func (s *Service) ReorderPortalDashboards(ctx context.Context, siteID, portalID 
 	})
 }
 
-// DeletePortalData disconnects portal WebSocket clients and purges all portal links, legacy portal dashboards, and write audits.
+// DeletePortalData disconnects portal WebSocket clients and purges all portal links and write audits.
 func (s *Service) DeletePortalData(ctx context.Context, portalID uuid.UUID) error {
 	if s.hub != nil {
 		s.hub.DisconnectPortal(portalID)
@@ -1618,7 +1503,6 @@ func (s *Service) DeletePortalData(ctx context.Context, portalID uuid.UUID) erro
 			(*models.PortalDashboardLink)(nil),
 			(*models.PortalMappingLink)(nil),
 			(*models.PortalDeviceLink)(nil),
-			(*models.Dashboard)(nil),
 		} {
 			if _, err := tx.NewDelete().Model(m).Where("portal_id = ?", portalID).Exec(ctx); err != nil {
 				return err

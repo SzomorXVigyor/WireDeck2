@@ -29,7 +29,6 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  'open-import': [entity: 'devices']
   'request-delete': [req: WebviewDeleteRequest]
 }>()
 

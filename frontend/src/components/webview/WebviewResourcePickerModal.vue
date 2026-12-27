@@ -375,7 +375,7 @@ defineExpose({
             <button
               type="button"
               :disabled="submitting"
-              class="inline-flex h-8 items-center justify-center rounded-lg border border-slate-700/90 bg-slate-900/60 px-3.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:bg-slate-800 hover:text-white disabled:opacity-50"
+              class="inline-flex h-10 items-center justify-center rounded-lg border border-slate-700/90 bg-slate-900/60 px-3.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:bg-slate-800 hover:text-white disabled:opacity-50 sm:h-9"
               @click="handleClose"
             >
               {{ t('common.actions.cancel') }}
@@ -432,7 +432,7 @@ defineExpose({
               type="text"
               :placeholder="t('siteAdmin.subSiteImport.searchPlaceholder')"
               :aria-label="t('siteAdmin.subSiteImport.searchAria')"
-              class="h-8 w-full rounded-lg border border-slate-700/80 bg-slate-950 pl-8 pr-7 text-xs text-white placeholder-slate-500 transition focus:border-amber-500/80 focus:outline-none"
+              class="h-10 w-full rounded-lg border border-slate-700/80 bg-slate-950 pl-8 pr-7 text-xs text-white placeholder-slate-500 transition focus:border-amber-500/80 focus:outline-none sm:h-9"
             />
             <button
               v-if="searchQuery"
@@ -450,7 +450,7 @@ defineExpose({
               v-model="deviceFilter"
               :options="deviceFilterOptions"
               :aria-label="t('siteAdmin.subSiteImport.deviceFilterAria')"
-              trigger-class="min-h-[32px] py-1 text-xs"
+              trigger-class="min-h-10 py-1 text-xs sm:min-h-9"
             />
           </div>
 
@@ -458,7 +458,7 @@ defineExpose({
             v-if="filteredRows.length > 0"
             type="button"
             :disabled="selectableVisibleRows.length === 0"
-            class="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-800/70 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-40"
+            class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-800/70 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-40 sm:h-9"
             @click="toggleSelectAllVisible"
           >
             <CheckSquare v-if="allVisibleSelected" class="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
@@ -493,7 +493,7 @@ defineExpose({
             </div>
             <button
               type="button"
-              class="inline-flex h-8 shrink-0 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3 text-xs font-medium text-rose-100 hover:bg-rose-500/30"
+              class="inline-flex h-10 shrink-0 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3 text-xs font-medium text-rose-100 hover:bg-rose-500/30 sm:h-9"
               @click="emit('retry')"
             >
               {{ t('common.actions.retry') }}
@@ -508,7 +508,7 @@ defineExpose({
             <p>{{ t('siteAdmin.subSiteImport.emptyMatches') }}</p>
             <button
               type="button"
-              class="mt-3 inline-flex h-8 items-center rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 hover:bg-slate-700"
+              class="mt-3 inline-flex h-10 items-center rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 hover:bg-slate-700 sm:h-9"
               @click="searchQuery = ''; deviceFilter = ''"
             >
               {{ t('common.actions.clearSearch') }}
@@ -591,7 +591,7 @@ defineExpose({
           <button
             type="button"
             :disabled="submitting"
-            class="inline-flex h-8 items-center justify-center rounded-lg border border-slate-700/90 bg-slate-900/60 px-3.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:bg-slate-800 hover:text-white disabled:opacity-50"
+            class="inline-flex h-10 items-center justify-center rounded-lg border border-slate-700/90 bg-slate-900/60 px-3.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:bg-slate-800 hover:text-white disabled:opacity-50 sm:h-9"
             @click="handleClose"
           >
             {{ t('common.actions.cancel') }}
@@ -602,7 +602,7 @@ defineExpose({
             <button
               type="button"
               :disabled="totalSelectedCount === 0 || submitting || confirmDisabled"
-              class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40"
+              class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:h-9"
               @click="handleConfirm"
             >
               <Download v-if="confirmIcon === 'download'" class="h-3.5 w-3.5" aria-hidden="true" />

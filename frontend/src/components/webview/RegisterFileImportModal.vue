@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { AlertTriangle, Upload } from 'lucide-vue-next'
-import { apiRequest } from '../../services/api'
+import { apiRequest, formatErrorMessage } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
 import type {
   RegisterFileImportResult,
@@ -186,10 +186,10 @@ async function runPreview() {
     )
     if (reqId !== previewSeq) return
     preview.value = res
-  } catch {
+  } catch (err) {
     if (reqId !== previewSeq) return
     preview.value = null
-    previewError.value = t('siteAdmin.webviewManage.registers.fileImport.parseFailed')
+    previewError.value = formatErrorMessage(err, t('siteAdmin.webviewManage.registers.fileImport.parseFailed'))
   } finally {
     if (reqId === previewSeq) {
       previewLoading.value = false
@@ -341,7 +341,7 @@ watch(selectedFormatId, () => {
             <button
               type="button"
               :disabled="importing || !selectedFormatId"
-              class="mt-3 inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50"
+              class="mt-3 inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50 sm:h-9"
               @click="fileInputRef?.click()"
             >
               <Upload class="h-3.5 w-3.5" aria-hidden="true" />
@@ -449,7 +449,7 @@ watch(selectedFormatId, () => {
                       </p>
                     </td>
                     <td class="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-slate-300">
-                      unit {{ item.protocolAttributes.slaveAddress }} | @ {{ item.protocolAttributes.registerAddress }}
+                      {{ t('siteAdmin.webviewManage.registers.unitTag', { id: item.protocolAttributes.slaveAddress }) }} | @ {{ item.protocolAttributes.registerAddress }}
                     </td>
                     <td class="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-slate-300">
                       {{ item.protocolAttributes.dataType }}/{{ item.protocolAttributes.wordOrder }}

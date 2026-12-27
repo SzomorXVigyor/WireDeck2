@@ -307,7 +307,7 @@ func TestTelemetryHub_PortalSnapshotSanitizesSiteIDAndErrorAndRefreshPrunesSubs(
 	}
 }
 
-func TestPortalHelpers_GraphSeriesExtractPruneAndAlarmScrub(t *testing.T) {
+func TestPortalHelpers_GraphSeriesExtractAndAlarmScrub(t *testing.T) {
 	m1 := uuid.New()
 	m2 := uuid.New()
 	extra := map[string]any{
@@ -321,20 +321,6 @@ func TestPortalHelpers_GraphSeriesExtractPruneAndAlarmScrub(t *testing.T) {
 	gotIDs := extractWidgetMappingIDs(nil, extra)
 	if len(gotIDs) != 2 || gotIDs[0] != m1 || gotIDs[1] != m2 {
 		t.Fatalf("extractWidgetMappingIDs missed registerMappingId in graph series: %v", gotIDs)
-	}
-
-	nextExtra, changed, empty := pruneWidgetSeriesMappings(extra, map[uuid.UUID]struct{}{m1: {}})
-	if !changed || empty {
-		t.Fatalf("expected partial prune (changed=true, empty=false), got changed=%v empty=%v", changed, empty)
-	}
-	remIDs := extractWidgetMappingIDs(nil, nextExtra)
-	if len(remIDs) != 1 || remIDs[0] != m2 {
-		t.Fatalf("expected [m2] remaining, got %v", remIDs)
-	}
-
-	_, changedAll, emptyAll := pruneWidgetSeriesMappings(nextExtra, map[uuid.UUID]struct{}{m2: {}})
-	if !changedAll || !emptyAll {
-		t.Fatalf("expected empty=true when last series removed, got changed=%v empty=%v", changedAll, emptyAll)
 	}
 
 	portalID := uuid.New()

@@ -41,7 +41,6 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  'open-import': [entity: 'mappings']
   'request-delete': [req: WebviewDeleteRequest]
 }>()
 
@@ -312,7 +311,7 @@ async function testRead(m: RegisterMapping) {
 
               <div class="space-y-1 border-t border-slate-800/60 pt-2 font-mono text-[11px] text-slate-300">
                 <p class="break-words">
-                  unit {{ m.protocolAttributes?.slaveAddress ?? 1 }} |
+                  {{ t('siteAdmin.webviewManage.registers.unitTag', { id: m.protocolAttributes?.slaveAddress ?? 1 }) }} |
                   {{ m.protocolAttributes?.functionCode }} @ {{ m.protocolAttributes?.registerAddress }}
                   [{{ m.protocolAttributes?.dataType }}/{{ m.protocolAttributes?.wordOrder || 'BIG' }}]
                   <span
@@ -391,7 +390,7 @@ async function testRead(m: RegisterMapping) {
                 </span>
               </td>
               <td class="px-3.5 py-3 font-mono text-slate-300">
-                unit {{ m.protocolAttributes?.slaveAddress ?? 1 }} |
+                {{ t('siteAdmin.webviewManage.registers.unitTag', { id: m.protocolAttributes?.slaveAddress ?? 1 }) }} |
                 {{ m.protocolAttributes?.functionCode }} @ {{ m.protocolAttributes?.registerAddress }}
                 [{{ m.protocolAttributes?.dataType }}/{{ m.protocolAttributes?.wordOrder || 'BIG' }}]
                 <span

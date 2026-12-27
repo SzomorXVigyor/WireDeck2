@@ -317,7 +317,6 @@ watch(
       :devices="devices"
       :host-placeholder="deviceHostPlaceholder"
       :on-reload="loadAll"
-      @open-import="openImportModal"
       @request-delete="handleRequestDelete"
     />
 
@@ -332,7 +331,6 @@ watch(
       :test-results="testResults"
       :on-reload="loadAll"
       :on-test-result="handleTestResult"
-      @open-import="openImportModal"
       @request-delete="handleRequestDelete"
     />
 
@@ -365,7 +363,6 @@ watch(
       :min-history-poll-seconds="siteLimits?.minHistoryPollSeconds"
       :max-history-retention-days="siteLimits?.maxHistoryRetentionDays"
       :on-reload="loadAll"
-      @open-import="openImportModal"
       @request-delete="handleRequestDelete"
     />
 
@@ -376,7 +373,6 @@ watch(
       :alarm-rules="alarmRules"
       :has-mappings="mappings.length > 0"
       :on-reload="loadAll"
-      @open-import="openImportModal"
       @request-delete="handleRequestDelete"
     />
 

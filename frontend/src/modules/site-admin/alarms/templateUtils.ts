@@ -1,3 +1,4 @@
+import { conditionSymbol } from '../../../components/webview/pickerTypes'
 import type { AlarmCondition, AlarmSeverity } from '../../../types/webview'
 
 export const ALLOWED_TEMPLATE_VARS = new Set([
@@ -65,25 +66,6 @@ export function defaultEuropeTimezone(): string {
     // Fallback below
   }
   return 'Europe/Budapest'
-}
-
-export function conditionSymbol(c: AlarmCondition): string {
-  switch (c) {
-    case 'GT':
-      return '>'
-    case 'GTE':
-      return '>='
-    case 'LT':
-      return '<'
-    case 'LTE':
-      return '<='
-    case 'EQ':
-      return '=='
-    case 'NEQ':
-      return '!='
-    default:
-      return c
-  }
 }
 
 export function severityAccent(sev: AlarmSeverity, isClear: boolean): string {

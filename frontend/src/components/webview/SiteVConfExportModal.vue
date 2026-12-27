@@ -15,6 +15,7 @@ import WebviewResourcePickerModal from './WebviewResourcePickerModal.vue'
 import {
   conditionSymbol,
   formatPollShort,
+  registerMeta,
   type PickerDataset,
   type PickerSelection,
   type ResourceCategory,
@@ -73,8 +74,7 @@ const dataset = computed<PickerDataset>(() => {
     mappings: (props.mappings || []).map((m) => {
       const dev = m.deviceId ? devById.get(m.deviceId) : undefined
       const devName = dev?.name || ''
-      const a = m.protocolAttributes
-      const detail = `unit ${a?.slaveAddress ?? 1} | ${a?.functionCode ?? ''} @ ${a?.registerAddress ?? 0} [${a?.dataType ?? ''}]`
+      const detail = registerMeta(m.protocolAttributes, t)
       return {
         id: m.id,
         title: m.name,

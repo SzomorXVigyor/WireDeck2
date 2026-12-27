@@ -1,3 +1,6 @@
+import type { ModbusTCPAttributes } from '../../types/webview'
+import { isValidIpAddress } from '../../utils/validation'
+
 export type ResourceCategory = 'devices' | 'mappings' | 'dashboards' | 'history' | 'alarms'
 
 export const RESOURCE_CATEGORIES: ResourceCategory[] = [
@@ -64,6 +67,14 @@ export function formatPollShort(
   return t('siteAdmin.subSiteImport.pollHour', { n: Math.round(sec / 3600) })
 }
 
+export function registerMeta(
+  a: Partial<ModbusTCPAttributes> | undefined,
+  t: (key: string, params?: Record<string, unknown>) => string,
+): string {
+  const unit = t('siteAdmin.webviewManage.registers.unitTag', { id: a?.slaveAddress ?? 1 })
+  return `${unit} | ${a?.functionCode ?? ''} @ ${a?.registerAddress ?? 0} [${a?.dataType ?? ''}]`
+}
+
 function parseIPv4(ip: string): number | null {
   const parts = ip.trim().split('.')
   if (parts.length !== 4) return null
@@ -75,14 +86,6 @@ function parseIPv4(ip: string): number | null {
     num = ((num << 8) | octet) >>> 0
   }
   return num
-}
-
-export function isValidIpAddress(raw: string): boolean {
-  const s = raw.trim()
-  if (!s) return false
-  if (parseIPv4(s) !== null) return true
-  // Basic IPv6 literal check (backend enforces exact netip.ParseAddr + CIDR containment)
-  return s.includes(':') && /^[0-9a-fA-F:.]+$/.test(s)
 }
 
 export function isIpInCidrs(rawIp: string, cidrs: string[]): boolean {

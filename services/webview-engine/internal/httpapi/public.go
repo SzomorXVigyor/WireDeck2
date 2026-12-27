@@ -967,7 +967,7 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 		if portalID != nil {
 			return nil, huma.Error400BadRequest("register files must be imported on the parent site and then imported into this sub-site")
 		}
-		res, err := svc.ImportMappingsFromFile(ctx, physSiteID, nil, in.Body.DeviceID, in.Body.Format, []byte(in.Body.Content), in.Body.DryRun)
+		res, err := svc.ImportMappingsFromFile(ctx, physSiteID, in.Body.DeviceID, in.Body.Format, []byte(in.Body.Content), in.Body.DryRun)
 		if err != nil {
 			return nil, mapError(err)
 		}

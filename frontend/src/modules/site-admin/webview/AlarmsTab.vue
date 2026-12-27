@@ -3,7 +3,8 @@ import { useI18n } from 'vue-i18n'
 import { Edit3, Mail, Plus, Trash2 } from 'lucide-vue-next'
 import { apiRequest } from '../../../services/api'
 import { useToastStore } from '../../../stores/toast'
-import type { AlarmCondition, AlarmRule, AlarmSeverity } from '../../../types/webview'
+import type { AlarmRule, AlarmSeverity } from '../../../types/webview'
+import { conditionSymbol } from '../../../components/webview/pickerTypes'
 import TablePagination from '../../../components/TablePagination.vue'
 import { usePagination } from '../../../composables/usePagination'
 import type { WebviewDeleteRequest } from './types'
@@ -17,7 +18,6 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  'open-import': [entity: 'alarms']
   'request-delete': [req: WebviewDeleteRequest]
 }>()
 
@@ -25,25 +25,6 @@ const toast = useToastStore()
 const { t } = useI18n()
 
 const alarmsPag = usePagination(() => props.alarmRules)
-
-function alarmConditionSymbol(c: AlarmCondition): string {
-  switch (c) {
-    case 'GT':
-      return '>'
-    case 'GTE':
-      return '>='
-    case 'LT':
-      return '<'
-    case 'LTE':
-      return '<='
-    case 'EQ':
-      return '=='
-    case 'NEQ':
-      return '!='
-    default:
-      return c
-  }
-}
 
 function alarmSeverityBadgeClass(sev: AlarmSeverity): string {
   switch (sev) {
@@ -171,7 +152,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                   {{ alarmRuntimeLabel(r) }}
                 </span>
                 <span class="font-mono text-[11px] text-slate-200">
-                  {{ alarmConditionSymbol(r.condition) }} {{ r.threshold }}{{ r.unit ? ` ${r.unit}` : '' }}
+                  {{ conditionSymbol(r.condition) }} {{ r.threshold }}{{ r.unit ? ` ${r.unit}` : '' }}
                 </span>
                 <span v-if="r.clearDeadband > 0" class="font-mono text-[10px] text-slate-400">
                   {{ t('siteAdmin.webviewManage.alarms.deadbandParen', { value: r.clearDeadband }) }}
@@ -237,7 +218,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                 <p v-if="r.deviceName" class="truncate text-[11px] text-slate-500" :title="r.deviceName">{{ r.deviceName }}</p>
               </td>
               <td class="whitespace-nowrap px-3.5 py-3 font-mono text-slate-200">
-                <span>{{ alarmConditionSymbol(r.condition) }} {{ r.threshold }}{{ r.unit ? ` ${r.unit}` : '' }}</span>
+                <span>{{ conditionSymbol(r.condition) }} {{ r.threshold }}{{ r.unit ? ` ${r.unit}` : '' }}</span>
                 <span v-if="r.clearDeadband > 0" class="block text-[10px] text-slate-400">
                   {{
                     t('siteAdmin.webviewManage.alarms.deadbandLabel', {

@@ -957,7 +957,7 @@ func (s *Service) ImportVConf(ctx context.Context, siteID uuid.UUID, netCfg VCon
 			return err
 		}
 		var curDashes []models.Dashboard
-		if err := tx.NewSelect().Model(&curDashes).Where("site_id = ? AND portal_id IS NULL", siteID).Scan(ctx); err != nil {
+		if err := tx.NewSelect().Model(&curDashes).Where("site_id = ?", siteID).Scan(ctx); err != nil {
 			return err
 		}
 		var curHists []models.HistoryEntry
