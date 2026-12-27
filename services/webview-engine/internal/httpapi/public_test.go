@@ -64,6 +64,9 @@ func TestWebViewOpenAPI_RoleSeparationAndPreUpgradeWSAuth(t *testing.T) {
 		"/api/v1/webview/sites/{siteId}/operator/alarm-rules",
 		"/api/v1/webview/sites/{siteId}/operator/mappings/import-formats",
 		"/api/v1/webview/sites/{siteId}/operator/mappings/import",
+		"/api/v1/webview/sites/{siteId}/operator/vconf/export",
+		"/api/v1/webview/sites/{siteId}/operator/vconf/preview",
+		"/api/v1/webview/sites/{siteId}/operator/vconf/import",
 	} {
 		if _, ok := paths[want]; !ok {
 			t.Fatalf("expected OpenAPI spec to contain %s", want)
@@ -218,6 +221,21 @@ func TestSubSitePortalRejectsDirectResourceCreation(t *testing.T) {
 			name: "create alarm rule",
 			path: base + "/alarm-rules",
 			body: `{"registerMappingId":"` + dummyID + `","name":"High Temp","condition":"GT","threshold":80,"severity":"WARNING"}`,
+		},
+		{
+			name: "vconf export",
+			path: base + "/vconf/export",
+			body: `{"deviceIds":["` + dummyID + `"]}`,
+		},
+		{
+			name: "vconf preview",
+			path: base + "/vconf/preview",
+			body: `{"content":"{}"}`,
+		},
+		{
+			name: "vconf import",
+			path: base + "/vconf/import",
+			body: `{"content":"{}"}`,
 		},
 	}
 

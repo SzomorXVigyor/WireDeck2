@@ -1479,6 +1479,8 @@ func (s *IAMService) CreateVPNPeer(ctx context.Context, siteID uuid.UUID, in Cre
 		warnings = append(warnings, vpnPayloadBuildFailed(siteID, node.Name, err))
 	}
 
+	s.invalidateSiteCache(ctx, siteID)
+
 	dl, err := s.renderPeerConfigObject(ctx, srv, node, peer, creds[0].secrets)
 	if err != nil {
 		return nil, nil, nil, warnings, err
@@ -1664,6 +1666,8 @@ func (s *IAMService) AddRouterWireguardInterface(ctx context.Context, siteID, pa
 	} else {
 		warnings = append(warnings, vpnPayloadBuildFailed(siteID, node.Name, err))
 	}
+
+	s.invalidateSiteCache(ctx, siteID)
 
 	dl, err := s.renderPeerConfigObject(ctx, srv, node, child, secrets)
 	if err != nil {
@@ -1863,6 +1867,7 @@ func (s *IAMService) UpdateVPNPeer(ctx context.Context, siteID, peerID uuid.UUID
 
 	var warnings []string
 	if peer.IsEnabled != prevEnabled {
+		s.invalidateSiteCache(ctx, siteID)
 		warnings = s.syncVPNPeerEnabledState(ctx, srv, node, peer, secrets.PresharedKey, true)
 	}
 
@@ -2016,6 +2021,7 @@ func (s *IAMService) OperatorUpdateVPNPeer(ctx context.Context, siteID, peerID u
 
 	var warnings []string
 	if peer.IsEnabled != prevEnabled {
+		s.invalidateSiteCache(ctx, siteID)
 		srv, node, err := s.loadSiteVPNServerWithNode(ctx, siteID)
 		if err != nil {
 			slog.Warn("vpn_operator_peer_sync_server_lookup_failed", "site_id", siteID, "peer_id", peer.ID, "error", err)
@@ -2179,6 +2185,7 @@ func (s *IAMService) DeleteVPNPeer(ctx context.Context, siteID, peerID uuid.UUID
 	if _, err := s.db.NewDelete().Model(peer).WherePK().Exec(ctx); err != nil {
 		return nil, err
 	}
+	s.invalidateSiteCache(ctx, siteID)
 
 	warnings := s.syncAffectedPortals(ctx, siteID, affectedPortalIDs, true)
 	fullPayload, err := s.buildFullVPNServerPayload(ctx, srv)

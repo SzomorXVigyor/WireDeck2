@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Bell, Cpu, Database, Download, LayoutGrid, Sliders } from 'lucide-vue-next'
+import { Bell, Cpu, Database, Download, LayoutGrid, Sliders, Upload } from 'lucide-vue-next'
 import { apiRequest } from '../../../services/api'
 import { useSiteStore } from '../../../stores/sites'
 import { useToastStore } from '../../../stores/toast'
@@ -18,6 +18,8 @@ import type {
 import { subnetPlaceholderIp } from '../../../utils/format'
 import DeleteConfirmModal from '../../../components/DeleteConfirmModal.vue'
 import SubSiteImportModal, { type ImportEntityType } from '../../../components/webview/SubSiteImportModal.vue'
+import SiteVConfExportModal from '../../../components/webview/SiteVConfExportModal.vue'
+import SiteVConfImportModal from '../../../components/webview/SiteVConfImportModal.vue'
 import DevicesTab from './DevicesTab.vue'
 import RegistersTab from './RegistersTab.vue'
 import DashboardsTab from './DashboardsTab.vue'
@@ -95,6 +97,8 @@ const mappingMap = computed<Record<string, RegisterMapping>>(() => {
 
 const importModalOpen = ref(false)
 const importModalEntity = ref<ImportEntityType>('devices')
+const vconfExportModalOpen = ref(false)
+const vconfImportModalOpen = ref(false)
 
 function openImportModal(entity: ImportEntityType) {
   importModalEntity.value = entity
@@ -200,6 +204,22 @@ watch(
       >
         <Download class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.importFromParent') }}
       </button>
+      <div v-else class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+        <button
+          type="button"
+          class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-700 hover:text-white sm:h-9"
+          @click="vconfImportModalOpen = true"
+        >
+          <Upload class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.importConfig') }}
+        </button>
+        <button
+          type="button"
+          class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-700 hover:text-white sm:h-9"
+          @click="vconfExportModalOpen = true"
+        >
+          <Download class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.exportConfig') }}
+        </button>
+      </div>
     </div>
 
     <!-- Tabs (horizontally scrollable strip with fade on mobile, wrapped on sm+) -->
@@ -367,6 +387,28 @@ watch(
       :initial-tab="importModalEntity"
       :on-imported="loadAll"
       @close="importModalOpen = false"
+    />
+
+    <!-- Physical Site .vconf Export / Import Modals -->
+    <SiteVConfExportModal
+      v-if="!isSubSite"
+      :open="vconfExportModalOpen"
+      :site-id="siteId"
+      :devices="devices"
+      :mappings="mappings"
+      :dashboards="dashboards"
+      :history-entries="historyEntries"
+      :alarm-rules="alarmRules"
+      :initial-tab="activeTab"
+      @close="vconfExportModalOpen = false"
+    />
+    <SiteVConfImportModal
+      v-if="!isSubSite"
+      :open="vconfImportModalOpen"
+      :site-id="siteId"
+      :initial-tab="activeTab"
+      :on-imported="loadAll"
+      @close="vconfImportModalOpen = false"
     />
 
     <!-- Delete Confirmation Modal -->

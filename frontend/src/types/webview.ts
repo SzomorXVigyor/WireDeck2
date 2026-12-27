@@ -403,3 +403,89 @@ export interface WebviewWriteAuditsResponse {
   hasMore: boolean
   nextBefore?: string
 }
+
+export interface VConfExportResult {
+  filename: string
+  document: Record<string, unknown>
+}
+
+export interface VConfPreviewDevice {
+  key: string
+  name: string
+  host: string
+  port: number
+  protocol: DeviceProtocol
+  isActive: boolean
+  existsOnSite: boolean
+  suggestedName?: string
+  hostAllowed: boolean
+}
+
+export interface VConfPreviewMapping {
+  key: string
+  name: string
+  deviceName: string
+  protocolAttributes: ModbusTCPAttributes & Record<string, unknown>
+  isActive: boolean
+  existsOnSite: boolean
+  suggestedName?: string
+}
+
+export interface VConfPreviewDashboard {
+  key: string
+  name: string
+  pollIntervalMs: number
+  widgetCount: number
+  registerNames: string[]
+  existsOnSite: boolean
+  suggestedName?: string
+}
+
+export interface VConfPreviewHistory {
+  key: string
+  registerName: string
+  deviceName: string
+  pollIntervalSeconds: number
+  retentionDays: number
+  isActive: boolean
+  existsOnSite: boolean
+}
+
+export interface VConfPreviewAlarm {
+  key: string
+  name: string
+  registerName: string
+  deviceName: string
+  condition: AlarmCondition
+  threshold: number
+  severity: AlarmSeverity
+  notifyEmails: string[]
+  pollIntervalSeconds: number
+  isActive: boolean
+  existsOnSite: boolean
+  suggestedName?: string
+}
+
+export interface VConfPreviewResult {
+  sourceSiteName?: string
+  exportedAt: string
+  vpnMode?: string
+  lanSubnets: string[]
+  managedEndpoints?: string[]
+  existingDeviceNames: string[]
+  existingMappingNames: string[]
+  existingDashboardNames: string[]
+  existingAlarmNames: string[]
+  devices: VConfPreviewDevice[]
+  mappings: VConfPreviewMapping[]
+  dashboards: VConfPreviewDashboard[]
+  historyEntries: VConfPreviewHistory[]
+  alarmRules: VConfPreviewAlarm[]
+}
+
+export interface VConfImportResult {
+  created: number
+  renamed: number
+  overwritten: number
+  skipped: number
+}

@@ -109,7 +109,9 @@ type SiteAuthzResponse struct {
 	Status           string              `json:"status"`
 	VncEnabled       bool                `json:"vncEnabled"`
 	WebviewEnabled   bool                `json:"webviewEnabled"`
+	VPNMode          string              `json:"vpnMode,omitempty"` // EXTERNAL | MANAGED
 	LanSubnets       []string            `json:"lanSubnets"`
+	ManagedEndpoints []string            `json:"managedEndpoints,omitempty"` // Existing enabled SITE/MANAGEMENT peer /32 CIDRs for MANAGED VPN sites
 	AllowedEndpoints []string            `json:"allowedEndpoints,omitempty"` // Attached VPN Endpoint CIDRs for PORTAL scope
 	Capabilities     *PortalCapabilities `json:"capabilities,omitempty"`
 	Limits           SiteLimits          `json:"limits,omitzero"`

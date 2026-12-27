@@ -16,8 +16,9 @@ const props = withDefaults(
     siteId: string
     placeholder?: string
     invalid?: boolean
+    inputClass?: string
   }>(),
-  { id: undefined, placeholder: '', invalid: false },
+  { id: undefined, placeholder: '', invalid: false, inputClass: 'h-10 rounded-lg px-3 sm:h-9' },
 )
 
 const emit = defineEmits<{
@@ -181,8 +182,9 @@ onUnmounted(() => {
       autocomplete="off"
       autocapitalize="off"
       spellcheck="false"
-      class="h-10 w-full rounded-lg border bg-slate-950 px-3 font-mono text-xs text-white sm:h-9"
+      class="w-full border bg-slate-950 font-mono text-xs text-white transition focus:outline-none"
       :class="[
+        inputClass,
         invalid ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-amber-500',
         peers.length > 0 ? 'pr-8' : '',
       ]"

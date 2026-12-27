@@ -27,6 +27,7 @@ import (
 	"wiredeck/services/webview-engine/internal/history"
 	"wiredeck/services/webview-engine/internal/importer"
 	"wiredeck/services/webview-engine/internal/models"
+	"wiredeck/services/webview-engine/internal/vconf"
 )
 
 type authzCtxKey struct{}
@@ -1987,6 +1988,136 @@ func NewPublicRouter(svc *engine.Service, hub *engine.TelemetryHub, verifier *au
 			return nil, mapError(err)
 		}
 		return &ImportPortalResourcesOutput{Body: *res}, nil
+	})
+
+	// Physical-site portable .vconf export / preview / import (Site Operator, physical site only)
+	type ExportVConfReq struct {
+		SiteID uuid.UUID `path:"siteId" format:"uuid"`
+		Body   struct {
+			DeviceIDs          []uuid.UUID `json:"deviceIds,omitempty" maxItems:"500"`
+			RegisterMappingIDs []uuid.UUID `json:"registerMappingIds,omitempty" maxItems:"2000"`
+			DashboardIDs       []uuid.UUID `json:"dashboardIds,omitempty" maxItems:"200"`
+			HistoryEntryIDs    []uuid.UUID `json:"historyEntryIds,omitempty" maxItems:"2000"`
+			AlarmRuleIDs       []uuid.UUID `json:"alarmRuleIds,omitempty" maxItems:"500"`
+		}
+	}
+	type ExportVConfOutput struct {
+		Body engine.ExportVConfResult
+	}
+	huma.Register(opGroup, huma.Operation{
+		OperationID: "webviewOperatorExportVConf",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/webview/sites/{siteId}/operator/vconf/export",
+		Summary:     "Export selected physical-site WebView resources (with required dependencies) as a portable .vconf document (Site Operator)",
+		Tags:        []string{"Site Operator - WebView"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *ExportVConfReq) (*ExportVConfOutput, error) {
+		physSiteID, portalID, _ := resolveOpScope(ctx, in.SiteID)
+		if portalID != nil {
+			return nil, huma.Error400BadRequest("vconf export is only available on parent physical sites")
+		}
+		res, err := svc.ExportVConf(ctx, physSiteID, engine.ExportVConfInput{
+			DeviceIDs:          in.Body.DeviceIDs,
+			RegisterMappingIDs: in.Body.RegisterMappingIDs,
+			DashboardIDs:       in.Body.DashboardIDs,
+			HistoryEntryIDs:    in.Body.HistoryEntryIDs,
+			AlarmRuleIDs:       in.Body.AlarmRuleIDs,
+		})
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &ExportVConfOutput{Body: *res}, nil
+	})
+
+	type PreviewVConfReq struct {
+		SiteID uuid.UUID `path:"siteId" format:"uuid"`
+		Body   struct {
+			Content string `json:"content" minLength:"2" maxLength:"5242880"`
+		}
+	}
+	type PreviewVConfOutput struct {
+		Body engine.VConfPreviewResult
+	}
+	huma.Register(opGroup, huma.Operation{
+		OperationID: "webviewOperatorPreviewVConf",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/webview/sites/{siteId}/operator/vconf/preview",
+		Summary:     "Parse a .vconf file and report target-site overlaps and LAN-subnet device compatibility (Site Operator)",
+		Tags:        []string{"Site Operator - WebView"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *PreviewVConfReq) (*PreviewVConfOutput, error) {
+		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
+		if portalID != nil {
+			return nil, huma.Error400BadRequest("vconf import is only available on parent physical sites")
+		}
+		az, _ := ctx.Value(authzCtxKey{}).(*internalclient.SiteAuthzResponse)
+		netCfg := engine.VConfSiteNetwork{LanSubnets: subnets}
+		if az != nil {
+			netCfg.VPNMode = az.VPNMode
+			netCfg.ManagedEndpoints = az.ManagedEndpoints
+		}
+		res, err := svc.PreviewVConf(ctx, physSiteID, netCfg, []byte(in.Body.Content))
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &PreviewVConfOutput{Body: *res}, nil
+	})
+
+	type ImportVConfReq struct {
+		SiteID uuid.UUID `path:"siteId" format:"uuid"`
+		Body   struct {
+			Content              string            `json:"content" minLength:"2" maxLength:"5242880"`
+			DeviceNames          []string          `json:"deviceNames,omitempty" maxItems:"500"`
+			RegisterNames        []string          `json:"registerNames,omitempty" maxItems:"2000"`
+			DashboardNames       []string          `json:"dashboardNames,omitempty" maxItems:"200"`
+			HistoryRegisterNames []string          `json:"historyRegisterNames,omitempty" maxItems:"2000"`
+			AlarmNames           []string          `json:"alarmNames,omitempty" maxItems:"500"`
+			DeviceHostOverrides  map[string]string `json:"deviceHostOverrides,omitempty"`
+			DevicePortOverrides  map[string]int    `json:"devicePortOverrides,omitempty"`
+			NameOverrides        map[string]string `json:"nameOverrides,omitempty"`
+			OverlapActions       map[string]string `json:"overlapActions,omitempty"`
+		}
+	}
+	type ImportVConfOutput struct {
+		Body engine.VConfImportResult
+	}
+	huma.Register(opGroup, huma.Operation{
+		OperationID: "webviewOperatorImportVConf",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/webview/sites/{siteId}/operator/vconf/import",
+		Summary:     "Import selected resources from a .vconf file into a physical site with IP overrides and per-item Skip/Rename/Overwrite handling (Site Operator)",
+		Tags:        []string{"Site Operator - WebView"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *ImportVConfReq) (*ImportVConfOutput, error) {
+		physSiteID, portalID, subnets := resolveOpScope(ctx, in.SiteID)
+		if portalID != nil {
+			return nil, huma.Error400BadRequest("vconf import is only available on parent physical sites")
+		}
+		if len(in.Body.Content) > vconf.MaxFileBytes {
+			return nil, huma.Error422UnprocessableEntity("vconf file exceeds the 5 MiB limit")
+		}
+		az, _ := ctx.Value(authzCtxKey{}).(*internalclient.SiteAuthzResponse)
+		netCfg := engine.VConfSiteNetwork{LanSubnets: subnets}
+		if az != nil {
+			netCfg.VPNMode = az.VPNMode
+			netCfg.ManagedEndpoints = az.ManagedEndpoints
+		}
+		res, err := svc.ImportVConf(ctx, physSiteID, netCfg, engine.ImportVConfInput{
+			Content:              in.Body.Content,
+			DeviceNames:          in.Body.DeviceNames,
+			RegisterNames:        in.Body.RegisterNames,
+			DashboardNames:       in.Body.DashboardNames,
+			HistoryRegisterNames: in.Body.HistoryRegisterNames,
+			AlarmNames:           in.Body.AlarmNames,
+			DeviceHostOverrides:  in.Body.DeviceHostOverrides,
+			DevicePortOverrides:  in.Body.DevicePortOverrides,
+			NameOverrides:        in.Body.NameOverrides,
+			OverlapActions:       in.Body.OverlapActions,
+		})
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &ImportVConfOutput{Body: *res}, nil
 	})
 
 	// Sub-Site (Portal) WebView configuration routes (Site Operator)
