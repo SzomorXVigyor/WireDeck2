@@ -11,7 +11,7 @@ import {
   Star,
   Trash2,
 } from 'lucide-vue-next'
-import { apiRequest } from '../../../services/api'
+import { apiRequest, mayHaveBeenSaved } from '../../../services/api'
 import { useToastStore } from '../../../stores/toast'
 import type {
   RegisterMapping,
@@ -51,6 +51,7 @@ const dashModalOpen = ref(false)
 const editingDash = ref<WebviewDashboard | null>(null)
 const widgetModalOpen = ref(false)
 const editingWidget = ref<WebviewWidget | null>(null)
+const savingWidget = ref(false)
 
 // Drag-to-reorder dashboard tabs
 const draggedDashId = ref<string | null>(null)
@@ -73,6 +74,11 @@ function openEditDashboard(d: WebviewDashboard) {
 }
 
 function openCreateWidget() {
+  // Show what the last try really did before another tile is added.
+  if (unconfirmedTile) {
+    unconfirmedTile = null
+    void props.onReload?.()
+  }
   editingWidget.value = null
   widgetModalOpen.value = true
 }
@@ -193,11 +199,29 @@ function confirmDeleteDashboard(d: WebviewDashboard) {
   })
 }
 
+/** The tile that was sent without a clear answer: the server may or may not have added it. */
+let unconfirmedTile: { dashId: string; name: string; widgetType: string; known: Set<string> } | null = null
+
+async function findUnconfirmedTile(): Promise<WebviewWidget | undefined> {
+  const sent = unconfirmedTile
+  if (!sent) return undefined
+  const { dashboards } = await apiRequest<{ dashboards: WebviewDashboard[] }>(
+    `/api/v1/webview/sites/${props.siteId}/operator/dashboards`,
+  )
+  return dashboards
+    .find((d) => d.id === sent.dashId)
+    ?.widgets?.find((w) => !sent.known.has(w.id) && w.name === sent.name && w.widgetType === sent.widgetType)
+}
+
 async function saveWidget(payload: WidgetDraftPayload) {
-  if (!selectedDash.value) return
+  const dash = selectedDash.value
+  if (!dash || savingWidget.value) return
+  savingWidget.value = true
   try {
-    if (payload.id) {
-      await apiRequest(`/api/v1/webview/sites/${props.siteId}/operator/widgets/${payload.id}`, {
+    // If an earlier try did add the tile, this save changes that one instead of adding a second.
+    const existingId = payload.id || (await findUnconfirmedTile())?.id
+    if (existingId) {
+      await apiRequest(`/api/v1/webview/sites/${props.siteId}/operator/widgets/${existingId}`, {
         method: 'PATCH',
         body: JSON.stringify({
           name: payload.name,
@@ -207,9 +231,14 @@ async function saveWidget(payload: WidgetDraftPayload) {
           extra: payload.extra,
         }),
       })
-      toast.success(t('siteAdmin.webviewManage.dashboards.toasts.tileUpdated', { name: payload.name }))
     } else {
-      await apiRequest(`/api/v1/webview/sites/${props.siteId}/operator/dashboards/${selectedDash.value.id}/widgets`, {
+      unconfirmedTile = {
+        dashId: dash.id,
+        name: payload.name,
+        widgetType: payload.widgetType,
+        known: new Set(renderedWidgets.value.map((w) => w.id)),
+      }
+      await apiRequest(`/api/v1/webview/sites/${props.siteId}/operator/dashboards/${dash.id}/widgets`, {
         method: 'POST',
         body: JSON.stringify({
           name: payload.name,
@@ -219,14 +248,25 @@ async function saveWidget(payload: WidgetDraftPayload) {
           style: payload.style,
           extra: payload.extra,
         }),
+      }).catch(async (err: unknown) => {
+        if (!mayHaveBeenSaved(err)) unconfirmedTile = null
+        else if (await findUnconfirmedTile().catch(() => undefined)) return
+        throw err
       })
-      toast.success(t('siteAdmin.webviewManage.dashboards.toasts.tileAdded', { name: payload.name }))
     }
+    toast.success(
+      payload.id
+        ? t('siteAdmin.webviewManage.dashboards.toasts.tileUpdated', { name: payload.name })
+        : t('siteAdmin.webviewManage.dashboards.toasts.tileAdded', { name: payload.name }),
+    )
+    unconfirmedTile = null
     widgetModalOpen.value = false
     editingWidget.value = null
     void props.onReload?.()
   } catch (err) {
     toast.error(err, t('siteAdmin.webviewManage.dashboards.toasts.tileSaveFailed'))
+  } finally {
+    savingWidget.value = false
   }
 }
 
@@ -435,6 +475,7 @@ function confirmDeleteWidget(w: WebviewWidget) {
     <WidgetEditModal
       :open="widgetModalOpen"
       :widget="editingWidget"
+      :saving="savingWidget"
       :devices="devices"
       :mappings="mappings"
       @close="widgetModalOpen = false"

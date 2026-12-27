@@ -64,6 +64,7 @@ export interface WidgetDraftPayload {
 const props = defineProps<{
   open: boolean
   widget: WebviewWidget | null
+  saving?: boolean
   devices: WebviewDevice[]
   mappings: RegisterMapping[]
 }>()
@@ -1560,7 +1561,8 @@ useFocusTrap(
             </button>
             <button
               type="submit"
-              class="h-9 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400"
+              :disabled="saving"
+              class="h-9 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40"
             >
               {{ isEditing ? t('siteAdmin.widgetEditor.footer.saveTile') : t('siteAdmin.widgetEditor.footer.addTile') }}
             </button>

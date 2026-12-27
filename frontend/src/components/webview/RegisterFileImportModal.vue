@@ -2,11 +2,12 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { AlertTriangle, Upload } from 'lucide-vue-next'
-import { apiRequest, formatErrorMessage } from '../../services/api'
+import { apiRequest, formatErrorMessage, mayHaveBeenSaved } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
 import type {
   RegisterFileImportResult,
   RegisterImportFormat,
+  RegisterMapping,
   WebviewDevice,
 } from '../../types/webview'
 import BaseModal from '../BaseModal.vue'
@@ -43,6 +44,8 @@ const previewError = ref<string | null>(null)
 const importing = ref(false)
 
 let previewSeq = 0
+/** The import of the current preview was sent without a clear answer: it may or may not have gone through. */
+let unconfirmedImport = false
 
 const deviceOptions = computed<SelectOption<string>[]>(() =>
   props.devices.map((d) => ({ value: d.id, label: `${d.name} (${d.host}:${d.port})` })),
@@ -169,6 +172,7 @@ async function runPreview() {
     return
   }
   const reqId = ++previewSeq
+  unconfirmedImport = false
   previewLoading.value = true
   previewError.value = null
   try {
@@ -197,22 +201,42 @@ async function runPreview() {
   }
 }
 
+/** An import is saved as a whole, under names that were free in the preview: all of them exist, or none does. */
+async function findUnconfirmedImport(): Promise<RegisterFileImportResult | null> {
+  if (!unconfirmedImport || !preview.value) return null
+  const { mappings } = await apiRequest<{ mappings: RegisterMapping[] }>(
+    `/api/v1/webview/sites/${props.siteId}/operator/mappings`,
+  )
+  const names = new Set(mappings.filter((m) => m.deviceId === selectedDeviceId.value).map((m) => m.name))
+  const { items } = preview.value
+  return items.every((i) => names.has(i.name)) ? { ...preview.value, importedCount: items.length } : null
+}
+
 async function submitImport() {
   if (!canImport.value) return
   importing.value = true
   try {
-    const res = await apiRequest<RegisterFileImportResult>(
-      `/api/v1/webview/sites/${props.siteId}/operator/mappings/import`,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          deviceId: selectedDeviceId.value,
-          format: selectedFormatId.value,
-          content: fileContent.value,
-          dryRun: false,
-        }),
-      },
-    )
+    let res = await findUnconfirmedImport()
+    if (!res) {
+      unconfirmedImport = true
+      res = await apiRequest<RegisterFileImportResult>(
+        `/api/v1/webview/sites/${props.siteId}/operator/mappings/import`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            deviceId: selectedDeviceId.value,
+            format: selectedFormatId.value,
+            content: fileContent.value,
+            dryRun: false,
+          }),
+        },
+      ).catch(async (err: unknown) => {
+        if (!mayHaveBeenSaved(err)) unconfirmedImport = false
+        const imported = await findUnconfirmedImport().catch(() => null)
+        if (!imported) throw err
+        return imported
+      })
+    }
     if (res.renamedCount > 0) {
       toast.success(
         t('siteAdmin.webviewManage.registers.fileImport.importedWithRenamedToast', {

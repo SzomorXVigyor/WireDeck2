@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { AlertTriangle, ArrowLeft, ArrowRight, Check, FileUp, Upload } from 'lucide-vue-next'
-import { apiRequest } from '../../services/api'
+import { apiRequest, mayHaveBeenSaved } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
 import type {
   VConfImportResult,
@@ -102,6 +102,7 @@ const applyToAll = ref(false)
 const configureFilter = ref<'all' | 'issues'>('all')
 
 function resetAll() {
+  unconfirmedImport = false
   stage.value = 'upload'
   dragging.value = false
   fileName.value = ''
@@ -672,6 +673,33 @@ function handleClose() {
   emit('close')
 }
 
+/** The import was sent without a clear answer: it may or may not have gone through. */
+let unconfirmedImport = false
+
+/** An import is saved as a whole, and its new names were free before: all of them exist, or none does. */
+async function findUnconfirmedImport(): Promise<VConfImportResult | null> {
+  if (!unconfirmedImport) return null
+  const now = await apiRequest<VConfPreviewResult>(`/api/v1/webview/sites/${props.siteId}/operator/vconf/preview`, {
+    method: 'POST',
+    body: JSON.stringify({ content: rawContent.value }),
+  })
+  const names: Record<ResourceCategory, string[]> = {
+    devices: now.existingDeviceNames,
+    mappings: now.existingMappingNames,
+    dashboards: now.existingDashboardNames,
+    history: now.historyEntries.filter((h) => h.existsOnSite).map((h) => h.registerName),
+    alarms: now.existingAlarmNames,
+  }
+  const added = plannedEntries.value.filter((e) => e.outcome === 'new')
+  const named = added.filter((e) => e.category !== 'history')
+  // History has no name of its own, so it only counts when nothing else is new.
+  const proof = named.length > 0 ? named : added
+  // Without anything new there is nothing to look for, and importing again changes nothing.
+  if (proof.length === 0 || !proof.every((e) => names[e.category].includes(e.finalName))) return null
+  const { created, overwrite, skip } = summaryCounts.value
+  return { created, renamed: 0, overwritten: overwrite, skipped: skip }
+}
+
 async function executeImport() {
   if (submitting.value || !rawContent.value || validationIssueCount.value > 0) return
   submitting.value = true
@@ -713,13 +741,19 @@ async function executeImport() {
   if (Object.keys(actions).length > 0) body.overlapActions = actions
 
   try {
-    const res = await apiRequest<VConfImportResult>(
-      `/api/v1/webview/sites/${props.siteId}/operator/vconf/import`,
-      {
+    let res = await findUnconfirmedImport()
+    if (!res) {
+      unconfirmedImport = true
+      res = await apiRequest<VConfImportResult>(`/api/v1/webview/sites/${props.siteId}/operator/vconf/import`, {
         method: 'POST',
         body: JSON.stringify(body),
-      },
-    )
+      }).catch(async (err: unknown) => {
+        if (!mayHaveBeenSaved(err)) unconfirmedImport = false
+        const imported = await findUnconfirmedImport().catch(() => null)
+        if (!imported) throw err
+        return imported
+      })
+    }
     toast.success(
       t('siteAdmin.vconfImport.importedToast', {
         created: res.created + res.renamed,

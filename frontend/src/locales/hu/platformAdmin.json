@@ -539,6 +539,7 @@
       "ifaceNameMinOrBlank": "{iface} interfész neve legalább 2 karakter legyen (vagy hagyja üresen az alapértelmezetthez).",
       "addedWithExtra": "{name} ({ip}) hozzáadva {count} WireGuard interfésszel.",
       "addedSingle": "{name} ({ip}) hozzáadva.",
+      "addedByEarlierTry": "{name} már az előző próbálkozáskor létrejött. Az űrlapon azóta végzett módosítások nem lettek mentve.",
       "updatedWithAdded": "{name} frissítve és {count} új WireGuard interfész hozzáadva.",
       "updatedSingle": "{name} frissítve.",
       "saveFailed": "A VPN végpont mentése sikertelen",

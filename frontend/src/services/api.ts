@@ -111,6 +111,11 @@ export class ApiError extends Error {
   }
 }
 
+/** No clear answer came back (connection lost, server error): the change may have been saved all the same. */
+export function mayHaveBeenSaved(err: unknown): boolean {
+  return !(err instanceof ApiError && err.status < 500)
+}
+
 type TokenGetter = () => string | null
 type RefreshFn = () => Promise<string | null>
 type SessionDeadGetter = () => boolean

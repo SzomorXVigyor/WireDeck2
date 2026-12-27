@@ -539,6 +539,7 @@
       "ifaceNameMinOrBlank": "Interface {iface} name must be at least 2 characters (or leave blank for default).",
       "addedWithExtra": "Added {name} ({ip}) with {count} WireGuard interfaces.",
       "addedSingle": "Added {name} ({ip}).",
+      "addedByEarlierTry": "{name} was already added by the earlier try. What you changed in the form since then was not saved.",
       "updatedWithAdded": "Updated {name} and added {count} WireGuard interface(s).",
       "updatedSingle": "Updated {name}.",
       "saveFailed": "Failed to save VPN endpoint",

@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Eye, EyeOff, Plus, Sparkles, Trash2 } from 'lucide-vue-next'
-import { ApiError, apiRequest } from '../services/api'
+import { ApiError, apiRequest, mayHaveBeenSaved } from '../services/api'
 import { useToastStore } from '../stores/toast'
 import type {
   MikrotikSettings,
@@ -57,7 +57,16 @@ interface ExtraInterfaceDraft {
   unconfirmed?: boolean
 }
 
+interface CreatedPeer {
+  peer: VpnPeer
+  extraPeers?: VpnPeer[]
+  config?: VpnPeerConfigDownload
+  warnings?: string[]
+}
+
 let draftSeq = 0
+/** The endpoint that was sent without a clear answer: the server may or may not have created it. */
+let unconfirmedPeer: { body: string; name: string; peerType: string; known: Set<string> } | null = null
 
 const formType = ref<'USER' | 'MANAGEMENT' | 'SITE'>('USER')
 const formName = ref('')
@@ -230,6 +239,24 @@ async function resolveUnconfirmedDraft(routerId: string) {
   })
 }
 
+/** Looks up whether the endpoint without an answer exists after all, so it is never created twice. */
+async function findUnconfirmedPeer(): Promise<CreatedPeer | null> {
+  const sent = unconfirmedPeer
+  if (!sent) return null
+  const vpnPath = `/api/v1/iam/admin/sites/${props.siteId}/vpn`
+  const { peers } = await apiRequest<SiteVpnDetails>(vpnPath)
+  const peer = peers.find(
+    (p) => !sent.known.has(p.id) && !p.parentPeerId && p.peerType === sent.peerType && p.name === sent.name,
+  )
+  if (!peer) return null
+  return {
+    peer,
+    extraPeers: peers.filter((p) => p.parentPeerId === peer.id),
+    // Without it the endpoint is still there, and its config can be downloaded from the list.
+    config: await apiRequest<VpnPeerConfigDownload>(`${vpnPath}/peers/${peer.id}/config`).catch(() => undefined),
+  }
+}
+
 function loadPeer(p: VpnPeer) {
   const nt = p.peerType
   formType.value = nt === 'MANAGEMENT' || nt === 'SITE' ? nt : 'USER'
@@ -250,6 +277,7 @@ watch(
   (isOpen) => {
     if (!isOpen) return
     showAdminPass.value = false
+    unconfirmedPeer = null
     if (props.peer) loadPeer(props.peer)
     else resetForm()
     if (templates.value.length === 0 && !templatesLoading.value) {
@@ -297,8 +325,9 @@ async function submitPeerForm() {
   savingPeer.value = true
   try {
     if (!props.peer) {
+      const name = formName.value.trim()
       const payload: Record<string, unknown> = {
-        name: formName.value.trim(),
+        name,
         peerType: formType.value,
         notes: formNotes.value.trim(),
       }
@@ -324,15 +353,22 @@ async function submitPeerForm() {
           }
         }
       }
-      const res = await apiRequest<{
-        peer: VpnPeer
-        extraPeers?: VpnPeer[]
-        config?: VpnPeerConfigDownload
-        warnings?: string[]
-      }>(`/api/v1/iam/admin/sites/${props.siteId}/vpn/peers`, {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      })
+      const body = JSON.stringify(payload)
+      let res = await findUnconfirmedPeer()
+      const editedSince = Boolean(res) && unconfirmedPeer?.body !== body
+      if (!res) {
+        unconfirmedPeer = { body, name, peerType: formType.value, known: new Set(props.peers.map((p) => p.id)) }
+        res = await apiRequest<CreatedPeer>(`/api/v1/iam/admin/sites/${props.siteId}/vpn/peers`, {
+          method: 'POST',
+          body,
+        }).catch(async (err: unknown) => {
+          if (!mayHaveBeenSaved(err)) unconfirmedPeer = null
+          const created = await findUnconfirmedPeer().catch(() => null)
+          if (!created) throw err
+          return created
+        })
+      }
+      unconfirmedPeer = null
       emit('close')
       const extraCount = res.extraPeers?.length || 0
       toast.success(
@@ -347,6 +383,9 @@ async function submitPeerForm() {
               ip: res.peer.assignedIp,
             }),
       )
+      if (editedSince) {
+        toast.warning(t('platformAdmin.vpnPanel.toast.addedByEarlierTry', { name: res.peer.name }))
+      }
       if (res.warnings?.length) {
         toast.warning(res.warnings.join(' '))
       }
@@ -434,8 +473,7 @@ async function submitPeerForm() {
             method: 'POST',
             body: JSON.stringify(addPayload),
           }).catch((err: unknown) => {
-            // A refusal is a clear answer: nothing was created.
-            if (err instanceof ApiError && err.status < 500) d.unconfirmed = false
+            if (!mayHaveBeenSaved(err)) d.unconfirmed = false
             throw err
           })
           Object.assign(d, draftFromPeer(addRes.peer, d.wgIndex || 2), { added: true, unconfirmed: false })
