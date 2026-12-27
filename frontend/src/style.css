@@ -88,19 +88,220 @@
   }
 }
 
+@utility no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Flat list kit. Same parts as the site import dialog: tabs, toolbar, band, hairline rows, row actions.
+ * Lives in @layer components so a utility class on the element always wins. */
+@layer components {
+  .wd-panel,
+  .wd-list {
+    @apply rounded-lg border border-slate-800 bg-slate-900/60;
+  }
+
+  .wd-list {
+    @apply overflow-hidden;
+  }
+
+  .wd-page-head {
+    @apply flex items-center justify-between gap-4;
+  }
+
+  .wd-page-actions {
+    @apply flex shrink-0 items-center gap-2;
+  }
+
+  .wd-page-tabs {
+    @apply border-b border-slate-800;
+  }
+
+  .wd-toolbar {
+    @apply flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5 border-b border-slate-800/80 px-4 py-2.5;
+  }
+
+  .wd-band {
+    @apply border-b border-slate-700/90 bg-slate-950/95 text-[11px] font-medium text-slate-400;
+  }
+
+  .wd-rows {
+    @apply divide-y divide-slate-700/80;
+  }
+
+  .wd-rows > :nth-child(odd) {
+    @apply bg-slate-900/35;
+  }
+
+  .wd-rows > :nth-child(even) {
+    @apply bg-slate-950/45;
+  }
+
+  .wd-rows > tr:hover {
+    @apply bg-slate-800/55;
+  }
+
+  .wd-tabs {
+    @apply no-scrollbar flex items-center gap-1 overflow-x-auto;
+  }
+
+  .wd-tab {
+    @apply relative inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap px-3 text-[13px] font-medium text-slate-400 transition hover:text-slate-200 sm:h-10;
+  }
+
+  /* Hairline between the section tabs of a page. */
+  .wd-page-tabs > .wd-tab + .wd-tab::before {
+    @apply absolute top-1/2 -left-0.5 h-4 w-px -translate-y-1/2 bg-slate-700;
+    content: "";
+  }
+
+  .wd-tab:is([aria-selected="true"], [aria-current="page"]) {
+    @apply text-slate-50;
+  }
+
+  .wd-tab:is([aria-selected="true"], [aria-current="page"])::after {
+    @apply absolute inset-x-1 bottom-0 h-0.5 rounded-full;
+    content: "";
+    background-color: var(--wd-accent, var(--color-sky-400));
+  }
+
+  .wd-seg {
+    @apply no-scrollbar inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-lg bg-slate-950 p-0.5 text-xs ring-1 ring-slate-800;
+  }
+
+  .wd-seg > button {
+    @apply inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 font-medium text-slate-400 transition hover:text-slate-200 sm:min-h-7;
+  }
+
+  .wd-seg > button:is([aria-pressed="true"], [aria-selected="true"]) {
+    @apply bg-slate-800 text-slate-50;
+  }
+
+  .wd-actions {
+    @apply inline-flex items-center overflow-hidden rounded-md border border-slate-700/80 bg-slate-950 p-0.5;
+  }
+
+  .wd-act {
+    @apply inline-flex h-7 min-w-7 items-center justify-center gap-1 whitespace-nowrap rounded px-2 text-[11px] font-medium text-slate-300 transition hover:bg-slate-800 hover:text-slate-50 disabled:opacity-40 pointer-coarse:h-10 pointer-coarse:min-w-10;
+  }
+
+  .wd-act-danger {
+    @apply text-slate-400 hover:bg-rose-500/15 hover:text-rose-300;
+  }
+
+  /* State as a dot plus text; the text color sets the dot. */
+  .wd-state {
+    /* Baseline, so the text (not the dot) lines up with neighbouring text. */
+    @apply inline-flex items-baseline gap-1.5 whitespace-nowrap text-xs;
+  }
+
+  .wd-state::before {
+    @apply relative -top-px h-1.5 w-1.5 shrink-0 rounded-full bg-current;
+    content: "";
+  }
+
+  /* A second line under a state starts at the state's text. */
+  td > .wd-state ~ p {
+    @apply pl-3;
+  }
+
+  .wd-sheet-btn {
+    @apply inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-slate-700/90 bg-slate-900/60 px-3.5 text-sm font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-40;
+  }
+
+  .wd-sheet-btn-danger {
+    @apply text-rose-300;
+  }
+
+  .wd-facts {
+    @apply divide-y divide-slate-800/80 text-sm;
+  }
+
+  .wd-facts > div {
+    @apply flex items-baseline justify-between gap-4 py-2.5;
+  }
+
+  .wd-facts dt {
+    @apply shrink-0 text-slate-400;
+  }
+
+  .wd-facts dd {
+    @apply min-w-0 break-words text-right text-slate-100;
+  }
+
+  /* Dialogs fill the screen on phones and float from sm up. */
+  .wd-dialog-wrap {
+    @apply h-full w-full sm:h-auto sm:px-4 sm:py-4;
+  }
+
+  /* On phones the strip behind the notch takes the dialog color instead of the dimmed page. */
+  :has(> .wd-dialog-wrap, > .wd-dialog) {
+    @apply max-sm:bg-slate-900!;
+  }
+
+  .wd-dialog {
+    @apply flex h-full w-full flex-col overflow-hidden bg-slate-900 text-slate-100 sm:h-auto sm:max-h-[90dvh] sm:rounded-xl sm:border sm:border-slate-700 sm:shadow-2xl;
+  }
+
+  /* On phones a page-level list runs edge to edge. */
+  @media (width < 40rem) {
+    main :is(.wd-panel, .wd-list, .wd-page-tabs):not(:is(.wd-panel, .wd-list) *) {
+      @apply -mx-4 rounded-none border-x-0;
+    }
+
+    main .wd-page-tabs {
+      @apply px-1;
+    }
+
+    /* The first list or tab strip starts right under the top bar, and a list right under its tabs. */
+    main > div > :is(.wd-panel, .wd-list, .wd-page-tabs):first-child,
+    .wd-page-head + :is(.wd-panel, .wd-list, .wd-page-tabs) {
+      @apply -mt-4! border-t-0;
+    }
+
+    .wd-page-tabs:has(+ :is(.wd-panel, .wd-list), + div > :is(.wd-panel, .wd-list):first-child) {
+      @apply mb-0!;
+    }
+
+    .wd-page-tabs + :is(.wd-panel, .wd-list),
+    .wd-page-tabs + div > :is(.wd-panel, .wd-list):first-child {
+      @apply border-t-0;
+    }
+  }
+
+  /* Below lg the top bar carries the page name and the page actions. */
+  @media (width < 64rem) {
+    .wd-page-head {
+      display: contents;
+    }
+
+    .wd-page-head > div > * {
+      @apply m-0!;
+    }
+
+    .wd-page-head :is(h1, p) {
+      @apply sr-only;
+    }
+
+    #wd-topbar-actions :is(button, a) {
+      @apply h-9! w-9! justify-center! gap-0! px-0!;
+      font-size: 0 !important;
+    }
+
+    #wd-topbar-actions svg {
+      @apply h-4.5! w-4.5!;
+    }
+  }
+}
+
 /* Utility helpers for horizontal scroll strips and mobile safe areas.
  * Placed in @layer utilities so Tailwind spacing utilities work predictably,
  * and paired with additive safe-area helpers so <main> keeps its base padding. */
 @layer utilities {
-  .no-scrollbar {
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-  }
-
-  .no-scrollbar::-webkit-scrollbar {
-    display: none;
-  }
-
   .safe-top {
     padding-top: env(safe-area-inset-top);
   }
@@ -190,6 +391,10 @@ html.light {
   --color-indigo-300: #4338ca;
   --color-indigo-400: #4f46e5;
   --color-indigo-950: #eef2ff;
+
+  --color-violet-200: #7c3aed;
+
+  --color-violet-300: #7c3aed;
 
   --color-violet-400: #7c3aed;
 }
@@ -404,6 +609,24 @@ html.light .wd-card-interactive {
 
   .wd-card-interactive:active {
     transform: translateY(0);
+  }
+
+  .wd-sheet-enter-active,
+  .wd-sheet-leave-active {
+    transition: opacity 160ms ease-out;
+  }
+
+  .wd-sheet-enter-active .wd-sheet-panel {
+    transition: transform 200ms ease-out;
+  }
+
+  .wd-sheet-enter-from,
+  .wd-sheet-leave-to {
+    opacity: 0;
+  }
+
+  .wd-sheet-enter-from .wd-sheet-panel {
+    transform: translateY(24px);
   }
 
   .wd-view-enter-active {

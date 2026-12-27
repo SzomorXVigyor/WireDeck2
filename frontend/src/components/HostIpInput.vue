@@ -224,7 +224,7 @@ onUnmounted(() => {
         :style="menuStyle"
         class="fixed z-[75] max-h-[240px] overflow-y-auto rounded-xl border border-slate-700 bg-slate-900 py-1 shadow-2xl"
       >
-        <p class="px-3 pb-1 pt-1.5 text-[10px] font-medium uppercase tracking-wide text-slate-500">
+        <p class="px-3 pb-1 pt-1.5 text-[11px] text-slate-400">
           {{ t('siteAdmin.vpn.title') }}
         </p>
         <div :id="listId" role="listbox" :aria-label="t('siteAdmin.vpn.title')">

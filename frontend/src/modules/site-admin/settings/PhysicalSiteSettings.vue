@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Activity } from 'lucide-vue-next'
 import { apiRequest } from '../../../services/api'
 import { useLocaleStore } from '../../../stores/locale'
 import { useSiteStore } from '../../../stores/sites'
@@ -76,17 +75,17 @@ async function saveSiteName() {
 
 <template>
   <div class="w-full space-y-5 sm:space-y-6">
-    <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+    <div class="wd-page-head">
       <div>
         <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('siteAdmin.settings.title') }}</h1>
         <p class="mt-0.5 text-xs text-slate-400">
           {{ t('siteAdmin.settings.subtitle') }}
         </p>
       </div>
-      <div class="flex items-center gap-2">
-        <StatusBadge :status="site.status" size="sm" />
+      <div class="hidden items-baseline gap-3 lg:flex">
+        <StatusBadge :status="site.status" />
         <span
-          class="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-300"
+          class="text-xs text-slate-300"
         >
           {{ site.isActive ? t('common.status.ACTIVE') : t('common.status.INACTIVE') }}
         </span>
@@ -94,7 +93,7 @@ async function saveSiteName() {
     </div>
 
     <!-- General Settings & Site Rename -->
-    <section class="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+    <section class="space-y-4 wd-panel p-4 sm:p-5">
       <div>
         <h2 class="text-sm font-semibold text-white">{{ t('siteAdmin.settings.generalTitle') }}</h2>
         <p class="mt-0.5 text-xs text-slate-400">{{ t('siteAdmin.settings.generalDesc') }}</p>
@@ -142,16 +141,13 @@ async function saveSiteName() {
     </section>
 
     <!-- Tunnel Status & Handshake Telemetry -->
-    <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+    <section class="wd-panel p-4 sm:p-5">
       <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2 text-sm font-semibold text-white">
-          <Activity class="h-4 w-4 text-amber-400" aria-hidden="true" />
-          {{ t('siteAdmin.tunnel.statusTitle') }}
-        </div>
-        <div class="flex items-center gap-2">
-          <StatusBadge :status="site.status" size="sm" />
+        <h2 class="text-sm font-semibold text-white">{{ t('siteAdmin.tunnel.statusTitle') }}</h2>
+        <div class="flex items-baseline gap-3">
+          <StatusBadge :status="site.status" />
           <span
-            class="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-300"
+            class="text-xs text-slate-300"
           >
             {{ site.isActive ? t('common.status.ACTIVE') : t('common.status.INACTIVE') }}
           </span>

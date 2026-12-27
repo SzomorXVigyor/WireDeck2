@@ -93,7 +93,7 @@ function removeEmail(email: string) {
     @submit.prevent="emit('submit')"
   >
     <!-- Left: Condition & Threshold -->
-    <section class="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5 xl:col-span-7">
+    <section class="space-y-4 wd-panel p-4 sm:p-5 xl:col-span-7">
       <div class="grid items-end gap-3 sm:grid-cols-2">
         <div>
           <label for="alarm-rule-name" class="mb-1 block text-xs text-slate-400">
@@ -231,7 +231,7 @@ function removeEmail(email: string) {
     </section>
 
     <!-- Right: Notification Recipients -->
-    <section class="space-y-3 rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5 xl:col-span-5 xl:self-start">
+    <section class="space-y-3 wd-panel p-4 sm:p-5 xl:col-span-5 xl:self-start">
       <div class="flex items-center justify-between gap-2">
         <label for="alarm-email-draft" class="text-xs font-medium text-slate-200">
           {{ t('siteAdmin.webviewManage.alarms.modal.emailRecipientsLabel') }}
@@ -288,7 +288,7 @@ function removeEmail(email: string) {
       </p>
 
       <div v-if="availableMembers.length > 0" class="border-t border-slate-800 pt-2.5">
-        <p class="mb-1.5 text-[10px] uppercase tracking-wider text-slate-500">
+        <p class="mb-1.5 text-[11px] text-slate-400">
           {{ t('siteAdmin.webviewManage.alarms.modal.quickAddMember') }}
         </p>
         <div class="flex flex-wrap gap-1.5">

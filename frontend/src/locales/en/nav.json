@@ -8,6 +8,14 @@
     "themeSystem": "System ({resolved})",
     "themeLight": "Light",
     "themeDark": "Dark",
+    "layoutTitle": "Page Layout",
+    "layoutDesc": "Show the Sites page and the Overview and VNC pages of a site as a list or as cards on this device.",
+    "layoutList": "List",
+    "layoutCards": "Cards",
+    "subSitesTitle": "Sub-Sites",
+    "subSitesDesc": "Choose whether the Sites page and the sidebar on this device also list sub-sites whose parent site you can open.",
+    "subSitesShow": "Show",
+    "subSitesHide": "Hide",
     "languageTitle": "Language",
     "languageDesc": "Choose your preferred interface language on this device. Current:",
     "legalTitle": "Legal Documents",
@@ -16,7 +24,6 @@
     "privacyPolicy": "Privacy Policy"
   },
   "operatorShell": {
-    "operations": "Operations",
     "skipToMain": "Skip to main content",
     "allSites": "All Sites",
     "expandSidebar": "Expand sidebar",
@@ -30,10 +37,7 @@
     "preferences": "Preferences",
     "platformAdminConsole": "Platform Admin Console",
     "navigationMenu": "Navigation menu",
-    "openNavigationMenu": "Open navigation menu",
-    "closeNavigationMenu": "Close navigation menu",
     "manageSite": "Manage Site",
-    "manageShort": "Manage",
     "activeAlarmsAria": "Active alarms",
     "siteSectionsAria": "Site sections",
     "sections": {
@@ -45,14 +49,8 @@
     }
   },
   "siteAdminShell": {
-    "workspace": "Site Operator Workspace",
-    "subtitle": "Site Operator",
     "menuAria": "Site operator menu",
-    "openMenu": "Open site operator menu",
-    "closeMenu": "Close navigation menu",
     "backToLiveView": "Back to Live View",
-    "liveShort": "Live",
-    "sectionConnectivity": "Connectivity",
     "sectionMetrics": "Metrics & Audit",
     "siteSettings": "Site Settings",
     "members": "Site Members & Invites",
@@ -61,22 +59,30 @@
     "webviewAndHistory": "WebView & History",
     "siteMetrics": "Metrics & Limits",
     "auditLogs": "Audit Logs",
-    "vpnEndpoints": "VPN Endpoints",
-    "tunnelDetails": "Tunnel Details"
+    "vpnEndpoints": "VPN Endpoints"
   },
   "platformAdminShell": {
     "title": "Platform Admin",
     "menuAria": "Platform admin menu",
-    "openMenu": "Open admin menu",
-    "closeMenu": "Close navigation menu",
     "sitesAndOnboarding": "Sites & Onboarding",
     "usersAndInvites": "Users & Invites",
     "infrastructure": "Infrastructure",
     "orchestrators": "Orchestrators",
     "wireguardServers": "WireGuard Servers",
     "tunnelRunners": "Tunnel Runners",
-    "exitToOperatorView": "Exit to Operator View",
-    "exitShort": "Exit"
+    "exitToOperatorView": "Exit to Operator View"
+  },
+  "tabs": {
+    "more": "More",
+    "back": "Back",
+    "sites": "Sites",
+    "users": "Users",
+    "nodes": "Nodes",
+    "vpn": "VPN",
+    "vnc": "VNC",
+    "webview": "WebView",
+    "members": "Members",
+    "profile": "Profile"
   },
   "profile": {
     "title": "Profile & Password",

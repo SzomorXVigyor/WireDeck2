@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Activity, AlertTriangle, ArrowLeft, Layers, Settings, ShieldCheck } from 'lucide-vue-next'
+import { AlertTriangle, ArrowLeft, Layers, Settings, ShieldCheck } from 'lucide-vue-next'
 import { apiRequest } from '../../../services/api'
 import { useLocaleStore } from '../../../stores/locale'
 import { useSiteStore } from '../../../stores/sites'
@@ -161,78 +161,72 @@ onMounted(() => {
 <template>
   <div class="w-full space-y-5 sm:space-y-6">
     <!-- Top Header & Parent Breadcrumb -->
-    <div class="space-y-1.5">
-      <div v-if="parentSiteId" class="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-        <RouterLink
-          :to="`/sites/${parentSiteId}/manage/sub-sites`"
-          class="inline-flex items-center gap-1 text-slate-400 transition hover:text-amber-300"
-        >
-          <ArrowLeft class="h-3.5 w-3.5" aria-hidden="true" />
-          {{ site.parentSiteName || t('siteAdmin.tunnel.parentSite') }}
-        </RouterLink>
-        <span class="text-slate-600">/</span>
-        <span class="text-slate-300">{{ t('siteAdmin.subSites.title') }}</span>
-      </div>
+    <div class="wd-page-head">
+      <div class="min-w-0 space-y-1.5">
+        <div v-if="parentSiteId" class="hidden flex-wrap items-center gap-2 text-xs text-slate-400 lg:flex">
+          <RouterLink
+            :to="`/sites/${parentSiteId}/manage/sub-sites`"
+            class="inline-flex items-center gap-1 text-slate-400 transition hover:text-amber-300"
+          >
+            <ArrowLeft class="h-3.5 w-3.5" aria-hidden="true" />
+            {{ site.parentSiteName || t('siteAdmin.tunnel.parentSite') }}
+          </RouterLink>
+          <span class="text-slate-600">/</span>
+          <span class="text-slate-300">{{ t('siteAdmin.subSites.title') }}</span>
+        </div>
 
-      <div class="flex flex-wrap items-center gap-2">
-        <h1 class="truncate text-lg font-semibold tracking-tight text-white sm:text-xl">
-          {{ portal?.name || site.name }}
-        </h1>
-        <StatusBadge :status="portal?.status || site.status" size="sm" />
-        <span
-          class="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-300"
-        >
-          {{ (portal ? portal.isActive : site.isActive) ? t('common.status.ACTIVE') : t('common.status.INACTIVE') }}
-        </span>
-        <span
-          v-if="portal?.webviewEnabled"
-          class="hidden rounded bg-sky-500/15 px-1.5 py-0.5 text-[11px] font-medium text-sky-300 sm:inline-flex"
-        >
-          WebView
-        </span>
-        <span
-          v-if="portal?.vncEnabled"
-          class="hidden rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300 sm:inline-flex"
-        >
-          WebVNC
-        </span>
+        <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h1 class="truncate text-lg font-semibold tracking-tight text-white sm:text-xl">
+            {{ portal?.name || site.name }}
+          </h1>
+          <StatusBadge :status="portal?.status || site.status" class="max-lg:hidden" />
+          <span
+            class="hidden text-xs text-slate-300 lg:inline"
+          >
+            {{ (portal ? portal.isActive : site.isActive) ? t('common.status.ACTIVE') : t('common.status.INACTIVE') }}
+          </span>
+          <span
+            v-if="portal?.webviewEnabled"
+            class="hidden text-xs text-sky-300 lg:inline-flex"
+          >
+            WebView
+          </span>
+          <span
+            v-if="portal?.vncEnabled"
+            class="hidden text-xs text-emerald-300 lg:inline-flex"
+          >
+            WebVNC
+          </span>
+        </div>
       </div>
     </div>
 
     <!-- Sub-Site Tabs -->
-    <div class="no-scrollbar overflow-x-auto border-b border-slate-800">
-      <div role="tablist" :aria-label="t('siteAdmin.settings.subSite.tabsAria')" class="flex min-w-max items-center gap-1">
-        <button
-          v-for="tab in tabs"
-          :key="tab.id"
-          type="button"
-          role="tab"
-          :aria-selected="activeTab === tab.id"
-          class="inline-flex min-h-11 items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-xs font-medium transition sm:min-h-10"
-          :class="
-            activeTab === tab.id
-              ? 'border-amber-400 text-white'
-              : 'border-transparent text-slate-400 hover:border-slate-700 hover:text-slate-200'
-          "
-          @click="setTab(tab.id)"
-        >
-          <component :is="tab.icon" class="h-3.5 w-3.5" aria-hidden="true" />
-          {{ tab.label }}
-        </button>
-      </div>
+    <div role="tablist" :aria-label="t('siteAdmin.settings.subSite.tabsAria')" v-active-tab class="wd-tabs wd-page-tabs">
+      <button
+        v-for="tab in tabs"
+        :key="tab.id"
+        type="button"
+        role="tab"
+        :aria-selected="activeTab === tab.id"
+        class="wd-tab"
+        @click="setTab(tab.id)"
+      >
+        {{ tab.label }}
+      </button>
     </div>
 
     <!-- Loading skeleton -->
     <div v-if="loading && !portal" aria-busy="true" class="space-y-4">
-      <div class="h-44 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60" />
-      <div class="h-36 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60" />
+      <div class="h-44 animate-pulse wd-panel" />
+      <div class="h-36 animate-pulse wd-panel" />
     </div>
 
     <!-- Load error -->
     <div
       v-else-if="loadError && !portal"
       role="alert"
-      class="flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
+      class="flex flex-col items-start justify-between gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
     >
       <div class="flex items-start gap-2.5">
         <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
@@ -253,7 +247,7 @@ onMounted(() => {
     <template v-else-if="portal">
       <!-- General & Tunnel Tab -->
       <div v-if="activeTab === 'general'" class="space-y-5">
-        <section class="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+        <section class="space-y-4 wd-panel p-4 sm:p-5">
           <div>
             <h2 class="text-sm font-semibold text-white">{{ t('siteAdmin.settings.subSite.generalTitle') }}</h2>
             <p class="mt-0.5 text-xs text-slate-400">{{ t('siteAdmin.settings.subSite.generalDesc') }}</p>
@@ -328,13 +322,10 @@ onMounted(() => {
         </section>
 
         <!-- Tunnel Status -->
-        <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+        <section class="wd-panel p-4 sm:p-5">
           <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2 text-sm font-semibold text-white">
-              <Activity class="h-4 w-4 text-amber-400" aria-hidden="true" />
-              {{ t('siteAdmin.tunnel.statusTitle') }}
-            </div>
-            <StatusBadge :status="site.status" size="sm" />
+            <h2 class="text-sm font-semibold text-white">{{ t('siteAdmin.tunnel.statusTitle') }}</h2>
+            <StatusBadge :status="site.status" />
           </div>
 
           <dl class="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 sm:gap-4 lg:grid-cols-4">

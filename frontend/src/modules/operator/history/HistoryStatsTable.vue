@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { HistoryQueryResponse, HistorySeries } from '../../../types/webview'
 import { clampPrecision, formatPrecisionValue } from '../../../utils/precision'
+import ListRow from '../../../components/ListRow.vue'
 import TablePagination from '../../../components/TablePagination.vue'
 import { usePagination } from '../../../composables/usePagination'
 
@@ -68,64 +69,63 @@ const summaryPag = usePagination(summaries)
 </script>
 
 <template>
-  <section v-if="summaries.length > 0" class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-    <div class="border-b border-slate-800/80 px-4 py-3">
-      <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">{{ t('operator.history.rangeStats') }}</h3>
+  <section v-if="summaries.length > 0" class="wd-list">
+    <div class="border-b border-slate-800/80 px-4 py-2.5">
+      <h3 class="text-sm font-medium text-slate-100">{{ t('operator.history.rangeStats') }}</h3>
     </div>
 
     <!-- Mobile / Compact Stat Rows (< lg) -->
-    <div class="divide-y divide-slate-800/70 lg:hidden">
-      <div v-for="row in summaryPag.paginatedItems.value" :key="row.id" class="space-y-2 p-3.5 text-xs sm:p-4">
-        <div class="flex items-start justify-between gap-2">
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2">
-              <span class="h-2.5 w-2.5 shrink-0 rounded-full" :style="{ backgroundColor: row.color }" />
-              <span class="truncate font-medium text-white" :title="row.registerName">{{ row.registerName }}</span>
-            </div>
-            <p v-if="row.deviceName" class="mt-0.5 truncate pl-4.5 text-[11px] text-slate-400" :title="row.deviceName">
-              {{ row.deviceName }}
-            </p>
+    <div class="wd-rows lg:hidden">
+      <ListRow v-for="row in summaryPag.paginatedItems.value" :key="row.id" :title="row.registerName">
+        <template #lead>
+          <span class="h-2.5 w-2.5 shrink-0 rounded-full" :style="{ backgroundColor: row.color }" />
+        </template>
+        <template #meta>
+          <span class="truncate">{{ row.deviceName }}</span>
+        </template>
+        <template #aside>
+          <span class="shrink-0 font-mono text-sm tabular-nums text-slate-100">{{ row.latest }}</span>
+        </template>
+        <dl class="wd-facts">
+          <div>
+            <dt>{{ t('operator.history.table.latest') }}</dt>
+            <dd class="font-mono tabular-nums">{{ row.latest }}</dd>
           </div>
-          <span class="shrink-0 font-mono text-[11px] tabular-nums text-slate-400">
-            {{ t('operator.history.pointsShort', { count: row.pointsCount }) }}
-          </span>
-        </div>
-        <div class="grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-slate-800/60 pt-2 font-mono text-[11px] tabular-nums sm:grid-cols-4">
-          <div class="min-w-0">
-            <span class="block font-sans text-[10px] text-slate-500">{{ t('operator.history.table.latest') }}</span>
-            <span class="block truncate font-semibold text-slate-100">{{ row.latest }}</span>
+          <div>
+            <dt>{{ t('operator.history.table.min') }}</dt>
+            <dd class="font-mono tabular-nums">{{ row.min }}</dd>
           </div>
-          <div class="min-w-0">
-            <span class="block font-sans text-[10px] text-slate-500">{{ t('operator.history.table.avgShort') }}</span>
-            <span class="block truncate text-slate-300">{{ row.avg }}</span>
+          <div>
+            <dt>{{ t('operator.history.table.max') }}</dt>
+            <dd class="font-mono tabular-nums">{{ row.max }}</dd>
           </div>
-          <div class="min-w-0">
-            <span class="block font-sans text-[10px] text-slate-500">{{ t('operator.history.table.min') }}</span>
-            <span class="block truncate text-slate-300">{{ row.min }}</span>
+          <div>
+            <dt>{{ t('operator.history.table.average') }}</dt>
+            <dd class="font-mono tabular-nums">{{ row.avg }}</dd>
           </div>
-          <div class="min-w-0">
-            <span class="block font-sans text-[10px] text-slate-500">{{ t('operator.history.table.max') }}</span>
-            <span class="block truncate text-slate-300">{{ row.max }}</span>
+          <div>
+            <dt>{{ t('operator.history.table.samples') }}</dt>
+            <dd class="font-mono tabular-nums">{{ row.pointsCount }}</dd>
           </div>
-        </div>
-      </div>
+        </dl>
+      </ListRow>
     </div>
 
     <!-- Desktop Table (lg+) -->
     <div class="hidden overflow-x-auto lg:block">
       <table class="w-full text-left text-xs">
-        <thead class="border-b border-slate-800 text-slate-400">
+        <thead class="wd-band">
           <tr>
-            <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('operator.history.table.series') }}</th>
-            <th class="whitespace-nowrap px-3.5 py-2.5 text-right font-medium">{{ t('operator.history.table.latest') }}</th>
-            <th class="whitespace-nowrap px-3.5 py-2.5 text-right font-medium">{{ t('operator.history.table.min') }}</th>
-            <th class="whitespace-nowrap px-3.5 py-2.5 text-right font-medium">{{ t('operator.history.table.max') }}</th>
-            <th class="whitespace-nowrap px-3.5 py-2.5 text-right font-medium">{{ t('operator.history.table.average') }}</th>
-            <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium">{{ t('operator.history.table.samples') }}</th>
+            <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('operator.history.table.series') }}</th>
+            <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('operator.history.table.latest') }}</th>
+            <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('operator.history.table.min') }}</th>
+            <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('operator.history.table.max') }}</th>
+            <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('operator.history.table.average') }}</th>
+            <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('operator.history.table.samples') }}</th>
           </tr>
         </thead>
-        <tbody class="divide-y divide-slate-800/70">
-          <tr v-for="row in summaryPag.paginatedItems.value" :key="row.id" class="hover:bg-slate-800/30">
+        <tbody class="wd-rows">
+          <tr v-for="row in summaryPag.paginatedItems.value" :key="row.id">
             <td class="max-w-[280px] px-4 py-2.5">
               <div class="flex items-start gap-2">
                 <span class="mt-1 h-2.5 w-2.5 shrink-0 rounded-full" :style="{ backgroundColor: row.color }" />
@@ -135,10 +135,10 @@ const summaryPag = usePagination(summaries)
                 </div>
               </div>
             </td>
-            <td class="whitespace-nowrap px-3.5 py-2.5 text-right font-mono tabular-nums text-slate-100">{{ row.latest }}</td>
-            <td class="whitespace-nowrap px-3.5 py-2.5 text-right font-mono tabular-nums text-slate-300">{{ row.min }}</td>
-            <td class="whitespace-nowrap px-3.5 py-2.5 text-right font-mono tabular-nums text-slate-300">{{ row.max }}</td>
-            <td class="whitespace-nowrap px-3.5 py-2.5 text-right font-mono tabular-nums text-slate-300">{{ row.avg }}</td>
+            <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-100">{{ row.latest }}</td>
+            <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-300">{{ row.min }}</td>
+            <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-300">{{ row.max }}</td>
+            <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-300">{{ row.avg }}</td>
             <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-400">{{ row.pointsCount }}</td>
           </tr>
         </tbody>

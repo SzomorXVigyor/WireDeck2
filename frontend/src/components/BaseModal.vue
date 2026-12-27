@@ -48,21 +48,21 @@ useFocusTrap(isOpen, panelRef, {
 const widthClass = computed(() => {
   switch (props.maxWidth) {
     case 'sm':
-      return 'max-w-sm'
+      return 'sm:max-w-sm'
     case 'md':
-      return 'max-w-md'
+      return 'sm:max-w-md'
     case 'lg':
-      return 'max-w-lg'
+      return 'sm:max-w-lg'
     case 'xl':
-      return 'max-w-xl'
+      return 'sm:max-w-xl'
     case '2xl':
-      return 'max-w-2xl'
+      return 'sm:max-w-2xl'
     case '3xl':
-      return 'max-w-3xl'
+      return 'sm:max-w-3xl'
     case '4xl':
-      return 'max-w-4xl'
+      return 'sm:max-w-4xl'
     case '5xl':
-      return 'max-w-5xl'
+      return 'sm:max-w-5xl'
   }
 })
 </script>
@@ -74,13 +74,13 @@ const widthClass = computed(() => {
       class="safe-top safe-bottom safe-x fixed inset-0 z-[60] flex items-center justify-center bg-black/75 backdrop-blur-xs"
       @click.self="requestClose"
     >
-      <div class="w-full px-4 py-4" :class="widthClass">
+      <div class="wd-dialog-wrap" :class="widthClass">
         <div
           ref="panelRef"
           role="dialog"
           aria-modal="true"
           :aria-labelledby="titleId"
-          class="flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl"
+          class="wd-dialog"
         >
           <div class="flex shrink-0 items-center justify-between gap-3 border-b border-slate-800 px-5 py-4">
             <div class="flex min-w-0 items-center gap-2.5">

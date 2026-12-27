@@ -521,13 +521,13 @@ onUnmounted(() => {
           </div>
           <span
             v-if="statusMsg"
-            class="hidden max-w-[220px] truncate rounded-md px-2 py-0.5 text-[11px] sm:inline"
+            class="hidden max-w-[220px] truncate text-xs sm:inline"
             :class="
               status === 'error'
-                ? 'bg-rose-500/15 text-rose-200'
+                ? 'text-rose-200'
                 : status === 'connected'
-                  ? 'bg-emerald-500/15 text-emerald-200'
-                  : 'bg-slate-800 text-slate-300'
+                  ? 'text-emerald-200'
+                  : 'text-slate-300'
             "
           >
             {{ statusMsg }}

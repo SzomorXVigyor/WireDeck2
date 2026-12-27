@@ -45,7 +45,7 @@ const siteStore = useSiteStore()
 const alarmStore = useAlarmStore()
 const appVersion = __APP_VERSION__
 
-const visibleSites = computed(() => (props.collapsed ? siteStore.sites : props.filteredSites))
+const visibleSites = computed(() => (props.collapsed ? siteStore.listedSites : props.filteredSites))
 
 function siteInitials(name: string): string {
   const parts = name.trim().split(/[\s_-]+/).filter(Boolean)
@@ -60,14 +60,13 @@ function siteInitials(name: string): string {
     <!-- Accessible Sites Section -->
     <div>
       <button
-        v-if="!collapsed"
+        v-if="!collapsed && !mobile"
         type="button"
-        class="flex w-full items-center justify-between rounded-md px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 transition hover:text-slate-300"
-        :class="{ 'min-h-[36px]': mobile }"
+        class="flex w-full items-center justify-between rounded-md px-2 py-1 text-xs text-slate-400 transition hover:text-slate-200"
         :aria-expanded="sitesSectionOpen"
         @click="emit('update:sitesSectionOpen', !sitesSectionOpen)"
       >
-        <span>{{ t('nav.operatorShell.accessibleSites', { count: siteStore.sites.length }) }}</span>
+        <span>{{ t('nav.operatorShell.accessibleSites', { count: siteStore.listedSites.length }) }}</span>
         <ChevronDown
           class="h-3.5 w-3.5 transition-transform duration-150"
           :class="sitesSectionOpen ? '' : '-rotate-90'"
@@ -75,7 +74,7 @@ function siteInitials(name: string): string {
       </button>
 
       <div
-        v-if="!collapsed && sitesSectionOpen && siteStore.sites.length > 6"
+        v-if="!collapsed && (mobile || sitesSectionOpen) && siteStore.listedSites.length > 6"
         class="relative mt-2 mb-2"
         :class="{ 'px-0.5': !mobile }"
       >
@@ -91,14 +90,22 @@ function siteInitials(name: string): string {
       </div>
 
       <div
-        v-if="!collapsed && sitesSectionOpen && siteStore.sites.length === 0"
+        v-if="!collapsed && (mobile || sitesSectionOpen) && siteStore.sites.length === 0"
         class="px-2 text-xs text-slate-500"
         :class="mobile ? 'mt-2' : 'mt-1'"
       >
         {{ t('nav.operatorShell.noSitesAssigned') }}
       </div>
 
-      <nav v-if="collapsed || sitesSectionOpen" class="mt-1.5 space-y-1">
+      <nav v-if="collapsed || mobile || sitesSectionOpen" class="space-y-1" :class="{ 'mt-1.5': !mobile }">
+        <RouterLink
+          v-if="mobile && siteStore.sites.length > 1"
+          to="/"
+          class="flex min-h-11 items-center rounded-lg px-3 text-sm text-slate-300 transition hover:bg-slate-800/70 hover:text-white"
+          exact-active-class="bg-sky-500/15 text-sky-300 font-medium"
+        >
+          {{ t('nav.operatorShell.allSites') }}
+        </RouterLink>
         <RouterLink
           v-for="site in visibleSites"
           :key="site.id"
@@ -210,7 +217,7 @@ function siteInitials(name: string): string {
       v-if="auth.isPlatformAdmin"
       to="/admin/sites"
       :title="t('nav.operatorShell.platformAdminConsole')"
-      class="flex w-full items-center justify-center gap-2 rounded-lg border border-indigo-500/40 bg-indigo-500/15 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25"
+      class="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700/90 bg-slate-900/60 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
       :class="mobile ? 'min-h-[44px] px-3' : collapsed ? 'h-9' : 'h-9 px-3'"
     >
       <Shield class="h-4 w-4 shrink-0" />
@@ -221,8 +228,9 @@ function siteInitials(name: string): string {
       class="flex items-center"
       :class="[mobile ? 'justify-between gap-2 px-1' : collapsed ? 'justify-center pt-1' : 'justify-between gap-2 px-1 pt-1']"
     >
-      <span v-if="!collapsed" class="truncate text-xs text-slate-400" :title="auth.user?.email">
-        {{ auth.user?.email }}
+      <span v-if="!collapsed" class="min-w-0 text-xs text-slate-400">
+        <span class="block truncate" :title="auth.user?.email">{{ auth.user?.email }}</span>
+        <span class="block font-mono text-[11px] text-slate-500">{{ appVersion }}</span>
       </span>
       <button
         type="button"
@@ -234,14 +242,6 @@ function siteInitials(name: string): string {
       >
         <LogOut class="h-4 w-4" />
       </button>
-    </div>
-
-    <div
-      v-if="!collapsed"
-      class="flex items-center justify-between border-t border-slate-800/70 px-1 pt-2 font-mono text-[10px] text-slate-500"
-    >
-      <span>WireDeck</span>
-      <span>{{ appVersion }}</span>
     </div>
   </div>
 </template>

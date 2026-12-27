@@ -113,7 +113,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           role="dialog"
           aria-modal="true"
           :aria-labelledby="titleId"
-          class="flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 text-slate-100 shadow-2xl"
+          class="flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-xl border border-slate-700 bg-slate-900 text-slate-100 shadow-2xl"
         >
           <div class="flex shrink-0 items-center justify-between border-b border-slate-800 px-5 py-4">
             <div class="flex min-w-0 items-center gap-3">

@@ -4,6 +4,7 @@ import { useLocaleStore } from '../../../stores/locale'
 import type { VncSession } from '../../../types/vnc'
 import { formatBytes } from '../../../utils/format'
 import { auditRoleBadgeClass, auditRoleLabel, formatUserActor } from '../../../utils/userDisplay'
+import ListRow from '../../../components/ListRow.vue'
 import TablePagination from '../../../components/TablePagination.vue'
 import { usePagination } from '../../../composables/usePagination'
 
@@ -39,73 +40,64 @@ function isAnonymizedUser(s: VncSession): boolean {
 </script>
 
 <template>
-  <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-    <div class="px-4 pt-4 pb-3 sm:px-5 sm:pt-5">
-      <h2 class="text-sm font-semibold text-white">{{ t('siteAdmin.auditLogs.vnc.title') }}</h2>
-    </div>
-
-    <!-- Mobile Cards -->
-    <div class="divide-y divide-slate-800/70 md:hidden">
-      <div v-for="s in sessionPag.paginatedItems.value" :key="s.id" class="space-y-1.5 p-4 text-xs">
-        <div class="flex items-start justify-between gap-2">
-          <div class="min-w-0">
-            <p class="truncate font-medium text-white">{{ s.targetName || s.targetId }}</p>
-            <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
-              <span
-                class="truncate"
-                :class="isAnonymizedUser(s) ? 'italic text-slate-400' : 'text-slate-300'"
-                :title="formatUser(s)"
-              >
-                {{ formatUser(s) }}
-              </span>
-              <span
-                v-if="auditRoleLabel(s.userRole, t)"
-                class="inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[10px] font-medium"
-                :class="auditRoleBadgeClass(s.userRole)"
-              >
-                {{ auditRoleLabel(s.userRole, t) }}
-              </span>
-            </div>
+  <section :aria-label="t('siteAdmin.auditLogs.vnc.title')">
+    <!-- Phone rows -->
+    <div class="wd-rows md:hidden">
+      <ListRow v-for="s in sessionPag.paginatedItems.value" :key="s.id" :title="s.targetName || s.targetId || '-'">
+        <template #meta>
+          <span class="truncate" :class="{ italic: isAnonymizedUser(s) }">{{ formatUser(s) }}</span>
+          <span class="shrink-0 tabular-nums">{{ new Date(s.startedAt).toLocaleString(localeStore.intlLocale) }}</span>
+        </template>
+        <template #aside>
+          <span v-if="!s.endedAt" class="wd-state shrink-0 text-emerald-300">{{ t('siteAdmin.auditLogs.vnc.open') }}</span>
+        </template>
+        <dl class="wd-facts">
+          <div>
+            <dt>{{ t('siteAdmin.auditLogs.columns.user') }}</dt>
+            <dd class="break-all">
+              <span :class="{ italic: isAnonymizedUser(s) }">{{ formatUser(s) }}</span>
+              <span v-if="auditRoleLabel(s.userRole, t)" class="ml-2 text-xs" :class="auditRoleBadgeClass(s.userRole)">{{ auditRoleLabel(s.userRole, t) }}</span>
+            </dd>
           </div>
-          <span class="shrink-0 font-mono text-[11px] tabular-nums text-slate-300">
-            {{ formatBytes(s.bytesIn) }} / {{ formatBytes(s.bytesOut) }}
-          </span>
-        </div>
-        <p class="font-mono text-[11px] tabular-nums text-slate-400">
-          {{ t('siteAdmin.auditLogs.vnc.startedPrefix', { time: new Date(s.startedAt).toLocaleString(localeStore.intlLocale) }) }}
-        </p>
-        <p class="font-mono text-[11px] tabular-nums text-slate-400">
-          {{
-            t('siteAdmin.auditLogs.vnc.endedPrefix', {
-              time: s.endedAt ? new Date(s.endedAt).toLocaleString(localeStore.intlLocale) : t('siteAdmin.auditLogs.vnc.open'),
-            })
-          }}
-        </p>
-        <p v-if="s.closeReason" class="font-mono text-[11px] text-slate-500">
-          {{ t('siteAdmin.auditLogs.vnc.reasonPrefix', { reason: s.closeReason }) }}
-        </p>
-      </div>
-      <div v-if="sessions.length === 0" class="px-4 py-6 text-center text-xs text-slate-500">
+          <div>
+            <dt>{{ t('siteAdmin.auditLogs.vnc.started') }}</dt>
+            <dd class="tabular-nums">{{ new Date(s.startedAt).toLocaleString(localeStore.intlLocale) }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('siteAdmin.auditLogs.vnc.ended') }}</dt>
+            <dd class="tabular-nums">{{ s.endedAt ? new Date(s.endedAt).toLocaleString(localeStore.intlLocale) : t('siteAdmin.auditLogs.vnc.open') }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('siteAdmin.auditLogs.vnc.traffic') }}</dt>
+            <dd class="font-mono tabular-nums">{{ formatBytes(s.bytesIn) }} / {{ formatBytes(s.bytesOut) }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('siteAdmin.auditLogs.vnc.closeReason') }}</dt>
+            <dd class="break-words font-mono text-xs">{{ s.closeReason || '-' }}</dd>
+          </div>
+        </dl>
+      </ListRow>
+      <p v-if="sessions.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
         {{ t('siteAdmin.auditLogs.vnc.empty') }}
-      </div>
+      </p>
     </div>
 
     <!-- Desktop Table -->
     <div class="hidden overflow-x-auto md:block">
       <table class="w-full text-left text-xs">
-        <thead class="border-b border-slate-800 text-slate-400">
+        <thead class="wd-band">
           <tr>
-            <th class="whitespace-nowrap px-5 py-2.5 font-medium">{{ t('siteAdmin.auditLogs.columns.user') }}</th>
-            <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('siteAdmin.auditLogs.vnc.target') }}</th>
-            <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('siteAdmin.auditLogs.vnc.started') }}</th>
-            <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('siteAdmin.auditLogs.vnc.ended') }}</th>
-            <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('siteAdmin.auditLogs.vnc.traffic') }}</th>
-            <th class="whitespace-nowrap px-5 py-2.5 font-medium">{{ t('siteAdmin.auditLogs.vnc.closeReason') }}</th>
+            <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.auditLogs.columns.user') }}</th>
+            <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.auditLogs.vnc.target') }}</th>
+            <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.auditLogs.vnc.started') }}</th>
+            <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.auditLogs.vnc.ended') }}</th>
+            <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.auditLogs.vnc.traffic') }}</th>
+            <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.auditLogs.vnc.closeReason') }}</th>
           </tr>
         </thead>
-        <tbody class="divide-y divide-slate-800/70">
-          <tr v-for="s in sessionPag.paginatedItems.value" :key="s.id" class="hover:bg-slate-800/30">
-            <td class="px-5 py-2.5">
+        <tbody class="wd-rows">
+          <tr v-for="s in sessionPag.paginatedItems.value" :key="s.id">
+            <td class="px-4 py-2.5">
               <div class="flex flex-wrap items-center gap-1.5">
                 <span
                   class="max-w-[220px] truncate"
@@ -116,7 +108,7 @@ function isAnonymizedUser(s: VncSession): boolean {
                 </span>
                 <span
                   v-if="auditRoleLabel(s.userRole, t)"
-                  class="inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[10px] font-medium"
+                  class="inline-flex shrink-0 items-center text-xs"
                   :class="auditRoleBadgeClass(s.userRole)"
                 >
                   {{ auditRoleLabel(s.userRole, t) }}
@@ -132,7 +124,7 @@ function isAnonymizedUser(s: VncSession): boolean {
             <td class="whitespace-nowrap px-4 py-2.5 font-mono tabular-nums text-slate-400">
               <span
                 v-if="!s.endedAt"
-                class="inline-flex items-center rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300"
+                class="wd-state font-sans text-emerald-300"
               >
                 {{ t('siteAdmin.auditLogs.vnc.open') }}
               </span>
@@ -141,10 +133,10 @@ function isAnonymizedUser(s: VncSession): boolean {
             <td class="whitespace-nowrap px-4 py-2.5 font-mono tabular-nums text-slate-300">
               {{ formatBytes(s.bytesIn) }} / {{ formatBytes(s.bytesOut) }}
             </td>
-            <td class="px-5 py-2.5 font-mono text-slate-400">{{ s.closeReason || '-' }}</td>
+            <td class="px-4 py-2.5 font-mono text-slate-400">{{ s.closeReason || '-' }}</td>
           </tr>
           <tr v-if="sessions.length === 0">
-            <td colspan="6" class="px-5 py-6 text-center text-slate-500">{{ t('siteAdmin.auditLogs.vnc.empty') }}</td>
+            <td colspan="6" class="px-4 py-6 text-center text-slate-500">{{ t('siteAdmin.auditLogs.vnc.empty') }}</td>
           </tr>
         </tbody>
       </table>
@@ -154,7 +146,7 @@ function isAnonymizedUser(s: VncSession): boolean {
       v-model:page-size="sessionPag.pageSize.value"
       :total-items="sessionPag.totalItems.value"
     />
-    <div v-if="hasMore" class="border-t border-slate-800/80 px-4 py-3 text-center sm:px-5">
+    <div v-if="hasMore" class="border-t border-slate-800/80 px-4 py-3 text-center">
       <button
         type="button"
         :disabled="loadingMore"

@@ -10,15 +10,11 @@ import {
   ChevronRight,
   Copy,
   Cpu,
-  Database,
   ExternalLink,
-  Gauge,
   Layers,
   Minus,
-  Monitor,
   Plus,
   Power,
-  Radio,
   RefreshCw,
   Settings,
   Share2,
@@ -42,6 +38,8 @@ import {
   formatElapsedSince,
   shortKey,
 } from '../../utils/format'
+import ListRow from '../../components/ListRow.vue'
+import PageActions from '../../components/PageActions.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
 import ConfirmActionModal from '../../components/ConfirmActionModal.vue'
 import CustomSelect, { type SelectOption } from '../../components/CustomSelect.vue'
@@ -69,13 +67,13 @@ const platformServices = computed<PlatformServiceDef[]>(() => [
     key: 'vncEnabled',
     name: 'WebVNC',
     description: t('platformAdmin.sites.services.vncDesc'),
-    badgeClass: 'bg-emerald-500/15 text-emerald-300',
+    badgeClass: 'text-emerald-300',
   },
   {
     key: 'webviewEnabled',
     name: 'WebView',
     description: t('platformAdmin.sites.services.webviewDesc'),
-    badgeClass: 'bg-sky-500/15 text-sky-300',
+    badgeClass: 'text-sky-300',
   },
 ])
 
@@ -910,9 +908,9 @@ onUnmounted(() => {
 <template>
   <div class="w-full space-y-5 sm:space-y-6">
     <!-- Top navigation & action bar -->
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <div class="wd-page-head">
       <div class="min-w-0 space-y-1.5">
-        <div class="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+        <div class="hidden flex-wrap items-center gap-2 text-xs text-slate-400 lg:flex">
           <RouterLink
             to="/admin/sites"
             class="inline-flex items-center gap-1 text-slate-400 transition hover:text-white"
@@ -924,33 +922,33 @@ onUnmounted(() => {
           <span class="truncate font-mono text-slate-300">{{ site?.slug || siteId }}</span>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h1 class="truncate text-lg font-semibold tracking-tight text-white sm:text-xl">
             {{ site?.name || t('platformAdmin.siteDetail.defaultTitle') }}
           </h1>
-          <StatusBadge v-if="site" :status="site.status" size="sm" />
+          <StatusBadge v-if="site" :status="site.status" class="max-lg:hidden" />
           <span
             v-if="site"
-            class="hidden rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-300 sm:inline-flex"
+            class="hidden text-xs text-slate-300 lg:inline"
           >
             {{ site.isActive ? t('common.status.ACTIVE') : t('common.status.STOPPED') }}
           </span>
           <span
             v-if="site?.webviewEnabled"
-            class="hidden rounded bg-sky-500/15 px-1.5 py-0.5 text-[11px] font-medium text-sky-300 sm:inline-flex"
+            class="hidden text-xs text-sky-300 lg:inline-flex"
           >
             WebView
           </span>
           <span
             v-if="site?.vncEnabled"
-            class="hidden rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300 sm:inline-flex"
+            class="hidden text-xs text-emerald-300 lg:inline-flex"
           >
             WebVNC
           </span>
         </div>
       </div>
 
-      <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+      <PageActions :title="site?.name" :status="site?.status">
         <RouterLink
           :to="`/admin/runners/${siteId}`"
           class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25 sm:h-9"
@@ -969,7 +967,7 @@ onUnmounted(() => {
         <template v-if="activeTab === 'metrics'">
           <button
             type="button"
-            class="hidden h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 md:inline-flex"
+            class="hidden h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 lg:inline-flex"
             :disabled="refreshing"
             @click="loadMetrics(true)"
           >
@@ -977,43 +975,35 @@ onUnmounted(() => {
             {{ t('common.actions.refresh') }}
           </button>
         </template>
-      </div>
+      </PageActions>
     </div>
 
     <!-- Common Site Sub-Page Tabs -->
-    <div class="no-scrollbar overflow-x-auto border-b border-slate-800">
-      <div role="tablist" :aria-label="t('platformAdmin.siteDetail.tabsAria')" class="flex min-w-max items-center gap-1">
-        <button
-          v-for="tab in tabs"
-          :key="tab.id"
-          type="button"
-          role="tab"
-          :aria-selected="activeTab === tab.id"
-          class="inline-flex min-h-11 items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-xs font-medium transition sm:min-h-10"
-          :class="
-            activeTab === tab.id
-              ? 'border-indigo-400 text-white'
-              : 'border-transparent text-slate-400 hover:border-slate-700 hover:text-slate-200'
-          "
-          @click="setTab(tab.id)"
-        >
-          <component :is="tab.icon" class="h-3.5 w-3.5" aria-hidden="true" />
-          {{ tab.label }}
-        </button>
-      </div>
+    <div role="tablist" :aria-label="t('platformAdmin.siteDetail.tabsAria')" v-active-tab class="wd-tabs wd-page-tabs">
+      <button
+        v-for="tab in tabs"
+        :key="tab.id"
+        type="button"
+        role="tab"
+        :aria-selected="activeTab === tab.id"
+        class="wd-tab"
+        @click="setTab(tab.id)"
+      >
+        {{ tab.label }}
+      </button>
     </div>
 
     <!-- Loading skeleton -->
     <div v-if="loading && !site" aria-busy="true" class="space-y-4">
-      <div class="h-24 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60" />
-      <div class="h-44 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60" />
+      <div class="h-24 animate-pulse wd-panel" />
+      <div class="h-44 animate-pulse wd-panel" />
     </div>
 
     <!-- Load error -->
     <div
       v-else-if="loadError && !site"
       role="alert"
-      class="flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
+      class="flex flex-col items-start justify-between gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
     >
       <div class="flex items-start gap-2.5">
         <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
@@ -1035,7 +1025,7 @@ onUnmounted(() => {
       <!-- Metrics tab -->
       <div v-if="activeTab === 'metrics'" class="space-y-5 sm:space-y-6">
         <!-- Application-Level Summary Strip (2-col mobile, 3-col sm/lg, 5-col xl+) -->
-        <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
+        <section class="wd-list">
           <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 xl:divide-x xl:divide-slate-800/80">
             <div class="p-3.5 sm:p-4">
               <p class="truncate text-[11px] text-slate-400">{{ t('platformAdmin.siteDetail.metrics.activeSessions') }}</p>
@@ -1119,10 +1109,9 @@ onUnmounted(() => {
         </section>
 
         <!-- Aggregated Valkey Cache State -->
-        <section v-if="cache" class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3 sm:px-5">
-            <h2 class="flex items-center gap-2 text-sm font-semibold text-white">
-              <Database class="h-4 w-4 text-indigo-400" aria-hidden="true" />
+        <section v-if="cache" class="wd-list">
+          <div class="wd-toolbar">
+            <h2 class="text-sm font-semibold text-white">
               {{ t('platformAdmin.siteDetail.metrics.valkeyStateTitle') }}
             </h2>
             <span v-if="data?.collectedAt" class="hidden font-mono text-[11px] tabular-nums text-slate-500 sm:inline">
@@ -1139,9 +1128,9 @@ onUnmounted(() => {
             <div class="border-l border-slate-800/70 p-3.5 sm:p-4 xl:border-l-0">
               <dt class="text-slate-500">{{ t('platformAdmin.siteDetail.metrics.sampleQuality') }}</dt>
               <dd class="mt-1.5 flex flex-wrap items-center gap-1 font-mono text-[10px] tabular-nums sm:text-[11px]">
-                <span class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-300">GOOD {{ cache.goodSamples }}</span>
-                <span class="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-300">STALE {{ cache.staleSamples }}</span>
-                <span class="rounded bg-rose-500/15 px-1.5 py-0.5 text-rose-300">BAD {{ cache.badSamples }}</span>
+                <span class="text-emerald-300 text-xs">GOOD {{ cache.goodSamples }}</span>
+                <span class="text-amber-300 text-xs">STALE {{ cache.staleSamples }}</span>
+                <span class="text-rose-300 text-xs">BAD {{ cache.badSamples }}</span>
               </dd>
             </div>
             <div class="border-t border-slate-800/70 p-3.5 sm:p-4 xl:border-t-0">
@@ -1164,10 +1153,9 @@ onUnmounted(() => {
         </section>
 
         <!-- Time-Series Database Usage (TimescaleDB) -->
-        <section v-if="tsdb" class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3 sm:px-5">
-            <h2 class="flex items-center gap-2 text-sm font-semibold text-white">
-              <Database class="h-4 w-4 text-sky-400" aria-hidden="true" />
+        <section v-if="tsdb" class="wd-list">
+          <div class="wd-toolbar">
+            <h2 class="text-sm font-semibold text-white">
               {{ t('platformAdmin.siteDetail.metrics.tsdbTitle') }}
             </h2>
             <span class="font-mono text-[11px] tabular-nums text-slate-500">
@@ -1247,10 +1235,9 @@ onUnmounted(() => {
         </section>
 
         <!-- Live WebView Sessions -->
-        <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3 sm:px-5">
-            <h2 class="flex items-center gap-2 text-sm font-semibold text-white">
-              <Radio class="h-4 w-4 text-sky-400" aria-hidden="true" />
+        <section class="wd-list">
+          <div class="wd-toolbar">
+            <h2 class="text-sm font-semibold text-white">
               {{ t('platformAdmin.siteDetail.metrics.webviewSessionsTitle') }}
             </h2>
             <span class="font-mono text-[11px] tabular-nums text-slate-500">
@@ -1267,33 +1254,48 @@ onUnmounted(() => {
           </div>
 
           <div v-else>
-            <div class="divide-y divide-slate-800/70 lg:hidden">
-              <div v-for="ws in webviewSessions" :key="ws.clientId" class="flex items-center justify-between gap-2 p-3.5 text-xs">
-                <div class="min-w-0">
-                  <p class="truncate font-mono text-slate-100">{{ ws.userEmail || shortKey(ws.userId, 8, 4) }}</p>
-                  <p class="mt-0.5 font-mono text-[11px] text-slate-400">
-                    {{ t('platformAdmin.siteDetail.metrics.regsShort', { count: ws.subscribedCount }) }}
-                  </p>
-                </div>
-                <span class="shrink-0 font-mono text-[11px] tabular-nums text-slate-300">
-                  {{ formatElapsedSince(ws.connectedAt, nowMs) }}
-                </span>
-              </div>
+            <div class="wd-rows lg:hidden">
+              <ListRow v-for="ws in webviewSessions" :key="ws.clientId" :title="ws.userEmail || shortKey(ws.userId, 8, 4)">
+                <template #meta>
+                  <span>{{ t('platformAdmin.siteDetail.metrics.regsShort', { count: ws.subscribedCount }) }}</span>
+                </template>
+                <template #aside>
+                  <span class="shrink-0 font-mono text-xs tabular-nums text-slate-300">{{ formatElapsedSince(ws.connectedAt, nowMs) }}</span>
+                </template>
+                <dl class="wd-facts">
+                  <div>
+                    <dt>{{ t('platformAdmin.siteDetail.metrics.colClientId') }}</dt>
+                    <dd class="break-all font-mono text-xs">{{ ws.clientId }}</dd>
+                  </div>
+                  <div>
+                    <dt>{{ t('platformAdmin.siteDetail.metrics.colSubscribedRegs') }}</dt>
+                    <dd class="font-mono tabular-nums">{{ ws.subscribedCount }}</dd>
+                  </div>
+                  <div>
+                    <dt>{{ t('platformAdmin.siteDetail.metrics.colPollInterval') }}</dt>
+                    <dd class="font-mono tabular-nums">{{ ws.pollIntervalMs > 0 ? `${ws.pollIntervalMs} ms` : '-' }}</dd>
+                  </div>
+                  <div>
+                    <dt>{{ t('platformAdmin.siteDetail.metrics.colConnected') }}</dt>
+                    <dd class="font-mono tabular-nums">{{ formatElapsedSince(ws.connectedAt, nowMs) }}</dd>
+                  </div>
+                </dl>
+              </ListRow>
             </div>
             <div class="hidden overflow-x-auto lg:block">
               <table class="w-full text-left text-xs">
-                <thead class="border-b border-slate-800 text-slate-400">
+                <thead class="wd-band">
                   <tr>
-                    <th class="whitespace-nowrap px-4 py-2.5 font-medium sm:px-5">{{ t('platformAdmin.siteDetail.metrics.colUser') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('platformAdmin.siteDetail.metrics.colClientId') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium">{{ t('platformAdmin.siteDetail.metrics.colSubscribedRegs') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium">{{ t('platformAdmin.siteDetail.metrics.colPollInterval') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium sm:px-5">{{ t('platformAdmin.siteDetail.metrics.colConnected') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.siteDetail.metrics.colUser') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.siteDetail.metrics.colClientId') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.siteDetail.metrics.colSubscribedRegs') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.siteDetail.metrics.colPollInterval') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.siteDetail.metrics.colConnected') }}</th>
                   </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-800/70">
-                  <tr v-for="ws in webviewSessions" :key="ws.clientId" class="hover:bg-slate-800/30">
-                    <td class="max-w-[240px] px-4 py-2.5 font-mono text-slate-100 sm:px-5">
+                <tbody class="wd-rows">
+                  <tr v-for="ws in webviewSessions" :key="ws.clientId">
+                    <td class="max-w-[240px] px-4 py-2.5 font-mono text-slate-100">
                       <span class="block truncate">{{ ws.userEmail || shortKey(ws.userId, 8, 4) }}</span>
                     </td>
                     <td class="whitespace-nowrap px-4 py-2.5 font-mono text-slate-400" :title="ws.clientId">
@@ -1305,7 +1307,7 @@ onUnmounted(() => {
                     <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-300">
                       {{ ws.pollIntervalMs > 0 ? `${ws.pollIntervalMs} ms` : '-' }}
                     </td>
-                    <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-300 sm:px-5">
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-300">
                       {{ formatElapsedSince(ws.connectedAt, nowMs) }}
                     </td>
                   </tr>
@@ -1316,10 +1318,9 @@ onUnmounted(() => {
         </section>
 
         <!-- Live VNC Sessions -->
-        <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3 sm:px-5">
-            <h2 class="flex items-center gap-2 text-sm font-semibold text-white">
-              <Monitor class="h-4 w-4 text-emerald-400" aria-hidden="true" />
+        <section class="wd-list">
+          <div class="wd-toolbar">
+            <h2 class="text-sm font-semibold text-white">
               {{ t('platformAdmin.siteDetail.metrics.vncSessionsTitle') }}
             </h2>
             <span class="font-mono text-[11px] tabular-nums text-slate-500">
@@ -1336,34 +1337,53 @@ onUnmounted(() => {
           </div>
 
           <div v-else>
-            <div class="divide-y divide-slate-800/70 xl:hidden">
-              <div v-for="sess in vncSessions" :key="sess.sessionId" class="flex items-center justify-between gap-2 p-3.5 text-xs">
-                <div class="min-w-0">
-                  <p class="truncate font-medium text-slate-100">{{ sess.targetName }}</p>
-                  <p class="mt-0.5 truncate font-mono text-[11px] text-slate-400">
-                    {{ sess.userEmail || shortKey(sess.userId, 8, 4) }}
-                  </p>
-                </div>
-                <span class="shrink-0 font-mono text-[11px] tabular-nums text-slate-200">
-                  {{ formatElapsedSince(sess.startedAt, nowMs) }}
-                </span>
-              </div>
+            <div class="wd-rows xl:hidden">
+              <ListRow v-for="sess in vncSessions" :key="sess.sessionId" :title="sess.targetName">
+                <template #meta>
+                  <span class="truncate">{{ sess.userEmail || shortKey(sess.userId, 8, 4) }}</span>
+                </template>
+                <template #aside>
+                  <span class="shrink-0 font-mono text-xs tabular-nums text-slate-300">{{ formatElapsedSince(sess.startedAt, nowMs) }}</span>
+                </template>
+                <dl class="wd-facts">
+                  <div>
+                    <dt>{{ t('platformAdmin.siteDetail.metrics.colUser') }}</dt>
+                    <dd class="break-all">{{ sess.userEmail || shortKey(sess.userId, 8, 4) }}</dd>
+                  </div>
+                  <div>
+                    <dt>{{ t('platformAdmin.siteDetail.metrics.colDuration') }}</dt>
+                    <dd class="font-mono tabular-nums">{{ formatElapsedSince(sess.startedAt, nowMs) }}</dd>
+                  </div>
+                  <div>
+                    <dt>{{ t('platformAdmin.siteDetail.metrics.colBrowserToTarget') }}</dt>
+                    <dd class="font-mono tabular-nums">{{ formatBytes(sess.bytesIn) }}</dd>
+                  </div>
+                  <div>
+                    <dt>{{ t('platformAdmin.siteDetail.metrics.colTargetToBrowser') }}</dt>
+                    <dd class="font-mono tabular-nums">{{ formatBytes(sess.bytesOut) }}</dd>
+                  </div>
+                  <div>
+                    <dt>{{ t('platformAdmin.siteDetail.metrics.colLastActivity') }}</dt>
+                    <dd class="font-mono tabular-nums">{{ t('platformAdmin.vpnPanel.agoDuration', { duration: formatElapsedSince(sess.lastActivityAt, nowMs) }) }}</dd>
+                  </div>
+                </dl>
+              </ListRow>
             </div>
             <div class="hidden overflow-x-auto xl:block">
               <table class="w-full text-left text-xs">
-                <thead class="border-b border-slate-800 text-slate-400">
+                <thead class="wd-band">
                   <tr>
-                    <th class="whitespace-nowrap px-4 py-2.5 font-medium sm:px-5">{{ t('platformAdmin.siteDetail.metrics.colTarget') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('platformAdmin.siteDetail.metrics.colUser') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium">{{ t('platformAdmin.siteDetail.metrics.colDuration') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium">{{ t('platformAdmin.siteDetail.metrics.colBrowserToTarget') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium">{{ t('platformAdmin.siteDetail.metrics.colTargetToBrowser') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium sm:px-5">{{ t('platformAdmin.siteDetail.metrics.colLastActivity') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.siteDetail.metrics.colTarget') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.siteDetail.metrics.colUser') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.siteDetail.metrics.colDuration') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.siteDetail.metrics.colBrowserToTarget') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.siteDetail.metrics.colTargetToBrowser') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.siteDetail.metrics.colLastActivity') }}</th>
                   </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-800/70">
-                  <tr v-for="sess in vncSessions" :key="sess.sessionId" class="hover:bg-slate-800/30">
-                    <td class="px-4 py-2.5 sm:px-5">
+                <tbody class="wd-rows">
+                  <tr v-for="sess in vncSessions" :key="sess.sessionId">
+                    <td class="px-4 py-2.5">
                       <p class="font-medium text-slate-100">{{ sess.targetName }}</p>
                       <p class="font-mono text-[10px] text-slate-500">{{ shortKey(sess.sessionId, 8, 4) }}</p>
                     </td>
@@ -1379,7 +1399,7 @@ onUnmounted(() => {
                     <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-emerald-300">
                       {{ formatBytes(sess.bytesOut) }}
                     </td>
-                    <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-400 sm:px-5">
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-400">
                       {{ t('platformAdmin.vpnPanel.agoDuration', { duration: formatElapsedSince(sess.lastActivityAt, nowMs) }) }}
                     </td>
                   </tr>
@@ -1390,10 +1410,9 @@ onUnmounted(() => {
         </section>
 
         <!-- WebView Devices -->
-        <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3 sm:px-5">
-            <h2 class="flex items-center gap-2 text-sm font-semibold text-white">
-              <Gauge class="h-4 w-4 text-sky-400" aria-hidden="true" />
+        <section class="wd-list">
+          <div class="wd-toolbar">
+            <h2 class="text-sm font-semibold text-white">
               {{ t('platformAdmin.siteDetail.metrics.webviewDevices') }}
             </h2>
             <span v-if="webview?.updatedAt" class="hidden font-mono text-[11px] tabular-nums text-slate-500 sm:inline">
@@ -1410,71 +1429,63 @@ onUnmounted(() => {
           </div>
 
           <div v-else>
-            <div class="divide-y divide-slate-800/70 xl:hidden">
-              <div v-for="dev in devices" :key="dev.deviceId" class="space-y-2 p-4 text-xs">
-                <div class="flex items-center justify-between gap-2">
-                  <p class="font-medium text-white">{{ dev.name }}</p>
-                  <span
-                    class="rounded-full px-2 py-0.5 font-mono text-[10px] font-medium"
-                    :class="
-                      dev.healthy
-                        ? 'bg-emerald-500/15 text-emerald-300'
-                        : 'bg-amber-500/15 text-amber-300'
-                    "
-                  >
-                    {{
-                      dev.healthy
-                        ? t('platformAdmin.siteDetail.metrics.healthyBadge')
-                        : t('platformAdmin.siteDetail.metrics.backoffBadge', { count: dev.failures })
-                    }}
+            <div class="wd-rows xl:hidden">
+              <ListRow v-for="dev in devices" :key="dev.deviceId" :title="dev.name">
+                <template #meta>
+                  <span>{{ dev.inFlight ? t('platformAdmin.siteDetail.metrics.polling') : t('platformAdmin.siteDetail.metrics.idle') }}</span>
+                  <span v-if="dev.lastPolledAt" class="truncate tabular-nums">{{ t('platformAdmin.vpnPanel.agoDuration', { duration: formatElapsedSince(dev.lastPolledAt, nowMs) }) }}</span>
+                </template>
+                <template #aside>
+                  <span class="wd-state shrink-0" :class="dev.healthy ? 'text-emerald-300' : 'text-amber-300'">
+                    {{ dev.healthy ? t('platformAdmin.siteDetail.metrics.healthyBadge') : t('platformAdmin.siteDetail.metrics.backoffBadge', { count: dev.failures }) }}
                   </span>
-                </div>
-                <div class="grid grid-cols-2 gap-2 font-mono text-[11px] text-slate-400">
+                </template>
+                <dl class="wd-facts">
                   <div>
-                    <span class="text-slate-500">{{ t('platformAdmin.siteDetail.metrics.pollLabel') }} </span>
-                    <span class="text-slate-200">
-                      {{ dev.inFlight ? t('platformAdmin.siteDetail.metrics.inFlight') : t('platformAdmin.siteDetail.metrics.idleLower') }}
-                    </span>
+                    <dt>{{ t('platformAdmin.siteDetail.metrics.colPollActivity') }}</dt>
+                    <dd>{{ dev.inFlight ? t('platformAdmin.siteDetail.metrics.polling') : t('platformAdmin.siteDetail.metrics.idle') }}</dd>
                   </div>
                   <div>
-                    <span class="text-slate-500">{{ t('platformAdmin.siteDetail.metrics.lastLabel') }} </span>
-                    <span class="text-slate-200">
-                      {{
-                        dev.lastPolledAt
-                          ? t('platformAdmin.vpnPanel.agoDuration', { duration: formatElapsedSince(dev.lastPolledAt, nowMs) })
-                          : '-'
-                      }}
-                    </span>
+                    <dt>{{ t('platformAdmin.siteDetail.metrics.colFailures') }}</dt>
+                    <dd class="font-mono tabular-nums">{{ dev.failures }}</dd>
                   </div>
-                </div>
-              </div>
+                  <div>
+                    <dt>{{ t('platformAdmin.siteDetail.metrics.colLastPolled') }}</dt>
+                    <dd class="tabular-nums">{{ dev.lastPolledAt ? formatDateTime(dev.lastPolledAt) : '-' }}</dd>
+                  </div>
+                  <div>
+                    <dt>{{ t('platformAdmin.siteDetail.metrics.colNextRetry') }}</dt>
+                    <dd class="tabular-nums">{{ dev.nextRetryAt ? formatDateTime(dev.nextRetryAt) : '-' }}</dd>
+                  </div>
+                </dl>
+              </ListRow>
             </div>
 
             <div class="hidden overflow-x-auto xl:block">
               <table class="w-full text-left text-xs">
-                <thead class="border-b border-slate-800 text-slate-400">
+                <thead class="wd-band">
                   <tr>
-                    <th class="whitespace-nowrap px-4 py-2.5 font-medium sm:px-5">{{ t('platformAdmin.siteDetail.metrics.colDevice') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('platformAdmin.siteDetail.metrics.colHealth') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('platformAdmin.siteDetail.metrics.colPollActivity') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium">{{ t('platformAdmin.siteDetail.metrics.colFailures') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium">{{ t('platformAdmin.siteDetail.metrics.colLastPolled') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium sm:px-5">{{ t('platformAdmin.siteDetail.metrics.colNextRetry') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.siteDetail.metrics.colDevice') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.siteDetail.metrics.colHealth') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.siteDetail.metrics.colPollActivity') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.siteDetail.metrics.colFailures') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.siteDetail.metrics.colLastPolled') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.siteDetail.metrics.colNextRetry') }}</th>
                   </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-800/70">
-                  <tr v-for="dev in devices" :key="dev.deviceId" class="hover:bg-slate-800/30">
-                    <td class="px-4 py-2.5 sm:px-5">
+                <tbody class="wd-rows">
+                  <tr v-for="dev in devices" :key="dev.deviceId">
+                    <td class="px-4 py-2.5">
                       <p class="font-medium text-slate-100">{{ dev.name }}</p>
                       <p class="font-mono text-[10px] text-slate-500">{{ dev.deviceId }}</p>
                     </td>
                     <td class="whitespace-nowrap px-4 py-2.5">
                       <span
-                        class="inline-flex rounded-full px-2 py-0.5 font-mono text-[10px] font-medium"
+                        class="wd-state"
                         :class="
                           dev.healthy
-                            ? 'bg-emerald-500/15 text-emerald-300'
-                            : 'bg-amber-500/15 text-amber-300'
+                            ? 'text-emerald-300'
+                            : 'text-amber-300'
                         "
                       >
                         {{
@@ -1496,7 +1507,7 @@ onUnmounted(() => {
                     <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-300">
                       {{ dev.lastPolledAt ? formatDateTime(dev.lastPolledAt) : '-' }}
                     </td>
-                    <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-400 sm:px-5">
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-400">
                       {{ dev.nextRetryAt ? formatDateTime(dev.nextRetryAt) : '-' }}
                     </td>
                   </tr>
@@ -1509,25 +1520,27 @@ onUnmounted(() => {
 
       <!-- Services tab -->
       <div v-else-if="activeTab === 'services'" class="space-y-4">
-        <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-          <div class="border-b border-slate-800 px-4 py-3 sm:px-5">
-            <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.siteDetail.services.title') }}</h2>
-            <p class="mt-0.5 text-xs text-slate-400">
-              {{ t('platformAdmin.siteDetail.services.subtitle') }}
-            </p>
+        <section class="wd-list">
+          <div class="wd-toolbar">
+            <div>
+              <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.siteDetail.services.title') }}</h2>
+              <p class="mt-0.5 text-xs text-slate-400">
+                {{ t('platformAdmin.siteDetail.services.subtitle') }}
+              </p>
+            </div>
           </div>
-          <div class="divide-y divide-slate-800/70">
+          <div class="wd-rows">
             <div
               v-for="svc in platformServices"
               :key="svc.key"
-              class="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+              class="flex items-center justify-between gap-4 px-4 py-3.5"
             >
               <div class="min-w-0">
-                <div class="flex flex-wrap items-center gap-2">
+                <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                   <p class="text-sm font-medium text-white">{{ svc.name }}</p>
                   <span
-                    class="rounded-full px-2 py-0.5 font-mono text-[10px] font-medium uppercase"
-                    :class="site[svc.key] ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-400'"
+                    class="wd-state"
+                    :class="site[svc.key] ? 'text-emerald-300' : 'text-slate-400'"
                   >
                     {{ site[svc.key] ? t('platformAdmin.subSiteDetail.services.enabled') : t('platformAdmin.subSiteDetail.services.disabled') }}
                   </span>
@@ -1559,7 +1572,7 @@ onUnmounted(() => {
         <AdminSiteVpnPanel v-if="site.vpnMode === 'MANAGED'" :site-id="site.id" :site-limits="site.limits" />
 
         <template v-else>
-          <section v-if="site.wireguard" class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+          <section v-if="site.wireguard" class="wd-panel p-4 sm:p-5">
           <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.siteDetail.wireguard.metadataTitle') }}</h2>
@@ -1635,7 +1648,7 @@ onUnmounted(() => {
           </dl>
         </section>
 
-        <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+        <section class="wd-panel p-4 sm:p-5">
           <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.siteDetail.wireguard.rotateTitle') }}</h2>
           <p class="mt-0.5 text-xs text-slate-400">
             {{ t('platformAdmin.siteDetail.wireguard.rotateSubtitle') }}
@@ -1661,18 +1674,18 @@ onUnmounted(() => {
 
       <!-- Sub-Sites tab -->
       <div v-else-if="activeTab === 'sub-sites'" class="space-y-4">
-        <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-          <div class="flex flex-col gap-3 border-b border-slate-800 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <section class="wd-list">
+          <div class="wd-toolbar">
             <div>
               <div class="flex flex-wrap items-center gap-2">
                 <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.sites.subSitesTitle') }}</h2>
                 <span
                   v-if="site.limits?.maxSubSites !== undefined"
-                  class="rounded-md border px-2 py-0.5 font-mono text-[11px] tabular-nums"
+                  class="font-mono text-xs tabular-nums"
                   :class="
                     subSites.length >= site.limits.maxSubSites
-                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
-                      : 'border-slate-700 bg-slate-950/70 text-slate-300'
+                      ? 'text-amber-200'
+                      : 'text-slate-300'
                   "
                 >
                   {{ t('platformAdmin.siteDetail.subSites.limitBadge', { used: subSites.length, max: site.limits.maxSubSites }) }}
@@ -1728,63 +1741,38 @@ onUnmounted(() => {
 
           <div v-else>
             <!-- Mobile & Tablet Cards (< xl so 6-col table stays spacious) -->
-            <div class="divide-y divide-slate-800/70 xl:hidden">
-              <div v-for="p in subSitesPag.paginatedItems.value" :key="p.id" class="space-y-2.5 p-4 text-xs">
-                <div class="flex items-start justify-between gap-2">
-                  <div class="min-w-0">
-                    <RouterLink
-                      :to="`/admin/sites/${site.id}/sub-sites/${p.id}`"
-                      class="truncate text-sm font-semibold text-white transition hover:text-indigo-300"
-                    >
-                      {{ p.name }}
-                    </RouterLink>
-                    <p class="mt-0.5 truncate font-mono text-[11px] text-slate-500">{{ p.slug }}</p>
-                  </div>
-                  <StatusBadge :status="p.status" size="sm" class="shrink-0" />
-                </div>
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-                    <template v-for="svc in platformServices" :key="svc.key">
-                      <span v-if="p[svc.key]" class="rounded px-2 py-0.5 font-medium" :class="svc.badgeClass">
-                        {{ svc.name }}
-                      </span>
-                    </template>
-                    <span class="font-mono text-slate-400">
-                      {{
-                        t('platformAdmin.siteDetail.subSites.summaryCounts', {
-                          endpoints: p.endpointCount,
-                          members: p.memberCount,
-                        })
-                      }}
-                    </span>
-                  </div>
-                  <RouterLink
-                    :to="`/admin/sites/${site.id}/sub-sites/${p.id}`"
-                    class="inline-flex h-10 shrink-0 items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3.5 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25 sm:h-8 sm:text-[11px]"
-                  >
-                    {{ t('platformAdmin.sites.manage') }}
-                    <ChevronRight class="h-3.5 w-3.5" aria-hidden="true" />
-                  </RouterLink>
-                </div>
-              </div>
+            <div class="wd-rows xl:hidden">
+              <ListRow v-for="p in subSitesPag.paginatedItems.value" :key="p.id" :title="p.name" :to="`/admin/sites/${site.id}/sub-sites/${p.id}`">
+                <template #meta>
+                  <template v-for="svc in platformServices" :key="svc.key">
+                    <span v-if="p[svc.key]" class="shrink-0" :class="svc.badgeClass">{{ svc.name }}</span>
+                  </template>
+                  <span class="truncate tabular-nums">
+                    {{ t('platformAdmin.siteDetail.subSites.summaryCounts', { endpoints: p.endpointCount, members: p.memberCount }) }}
+                  </span>
+                </template>
+                <template #aside>
+                  <StatusBadge :status="p.status" class="shrink-0" />
+                </template>
+              </ListRow>
             </div>
 
             <!-- Desktop Table (xl+) -->
             <div class="hidden overflow-x-auto xl:block">
               <table class="w-full text-left text-xs">
-                <thead class="border-b border-slate-800 text-slate-400">
+                <thead class="wd-band">
                   <tr>
-                    <th class="whitespace-nowrap px-4 py-2.5 font-medium sm:px-5">{{ t('platformAdmin.siteDetail.subSites.colSubSite') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('platformAdmin.sites.table.status') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('platformAdmin.siteDetail.tabs.services') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium">{{ t('platformAdmin.subSiteDetail.tabs.endpoints') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium">{{ t('platformAdmin.siteDetail.tabs.members') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium sm:px-5">{{ t('platformAdmin.sites.table.actions') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.siteDetail.subSites.colSubSite') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.sites.table.status') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.siteDetail.tabs.services') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.subSiteDetail.tabs.endpoints') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.siteDetail.tabs.members') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.sites.table.actions') }}</th>
                   </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-800/70">
-                  <tr v-for="p in subSitesPag.paginatedItems.value" :key="p.id" class="hover:bg-slate-800/30">
-                    <td class="max-w-[240px] px-4 py-2.5 sm:px-5">
+                <tbody class="wd-rows">
+                  <tr v-for="p in subSitesPag.paginatedItems.value" :key="p.id">
+                    <td class="max-w-[240px] px-4 py-2.5">
                       <RouterLink
                         :to="`/admin/sites/${site.id}/sub-sites/${p.id}`"
                         class="block truncate font-medium text-white transition hover:text-indigo-300"
@@ -1795,15 +1783,15 @@ onUnmounted(() => {
                       <p class="truncate font-mono text-[11px] text-slate-500">{{ p.slug }}</p>
                     </td>
                     <td class="space-y-0.5 whitespace-nowrap px-4 py-2.5">
-                      <StatusBadge :status="p.status" size="sm" />
-                      <p class="font-mono text-[10px] text-slate-500">
+                      <StatusBadge :status="p.status" />
+                      <p class="text-[11px] text-slate-500">
                         {{ p.isActive ? t('common.status.ACTIVE') : t('common.status.STOPPED') }}
                       </p>
                     </td>
                     <td class="px-4 py-2.5 text-[11px]">
                       <div class="flex flex-wrap gap-1.5">
                         <template v-for="svc in platformServices" :key="svc.key">
-                          <span v-if="p[svc.key]" class="rounded px-1.5 py-0.5 font-medium" :class="svc.badgeClass">
+                          <span v-if="p[svc.key]" class="text-xs" :class="svc.badgeClass">
                             {{ svc.name }}
                           </span>
                         </template>
@@ -1818,14 +1806,16 @@ onUnmounted(() => {
                     <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-200">
                       {{ p.memberCount }}
                     </td>
-                    <td class="whitespace-nowrap px-4 py-2.5 text-right sm:px-5">
-                      <RouterLink
-                        :to="`/admin/sites/${site.id}/sub-sites/${p.id}`"
-                        class="inline-flex h-8 items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/25"
-                      >
-                        {{ t('platformAdmin.sites.manage') }}
-                        <ChevronRight class="h-3.5 w-3.5" aria-hidden="true" />
-                      </RouterLink>
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right">
+                      <div class="wd-actions">
+                        <RouterLink
+                          :to="`/admin/sites/${site.id}/sub-sites/${p.id}`"
+                          class="wd-act"
+                        >
+                          {{ t('platformAdmin.sites.manage') }}
+                          <ChevronRight class="h-3.5 w-3.5" aria-hidden="true" />
+                        </RouterLink>
+                      </div>
                     </td>
                   </tr>
                 </tbody>
@@ -1843,7 +1833,7 @@ onUnmounted(() => {
 
       <!-- Members tab -->
       <div v-else-if="activeTab === 'members'" class="space-y-5">
-        <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+        <section class="wd-panel p-4 sm:p-5">
           <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.subSiteDetail.members.assignTitle') }}</h2>
           <p class="mt-0.5 text-xs text-slate-400">
             {{ t('platformAdmin.siteDetail.members.assignDesc') }}
@@ -1876,8 +1866,8 @@ onUnmounted(() => {
           </form>
         </section>
 
-        <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-          <div class="flex items-center justify-between border-b border-slate-800 px-4 py-3 sm:px-5">
+        <section class="wd-list">
+          <div class="wd-toolbar">
             <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.subSiteDetail.members.assignedTitle') }}</h2>
             <span class="font-mono text-[11px] tabular-nums text-slate-500">
               {{ t('platformAdmin.sites.totalCount', { count: siteMembers.length }) }}
@@ -1900,57 +1890,57 @@ onUnmounted(() => {
 
           <div v-else>
             <!-- Mobile & Tablet Cards (< lg) -->
-            <div class="divide-y divide-slate-800/70 lg:hidden">
-              <div v-for="m in siteMembersPag.paginatedItems.value" :key="m.userId" class="flex items-center justify-between gap-3 p-3.5 text-xs">
-                <div class="min-w-0">
-                  <p class="truncate font-mono text-slate-100">{{ m.email }}</p>
-                  <div class="mt-1 flex items-center gap-1.5">
-                    <span
-                      class="inline-flex rounded px-1.5 py-0.5 font-mono text-[10px] font-medium"
-                      :class="
-                        m.role === 'SITE_OPERATOR'
-                          ? 'bg-indigo-500/15 text-indigo-300'
-                          : 'bg-slate-800 text-slate-300'
-                      "
-                    >
-                      {{ m.role }}
-                    </span>
+            <div class="wd-rows lg:hidden">
+              <ListRow v-for="m in siteMembersPag.paginatedItems.value" :key="m.userId" :title="m.email">
+                <template #meta>
+                  <span :class="{ 'text-indigo-300': m.role === 'SITE_OPERATOR' }">{{ m.role }}</span>
+                </template>
+                <dl class="wd-facts">
+                  <div>
+                    <dt>{{ t('platformAdmin.subSiteDetail.members.colRole') }}</dt>
+                    <dd class="font-mono text-xs">{{ m.role }}</dd>
                   </div>
-                </div>
-                <button
-                  type="button"
-                  class="inline-flex h-10 shrink-0 items-center rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20 sm:h-8 sm:text-[11px]"
-                  @click="removeMember(m.userId)"
-                >
-                  {{ t('platformAdmin.sites.createSiteModal.remove') }}
-                </button>
-              </div>
+                  <div>
+                    <dt>{{ t('platformAdmin.subSiteDetail.members.colAccountStatus') }}</dt>
+                    <dd>{{ formatAccountStatus(m.status) }}</dd>
+                  </div>
+                  <div>
+                    <dt>{{ t('platformAdmin.subSiteDetail.members.colAssigned') }}</dt>
+                    <dd class="tabular-nums">{{ formatDateTime(m.createdAt) }}</dd>
+                  </div>
+                </dl>
+                <template #actions>
+                  <button type="button" class="wd-sheet-btn wd-sheet-btn-danger" @click="removeMember(m.userId)">
+                    <Trash2 class="h-4 w-4" aria-hidden="true" /> {{ t('platformAdmin.sites.createSiteModal.remove') }}
+                  </button>
+                </template>
+              </ListRow>
             </div>
 
             <!-- Desktop Table (lg+) -->
             <div class="hidden overflow-x-auto lg:block">
               <table class="w-full text-left text-xs">
-                <thead class="border-b border-slate-800 text-slate-400">
+                <thead class="wd-band">
                   <tr>
-                    <th class="whitespace-nowrap px-4 py-2.5 font-medium sm:px-5">{{ t('platformAdmin.subSiteDetail.members.colEmail') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('platformAdmin.subSiteDetail.members.colRole') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('platformAdmin.subSiteDetail.members.colAccountStatus') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium">{{ t('platformAdmin.subSiteDetail.members.colAssigned') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium sm:px-5">{{ t('platformAdmin.sites.table.actions') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.subSiteDetail.members.colEmail') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.subSiteDetail.members.colRole') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.subSiteDetail.members.colAccountStatus') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.subSiteDetail.members.colAssigned') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.sites.table.actions') }}</th>
                   </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-800/70">
-                  <tr v-for="m in siteMembersPag.paginatedItems.value" :key="m.userId" class="hover:bg-slate-800/30">
-                    <td class="max-w-[260px] px-4 py-2.5 font-mono text-slate-100 sm:px-5">
+                <tbody class="wd-rows">
+                  <tr v-for="m in siteMembersPag.paginatedItems.value" :key="m.userId">
+                    <td class="max-w-[260px] px-4 py-2.5 font-mono text-slate-100">
                       <span class="block truncate" :title="m.email">{{ m.email }}</span>
                     </td>
                     <td class="whitespace-nowrap px-4 py-2.5">
                       <span
-                        class="inline-flex rounded px-1.5 py-0.5 font-mono text-[10px] font-medium"
+                        class="inline-flex font-mono text-xs"
                         :class="
                           m.role === 'SITE_OPERATOR'
-                            ? 'bg-indigo-500/15 text-indigo-300'
-                            : 'bg-slate-800 text-slate-300'
+                            ? 'text-indigo-300'
+                            : 'text-slate-300'
                         "
                       >
                         {{ m.role }}
@@ -1960,14 +1950,16 @@ onUnmounted(() => {
                     <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-400">
                       {{ formatDateTime(m.createdAt) }}
                     </td>
-                    <td class="whitespace-nowrap px-4 py-2.5 text-right sm:px-5">
-                      <button
-                        type="button"
-                        class="text-xs font-medium text-rose-400 transition hover:text-rose-300 hover:underline"
-                        @click="removeMember(m.userId)"
-                      >
-                        {{ t('platformAdmin.sites.createSiteModal.remove') }}
-                      </button>
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right">
+                      <div class="wd-actions">
+                        <button
+                          type="button"
+                          class="wd-act wd-act-danger"
+                          @click="removeMember(m.userId)"
+                        >
+                          {{ t('platformAdmin.sites.createSiteModal.remove') }}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 </tbody>
@@ -1985,7 +1977,7 @@ onUnmounted(() => {
       <!-- Settings and lifecycle tab -->
       <div v-else-if="activeTab === 'settings'" class="space-y-5">
         <!-- General Info & Rename -->
-        <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5 space-y-4">
+        <section class="wd-panel p-4 sm:p-5 space-y-4">
           <div>
             <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.siteDetail.settings.generalTitle') }}</h2>
             <p class="mt-0.5 text-xs text-slate-400">{{ t('platformAdmin.siteDetail.settings.generalDesc') }}</p>
@@ -2031,7 +2023,7 @@ onUnmounted(() => {
         </section>
 
         <!-- Resource Limits -->
-        <section class="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+        <section class="space-y-4 wd-panel p-4 sm:p-5">
           <div>
             <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.siteDetail.settings.limitsTitle') }}</h2>
             <p class="mt-0.5 text-xs text-slate-400">{{ t('platformAdmin.siteDetail.settings.limitsDesc') }}</p>
@@ -2162,7 +2154,7 @@ onUnmounted(() => {
         </section>
 
         <!-- Runner Activation / Deactivation -->
-        <section class="flex flex-col gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+        <section class="flex flex-col gap-3 wd-panel p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
           <div class="min-w-0">
             <h2 class="text-sm font-semibold text-white">
               {{ site.isActive ? t('platformAdmin.siteDetail.settings.deactivateRunnerTitle') : t('platformAdmin.siteDetail.settings.activateRunnerTitle') }}
@@ -2192,7 +2184,7 @@ onUnmounted(() => {
         </section>
 
         <!-- Danger Zone: Delete Site -->
-        <section class="flex flex-col gap-3 rounded-xl border border-rose-500/30 bg-rose-500/5 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+        <section class="flex flex-col gap-3 rounded-lg border border-rose-500/30 bg-rose-500/5 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
           <div class="min-w-0">
             <h2 class="text-sm font-semibold text-rose-200">{{ t('platformAdmin.siteDetail.settings.deleteTitle') }}</h2>
             <p class="mt-0.5 text-xs text-slate-400">
@@ -2242,13 +2234,13 @@ onUnmounted(() => {
         class="safe-top safe-bottom safe-x fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs"
         @click.self="showCreateSubSite = false"
       >
-        <div class="w-full max-w-lg px-4 py-4">
+        <div class="wd-dialog-wrap sm:max-w-lg">
           <div
             ref="createSubSiteModalRef"
             role="dialog"
             aria-modal="true"
             aria-labelledby="site-create-subsite-title"
-            class="flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl"
+            class="wd-dialog"
           >
             <div class="flex shrink-0 items-start justify-between gap-2 border-b border-slate-800 px-5 py-4 sm:px-6">
               <div class="min-w-0">
@@ -2305,7 +2297,7 @@ onUnmounted(() => {
                 </div>
 
                 <div class="space-y-2 border-t border-slate-800/80 pt-3.5">
-                  <p class="text-xs font-medium uppercase tracking-wider text-slate-400">
+                  <p class="text-xs font-semibold text-slate-200">
                     {{ t('platformAdmin.sites.createSubSiteModal.subSiteServices') }}
                   </p>
                   <div class="divide-y divide-slate-800/80">
@@ -2319,7 +2311,7 @@ onUnmounted(() => {
                           <p class="text-xs font-medium text-white">{{ svc.name }}</p>
                           <span
                             v-if="!site[svc.key]"
-                            class="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-300"
+                            class="font-mono text-xs text-amber-300"
                           >
                             {{ t('platformAdmin.sites.createSubSiteModal.disabledOnParent') }}
                           </span>

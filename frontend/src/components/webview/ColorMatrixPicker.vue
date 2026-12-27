@@ -580,7 +580,7 @@ onUnmounted(() => {
 
           <!-- Extra Row: Last Used Colors -->
           <div class="pt-1.5">
-            <p class="mb-1 text-[10px] font-medium uppercase tracking-wider text-slate-500">
+            <p class="mb-1 text-[11px] text-slate-400">
               {{ t('siteAdmin.colorPicker.lastUsed') }}
             </p>
             <div class="grid grid-cols-9 gap-1">

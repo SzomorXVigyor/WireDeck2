@@ -183,7 +183,7 @@ async function submit() {
                   <span class="text-xs font-medium text-white">{{ svc.name }}</span>
                   <span
                     v-if="!site?.[svc.key]"
-                    class="rounded-full bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-300"
+                    class="font-mono text-xs text-amber-300"
                   >
                     {{ t('siteAdmin.settings.subSite.services.disabledOnParent') }}
                   </span>

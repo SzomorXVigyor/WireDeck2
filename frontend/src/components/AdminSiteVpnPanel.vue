@@ -16,7 +16,6 @@ import {
   RotateCw,
   Router,
   Search,
-  ShieldCheck,
   Sparkles,
   Trash2,
   X,
@@ -35,6 +34,7 @@ import type {
   VpnPeerType,
 } from '../types/iam'
 import { formatBytes, formatDurationSeconds } from '../utils/format'
+import ListRow from './ListRow.vue'
 import StatusBadge from './StatusBadge.vue'
 import CustomSelect, { type SelectOption } from './CustomSelect.vue'
 import ConfirmActionModal from './ConfirmActionModal.vue'
@@ -713,48 +713,47 @@ async function restartVpnServer() {
 function peerTypeBadge(peerType: VpnPeerType) {
   switch (peerType) {
     case 'USER':
-      return { label: t('platformAdmin.vpnPanel.peerTypes.USER'), cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30' }
+      return { label: t('platformAdmin.vpnPanel.peerTypes.USER'), cls: 'text-sky-300' }
     case 'MANAGEMENT':
-      return { label: t('platformAdmin.vpnPanel.peerTypes.MANAGEMENT'), cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30' }
+      return { label: t('platformAdmin.vpnPanel.peerTypes.MANAGEMENT'), cls: 'text-amber-300' }
     case 'SITE':
-      return { label: t('platformAdmin.vpnPanel.peerTypes.SITE'), cls: 'bg-violet-500/15 text-violet-300 border-violet-500/30' }
+      return { label: t('platformAdmin.vpnPanel.peerTypes.SITE'), cls: 'text-violet-300' }
     case 'SYSTEM_RELAY':
-      return { label: t('platformAdmin.vpnPanel.peerTypes.SYSTEM_RELAY'), cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' }
+      return { label: t('platformAdmin.vpnPanel.peerTypes.SYSTEM_RELAY'), cls: 'text-emerald-300' }
     case 'SYSTEM_ADMIN':
-      return { label: t('platformAdmin.vpnPanel.peerTypes.SYSTEM_ADMIN'), cls: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30' }
+      return { label: t('platformAdmin.vpnPanel.peerTypes.SYSTEM_ADMIN'), cls: 'text-indigo-300' }
     default:
-      return { label: peerType, cls: 'bg-slate-800 text-slate-300 border-slate-700' }
+      return { label: peerType, cls: 'text-slate-300' }
   }
 }
 </script>
 
 <template>
   <div class="space-y-5">
-    <div v-if="loading && !details" class="rounded-xl border border-slate-800 bg-slate-900/60 p-8 text-center text-xs text-slate-400">
+    <div v-if="loading && !details" class="wd-panel p-8 text-center text-xs text-slate-400">
       {{ t('platformAdmin.vpnPanel.loadingServer') }}
     </div>
 
     <template v-else-if="details">
       <!-- Managed VPN Server Header Card -->
-      <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <section class="wd-list">
+        <div class="wd-toolbar">
           <div>
-            <div class="flex flex-wrap items-center gap-2">
-              <ShieldCheck class="h-4 w-4 text-indigo-400" />
+            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.vpnPanel.serverTitle') }}</h2>
-              <StatusBadge :status="(details.server.status as any) || 'UNKNOWN'" size="sm" />
-              <span class="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-slate-300">
+              <StatusBadge :status="(details.server.status as any) || 'UNKNOWN'" />
+              <span class="font-mono text-xs text-slate-300">
                 {{ details.server.nodeName }}
               </span>
             </div>
-            <p class="mt-1 hidden text-xs text-slate-400 md:block">
+            <p class="mt-0.5 hidden text-xs text-slate-400 lg:block">
               {{ t('platformAdmin.vpnPanel.serverSubtitle') }}
             </p>
           </div>
-          <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+          <div class="flex items-center gap-2">
             <button
               type="button"
-              class="hidden h-8 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-700 md:inline-flex"
+              class="hidden h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 lg:inline-flex"
               @click="loadVPN(false)"
             >
               <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
@@ -763,7 +762,7 @@ function peerTypeBadge(peerType: VpnPeerType) {
             <button
               type="button"
               :disabled="restartingServer || !details.server.isActive"
-              class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50 sm:h-8"
+              class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50 sm:h-9"
               @click="restartVpnServer"
             >
               <RotateCw class="h-3.5 w-3.5" :class="{ 'animate-spin': restartingServer }" />
@@ -772,7 +771,7 @@ function peerTypeBadge(peerType: VpnPeerType) {
             <button
               type="button"
               :disabled="togglingServer"
-              class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition disabled:opacity-50 sm:h-8"
+              class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition disabled:opacity-50 sm:h-9"
               :class="
                 details.server.isActive
                   ? 'border-rose-500/40 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
@@ -786,40 +785,40 @@ function peerTypeBadge(peerType: VpnPeerType) {
           </div>
         </div>
 
-        <dl class="mt-4 grid grid-cols-2 gap-2.5 text-xs sm:gap-4 lg:grid-cols-4">
-          <div class="min-w-0 rounded-lg border border-slate-800/80 bg-slate-950/60 p-3">
-            <dt class="text-[11px] text-slate-500 sm:text-xs">{{ t('platformAdmin.vpnPanel.publicEndpoint') }}</dt>
-            <dd class="mt-1 truncate font-mono text-[11px] text-slate-100 sm:break-all sm:whitespace-normal sm:text-xs">
+        <dl class="grid gap-x-6 gap-y-3.5 px-4 py-3.5 text-xs sm:grid-cols-2 xl:grid-cols-4">
+          <div class="min-w-0">
+            <dt class="text-slate-500">{{ t('platformAdmin.vpnPanel.publicEndpoint') }}</dt>
+            <dd class="mt-1 break-all font-mono text-slate-100">
               {{ details.server.publicHost }}:{{ details.server.listenPort }}
             </dd>
           </div>
-          <div class="hidden min-w-0 rounded-lg border border-slate-800/80 bg-slate-950/60 p-3 md:block">
+          <div class="min-w-0">
             <dt class="text-slate-500">{{ t('platformAdmin.vpnPanel.vpnSubnetServerIp') }}</dt>
             <dd class="mt-1 font-mono text-slate-100">
               {{ details.server.subnetCidr }} <span class="text-slate-500">({{ details.server.serverIp }})</span>
             </dd>
           </div>
-          <div class="min-w-0 rounded-lg border border-slate-800/80 bg-slate-950/60 p-3">
-            <dt class="text-[11px] text-slate-500 sm:text-xs">{{ t('platformAdmin.vpnPanel.onlinePeers') }}</dt>
-            <dd class="mt-1 font-mono text-[11px] tabular-nums text-slate-100 sm:text-xs">
+          <div class="min-w-0">
+            <dt class="text-slate-500">{{ t('platformAdmin.vpnPanel.onlinePeers') }}</dt>
+            <dd class="mt-1 font-mono tabular-nums text-slate-100">
               {{
                 t('platformAdmin.vpnPanel.onlinePeersCount', {
                   connected: details.server.connectedPeers,
                   total: details.server.totalPeers,
                 })
               }}
-              <span class="hidden text-[11px] text-slate-400 md:block">
+              <span class="block text-[11px] text-slate-400">
                 RX {{ formatBytes(details.server.rxBytes) }} | TX {{ formatBytes(details.server.txBytes) }}
               </span>
             </dd>
           </div>
-          <div class="hidden min-w-0 rounded-lg border border-slate-800/80 bg-slate-950/60 p-3 md:block">
+          <div class="min-w-0">
             <dt class="text-slate-500">{{ t('platformAdmin.vpnPanel.serverPublicKey', { mtu: details.server.mtu }) }}</dt>
             <dd class="mt-1 flex items-center gap-1.5 font-mono text-slate-200">
               <span class="truncate" :title="details.server.publicKey">{{ details.server.publicKey }}</span>
               <button
                 type="button"
-                class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-white"
+                class="inline-flex h-10 w-10 shrink-0 sm:h-6 sm:w-6 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-white"
                 @click="copyText(details.server.publicKey)"
               >
                 <Check v-if="copiedKey === details.server.publicKey" class="h-3.5 w-3.5 text-emerald-400" />
@@ -831,47 +830,47 @@ function peerTypeBadge(peerType: VpnPeerType) {
 
         <p
           v-if="details.server.lastError"
-          class="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300"
+          class="border-t border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300"
         >
           {{ details.server.lastError }}
         </p>
       </section>
 
       <!-- Unified Endpoints Table (System Immutables + Users + Management + Site) -->
-      <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-        <div class="flex flex-col gap-3 border-b border-slate-800 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+      <section class="wd-list">
+        <div class="wd-toolbar">
           <div>
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <h3 class="text-sm font-semibold text-white">{{ t('platformAdmin.vpnPanel.endpointsTitle') }}</h3>
               <span
                 v-if="siteLimits?.maxRouters !== undefined"
-                class="rounded-md border px-2 py-0.5 font-mono text-[11px] tabular-nums"
+                class="font-mono text-xs tabular-nums"
                 :class="
                   physicalRouterCount >= effectiveMaxSiteRouters
-                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
-                    : 'border-slate-700 bg-slate-950/70 text-slate-300'
+                    ? 'text-amber-200'
+                    : 'text-slate-300'
                 "
               >
                 {{ t('platformAdmin.vpnPanel.routerLimitBadge', { used: physicalRouterCount, max: effectiveMaxSiteRouters }) }}
               </span>
               <span
                 v-if="siteLimits?.maxRouters !== undefined"
-                class="rounded-md border px-2 py-0.5 font-mono text-[11px] tabular-nums"
+                class="font-mono text-xs tabular-nums"
                 :class="
                   managementRouterCount >= effectiveMaxMgmtRouters
-                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
-                    : 'border-slate-700 bg-slate-950/70 text-slate-300'
+                    ? 'text-amber-200'
+                    : 'text-slate-300'
                 "
               >
                 {{ t('platformAdmin.vpnPanel.mgmtLimitBadge', { used: managementRouterCount, max: effectiveMaxMgmtRouters }) }}
               </span>
               <span
                 v-if="siteLimits?.maxVpnUsers !== undefined"
-                class="rounded-md border px-2 py-0.5 font-mono text-[11px] tabular-nums"
+                class="font-mono text-xs tabular-nums"
                 :class="
                   vpnUserCount >= effectiveMaxVpnUsers
-                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
-                    : 'border-slate-700 bg-slate-950/70 text-slate-300'
+                    ? 'text-amber-200'
+                    : 'text-slate-300'
                 "
               >
                 {{ t('platformAdmin.vpnPanel.vpnUserLimitBadge', { used: vpnUserCount, max: effectiveMaxVpnUsers }) }}
@@ -883,7 +882,7 @@ function peerTypeBadge(peerType: VpnPeerType) {
           </div>
           <button
             type="button"
-            class="inline-flex h-9 w-full shrink-0 items-center justify-center gap-1.5 rounded-lg bg-indigo-500 px-3.5 text-xs font-semibold text-white transition hover:bg-indigo-400 sm:w-auto"
+            class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-indigo-500 px-3.5 text-xs font-semibold text-white transition hover:bg-indigo-400 sm:h-9"
             @click="openCreatePeerModal"
           >
             <Plus class="h-4 w-4" />
@@ -892,8 +891,8 @@ function peerTypeBadge(peerType: VpnPeerType) {
         </div>
 
         <!-- Filters & Search -->
-        <div class="flex flex-col gap-2.5 border-b border-slate-800/70 bg-slate-950/40 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-          <div class="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+        <div class="wd-toolbar">
+          <div class="wd-seg">
             <button
               v-for="tab in ([
                 { id: 'ALL', label: t('platformAdmin.vpnPanel.filters.all', { count: allPeers.length }) },
@@ -904,12 +903,7 @@ function peerTypeBadge(peerType: VpnPeerType) {
               ] as const)"
               :key="tab.id"
               type="button"
-              class="shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition"
-              :class="
-                activeFilter === tab.id
-                  ? 'border-indigo-500/50 bg-indigo-500/20 text-indigo-200'
-                  : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
-              "
+              :aria-pressed="activeFilter === tab.id"
               @click="activeFilter = tab.id"
             >
               {{ tab.label }}
@@ -920,177 +914,142 @@ function peerTypeBadge(peerType: VpnPeerType) {
             <input
               v-model="searchQuery"
               :placeholder="t('platformAdmin.vpnPanel.searchPlaceholder')"
-              class="h-8 w-full rounded-lg border border-slate-800 bg-slate-950 pr-3 pl-8 text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+              class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 pr-3 pl-8 sm:h-9 text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
             />
           </div>
         </div>
 
         <!-- Mobile Cards -->
-        <div class="divide-y divide-slate-800/70 md:hidden">
-          <div
-            v-for="p in peersPag.paginatedItems.value"
-            :key="p.id"
-            class="space-y-2.5 p-4 text-xs"
-            :class="{ 'bg-slate-950/35 pl-7': Boolean(p.parentPeerId) }"
-          >
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0">
-                <div class="flex items-center gap-2">
-                  <CornerDownRight v-if="p.parentPeerId" class="h-3.5 w-3.5 shrink-0 text-slate-500" />
-                  <span
-                    class="inline-block h-2 w-2 shrink-0 rounded-full"
-                    :class="!p.isEnabled ? 'bg-rose-500' : p.connected ? 'bg-emerald-400' : 'bg-slate-600'"
-                  />
-                  <span class="truncate text-sm font-semibold text-white" :class="{ 'line-through opacity-60': !p.isEnabled }">
-                    {{ p.name }}
-                  </span>
-                </div>
-                <p v-if="p.parentPeerId" class="mt-0.5 text-[11px] text-slate-400">
-                  {{
-                    t('platformAdmin.vpnPanel.interfaceOnRouter', {
-                      iface: p.wgInterfaceName || 'wg',
-                      router: p.parentPeerName || t('platformAdmin.vpnPanel.routerFallback'),
-                    })
-                  }}
-                </p>
-                <p v-if="p.notes" class="mt-0.5 break-words text-[11px] text-slate-400">{{ p.notes }}</p>
-              </div>
-              <div class="flex shrink-0 flex-wrap items-center justify-end gap-1">
-                <span
-                  class="rounded border px-1.5 py-0.5 font-mono text-[10px]"
-                  :class="peerTypeBadge(p.peerType).cls"
-                >
-                  {{ peerTypeBadge(p.peerType).label }}
-                </span>
-                <span
-                  v-if="isRouterCapablePeer(p) && p.configFormat === 'WIREGUARD'"
-                  class="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-sky-300"
-                >
-                  WG .conf
-                </span>
-              </div>
-            </div>
-
-            <div class="flex items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-slate-950/60 px-3 py-2 font-mono text-[11px]">
-              <span class="text-slate-200">{{ p.assignedIp }}</span>
-              <span v-if="!p.isEnabled" class="text-rose-400">{{ t('platformAdmin.vpnPanel.disabled') }}</span>
-              <span v-else-if="p.connected" class="text-emerald-300">
+        <div class="wd-rows md:hidden">
+          <ListRow v-for="p in peersPag.paginatedItems.value" :key="p.id" :title="p.name">
+            <template v-if="p.parentPeerId" #lead>
+              <CornerDownRight class="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+            </template>
+            <template #meta>
+              <span class="shrink-0 font-mono">{{ p.assignedIp }}</span>
+              <span class="truncate" :class="peerTypeBadge(p.peerType).cls">{{ peerTypeBadge(p.peerType).label }}</span>
+            </template>
+            <template #aside>
+              <span v-if="!p.isEnabled" class="wd-state text-rose-300">{{ t('platformAdmin.vpnPanel.disabled') }}</span>
+              <span v-else-if="p.connected" class="wd-state text-emerald-300">
                 {{ t('platformAdmin.vpnPanel.onlineDuration', { duration: formatDurationSeconds(p.handshakeAgeSeconds || 0) }) }}
               </span>
-              <span v-else class="text-slate-400">
+              <span v-else class="wd-state text-slate-400">
                 {{
                   p.handshakeAgeSeconds !== undefined
                     ? t('platformAdmin.vpnPanel.agoDuration', { duration: formatDurationSeconds(p.handshakeAgeSeconds) })
-                    : t('platformAdmin.vpnPanel.offline')
+                    : t('platformAdmin.vpnPanel.neverConnected')
                 }}
               </span>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
-              <button
-                v-if="p.canDownloadConfig"
-                type="button"
-                class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2.5 text-[11px] font-medium text-indigo-200 hover:bg-indigo-500/25"
-                :title="downloadTooltip(p)"
-                @click="downloadPeerConfig(p)"
-              >
-                <Download class="h-3.5 w-3.5" />
-                {{ isMikrotikRscPeer(p) ? '.rsc' : '.conf' }}
+            </template>
+            <dl class="wd-facts">
+              <div>
+                <dt>{{ t('platformAdmin.vpnPanel.table.type') }}</dt>
+                <dd>
+                  <span :class="peerTypeBadge(p.peerType).cls">{{ peerTypeBadge(p.peerType).label }}</span>
+                  <span v-if="isRouterCapablePeer(p) && p.configFormat === 'WIREGUARD'" class="ml-2 text-slate-300">WG .conf</span>
+                  <span v-else-if="isRouterCapablePeer(p) && !p.parentPeerId && p.deviceTemplateKey" class="ml-2 text-slate-300">{{ p.deviceTemplateKey }}</span>
+                </dd>
+              </div>
+              <div>
+                <dt>{{ t('platformAdmin.vpnPanel.table.vpnIp') }}</dt>
+                <dd class="font-mono">{{ p.assignedIp }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('platformAdmin.vpnPanel.table.liveStatus') }}</dt>
+                <dd>
+                  <span v-if="!p.isEnabled" class="wd-state text-rose-300">{{ t('platformAdmin.vpnPanel.disabled') }}</span>
+                  <span v-else-if="p.connected" class="wd-state text-emerald-300">
+                    {{ t('platformAdmin.vpnPanel.onlineDuration', { duration: formatDurationSeconds(p.handshakeAgeSeconds || 0) }) }}
+                  </span>
+                  <span v-else class="wd-state text-slate-400">
+                    {{
+                      p.handshakeAgeSeconds !== undefined
+                        ? t('platformAdmin.vpnPanel.agoDuration', { duration: formatDurationSeconds(p.handshakeAgeSeconds) })
+                        : t('platformAdmin.vpnPanel.neverConnected')
+                    }}
+                  </span>
+                  <p v-if="p.endpoint" class="font-mono text-xs text-slate-400">{{ p.endpoint }}</p>
+                </dd>
+              </div>
+              <div>
+                <dt>{{ t('platformAdmin.vpnPanel.table.rxTx') }}</dt>
+                <dd class="font-mono text-xs tabular-nums">{{ formatBytes(p.rxBytes) }} / {{ formatBytes(p.txBytes) }}</dd>
+              </div>
+              <p v-if="p.parentPeerId" class="py-2.5 text-xs text-slate-400">
+                {{
+                  t('platformAdmin.vpnPanel.interfaceOnRouter', {
+                    iface: p.wgInterfaceName || 'wg',
+                    router: p.parentPeerName || t('platformAdmin.vpnPanel.routerFallback'),
+                  })
+                }}
+              </p>
+              <p v-if="p.notes" class="break-words py-2.5 text-xs text-slate-400">{{ p.notes }}</p>
+            </dl>
+            <template #actions>
+              <button type="button" class="wd-sheet-btn" v-if="p.canDownloadConfig" @click="downloadPeerConfig(p)">
+                <Download class="h-4 w-4" aria-hidden="true" /> {{ downloadTooltip(p) }}
+              </button>
+              <button type="button" class="wd-sheet-btn" v-if="isMikrotikRouterRoot(p)" @click="routerPeer = p">
+                <Router class="h-4 w-4" aria-hidden="true" /> {{ t('platformAdmin.vpnPanel.tooltips.routerVersion') }}
+              </button>
+              <button type="button" class="wd-sheet-btn" v-if="!p.isSystem" @click="openEditPeerModal(p)">
+                <Pencil class="h-4 w-4" aria-hidden="true" /> {{ t('platformAdmin.vpnPanel.tooltips.editEndpoint') }}
               </button>
               <button
-                v-if="!p.isSystem"
                 type="button"
-                class="inline-flex h-8 items-center rounded-lg border px-2.5 text-[11px] font-medium transition"
-                :class="
-                  p.isEnabled
-                    ? 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
-                    : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
-                "
+                class="wd-sheet-btn"
+                v-if="!p.isSystem"
+                data-keep-open
                 @click="togglePeerEnabled(p)"
               >
                 {{ p.isEnabled ? t('platformAdmin.vpnPanel.disable') : t('platformAdmin.vpnPanel.enable') }}
               </button>
-              <div class="ml-auto flex items-center gap-1.5">
-                <button
-                  v-if="isMikrotikRouterRoot(p)"
-                  type="button"
-                  :title="t('platformAdmin.vpnPanel.tooltips.routerVersion')"
-                  :aria-label="t('platformAdmin.vpnPanel.tooltips.routerVersion')"
-                  class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-indigo-300"
-                  @click="routerPeer = p"
-                >
-                  <Router class="h-3.5 w-3.5" />
-                </button>
-                <button
-                  v-if="!p.isSystem"
-                  type="button"
-                  :title="t('platformAdmin.vpnPanel.tooltips.editEndpoint')"
-                  :aria-label="t('platformAdmin.vpnPanel.tooltips.editEndpoint')"
-                  class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white"
-                  @click="openEditPeerModal(p)"
-                >
-                  <Pencil class="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  :title="t('platformAdmin.vpnPanel.tooltips.rotateKeys')"
-                  :aria-label="t('platformAdmin.vpnPanel.tooltips.rotateKeys')"
-                  class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-amber-300"
-                  @click="peerToRotate = p"
-                >
-                  <KeyRound class="h-3.5 w-3.5" />
-                </button>
-                <button
-                  v-if="!p.isSystem"
-                  type="button"
-                  :title="t('platformAdmin.vpnPanel.tooltips.deleteEndpoint')"
-                  :aria-label="t('platformAdmin.vpnPanel.tooltips.deleteEndpoint')"
-                  class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
-                  @click="peerToDelete = p"
-                >
-                  <Trash2 class="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-          </div>
-          <div v-if="filteredPeers.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
+              <button type="button" class="wd-sheet-btn" @click="peerToRotate = p">
+                <KeyRound class="h-4 w-4" aria-hidden="true" /> {{ t('platformAdmin.vpnPanel.tooltips.rotateKeys') }}
+              </button>
+              <button
+                type="button"
+                class="wd-sheet-btn wd-sheet-btn-danger"
+                v-if="!p.isSystem"
+                @click="peerToDelete = p"
+              >
+                <Trash2 class="h-4 w-4" aria-hidden="true" /> {{ t('platformAdmin.vpnPanel.tooltips.deleteEndpoint') }}
+              </button>
+            </template>
+          </ListRow>
+          <p v-if="filteredPeers.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
             {{ t('platformAdmin.vpnPanel.emptyFiltered') }}
-          </div>
+          </p>
         </div>
 
         <!-- Desktop Table -->
         <div class="hidden overflow-x-auto md:block">
           <table class="w-full text-left text-xs">
-            <thead class="border-b border-slate-800 text-slate-400">
+            <thead class="wd-band">
               <tr>
-                <th class="px-4 py-2.5 sm:px-5">{{ t('platformAdmin.vpnPanel.table.endpoint') }}</th>
-                <th class="px-4 py-2.5">{{ t('platformAdmin.vpnPanel.table.type') }}</th>
-                <th class="px-4 py-2.5">{{ t('platformAdmin.vpnPanel.table.vpnIp') }}</th>
-                <th class="px-4 py-2.5">{{ t('platformAdmin.vpnPanel.table.liveStatus') }}</th>
-                <th class="px-4 py-2.5 text-right">{{ t('platformAdmin.vpnPanel.table.rxTx') }}</th>
-                <th class="px-4 py-2.5 text-right sm:px-5">{{ t('platformAdmin.sites.table.actions') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.vpnPanel.table.endpoint') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.vpnPanel.table.type') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.vpnPanel.table.vpnIp') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.vpnPanel.table.liveStatus') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.vpnPanel.table.rxTx') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.sites.table.actions') }}</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-slate-800/70">
+            <tbody class="wd-rows">
               <tr
                 v-for="p in peersPag.paginatedItems.value"
                 :key="p.id"
-                class="hover:bg-slate-800/30"
-                :class="{ 'bg-slate-950/35': Boolean(p.parentPeerId) }"
               >
-                <td class="px-4 py-3 sm:px-5" :class="{ 'pl-8 sm:pl-10': Boolean(p.parentPeerId) }">
+                <td class="px-4 py-3" :class="{ 'pl-8 sm:pl-10': Boolean(p.parentPeerId) }">
                   <div class="flex items-center gap-2">
                     <CornerDownRight v-if="p.parentPeerId" class="h-3.5 w-3.5 shrink-0 text-slate-500" />
-                    <span
-                      class="inline-block h-2 w-2 shrink-0 rounded-full"
-                      :class="!p.isEnabled ? 'bg-rose-500' : p.connected ? 'bg-emerald-400' : 'bg-slate-600'"
-                    />
                     <span class="font-medium text-white" :class="{ 'line-through opacity-60': !p.isEnabled }">
                       {{ p.name }}
                     </span>
                     <span
                       v-if="p.isSystem"
-                      class="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[9px] uppercase text-slate-400"
+                      class="font-mono text-xs text-slate-400"
                     >
                       {{ t('platformAdmin.vpnPanel.systemBadge') }}
                     </span>
@@ -1108,50 +1067,50 @@ function peerTypeBadge(peerType: VpnPeerType) {
                 <td class="px-4 py-3">
                   <div class="flex flex-wrap items-center gap-1">
                     <span
-                      class="rounded border px-1.5 py-0.5 font-mono text-[10px]"
+                      class="font-mono text-xs"
                       :class="peerTypeBadge(p.peerType).cls"
                     >
                       {{ peerTypeBadge(p.peerType).label }}
                     </span>
                     <span
                       v-if="isRouterCapablePeer(p) && p.configFormat === 'WIREGUARD'"
-                      class="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-sky-300"
+                      class="font-mono text-xs text-sky-300"
                     >
                       WG .conf
                     </span>
                     <span
                       v-else-if="isRouterCapablePeer(p) && !p.parentPeerId && p.deviceTemplateKey"
-                      class="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300"
+                      class="font-mono text-xs text-slate-300"
                     >
                       {{ p.deviceTemplateKey }}
                     </span>
                   </div>
                 </td>
                 <td class="whitespace-nowrap px-4 py-3 font-mono text-slate-200">{{ p.assignedIp }}</td>
-                <td class="px-4 py-3 font-mono text-[11px]">
-                  <span v-if="!p.isEnabled" class="text-rose-400">{{ t('platformAdmin.vpnPanel.disabled') }}</span>
-                  <span v-else-if="p.connected" class="text-emerald-300">
+                <td class="px-4 py-3">
+                  <span v-if="!p.isEnabled" class="wd-state text-rose-300">{{ t('platformAdmin.vpnPanel.disabled') }}</span>
+                  <span v-else-if="p.connected" class="wd-state text-emerald-300">
                     {{ t('platformAdmin.vpnPanel.onlineDuration', { duration: formatDurationSeconds(p.handshakeAgeSeconds || 0) }) }}
                   </span>
-                  <span v-else class="text-slate-400">
+                  <span v-else class="wd-state text-slate-400">
                     {{
                       p.handshakeAgeSeconds !== undefined
                         ? t('platformAdmin.vpnPanel.agoDuration', { duration: formatDurationSeconds(p.handshakeAgeSeconds) })
                         : t('platformAdmin.vpnPanel.neverConnected')
                     }}
                   </span>
-                  <p v-if="p.endpoint" class="text-[10px] text-slate-500">{{ p.endpoint }}</p>
+                  <p v-if="p.endpoint" class="font-mono text-[11px] text-slate-500">{{ p.endpoint }}</p>
                 </td>
                 <td class="whitespace-nowrap px-4 py-3 text-right font-mono text-[11px] tabular-nums text-slate-300">
                   <p class="text-emerald-300">{{ formatBytes(p.rxBytes) }}</p>
                   <p class="text-sky-300">{{ formatBytes(p.txBytes) }}</p>
                 </td>
-                <td class="px-4 py-3 text-right sm:px-5">
-                  <div class="inline-flex flex-wrap items-center justify-end gap-1">
+                <td class="px-4 py-3 text-right">
+                  <div class="wd-actions">
                     <button
                       v-if="p.canDownloadConfig"
                       type="button"
-                      class="inline-flex h-7 items-center gap-1 rounded border border-indigo-500/40 bg-indigo-500/15 px-2 text-[11px] font-medium text-indigo-200 hover:bg-indigo-500/25"
+                      class="wd-act"
                       :title="downloadTooltip(p)"
                       @click="downloadPeerConfig(p)"
                     >
@@ -1161,12 +1120,7 @@ function peerTypeBadge(peerType: VpnPeerType) {
                     <button
                       v-if="!p.isSystem"
                       type="button"
-                      class="inline-flex h-7 items-center rounded border px-2 text-[11px] font-medium transition"
-                      :class="
-                        p.isEnabled
-                          ? 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
-                          : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
-                      "
+                      class="wd-act"
                       @click="togglePeerEnabled(p)"
                     >
                       {{ p.isEnabled ? t('platformAdmin.vpnPanel.disable') : t('platformAdmin.vpnPanel.enable') }}
@@ -1176,7 +1130,7 @@ function peerTypeBadge(peerType: VpnPeerType) {
                       type="button"
                       :title="t('platformAdmin.vpnPanel.tooltips.routerVersion')"
                       :aria-label="t('platformAdmin.vpnPanel.tooltips.routerVersion')"
-                      class="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-indigo-300"
+                      class="wd-act"
                       @click="routerPeer = p"
                     >
                       <Router class="h-3 w-3" />
@@ -1186,7 +1140,7 @@ function peerTypeBadge(peerType: VpnPeerType) {
                       type="button"
                       :title="t('platformAdmin.vpnPanel.tooltips.editEndpoint')"
                       :aria-label="t('platformAdmin.vpnPanel.tooltips.editEndpoint')"
-                      class="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white"
+                      class="wd-act"
                       @click="openEditPeerModal(p)"
                     >
                       <Pencil class="h-3 w-3" />
@@ -1195,7 +1149,7 @@ function peerTypeBadge(peerType: VpnPeerType) {
                       type="button"
                       :title="t('platformAdmin.vpnPanel.tooltips.rotateKeys')"
                       :aria-label="t('platformAdmin.vpnPanel.tooltips.rotateKeys')"
-                      class="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-amber-300"
+                      class="wd-act"
                       @click="peerToRotate = p"
                     >
                       <KeyRound class="h-3 w-3" />
@@ -1205,7 +1159,7 @@ function peerTypeBadge(peerType: VpnPeerType) {
                       type="button"
                       :title="t('platformAdmin.vpnPanel.tooltips.deleteEndpoint')"
                       :aria-label="t('platformAdmin.vpnPanel.tooltips.deleteEndpoint')"
-                      class="inline-flex h-7 w-7 items-center justify-center rounded border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
+                      class="wd-act wd-act-danger"
                       @click="peerToDelete = p"
                     >
                       <Trash2 class="h-3 w-3" />
@@ -1233,10 +1187,10 @@ function peerTypeBadge(peerType: VpnPeerType) {
     <Teleport to="body">
       <div
         v-if="showPeerModal"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+        class="safe-top safe-bottom safe-x fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs sm:p-4"
         @click.self="showPeerModal = false"
       >
-        <div class="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl sm:p-6">
+        <div class="wd-dialog block overflow-y-auto p-5 sm:max-w-lg sm:p-6">
           <div class="flex items-center justify-between gap-2">
             <h2 class="text-base font-semibold text-white">
               {{ editingPeer ? t('platformAdmin.vpnPanel.modal.editTitle', { name: editingPeer.name }) : t('platformAdmin.vpnPanel.modal.addTitle') }}
@@ -1244,7 +1198,7 @@ function peerTypeBadge(peerType: VpnPeerType) {
             <button
               type="button"
               :aria-label="t('common.actions.closeModal')"
-              class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
+              class="flex h-10 w-10 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white sm:h-8 sm:w-8"
               @click="showPeerModal = false"
             >
               <X class="h-4 w-4" />
@@ -1312,7 +1266,7 @@ function peerTypeBadge(peerType: VpnPeerType) {
             <!-- Child WG interface info banner -->
             <div
               v-if="editingChildInterface"
-              class="rounded-xl border border-violet-500/25 bg-violet-950/15 p-3.5 text-xs text-slate-300"
+              class="rounded-lg border border-violet-500/25 bg-violet-950/15 p-3.5 text-xs text-slate-300"
             >
               <i18n-t keypath="platformAdmin.vpnPanel.modal.childBanner" tag="span">
                 <template #iface>
@@ -1327,7 +1281,7 @@ function peerTypeBadge(peerType: VpnPeerType) {
             <!-- Config Format & MikroTik Router Settings (identical for MANAGEMENT and SITE) -->
             <div
               v-else-if="isRouterTypeForm"
-              class="space-y-3 rounded-xl border border-violet-500/25 bg-violet-950/15 p-3.5"
+              class="space-y-3 rounded-lg border border-violet-500/25 bg-violet-950/15 p-3.5"
             >
               <div>
                 <label class="mb-1.5 block text-xs font-medium text-violet-200">{{ t('platformAdmin.vpnPanel.modal.configFormat') }}</label>
@@ -1550,7 +1504,7 @@ function peerTypeBadge(peerType: VpnPeerType) {
                     >
                       <div class="mb-2 flex items-center justify-between gap-2">
                         <div class="flex items-center gap-2">
-                          <span class="rounded bg-violet-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-violet-300">
+                          <span class="font-mono text-xs text-violet-300">
                             {{ draft.wgLabel }}
                           </span>
                           <span v-if="!draft.peerId" class="font-mono text-[10px] text-emerald-300">

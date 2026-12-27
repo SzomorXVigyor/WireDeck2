@@ -11,6 +11,8 @@
     "onboardFirst": "Első telephely felvétele az Admin konzolon",
     "noMatchesTitle": "Nincs egyező telephely",
     "noMatchesMessage": "Próbáljon másik keresési kifejezést.",
+    "hideSubSites": "Altelephelyek elrejtése",
+    "showSubSites": "Altelephelyek megjelenítése",
     "inactiveBadge": "Inaktív",
     "activeAlarmTooltip": "{count} aktív riasztás | {count} aktív riasztás"
   },
@@ -161,6 +163,7 @@
       "90d": "90 n",
       "custom": "Egyéni"
     },
+    "rangeAria": "Időtartomány",
     "rangeTo": "-",
     "rangeFromLabel": "Kezdet",
     "rangeToLabel": "Vég",
@@ -180,13 +183,11 @@
     "selectKeysHint": "Válasszon egy vagy több előzménykulcsot a grafikon megjelenítéséhez.",
     "noDataPoints": "Ebben az időablakban még nincs rögzített adatpont.",
     "rangeStats": "Időszak statisztikái",
-    "pointsShort": "{count} pont",
     "table": {
       "series": "Adatsor",
       "latest": "Legutóbbi",
       "min": "Min",
       "max": "Max",
-      "avgShort": "Átl.",
       "average": "Átlag",
       "samples": "Minták"
     }
@@ -221,9 +222,9 @@
       "reset": "Szűrők visszaállítása"
     },
     "severity": {
-      "CRITICAL": "KRITIKUS",
-      "WARNING": "FIGYELMEZTETÉS",
-      "INFO": "INFO"
+      "CRITICAL": "Kritikus",
+      "WARNING": "Figyelmeztetés",
+      "INFO": "Info"
     },
     "staleBadge": "ELAVULT",
     "staleTooltip": "A telephely vagy eszköz jelenleg nem elérhető; a riasztási állapot friss mérések érkezéséig fagyasztva van",

@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { Calendar, Download, LineChart, PanelLeftClose, PanelLeftOpen, Pause, Play } from 'lucide-vue-next'
+import { Download, LineChart, PanelLeftClose, PanelLeftOpen, Pause, Play } from 'lucide-vue-next'
 import { apiRequest } from '../../../services/api'
 import { useAuthStore } from '../../../stores/auth'
 import { useSiteStore } from '../../../stores/sites'
@@ -297,58 +297,8 @@ onUnmounted(() => {
 
 <template>
   <div class="w-full space-y-4 sm:space-y-5">
-    <!-- Top Header & Actions -->
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div class="flex min-w-0 flex-wrap items-center gap-2.5">
-        <h2 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('operator.history.title') }}</h2>
-        <span
-          v-if="result?.resolution"
-          class="rounded-full border border-slate-700 bg-slate-800 px-2.5 py-0.5 font-mono text-[11px] text-slate-300"
-        >
-          {{ t('operator.history.resolution', { value: result.resolution }) }}
-        </span>
-      </div>
-
-      <div v-if="keys.length > 0" class="flex flex-wrap items-center gap-2">
-        <button
-          v-if="preset !== 'custom' && selectedIds.length > 0"
-          type="button"
-          :aria-pressed="autoRefresh"
-          class="inline-flex h-10 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition sm:h-9"
-          :class="
-            autoRefresh
-              ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
-              : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
-          "
-          :title="autoRefresh ? t('operator.history.autoUpdateTooltip', { seconds: Math.round(autoRefreshIntervalMs / 1000) }) : t('operator.history.autoUpdatePausedTooltip')"
-          @click="autoRefresh = !autoRefresh"
-        >
-          <Play v-if="autoRefresh" class="h-3 w-3 fill-current" aria-hidden="true" />
-          <Pause v-else class="h-3 w-3" aria-hidden="true" />
-          <span>{{ autoRefresh ? t('operator.history.live') : t('operator.history.paused') }}</span>
-        </button>
-
-        <button
-          type="button"
-          :aria-expanded="keysPanelOpen"
-          class="hidden h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 lg:inline-flex"
-          @click="keysPanelOpen = !keysPanelOpen"
-        >
-          <PanelLeftClose v-if="keysPanelOpen" class="h-3.5 w-3.5" aria-hidden="true" />
-          <PanelLeftOpen v-else class="h-3.5 w-3.5" aria-hidden="true" />
-          {{ keysPanelOpen ? t('operator.history.hideKeys') : t('operator.history.showKeysCount', { count: selectedIds.length }) }}
-        </button>
-        <button
-          v-if="canExport"
-          type="button"
-          :disabled="exporting || selectedIds.length === 0"
-          class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium leading-none text-slate-200 transition hover:border-sky-500/50 hover:bg-slate-800 hover:text-white disabled:opacity-40 sm:h-9"
-          @click="exportCsv"
-        >
-          <Download class="h-3.5 w-3.5" aria-hidden="true" />
-          {{ exporting ? t('operator.history.exporting') : t('operator.history.exportCsv') }}
-        </button>
-      </div>
+    <div class="wd-page-head">
+      <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('operator.history.title') }}</h1>
     </div>
 
     <!-- Loading Skeleton -->
@@ -358,10 +308,10 @@ onUnmounted(() => {
       :aria-label="t('operator.history.loadingAria')"
       class="space-y-4"
     >
-      <div class="h-14 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60" />
+      <div class="h-14 animate-pulse wd-panel" />
       <div class="grid gap-4 lg:grid-cols-[276px_minmax(0,1fr)]">
-        <div class="h-64 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60 lg:h-[420px]" />
-        <div class="h-[280px] animate-pulse rounded-xl border border-slate-800 bg-slate-900/60 sm:h-[380px] lg:h-[420px]" />
+        <div class="h-64 animate-pulse wd-panel lg:h-[420px]" />
+        <div class="h-[280px] animate-pulse wd-panel sm:h-[380px] lg:h-[420px]" />
       </div>
     </div>
 
@@ -383,33 +333,69 @@ onUnmounted(() => {
 
     <template v-else>
       <!-- Time Range Bar -->
-      <div class="flex flex-col gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3 sm:px-4 sm:py-3">
-        <div class="relative min-w-0">
-          <div class="no-scrollbar flex items-center gap-1.5 overflow-x-auto pr-5 sm:pr-0">
-            <Calendar class="mr-1 h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+      <div class="wd-panel">
+        <div class="wd-toolbar border-b-0">
+          <div class="wd-seg" role="group" :aria-label="t('operator.history.rangeAria')">
             <button
               v-for="p in presets"
               :key="p.key"
               type="button"
               :aria-pressed="preset === p.key"
-              class="inline-flex h-9 shrink-0 items-center rounded-lg border px-2.5 text-xs font-medium transition sm:h-8"
-              :class="
-                preset === p.key
-                  ? 'border-sky-500/60 bg-sky-500/20 text-sky-200'
-                  : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-700 hover:text-white'
-              "
               @click="selectPreset(p.key)"
             >
               {{ p.label }}
             </button>
           </div>
-          <div
-            aria-hidden="true"
-            class="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-slate-900 to-transparent sm:hidden"
-          />
+
+          <div class="flex flex-wrap items-center gap-2">
+            <span
+              v-if="result?.resolution"
+              class="mr-1 font-mono text-xs text-slate-400"
+            >
+              {{ t('operator.history.resolution', { value: result.resolution }) }}
+            </span>
+            <button
+              v-if="preset !== 'custom' && selectedIds.length > 0"
+              type="button"
+              :aria-pressed="autoRefresh"
+              class="inline-flex h-10 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition sm:h-9"
+              :class="
+                autoRefresh
+                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                  : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+              "
+              :title="autoRefresh ? t('operator.history.autoUpdateTooltip', { seconds: Math.round(autoRefreshIntervalMs / 1000) }) : t('operator.history.autoUpdatePausedTooltip')"
+              @click="autoRefresh = !autoRefresh"
+            >
+              <Play v-if="autoRefresh" class="h-3 w-3 fill-current" aria-hidden="true" />
+              <Pause v-else class="h-3 w-3" aria-hidden="true" />
+              <span>{{ autoRefresh ? t('operator.history.live') : t('operator.history.paused') }}</span>
+            </button>
+
+            <button
+              type="button"
+              :aria-expanded="keysPanelOpen"
+              class="hidden h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 lg:inline-flex"
+              @click="keysPanelOpen = !keysPanelOpen"
+            >
+              <PanelLeftClose v-if="keysPanelOpen" class="h-3.5 w-3.5" aria-hidden="true" />
+              <PanelLeftOpen v-else class="h-3.5 w-3.5" aria-hidden="true" />
+              {{ keysPanelOpen ? t('operator.history.hideKeys') : t('operator.history.showKeysCount', { count: selectedIds.length }) }}
+            </button>
+            <button
+              v-if="canExport"
+              type="button"
+              :disabled="exporting || selectedIds.length === 0"
+              class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium leading-none text-slate-200 transition hover:border-sky-500/50 hover:bg-slate-800 hover:text-white disabled:opacity-40 sm:h-9"
+              @click="exportCsv"
+            >
+              <Download class="h-3.5 w-3.5" aria-hidden="true" />
+              {{ exporting ? t('operator.history.exporting') : t('operator.history.exportCsv') }}
+            </button>
+          </div>
         </div>
 
-        <div v-if="preset === 'custom'" class="flex flex-col gap-2.5 border-t border-slate-800/80 pt-3 text-xs sm:flex-row sm:flex-wrap sm:items-center">
+        <div v-if="preset === 'custom'" class="flex flex-col gap-2.5 border-t border-slate-800/80 px-4 py-3 text-xs sm:flex-row sm:flex-wrap sm:items-center">
           <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
             <label for="history-custom-from" class="text-[11px] font-medium text-slate-400 sm:sr-only">
               {{ t('operator.history.rangeFromLabel') }}

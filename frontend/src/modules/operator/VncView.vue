@@ -4,6 +4,8 @@ import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { AlertCircle, AlertTriangle, ExternalLink, Eye, KeyRound, Lock, Monitor, Pencil } from 'lucide-vue-next'
 import StatusBadge from '../../components/StatusBadge.vue'
+import ViewLayoutSwitch from '../../components/ViewLayoutSwitch.vue'
+import { useViewPrefs } from '../../composables/useViewPrefs'
 import { apiRequest } from '../../services/api'
 import { useSiteStore } from '../../stores/sites'
 import type { VncTarget } from '../../types/vnc'
@@ -11,6 +13,7 @@ import type { VncTarget } from '../../types/vnc'
 const { t } = useI18n()
 const route = useRoute()
 const siteStore = useSiteStore()
+const { viewLayout } = useViewPrefs()
 const siteId = computed(() => String(route.params.siteId || ''))
 const site = computed(() => siteStore.byId(siteId.value))
 const isPortal = computed(() => site.value?.scopeType === 'PORTAL')
@@ -90,21 +93,22 @@ function sessionHref(targetId: string) {
         <AlertTriangle class="h-4.5 w-4.5 shrink-0" :class="statusBanner.iconTone" aria-hidden="true" />
         <p class="text-xs leading-relaxed sm:text-sm">{{ statusBanner.message }}</p>
       </div>
-      <StatusBadge :status="statusBanner.status" size="sm" class="shrink-0 self-start sm:self-center" />
+      <StatusBadge :status="statusBanner.status" class="shrink-0 self-start sm:self-center" />
     </section>
 
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div class="flex items-center justify-between gap-4">
       <div class="min-w-0">
-        <h2 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('operator.vnc.title') }}</h2>
-        <p class="mt-0.5 text-xs text-slate-400">
+        <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('operator.vnc.title') }}</h1>
+        <p class="mt-0.5 hidden text-xs text-slate-400 sm:block">
           {{ t('operator.vnc.subtitle') }}
         </p>
       </div>
-
-      <div v-if="canOperate" class="flex shrink-0 flex-wrap items-center gap-2 text-xs">
+      <div v-if="targets.length > 0" class="flex shrink-0 items-center gap-3">
+        <ViewLayoutSwitch />
         <RouterLink
+          v-if="canOperate"
           :to="editVncRoute"
-          class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-amber-500/45 bg-amber-500/15 px-3 text-xs font-medium leading-none text-amber-200 transition hover:bg-amber-500/25 sm:h-9"
+          class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-700/90 bg-slate-900/60 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 hover:text-white sm:h-9"
         >
           <Pencil class="h-3.5 w-3.5" aria-hidden="true" />
           {{ t('operator.vnc.edit') }}
@@ -115,7 +119,7 @@ function sessionHref(targetId: string) {
     <div
       v-if="error"
       role="alert"
-      class="flex flex-col justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200 sm:flex-row sm:items-center"
+      class="flex flex-col justify-between gap-3 rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200 sm:flex-row sm:items-center"
     >
       <div class="flex min-w-0 items-center gap-2.5">
         <AlertCircle class="h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
@@ -135,24 +139,19 @@ function sessionHref(targetId: string) {
       v-if="loading && targets.length === 0"
       aria-busy="true"
       :aria-label="t('operator.vnc.loadingAria')"
-      class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3 sm:gap-4"
+      :class="viewLayout === 'cards' ? 'grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3' : 'wd-list wd-rows'"
     >
       <div
         v-for="idx in 3"
         :key="idx"
-        class="animate-pulse rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5 space-y-4"
+        class="flex min-h-15 animate-pulse items-center justify-between gap-3 px-4 py-3"
+        :class="{ 'wd-panel h-28': viewLayout === 'cards' }"
       >
-        <div class="flex items-center gap-3">
-          <div class="h-10 w-10 shrink-0 rounded-lg bg-slate-800" />
-          <div class="min-w-0 flex-1 space-y-2">
-            <div class="h-4 w-32 rounded bg-slate-800" />
-            <div class="h-3 w-24 rounded bg-slate-800/70" />
-          </div>
+        <div class="space-y-2">
+          <div class="h-4 w-32 rounded bg-slate-800" />
+          <div class="h-3 w-24 rounded bg-slate-800/70" />
         </div>
-        <div class="flex items-center justify-between border-t border-slate-800/80 pt-3">
-          <div class="h-4 w-24 rounded-full bg-slate-800" />
-          <div class="h-4 w-20 rounded bg-slate-800" />
-        </div>
+        <div class="h-4 w-20 rounded bg-slate-800" />
       </div>
     </div>
 
@@ -180,77 +179,66 @@ function sessionHref(targetId: string) {
       </RouterLink>
     </div>
 
-    <!-- Endpoint Cards Grid -->
-    <div v-else-if="targets.length > 0" class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3 sm:gap-4">
+    <!-- Endpoint cards -->
+    <div v-else-if="targets.length > 0 && viewLayout === 'cards'" class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3">
       <a
         v-for="target in targets"
         :key="target.id"
         :href="sessionHref(target.id)"
         target="_blank"
         rel="noopener noreferrer"
-        class="wd-card-interactive group flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-900/70 p-4 hover:border-emerald-500/50 hover:bg-slate-900 sm:p-5"
+        class="wd-card-interactive group flex flex-col justify-between rounded-lg border border-slate-800 bg-slate-900/60 p-4 hover:border-emerald-500/50 hover:bg-slate-900 sm:p-5"
       >
-        <div class="flex items-start justify-between gap-3">
-          <div class="flex min-w-0 items-center gap-3">
-            <div
-              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400 transition group-hover:bg-emerald-500/25"
-            >
-              <Monitor class="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div class="min-w-0">
-              <h3
-                class="truncate text-sm font-semibold text-white group-hover:text-emerald-300"
-                :title="target.name"
-              >
-                {{ target.name }}
-              </h3>
-              <p
-                v-if="target.host"
-                class="mt-0.5 truncate font-mono text-xs text-slate-400"
-                :title="`${target.host}:${target.port}`"
-              >
-                {{ target.host }}:{{ target.port }}
-              </p>
-            </div>
-          </div>
+        <span class="flex items-start gap-3">
+          <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400">
+            <Monitor class="h-5 w-5" aria-hidden="true" />
+          </span>
+          <span class="min-w-0 flex-1">
+            <span class="block truncate text-sm font-semibold text-white" :title="target.name">{{ target.name }}</span>
+            <span v-if="target.host" class="mt-0.5 block truncate font-mono text-xs text-slate-400">{{ target.host }}:{{ target.port }}</span>
+          </span>
+          <ExternalLink class="h-4 w-4 shrink-0 text-slate-500 transition group-hover:text-emerald-400" aria-hidden="true" />
+        </span>
+        <span class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-800/80 pt-3 text-xs text-slate-400">
+          <span v-if="target.host" class="inline-flex items-center gap-1" :class="target.hasPassword ? 'text-emerald-300' : ''">
+            <component :is="target.hasPassword ? Lock : KeyRound" class="h-3 w-3 shrink-0" aria-hidden="true" />
+            {{ target.hasPassword ? t('operator.vnc.serverSideAuth') : t('operator.vnc.promptOnConnect') }}
+          </span>
+          <span v-if="target.viewOnly" class="inline-flex items-center gap-1 text-amber-300">
+            <Eye class="h-3 w-3 shrink-0" aria-hidden="true" />
+            {{ t('operator.vnc.readOnly') }}
+          </span>
+          <span class="ml-auto shrink-0 font-medium text-emerald-300">{{ t('operator.vnc.openConsole') }}</span>
+        </span>
+      </a>
+    </div>
 
-          <ExternalLink
-            class="h-4 w-4 shrink-0 text-slate-500 transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-emerald-400"
-            aria-hidden="true"
-          />
-        </div>
-
-        <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-3 text-[11px]">
-          <div class="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span
-              v-if="target.viewOnly"
-              class="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-medium text-amber-300"
-            >
+    <!-- Endpoint list -->
+    <div v-else-if="targets.length > 0" class="wd-list wd-rows">
+      <a
+        v-for="target in targets"
+        :key="target.id"
+        :href="sessionHref(target.id)"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="group flex min-h-15 items-center gap-3 px-4 py-2.5 transition hover:bg-slate-800/55"
+      >
+        <span class="min-w-0 flex-1 sm:flex sm:items-center sm:gap-4">
+          <span class="block truncate text-sm font-medium text-slate-100 sm:w-72 sm:shrink-0" :title="target.name">{{ target.name }}</span>
+          <span class="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-400 sm:mt-0">
+            <span v-if="target.host" class="truncate font-mono sm:w-44">{{ target.host }}:{{ target.port }}</span>
+            <span v-if="target.host" class="inline-flex items-center gap-1" :class="target.hasPassword ? 'text-emerald-300' : ''">
+              <component :is="target.hasPassword ? Lock : KeyRound" class="h-3 w-3 shrink-0" aria-hidden="true" />
+              {{ target.hasPassword ? t('operator.vnc.serverSideAuth') : t('operator.vnc.promptOnConnect') }}
+            </span>
+            <span v-if="target.viewOnly" class="inline-flex items-center gap-1 text-amber-300">
               <Eye class="h-3 w-3 shrink-0" aria-hidden="true" />
               {{ t('operator.vnc.readOnly') }}
             </span>
-            <template v-if="target.host">
-              <span
-                v-if="target.hasPassword"
-                class="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-300"
-              >
-                <Lock class="h-3 w-3 shrink-0" aria-hidden="true" />
-                {{ t('operator.vnc.serverSideAuth') }}
-              </span>
-              <span
-                v-else
-                class="inline-flex items-center gap-1 rounded-full bg-slate-800 px-2 py-0.5 font-medium text-slate-300"
-              >
-                <KeyRound class="h-3 w-3 shrink-0" aria-hidden="true" />
-                {{ t('operator.vnc.promptOnConnect') }}
-              </span>
-            </template>
-          </div>
-
-          <span class="ml-auto shrink-0 font-medium text-emerald-400 opacity-85 group-hover:opacity-100">
-            {{ t('operator.vnc.openConsole') }}
           </span>
-        </div>
+        </span>
+        <span class="hidden shrink-0 text-xs font-medium text-emerald-300 sm:inline">{{ t('operator.vnc.openConsole') }}</span>
+        <ExternalLink class="h-4 w-4 shrink-0 text-slate-500 transition group-hover:text-emerald-400" aria-hidden="true" />
       </a>
     </div>
   </div>

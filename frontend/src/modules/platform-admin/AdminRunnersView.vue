@@ -6,6 +6,7 @@ import { apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
 import type { RunnerRecord, Site } from '../../types/iam'
 import { formatByteRate, formatDurationSeconds, formatHandshakeState } from '../../utils/format'
+import ListRow from '../../components/ListRow.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
 import ConfirmActionModal from '../../components/ConfirmActionModal.vue'
 import TablePagination from '../../components/TablePagination.vue'
@@ -94,29 +95,27 @@ async function confirmRestartRunner() {
 
 <template>
   <div class="w-full space-y-5 sm:space-y-6">
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div class="wd-page-head">
       <div>
         <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">
           {{ t('platformAdmin.runners.title') }}
         </h1>
         <p class="mt-0.5 text-xs text-slate-400">{{ t('platformAdmin.runners.subtitle') }}</p>
       </div>
-      <div class="hidden items-center gap-2 md:flex">
-        <button
-          type="button"
-          class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 text-xs font-medium leading-none text-slate-200 transition hover:bg-slate-800"
-          @click="loadRunners(false)"
-        >
-          <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-          {{ t('common.actions.refresh') }}
-        </button>
-      </div>
+      <button
+        type="button"
+        class="hidden h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 text-xs font-medium leading-none text-slate-200 transition hover:bg-slate-800 lg:inline-flex"
+        @click="loadRunners(false)"
+      >
+        <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
+        {{ t('common.actions.refresh') }}
+      </button>
     </div>
 
     <div
       v-if="loadError && runners.length === 0"
       role="alert"
-      class="flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
+      class="flex flex-col items-start justify-between gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
     >
       <span>{{ loadError }}</span>
       <button
@@ -128,7 +127,7 @@ async function confirmRestartRunner() {
       </button>
     </div>
 
-    <div class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
+    <div class="wd-list">
       <!-- Loading Skeleton -->
       <div v-if="loading && runners.length === 0" aria-busy="true" class="divide-y divide-slate-800/70">
         <div v-for="idx in 3" :key="idx" class="flex animate-pulse items-center justify-between gap-4 px-4 py-4">
@@ -142,76 +141,72 @@ async function confirmRestartRunner() {
 
       <template v-else>
         <!-- Mobile & Tablet Cards (< xl so 7-col table stays spacious) -->
-        <div class="divide-y divide-slate-800/70 xl:hidden">
-          <div v-for="r in runnersPag.paginatedItems.value" :key="r.id" class="space-y-3 p-4 text-xs">
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0">
-                <RouterLink
-                  :to="`/admin/runners/${r.siteId}`"
-                  class="block truncate text-sm font-semibold text-white transition hover:text-indigo-300"
-                >
-                  {{ siteName(r.siteId) }}
-                </RouterLink>
-                <p v-if="r.nodeName" class="mt-0.5 truncate font-mono text-[11px] text-slate-400">
-                  {{ r.nodeName }}
-                </p>
-              </div>
-              <StatusBadge :status="r.status" size="sm" class="shrink-0" />
-            </div>
-            <div class="grid grid-cols-2 gap-3 border-t border-slate-800/70 pt-2.5 font-mono text-[11px]">
+        <div class="wd-rows xl:hidden">
+          <ListRow v-for="r in runnersPag.paginatedItems.value" :key="r.id" :title="siteName(r.siteId)">
+            <template #meta>
+              <span class="truncate font-mono">{{ r.nodeName || '-' }}</span>
+              <span v-if="r.handshakeAgeSeconds !== undefined" class="shrink-0 tabular-nums">{{ formatDurationSeconds(r.handshakeAgeSeconds) }}</span>
+            </template>
+            <template #aside>
+              <StatusBadge :status="r.status" class="shrink-0" />
+            </template>
+            <dl class="wd-facts">
               <div>
-                <p class="text-[10px] text-slate-500">{{ t('platformAdmin.runners.streamsLabel') }}</p>
-                <p class="tabular-nums text-slate-200">
-                  {{ r.stats ? `${r.stats.activeStreams} / ${r.stats.maxStreams}` : '-' }}
-                </p>
+                <dt>{{ t('platformAdmin.runners.table.siteContainer') }}</dt>
+                <dd class="break-all font-mono text-xs">{{ r.containerName }}<br /><span class="text-slate-400">{{ r.image }}</span></dd>
               </div>
               <div>
-                <p class="text-[10px] text-slate-500">{{ t('platformAdmin.runners.handshakeLabel') }}</p>
-                <p class="truncate tabular-nums text-slate-200">
-                  {{ r.handshakeAgeSeconds !== undefined ? formatDurationSeconds(r.handshakeAgeSeconds) : formatHandshakeState(r.handshakeState) }}
-                </p>
+                <dt>{{ t('platformAdmin.runners.table.orchestrator') }}</dt>
+                <dd>{{ r.nodeName || '-' }}<template v-if="r.nodeLabel"> ({{ r.nodeLabel }})</template></dd>
               </div>
-            </div>
-            <p v-if="r.lastError" role="alert" class="break-words rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-300">
-              {{ r.lastError }}
-            </p>
-            <div class="flex items-center gap-2 pt-0.5">
-              <RouterLink
-                :to="`/admin/runners/${r.siteId}`"
-                class="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25 sm:h-9"
-              >
-                <Activity class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('platformAdmin.runners.tunnelMetricsButton') }}
+              <div>
+                <dt>{{ t('platformAdmin.runners.table.tunnelHealth') }}</dt>
+                <dd class="font-mono text-xs">{{ r.desiredState }} / {{ r.observedState || t('platformAdmin.runners.unknownState') }}</dd>
+              </div>
+              <div v-if="r.stats">
+                <dt>{{ t('platformAdmin.runners.table.rxTxRate') }}</dt>
+                <dd class="font-mono text-xs tabular-nums">{{ formatByteRate(r.stats.rxBytesPerSec) }} / {{ formatByteRate(r.stats.txBytesPerSec) }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('platformAdmin.runners.streamsLabel') }}</dt>
+                <dd class="font-mono tabular-nums">{{ r.stats ? `${r.stats.activeStreams} / ${r.stats.maxStreams}` : '-' }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('platformAdmin.runners.handshakeLabel') }}</dt>
+                <dd class="tabular-nums">{{ r.handshakeAgeSeconds !== undefined ? formatDurationSeconds(r.handshakeAgeSeconds) : formatHandshakeState(r.handshakeState) }}</dd>
+              </div>
+              <p v-if="r.lastError" role="alert" class="break-words py-2.5 text-xs text-rose-300">{{ r.lastError }}</p>
+            </dl>
+            <template #actions>
+              <RouterLink class="wd-sheet-btn" :to="`/admin/runners/${r.siteId}`">
+                <Activity class="h-4 w-4" aria-hidden="true" /> {{ t('platformAdmin.runners.tunnelMetricsButton') }}
               </RouterLink>
-              <button
-                type="button"
-                class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-700 sm:h-9"
-                @click="runnerToRestart = r"
-              >
-                <RotateCw class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('platformAdmin.runners.restartButton') }}
+              <button type="button" class="wd-sheet-btn" @click="runnerToRestart = r">
+                <RotateCw class="h-4 w-4" aria-hidden="true" /> {{ t('platformAdmin.runners.restartButton') }}
               </button>
-            </div>
-          </div>
-          <div v-if="runners.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
+            </template>
+          </ListRow>
+          <p v-if="runners.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
             {{ t('platformAdmin.runners.empty') }}
-          </div>
+          </p>
         </div>
 
         <!-- Desktop Table (xl+) -->
         <div class="hidden overflow-x-auto xl:block">
           <table class="w-full text-left text-xs">
-            <thead class="border-b border-slate-800 text-slate-400">
+            <thead class="wd-band">
               <tr>
-                <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('platformAdmin.runners.table.siteContainer') }}</th>
-                <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('platformAdmin.runners.table.orchestrator') }}</th>
-                <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('platformAdmin.runners.table.tunnelHealth') }}</th>
-                <th class="whitespace-nowrap px-4 py-3 text-right font-medium">{{ t('platformAdmin.runners.table.rxTxRate') }}</th>
-                <th class="whitespace-nowrap px-4 py-3 text-right font-medium">{{ t('platformAdmin.runners.table.streams') }}</th>
-                <th class="whitespace-nowrap px-4 py-3 text-right font-medium">{{ t('platformAdmin.runners.table.handshakeAge') }}</th>
-                <th class="whitespace-nowrap px-4 py-3 text-right font-medium">{{ t('platformAdmin.runners.table.actions') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.runners.table.siteContainer') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.runners.table.orchestrator') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.runners.table.tunnelHealth') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.runners.table.rxTxRate') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.runners.table.streams') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.runners.table.handshakeAge') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.runners.table.actions') }}</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-slate-800/70">
-              <tr v-for="r in runnersPag.paginatedItems.value" :key="r.id" class="hover:bg-slate-800/30">
+            <tbody class="wd-rows">
+              <tr v-for="r in runnersPag.paginatedItems.value" :key="r.id">
                 <td class="max-w-[260px] px-4 py-3">
                   <RouterLink
                     :to="`/admin/runners/${r.siteId}`"
@@ -230,8 +225,8 @@ async function confirmRestartRunner() {
                   <p v-if="r.nodeLabel" class="truncate text-[10px] text-slate-500">{{ r.nodeLabel }}</p>
                 </td>
                 <td class="space-y-1 px-4 py-3">
-                  <StatusBadge :status="r.status" size="sm" />
-                  <p class="font-mono text-[10px] text-slate-500">{{ formatHandshakeState(r.handshakeState) }}</p>
+                  <StatusBadge :status="r.status" />
+                  <p class="text-[11px] text-slate-500">{{ formatHandshakeState(r.handshakeState) }}</p>
                   <p v-if="r.lastError" class="max-w-xs truncate text-[10px] text-rose-400" :title="r.lastError">{{ r.lastError }}</p>
                 </td>
                 <td class="whitespace-nowrap px-4 py-3 text-right font-mono tabular-nums">
@@ -251,16 +246,16 @@ async function confirmRestartRunner() {
                   {{ r.handshakeAgeSeconds !== undefined ? formatDurationSeconds(r.handshakeAgeSeconds) : '-' }}
                 </td>
                 <td class="whitespace-nowrap px-4 py-3 text-right">
-                  <div class="inline-flex items-center justify-end gap-1.5">
+                  <div class="wd-actions">
                     <RouterLink
                       :to="`/admin/runners/${r.siteId}`"
-                      class="inline-flex h-8 items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2.5 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/25"
+                      class="wd-act"
                     >
                       <Activity class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('platformAdmin.runners.tunnelShort') }}
                     </RouterLink>
                     <button
                       type="button"
-                      class="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 text-[11px] font-medium text-slate-200 transition hover:bg-slate-700"
+                      class="wd-act"
                       @click="runnerToRestart = r"
                     >
                       <RotateCw class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('platformAdmin.runners.restartButton') }}

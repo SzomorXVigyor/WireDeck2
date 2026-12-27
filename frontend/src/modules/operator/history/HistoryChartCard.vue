@@ -222,7 +222,7 @@ defineExpose({
 </script>
 
 <template>
-  <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 sm:p-5">
+  <section class="wd-panel p-3.5 sm:p-5">
     <div class="relative h-[280px] w-full sm:h-[380px] lg:h-[420px]">
       <div ref="chartEl" class="h-full w-full" />
       <div

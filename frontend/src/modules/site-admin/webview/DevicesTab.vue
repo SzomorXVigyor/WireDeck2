@@ -11,6 +11,7 @@ import {
   validatePort,
   validateRequiredText,
 } from '../../../utils/validation'
+import ListRow from '../../../components/ListRow.vue'
 import BaseModal from '../../../components/BaseModal.vue'
 import CustomSelect, { type SelectOption } from '../../../components/CustomSelect.vue'
 import HostIpInput from '../../../components/HostIpInput.vue'
@@ -159,86 +160,81 @@ function confirmDeleteDevice(d: WebviewDevice) {
 
 <template>
   <div class="space-y-4">
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div class="min-w-0">
-        <h2 class="text-sm font-semibold text-white">{{ t('siteAdmin.webviewManage.devices.title') }}</h2>
-        <p class="mt-0.5 text-xs text-slate-400">
-          {{ t('siteAdmin.webviewManage.devices.subtitle') }}
-        </p>
-      </div>
-      <div v-if="!isSubSite" class="flex shrink-0 flex-wrap items-center gap-2 self-start sm:self-auto">
+    <div class="wd-list">
+      <div v-if="!isSubSite" class="wd-toolbar">
+        <p class="hidden min-w-0 flex-1 text-xs text-slate-400 lg:block">{{ t('siteAdmin.webviewManage.devices.subtitle') }}</p>
         <button
           type="button"
-          class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 sm:h-9"
+          class="ml-auto inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 sm:h-9"
           @click="openCreateDevice"
         >
           <Plus class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.devices.addButton') }}
         </button>
       </div>
-    </div>
 
-    <div class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-      <!-- Mobile / Tablet Cards (< lg) -->
-      <div class="divide-y divide-slate-800/70 lg:hidden">
-        <div v-for="d in devicesPag.paginatedItems.value" :key="d.id" class="space-y-2.5 p-4 text-xs">
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <p class="truncate text-sm font-semibold text-white" :title="d.name">{{ d.name }}</p>
-              <p class="mt-0.5 truncate font-mono text-slate-300" :title="`${d.host}:${d.port}`">{{ d.host }}:{{ d.port }}</p>
+      <!-- Phone / tablet rows (< lg) -->
+      <div class="wd-rows lg:hidden">
+        <ListRow v-for="d in devicesPag.paginatedItems.value" :key="d.id" :title="d.name">
+          <template #meta>
+            <span class="truncate font-mono">{{ d.host }}:{{ d.port }}</span>
+          </template>
+          <template #aside>
+            <StatusBadge v-if="!d.isActive" status="DISABLED" />
+          </template>
+          <dl class="wd-facts">
+            <div>
+              <dt>{{ t('siteAdmin.webviewManage.devices.table.endpoint') }}</dt>
+              <dd class="font-mono">{{ d.host }}:{{ d.port }}</dd>
             </div>
-            <StatusBadge :status="d.isActive ? 'ACTIVE' : 'DISABLED'" size="sm" />
-          </div>
-          <p class="font-mono text-[11px] text-slate-400">{{ d.protocol }}</p>
-          <div class="flex items-center gap-2 pt-0.5">
-            <button
-              v-if="!isSubSite"
-              type="button"
-              class="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-700 sm:h-9 sm:flex-initial"
-              @click="openEditDevice(d)"
-            >
-              <Edit3 class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.edit') }}
+            <div>
+              <dt>{{ t('siteAdmin.webviewManage.devices.table.protocol') }}</dt>
+              <dd class="font-mono">{{ d.protocol }}</dd>
+            </div>
+            <div>
+              <dt>{{ t('siteAdmin.webviewManage.devices.table.status') }}</dt>
+              <dd><StatusBadge :status="d.isActive ? 'ACTIVE' : 'DISABLED'" /></dd>
+            </div>
+          </dl>
+          <template #actions>
+            <button type="button" class="wd-sheet-btn" v-if="!isSubSite" @click="openEditDevice(d)">
+              <Edit3 class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.edit') }}
             </button>
-            <button
-              type="button"
-              :aria-label="t('siteAdmin.webviewManage.devices.deleteAria')"
-              class="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20 sm:h-9 sm:w-9"
-              @click="confirmDeleteDevice(d)"
-            >
-              <Trash2 class="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+            <button type="button" class="wd-sheet-btn wd-sheet-btn-danger" @click="confirmDeleteDevice(d)">
+              <Trash2 class="h-4 w-4" aria-hidden="true" /> {{ t('common.actions.delete') }}
             </button>
-          </div>
-        </div>
-        <div v-if="devices.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
+          </template>
+        </ListRow>
+        <p v-if="devices.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
           {{ t('siteAdmin.webviewManage.devices.empty') }}
-        </div>
+        </p>
       </div>
 
       <!-- Desktop Table (lg+) -->
       <div class="hidden overflow-x-auto lg:block">
         <table class="w-full text-left text-xs">
-          <thead class="border-b border-slate-800 text-slate-400">
+          <thead class="wd-band">
             <tr>
-              <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('siteAdmin.webviewManage.devices.table.name') }}</th>
-              <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('siteAdmin.webviewManage.devices.table.endpoint') }}</th>
-              <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('siteAdmin.webviewManage.devices.table.protocol') }}</th>
-              <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('siteAdmin.webviewManage.devices.table.status') }}</th>
-              <th class="whitespace-nowrap px-4 py-3 text-right font-medium">{{ t('siteAdmin.webviewManage.devices.table.actions') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.webviewManage.devices.table.name') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.webviewManage.devices.table.endpoint') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.webviewManage.devices.table.protocol') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.webviewManage.devices.table.status') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('siteAdmin.webviewManage.devices.table.actions') }}</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-slate-800/70">
-            <tr v-for="d in devicesPag.paginatedItems.value" :key="d.id" class="hover:bg-slate-800/30">
+          <tbody class="wd-rows">
+            <tr v-for="d in devicesPag.paginatedItems.value" :key="d.id">
               <td class="max-w-[240px] px-4 py-3 font-medium text-white">
                 <span class="block truncate" :title="d.name">{{ d.name }}</span>
               </td>
               <td class="whitespace-nowrap px-4 py-3 font-mono text-slate-300">{{ d.host }}:{{ d.port }}</td>
               <td class="whitespace-nowrap px-4 py-3 font-mono text-slate-400">{{ d.protocol }}</td>
-              <td class="whitespace-nowrap px-4 py-3"><StatusBadge :status="d.isActive ? 'ACTIVE' : 'DISABLED'" size="sm" /></td>
+              <td class="whitespace-nowrap px-4 py-3"><StatusBadge :status="d.isActive ? 'ACTIVE' : 'DISABLED'" /></td>
               <td class="whitespace-nowrap px-4 py-3 text-right">
-                <div class="inline-flex items-center justify-end gap-1.5">
+                <div class="wd-actions">
                   <button
                     v-if="!isSubSite"
                     type="button"
-                    class="inline-flex h-7 items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2.5 text-[11px] text-slate-200 transition hover:bg-slate-700"
+                    class="wd-act"
                     @click="openEditDevice(d)"
                   >
                     <Edit3 class="h-3 w-3" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.edit') }}
@@ -246,7 +242,7 @@ function confirmDeleteDevice(d: WebviewDevice) {
                   <button
                     type="button"
                     :aria-label="t('siteAdmin.webviewManage.devices.deleteAria')"
-                    class="inline-flex h-7 w-7 items-center justify-center rounded border border-rose-500/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20"
+                    class="wd-act wd-act-danger"
                     @click="confirmDeleteDevice(d)"
                   >
                     <Trash2 class="h-3.5 w-3.5" />

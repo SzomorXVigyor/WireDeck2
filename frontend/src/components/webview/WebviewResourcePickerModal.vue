@@ -397,7 +397,7 @@ defineExpose({
             type="button"
             role="tab"
             :aria-selected="activeTab === tab.key"
-            class="relative inline-flex h-10 shrink-0 items-center gap-2 px-3 text-xs font-medium transition"
+            class="relative inline-flex h-10 shrink-0 items-center gap-2 px-3 text-[13px] font-medium transition"
             :class="
               activeTab === tab.key
                 ? 'text-white'
@@ -485,7 +485,7 @@ defineExpose({
 
           <div
             v-else-if="error"
-            class="m-5 flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
+            class="m-5 flex flex-col items-start justify-between gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
           >
             <div class="flex items-start gap-2.5">
               <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />

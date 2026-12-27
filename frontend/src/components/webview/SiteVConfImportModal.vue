@@ -898,20 +898,20 @@ function hasExistsFlag(payload: unknown): boolean {
 
         <!-- Fixed-Column Tables Grouped by Category -->
         <div class="min-h-[340px] flex-1 overflow-auto">
-          <div class="min-w-[660px]">
+          <div class="sm:min-w-[660px]">
           <div v-for="group in groupedConfigureSections" :key="group.category">
             <!-- Category Table Header -->
             <div
               class="sticky top-0 z-10 grid items-center gap-3 border-y border-slate-700/90 bg-slate-950/95 px-5 py-2 text-[11px] font-medium text-slate-400 backdrop-blur-xs"
               :class="
                 group.category === 'devices'
-                  ? 'grid-cols-[minmax(0,1fr)_168px_78px_212px]'
-                  : 'grid-cols-[minmax(0,1fr)_184px_212px]'
+                  ? 'sm:grid-cols-[minmax(0,1fr)_168px_78px_212px]'
+                  : 'sm:grid-cols-[minmax(0,1fr)_184px_212px]'
               "
             >
               <span class="truncate">{{ group.label }} ({{ group.items.length }})</span>
               <template v-if="group.category === 'devices'">
-                <span class="truncate" :title="isManagedVpn ? t('siteAdmin.vpn.title') : lanSubnets.join(', ')">
+                <span class="hidden truncate sm:block" :title="isManagedVpn ? t('siteAdmin.vpn.title') : lanSubnets.join(', ')">
                   {{ t('siteAdmin.vconfImport.fieldIp') }}
                   <span v-if="isManagedVpn" class="ml-1 font-mono text-[10px] text-slate-500">
                     ({{ t('siteAdmin.vconfImport.managedEndpointsTag') }})
@@ -920,10 +920,10 @@ function hasExistsFlag(payload: unknown): boolean {
                     {{ lanSubnets[0] }}
                   </span>
                 </span>
-                <span>{{ t('siteAdmin.vconfImport.fieldPort') }}</span>
+                <span class="hidden sm:block">{{ t('siteAdmin.vconfImport.fieldPort') }}</span>
               </template>
-              <span v-else class="truncate">{{ detailColumnHeader(group.category) }}</span>
-              <span class="text-right">{{ t('siteAdmin.vconfImport.colAction') }}</span>
+              <span v-else class="hidden truncate sm:block">{{ detailColumnHeader(group.category) }}</span>
+              <span class="hidden text-right sm:block">{{ t('siteAdmin.vconfImport.colAction') }}</span>
             </div>
 
             <!-- Category Rows -->
@@ -944,12 +944,12 @@ function hasExistsFlag(payload: unknown): boolean {
                   class="grid items-center gap-3 text-xs"
                   :class="
                     group.category === 'devices'
-                      ? 'grid-cols-[minmax(0,1fr)_168px_78px_212px]'
-                      : 'grid-cols-[minmax(0,1fr)_184px_212px]'
+                      ? 'grid-cols-[minmax(0,1fr)_78px] sm:grid-cols-[minmax(0,1fr)_168px_78px_212px]'
+                      : 'grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_184px_212px]'
                   "
                 >
                   <!-- Column 1: Name (Input if editable, clean truncated text otherwise) -->
-                  <div class="min-w-0">
+                  <div class="col-span-2 min-w-0 sm:col-span-1">
                     <input
                       v-if="entry.nameEditable"
                       :value="nameInputs[entry.key] !== undefined ? nameInputs[entry.key] : entry.finalName"
@@ -1005,7 +1005,7 @@ function hasExistsFlag(payload: unknown): boolean {
                   </span>
 
                   <!-- Right Column (fixed 212px): Overlap Switcher OR quiet status -->
-                  <div class="flex items-center justify-end">
+                  <div class="flex items-center justify-end" :class="{ 'col-span-2 sm:col-span-1': group.category === 'devices' }">
                     <div
                       v-if="entry.existsOnSite"
                       class="inline-flex overflow-hidden rounded-md border border-slate-700/80 bg-slate-950 p-0.5"
@@ -1095,29 +1095,29 @@ function hasExistsFlag(payload: unknown): boolean {
 
         <!-- Resulting Site Items Table -->
         <div class="min-h-[340px] flex-1 overflow-auto">
-          <div class="min-w-[540px]">
+          <div class="sm:min-w-[540px]">
           <div v-for="group in groupedSummarySections" :key="group.category">
             <div
-              class="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_220px_104px] items-center gap-3 border-y border-slate-700/90 bg-slate-950/95 px-5 py-2 text-[11px] font-medium text-slate-400 backdrop-blur-xs"
+              class="sticky top-0 z-10 grid sm:grid-cols-[minmax(0,1fr)_220px_104px] items-center gap-3 border-y border-slate-700/90 bg-slate-950/95 px-5 py-2 text-[11px] font-medium text-slate-400 backdrop-blur-xs"
             >
               <span class="truncate">{{ group.label }} ({{ group.items.length }})</span>
-              <span class="truncate">
+              <span class="hidden truncate sm:block">
                 {{ group.category === 'devices' ? t('siteAdmin.vconfImport.colEndpoint') : detailColumnHeader(group.category) }}
               </span>
-              <span class="text-right">{{ t('siteAdmin.vconfImport.colResult') }}</span>
+              <span class="hidden text-right sm:block">{{ t('siteAdmin.vconfImport.colResult') }}</span>
             </div>
 
             <div class="divide-y divide-slate-700/80">
               <div
                 v-for="entry in group.items"
                 :key="entry.key"
-                class="grid grid-cols-[minmax(0,1fr)_220px_104px] items-center gap-3 px-5 py-2.5 text-xs"
+                class="grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_220px_104px] items-center gap-3 px-5 py-2.5 text-xs"
                 :class="entry.outcome === 'skip' ? 'bg-slate-950/55 opacity-55' : 'odd:bg-slate-900/35 even:bg-slate-950/45'"
               >
                 <span class="truncate font-medium text-slate-100" :title="entry.finalName">
                   {{ entry.finalName }}
                 </span>
-                <span class="truncate font-mono text-[11px] text-slate-400" :title="entry.detail">
+                <span class="truncate font-mono text-[11px] text-slate-400 max-sm:order-last max-sm:col-span-2" :title="entry.detail">
                   {{ entry.detail }}
                 </span>
                 <div class="flex items-center justify-end gap-1.5 text-[11px] font-medium">

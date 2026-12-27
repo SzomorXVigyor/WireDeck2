@@ -172,15 +172,15 @@ const installConfirm = computed(() => {
 const updateBadge = computed(() => {
   if (!info.value) return null
   if (info.value.updateIsDowngrade) {
-    return { label: t('platformAdmin.routerInfo.badge.downgrade'), cls: 'border-rose-500/40 bg-rose-500/10 text-rose-200' }
+    return { label: t('platformAdmin.routerInfo.badge.downgrade'), cls: 'text-rose-200' }
   }
   if (info.value.updateAvailable) {
-    return { label: t('platformAdmin.routerInfo.badge.update'), cls: 'border-amber-500/40 bg-amber-500/15 text-amber-200' }
+    return { label: t('platformAdmin.routerInfo.badge.update'), cls: 'text-amber-200' }
   }
   if (info.value.latestVersion) {
-    return { label: t('platformAdmin.routerInfo.badge.upToDate'), cls: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200' }
+    return { label: t('platformAdmin.routerInfo.badge.upToDate'), cls: 'text-emerald-200' }
   }
-  return { label: t('platformAdmin.routerInfo.badge.notChecked'), cls: 'border-slate-600 bg-slate-800 text-slate-300' }
+  return { label: t('platformAdmin.routerInfo.badge.notChecked'), cls: 'text-slate-300' }
 })
 
 const rows = computed(() => {
@@ -246,13 +246,13 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown, true))
       class="safe-top safe-bottom safe-x fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs"
       @click.self="emit('close')"
     >
-      <div class="w-full max-w-lg px-4 py-4">
+      <div class="wd-dialog-wrap sm:max-w-lg">
         <div
           ref="modalRef"
           role="dialog"
           aria-modal="true"
           aria-labelledby="router-info-title"
-          class="flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl"
+          class="wd-dialog"
         >
           <div class="flex shrink-0 items-center justify-between gap-3 border-b border-slate-800 px-5 py-4">
             <div class="flex min-w-0 items-center gap-2.5">
@@ -305,7 +305,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown, true))
 
             <template v-if="info">
               <div v-if="updateBadge" class="flex items-center gap-2">
-                <span class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium" :class="updateBadge.cls">
+                <span class="wd-state" :class="updateBadge.cls">
                   {{ updateBadge.label }}
                 </span>
                 <span v-if="info.updateAvailable" class="truncate font-mono text-[11px] tabular-nums text-slate-400">

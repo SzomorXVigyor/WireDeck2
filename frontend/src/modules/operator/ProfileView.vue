@@ -138,12 +138,14 @@ async function onDeleteProfile() {
 
 <template>
   <div class="w-full space-y-5 sm:space-y-6">
-    <div>
-      <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('nav.profile.title') }}</h1>
-      <p class="mt-0.5 text-xs text-slate-400">{{ t('nav.profile.subtitle') }}</p>
+    <div class="wd-page-head">
+      <div>
+        <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('nav.profile.title') }}</h1>
+        <p class="mt-0.5 text-xs text-slate-400">{{ t('nav.profile.subtitle') }}</p>
+      </div>
     </div>
 
-    <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+    <section class="wd-panel p-4 sm:p-5">
       <h2 class="text-sm font-semibold text-white">{{ t('nav.profile.accountTitle') }}</h2>
       <dl class="mt-4 space-y-3 text-sm">
         <div class="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
@@ -159,7 +161,7 @@ async function onDeleteProfile() {
       </dl>
     </section>
 
-    <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+    <section class="wd-panel p-4 sm:p-5">
       <div class="mb-4 flex items-center gap-2">
         <KeyRound class="h-4 w-4 text-sky-400" aria-hidden="true" />
         <h2 class="text-sm font-semibold text-white">{{ t('nav.profile.changePasswordTitle') }}</h2>
@@ -224,7 +226,7 @@ async function onDeleteProfile() {
     <!-- Self-Delete Danger Zone (Standard Users / Site Operators) -->
     <section
       v-if="!auth.isPlatformAdmin"
-      class="rounded-xl border border-rose-500/30 bg-rose-500/5 p-4 sm:p-5"
+      class="rounded-lg border border-rose-500/30 bg-rose-500/5 p-4 sm:p-5"
     >
       <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
         <div class="max-w-3xl space-y-2">
@@ -264,12 +266,12 @@ async function onDeleteProfile() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="delete-profile-modal-title"
-        class="safe-top safe-bottom fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+        class="safe-top safe-bottom safe-x fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs sm:p-4"
         @click.self="!deleting && (showDeleteModal = false)"
       >
         <div
           ref="deleteModalRef"
-          class="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 text-slate-100 shadow-2xl"
+          class="wd-dialog sm:max-w-md"
         >
           <div class="flex shrink-0 items-center justify-between border-b border-slate-800 px-5 py-4">
             <div class="flex min-w-0 items-center gap-3">
@@ -304,7 +306,7 @@ async function onDeleteProfile() {
               <div class="space-y-1.5">
                 <label for="delete-confirm-email" class="block text-[11px] text-slate-300">
                   {{ t('nav.profile.deleteModalEmailLabel') }}:
-                  <code class="ml-1 break-all rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-rose-300">{{ userEmail }}</code>
+                  <code class="ml-1 break-all font-mono text-xs text-rose-300">{{ userEmail }}</code>
                 </label>
                 <input
                   id="delete-confirm-email"

@@ -182,41 +182,27 @@ onUnmounted(() => {
       <!-- Horizontal Dashboard Selector Bar + Edit CTA -->
       <div
         v-if="workspace && workspace.dashboards.length > 0"
-        class="flex items-center justify-between gap-3 border-b border-slate-800/80 pb-3"
+        class="wd-page-tabs flex items-center justify-between gap-3"
       >
-        <div class="relative min-w-0 flex-1">
-          <nav
-            :aria-label="t('operator.webview.dashboardsAria')"
-            class="no-scrollbar flex items-center gap-2 overflow-x-auto pr-4"
+        <nav :aria-label="t('operator.webview.dashboardsAria')" v-active-tab class="wd-tabs min-w-0 flex-1">
+          <RouterLink
+            v-for="d in workspace.dashboards"
+            :key="d.id"
+            :to="`/sites/${siteId}/webview/${d.id}`"
+            :title="d.name"
+            :aria-current="activeDashboard?.id === d.id ? 'page' : undefined"
+            class="wd-tab"
           >
-            <RouterLink
-              v-for="d in workspace.dashboards"
-              :key="d.id"
-              :to="`/sites/${siteId}/webview/${d.id}`"
-              :title="d.name"
-              class="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border px-3.5 text-xs font-medium transition sm:h-9"
-              :class="
-                activeDashboard?.id === d.id
-                  ? 'border-sky-500/60 bg-sky-500/15 text-sky-200'
-                  : 'border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700 hover:bg-slate-800/80 hover:text-white'
-              "
-            >
-              <LayoutGrid class="h-3.5 w-3.5 shrink-0" />
-              <span class="max-w-[180px] truncate sm:max-w-[240px]">{{ d.name }}</span>
-            </RouterLink>
-          </nav>
-          <div
-            aria-hidden="true"
-            class="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-slate-950 to-transparent"
-          />
-        </div>
+            <span class="max-w-[180px] truncate sm:max-w-[240px]">{{ d.name }}</span>
+          </RouterLink>
+        </nav>
 
         <RouterLink
           v-if="canOperate"
           :to="editDashboardRoute"
-          class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-amber-500/45 bg-amber-500/15 px-3 text-xs font-medium leading-none text-amber-200 transition hover:bg-amber-500/25 sm:h-9"
+          class="mr-2 inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white pointer-coarse:h-10 sm:mr-0"
         >
-          <Pencil class="h-3.5 w-3.5" />
+          <Pencil class="h-3.5 w-3.5" aria-hidden="true" />
           {{ t('operator.webview.edit') }}
         </RouterLink>
       </div>

@@ -8,6 +8,8 @@ import { useAuthStore } from '../../stores/auth'
 import { useToastStore } from '../../stores/toast'
 import { validateEmail } from '../../utils/validation'
 import type { Site, SiteRole, User, UserSiteMembership } from '../../types/iam'
+import ListRow from '../../components/ListRow.vue'
+import PageActions from '../../components/PageActions.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
 import CustomSelect, { type SelectOption } from '../../components/CustomSelect.vue'
 import DeleteConfirmModal from '../../components/DeleteConfirmModal.vue'
@@ -297,27 +299,29 @@ async function confirmDeleteUser() {
 
 <template>
   <div class="w-full space-y-5 sm:space-y-6">
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div class="wd-page-head">
       <div>
         <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">
           {{ t('platformAdmin.users.title') }}
         </h1>
         <p class="mt-0.5 text-xs text-slate-400">{{ t('platformAdmin.users.subtitle') }}</p>
       </div>
-      <button
-        type="button"
-        class="inline-flex h-10 w-full shrink-0 items-center justify-center gap-1.5 rounded-lg bg-indigo-500 px-3.5 text-xs font-semibold text-white transition hover:bg-indigo-400 sm:h-9 sm:w-auto"
-        @click="openInviteModal"
-      >
-        <Plus class="h-4 w-4" aria-hidden="true" />
-        {{ t('platformAdmin.users.inviteButton') }}
-      </button>
+      <PageActions>
+        <button
+          type="button"
+          class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-indigo-500 px-3.5 text-xs font-semibold text-white transition hover:bg-indigo-400 sm:h-9"
+          @click="openInviteModal"
+        >
+          <Plus class="h-4 w-4" aria-hidden="true" />
+          {{ t('platformAdmin.users.inviteButton') }}
+        </button>
+      </PageActions>
     </div>
 
     <div
       v-if="loadError && users.length === 0"
       role="alert"
-      class="flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
+      class="flex flex-col items-start justify-between gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
     >
       <span>{{ loadError }}</span>
       <button
@@ -329,7 +333,7 @@ async function confirmDeleteUser() {
       </button>
     </div>
 
-    <div class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
+    <div class="wd-list">
       <!-- Loading Skeleton -->
       <div v-if="loading && users.length === 0" aria-busy="true" class="divide-y divide-slate-800/70">
         <div v-for="idx in 3" :key="idx" class="flex animate-pulse items-center justify-between gap-4 px-4 py-4">
@@ -343,116 +347,88 @@ async function confirmDeleteUser() {
 
       <template v-else>
         <!-- Mobile & Tablet Cards (< lg) -->
-        <div class="divide-y divide-slate-800/70 lg:hidden">
-          <div v-for="u in usersPag.paginatedItems.value" :key="u.id" class="space-y-3 p-4 text-xs">
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0">
-                <p class="break-all font-mono text-sm font-medium text-white">{{ u.email }}</p>
-                <p class="mt-0.5 text-slate-400">
-                  {{ u.isPlatformAdmin ? t('platformAdmin.users.rolePlatformAdmin') : t('platformAdmin.users.roleStandardUser') }}
-                </p>
+        <div class="wd-rows lg:hidden">
+          <ListRow v-for="u in usersPag.paginatedItems.value" :key="u.id" :title="u.email">
+            <template #meta>
+              <span>{{ u.isPlatformAdmin ? t('platformAdmin.users.rolePlatformAdmin') : t('platformAdmin.users.roleStandardUser') }}</span>
+            </template>
+            <template #aside>
+              <StatusBadge v-if="u.status !== 'ACTIVE'" :status="u.status" class="shrink-0" />
+            </template>
+            <dl class="wd-facts">
+              <div>
+                <dt>{{ t('platformAdmin.users.table.status') }}</dt>
+                <dd><StatusBadge :status="u.status" /></dd>
               </div>
-              <StatusBadge :status="u.status" size="sm" />
-            </div>
-
-            <div class="space-y-1.5 border-t border-slate-800/70 pt-2.5">
-              <p class="text-[11px] font-medium text-slate-400">{{ t('platformAdmin.users.accessibleSites') }}</p>
-              <span
-                v-if="u.isPlatformAdmin"
-                class="inline-flex items-center gap-1 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[11px] font-medium text-indigo-300"
-              >
-                <ShieldCheck class="h-3 w-3" aria-hidden="true" /> {{ t('platformAdmin.users.allSitesAdmin') }}
-              </span>
-              <div v-else-if="u.memberships && u.memberships.length > 0" class="flex flex-wrap gap-1.5">
-                <RouterLink
-                  v-for="m in u.memberships"
-                  :key="`${m.scopeType || 'SITE'}-${m.siteId}`"
-                  :to="membershipRoute(m)"
-                  class="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-slate-700/80 bg-slate-950/70 px-2 py-1 text-[11px] text-slate-200 transition hover:border-indigo-500/50 hover:text-white"
-                >
-                  <Share2 v-if="m.scopeType === 'PORTAL'" class="h-3 w-3 shrink-0 text-indigo-400" aria-hidden="true" />
-                  <span class="truncate">{{ membershipLabel(m) }}</span>
-                  <span
-                    class="rounded px-1 py-0.5 font-mono text-[10px]"
-                    :class="m.role === 'SITE_OPERATOR' ? 'bg-amber-500/15 text-amber-300' : 'bg-slate-800 text-slate-300'"
-                  >
-                    {{ m.role }}
-                  </span>
-                </RouterLink>
+              <div class="flex-col gap-1.5!">
+                <dt>{{ t('platformAdmin.users.accessibleSites') }}</dt>
+                <dd class="w-full text-left!">
+                  <span v-if="u.isPlatformAdmin" class="text-indigo-300">{{ t('platformAdmin.users.allSitesAdmin') }}</span>
+                  <ul v-else-if="u.memberships && u.memberships.length > 0" class="divide-y divide-slate-800/80">
+                    <li v-for="m in u.memberships" :key="`${m.scopeType || 'SITE'}-${m.siteId}`">
+                      <RouterLink :to="membershipRoute(m)" class="flex min-h-11 items-center justify-between gap-3 py-1.5 text-slate-200 hover:text-white">
+                        <span class="min-w-0 truncate">{{ membershipLabel(m) }}</span>
+                        <span class="shrink-0 font-mono text-xs" :class="m.role === 'SITE_OPERATOR' ? 'text-amber-300' : 'text-slate-400'">{{ m.role }}</span>
+                      </RouterLink>
+                    </li>
+                  </ul>
+                  <span v-else class="text-slate-400">{{ t('platformAdmin.users.noSitesAssigned') }}</span>
+                </dd>
               </div>
-              <span v-else class="text-slate-500">{{ t('platformAdmin.users.noSitesAssigned') }}</span>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-2">
+            </dl>
+            <template #actions>
               <button
-                v-if="u.status === 'INVITED'"
                 type="button"
+                class="wd-sheet-btn"
+                v-if="u.status === 'INVITED'"
                 :disabled="resendingId === u.id"
-                class="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 text-xs font-medium text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-50 sm:h-9"
                 @click="resendInvite(u)"
               >
-                <Mail class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('platformAdmin.users.resendInvite') }}
+                <Mail class="h-4 w-4" aria-hidden="true" /> {{ t('platformAdmin.users.resendInvite') }}
               </button>
-              <button
-                v-if="u.status !== 'INVITED'"
-                type="button"
-                class="inline-flex h-10 flex-1 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-700 sm:h-9"
-                @click="toggleDisabled(u)"
-              >
+              <button type="button" class="wd-sheet-btn" v-else @click="toggleDisabled(u)">
                 {{ u.status === 'DISABLED' ? t('platformAdmin.users.enableAccount') : t('platformAdmin.users.disableAccount') }}
               </button>
               <button
                 type="button"
+                class="wd-sheet-btn wd-sheet-btn-danger"
                 :disabled="u.id === auth.user?.id"
-                :title="
-                  u.id === auth.user?.id
-                    ? t('platformAdmin.users.cannotDeleteSelfTooltip')
-                    : u.status === 'INVITED'
-                      ? t('platformAdmin.users.revokeInviteTooltip')
-                      : t('platformAdmin.users.deleteUserAria')
-                "
-                :aria-label="
-                  u.status === 'INVITED'
-                    ? t('platformAdmin.users.revokeInviteAria')
-                    : t('platformAdmin.users.deleteUserAria')
-                "
-                class="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-35 sm:h-9 sm:w-9"
                 @click="deleteUser(u)"
               >
-                <Trash2 class="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+                <Trash2 class="h-4 w-4" aria-hidden="true" /> {{ u.status === 'INVITED' ? t('platformAdmin.users.revokeInviteAria') : t('platformAdmin.users.deleteUserAria') }}
               </button>
-            </div>
-          </div>
-          <div v-if="users.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
+            </template>
+          </ListRow>
+          <p v-if="users.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
             {{ t('platformAdmin.users.empty') }}
-          </div>
+          </p>
         </div>
 
         <!-- Desktop Table (lg+) -->
         <div class="hidden overflow-x-auto lg:block">
           <table class="w-full text-left text-xs">
-            <thead class="border-b border-slate-800 text-slate-400">
+            <thead class="wd-band">
               <tr>
-                <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('platformAdmin.users.table.email') }}</th>
-                <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('platformAdmin.users.table.status') }}</th>
-                <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('platformAdmin.users.table.role') }}</th>
-                <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('platformAdmin.users.table.accessibleSites') }}</th>
-                <th class="whitespace-nowrap px-4 py-3 text-right font-medium">{{ t('platformAdmin.users.table.actions') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.users.table.email') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.users.table.status') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.users.table.role') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.users.table.accessibleSites') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.users.table.actions') }}</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-slate-800/70">
-              <tr v-for="u in usersPag.paginatedItems.value" :key="u.id" class="hover:bg-slate-800/30">
+            <tbody class="wd-rows">
+              <tr v-for="u in usersPag.paginatedItems.value" :key="u.id">
                 <td class="max-w-[260px] px-4 py-3 font-mono text-slate-200">
                   <span class="block truncate" :title="u.email">{{ u.email }}</span>
                 </td>
-                <td class="whitespace-nowrap px-4 py-3"><StatusBadge :status="u.status" size="sm" /></td>
+                <td class="whitespace-nowrap px-4 py-3"><StatusBadge :status="u.status" /></td>
                 <td class="whitespace-nowrap px-4 py-3 text-slate-300">
                   {{ u.isPlatformAdmin ? t('platformAdmin.users.rolePlatformAdmin') : t('platformAdmin.users.roleStandardUser') }}
                 </td>
                 <td class="px-4 py-3">
                   <span
                     v-if="u.isPlatformAdmin"
-                    class="inline-flex items-center gap-1 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[11px] font-medium text-indigo-300"
+                    class="inline-flex items-center gap-1 text-xs text-indigo-300"
                   >
                     <ShieldCheck class="h-3 w-3" aria-hidden="true" /> {{ t('platformAdmin.users.allSitesAdmin') }}
                   </span>
@@ -466,8 +442,8 @@ async function confirmDeleteUser() {
                       <Share2 v-if="m.scopeType === 'PORTAL'" class="h-3 w-3 shrink-0 text-indigo-400" aria-hidden="true" />
                       <span>{{ membershipLabel(m) }}</span>
                       <span
-                        class="rounded px-1 py-0.5 font-mono text-[10px]"
-                        :class="m.role === 'SITE_OPERATOR' ? 'bg-amber-500/15 text-amber-300' : 'bg-slate-800 text-slate-300'"
+                        class="font-mono text-xs"
+                        :class="m.role === 'SITE_OPERATOR' ? 'text-amber-300' : 'text-slate-300'"
                       >
                         {{ m.role }}
                       </span>
@@ -476,12 +452,12 @@ async function confirmDeleteUser() {
                   <span v-else class="text-slate-500">{{ t('platformAdmin.users.noSitesAssigned') }}</span>
                 </td>
                 <td class="whitespace-nowrap px-4 py-3 text-right">
-                  <div class="inline-flex items-center justify-end gap-1.5">
+                  <div class="wd-actions">
                     <button
                       v-if="u.status === 'INVITED'"
                       type="button"
                       :disabled="resendingId === u.id"
-                      class="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-50"
+                      class="wd-act"
                       @click="resendInvite(u)"
                     >
                       <Mail class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('platformAdmin.users.resendInvite') }}
@@ -489,7 +465,7 @@ async function confirmDeleteUser() {
                     <button
                       v-if="u.status !== 'INVITED'"
                       type="button"
-                      class="inline-flex h-8 items-center rounded-lg border border-slate-700 bg-slate-800 px-2.5 text-[11px] font-medium text-slate-200 transition hover:bg-slate-700"
+                      class="wd-act"
                       @click="toggleDisabled(u)"
                     >
                       {{ u.status === 'DISABLED' ? t('platformAdmin.users.enableShort') : t('platformAdmin.users.disableShort') }}
@@ -497,7 +473,7 @@ async function confirmDeleteUser() {
                     <button
                       type="button"
                       :disabled="u.id === auth.user?.id"
-                      class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-35"
+                      class="wd-act wd-act-danger"
                       :title="
                         u.id === auth.user?.id
                           ? t('platformAdmin.users.cannotDeleteSelfTooltip')
@@ -537,13 +513,13 @@ async function confirmDeleteUser() {
         class="safe-top safe-bottom safe-x fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs"
         @click.self="showInvite = false"
       >
-        <div class="w-full max-w-lg px-4 py-4">
+        <div class="wd-dialog-wrap sm:max-w-lg">
           <div
             ref="inviteModalRef"
             role="dialog"
             aria-modal="true"
             aria-labelledby="invite-user-title"
-            class="flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl"
+            class="wd-dialog"
           >
             <div class="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800 px-5 py-4 sm:px-6">
               <h2 id="invite-user-title" class="text-base font-semibold text-white">
@@ -585,7 +561,7 @@ async function confirmDeleteUser() {
 
                 <div
                   v-if="inviteAdmin"
-                  class="rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-2.5 text-xs text-indigo-200"
+                  class="rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-2.5 text-xs text-indigo-200"
                 >
                   {{ t('platformAdmin.users.inviteModal.adminNotice') }}
                 </div>

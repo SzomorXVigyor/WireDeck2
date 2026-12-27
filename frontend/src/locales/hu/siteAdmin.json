@@ -154,8 +154,6 @@
     "membersCount": "Tagok ({count})",
     "vncEdgePoints": "VNC végpontok",
     "webviewAndHistory": "WebView és előzmények",
-    "attachedEndpoints": "csatolt végpont | csatolt végpont",
-    "memberCountLabel": "tag | tag",
     "createModal": {
       "title": "Altelephely létrehozása",
       "subtitle": "Hozzon létre elszigetelt altelephelyet ehhez a telephelyhez. A létrehozás után azonnal csatolhat hozzá VPN végpontokat.",
@@ -166,6 +164,13 @@
       "creating": "Létrehozás...",
       "createdToast": "A(z) \"{name}\" altelephely létrehozva.",
       "createFailedToast": "Az altelephely létrehozása sikertelen"
+    },
+    "table": {
+      "name": "Név",
+      "status": "Állapot",
+      "endpoints": "Végpontok",
+      "members": "Tagok",
+      "services": "Szolgáltatások"
     }
   },
   "members": {
@@ -211,7 +216,6 @@
     "title": "VPN végpontok",
     "subtitle": "Felügyelt WireGuard végpontok, élő kapcsolati állapot, hozzáférés-kezelés, elnevezés és konfigurációk letöltése.",
     "externalServerNotice": "Ez a telephely külső WireGuard szervert használ. Felügyelt VPN végpontok nincsenek beállítva.",
-    "endpointsTitle": "Végpontok",
     "onlineCount": "{connected} / {total} elérhető",
     "filters": {
       "all": "Összes ({count})",
@@ -711,11 +715,11 @@
     "active": "Aktív",
     "saveChanges": "Változtatások mentése",
     "tabs": {
-      "devices": "Eszközök ({count})",
-      "mappings": "Regiszterek ({count})",
-      "dashboards": "Adatpanelek és csempék ({count})",
-      "history": "Előzmények ({count})",
-      "alarms": "Riasztások ({count})"
+      "devices": "Eszközök",
+      "mappings": "Regiszterek",
+      "dashboards": "Adatpanelek",
+      "history": "Előzmények",
+      "alarms": "Riasztások"
     },
     "options": {
       "accessRead": "Csak olvasható (R)",
@@ -743,7 +747,6 @@
       "condNEQ": "Nem egyenlő (!=)"
     },
     "devices": {
-      "title": "Helyszíni eszközök",
       "subtitle": "Adja meg a telephelyi LAN hálózaton elérhető PLC és vezérlő végpontokat, amelyek az élő regiszteradatokat és vezérlési parancsokat biztosítják.",
       "addButton": "Eszköz hozzáadása",
       "deleteAria": "Eszköz törlése",
@@ -785,7 +788,6 @@
       }
     },
     "registers": {
-      "title": "Regiszter-leképezések",
       "unitTag": "slave {id}",
       "subtitle": "Határozza meg az adatpaneleken, előzményekben és riasztásokban használt értékek protokollcímeit, adattípusait, mértékegységeit és hozzáférési módját.",
       "addButton": "Regiszter hozzáadása",
@@ -823,7 +825,6 @@
       },
       "deleteAria": "Regiszter törlése",
       "empty": "Még nincsenek beállított regiszterek.",
-      "testPrefix": "Teszt: {value}",
       "badPrefix": "HIBÁS: {error}",
       "reading": "Olvasás...",
       "test": "Teszt",
@@ -890,7 +891,6 @@
       "emptyTitleSubSite": "Importáljon adatpaneleket a szülő telephelyről",
       "emptyDesc": "Állítson össze élő telemetriai és vezérlő adatpaneleket húzással rendezhető, moduláris méretű csempékkel.",
       "emptyDescSubSite": "Az adatpanel által használt regiszterek és eszközök csatolása automatikus.",
-      "defaultBadge": "Alapértelmezett",
       "settingsButton": "Beállítások",
       "liveViewButton": "Élő nézet",
       "deleteAria": "Adatpanel törlése",
@@ -926,7 +926,6 @@
       }
     },
     "history": {
-      "title": "Időzített előzmény-archiválás",
       "subtitle": "Válassza ki az ütemezetten naplózandó regiszterkulcsokat. Az előzménybejegyzés nélküli regisztereket a rendszer csak nyitott adatpanel mellett kérdezi le.",
       "addKeyButton": "Kulcs hozzáadása",
       "pollPrefix": "Lekérdezés: {value}",
@@ -970,20 +969,18 @@
       }
     },
     "alarms": {
-      "title": "Riasztási szabályok",
       "subtitle": "Skálázott mértékegységekben kiértékelt riasztási szabályok. Az aktív szabályok akkor is lekérdezik a regiszterüket a háttérben, ha nincs nyitva adatpanel.",
       "addButton": "Riasztási szabály hozzáadása",
       "deadbandParen": "(hiszterézis: {value})",
       "deadbandLabel": "hiszterézis: {value}",
-      "holdPollMobile": "Késleltetés {hold} mp | Lekérdezés {poll} mp",
       "holdPollDesktop": "{hold} mp / {poll} mp",
       "deleteAria": "Riasztási szabály törlése",
       "empty": "Ehhez a telephelyhez még nincsenek beállított riasztási szabályok.",
       "runtime": {
-        "ACTIVE": "AKTÍV",
-        "PENDING": "FÜGGŐBEN",
-        "NORMAL": "NORMÁL",
-        "PAUSED": "SZÜNETELTETVE"
+        "ACTIVE": "Aktív",
+        "PENDING": "Függőben",
+        "NORMAL": "Normál",
+        "PAUSED": "Szüneteltetve"
       },
       "table": {
         "rule": "Szabály",
@@ -1166,8 +1163,8 @@
     "usersUnresolvedNotice": "A felhasználói e-mail-címek jelenleg nem érhetők el; anonimizált azonosítók láthatók.",
     "noServicesEnabled": "Sem a WebView, sem a VNC nincs engedélyezve ezen a telephelyen.",
     "tabs": {
-      "webview": "WebView ({count})",
-      "vnc": "WebVNC ({count})"
+      "webview": "WebView",
+      "vnc": "WebVNC"
     },
     "filters": {
       "searchPlaceholder": "Szűrés felhasználó, végpont, regiszter vagy eszköz alapján...",
@@ -1183,10 +1180,7 @@
     },
     "vnc": {
       "title": "Legutóbbi VNC munkamenetek",
-      "startedPrefix": "Kezdés: {time}",
-      "endedPrefix": "Befejezés: {time}",
-      "reasonPrefix": "Ok: {reason}",
-      "open": "AKTÍV",
+      "open": "Aktív",
       "empty": "Még nincsenek rögzített VNC munkamenetek.",
       "target": "Végpont",
       "started": "Kezdés",
@@ -1199,7 +1193,6 @@
       "time": "Időpont",
       "register": "Regiszter / Eszköz",
       "value": "Érték",
-      "valuePrefix": "Érték: {value}",
       "pulseBadge": "Impulzus {ms} ms",
       "result": "Eredmény",
       "statusOk": "SIKERES",

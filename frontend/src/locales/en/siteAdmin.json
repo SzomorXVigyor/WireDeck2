@@ -154,8 +154,6 @@
     "membersCount": "Members ({count})",
     "vncEdgePoints": "VNC Edge Points",
     "webviewAndHistory": "WebView & History",
-    "attachedEndpoints": "attached endpoint | attached endpoints",
-    "memberCountLabel": "member | members",
     "createModal": {
       "title": "Create Sub-Site",
       "subtitle": "Create an isolated sub-site under this site. You can attach VPN endpoints right after creation.",
@@ -166,6 +164,13 @@
       "creating": "Creating...",
       "createdToast": "Created sub-site \"{name}\".",
       "createFailedToast": "Failed to create sub-site"
+    },
+    "table": {
+      "name": "Name",
+      "status": "Status",
+      "endpoints": "Endpoints",
+      "members": "Members",
+      "services": "Services"
     }
   },
   "members": {
@@ -211,7 +216,6 @@
     "title": "VPN Endpoints",
     "subtitle": "Managed WireGuard endpoints, live connection status, endpoint access control, naming, and configuration downloads.",
     "externalServerNotice": "This site uses an external WireGuard server. Managed VPN endpoints are not configured.",
-    "endpointsTitle": "Endpoints",
     "onlineCount": "{connected} / {total} online",
     "filters": {
       "all": "All ({count})",
@@ -711,11 +715,11 @@
     "active": "Active",
     "saveChanges": "Save Changes",
     "tabs": {
-      "devices": "Devices ({count})",
-      "mappings": "Registers ({count})",
-      "dashboards": "Dashboards & Widgets ({count})",
-      "history": "History ({count})",
-      "alarms": "Alarms ({count})"
+      "devices": "Devices",
+      "mappings": "Registers",
+      "dashboards": "Dashboards",
+      "history": "History",
+      "alarms": "Alarms"
     },
     "options": {
       "accessRead": "Read only (R)",
@@ -743,7 +747,6 @@
       "condNEQ": "Not equal to (!=)"
     },
     "devices": {
-      "title": "Field Devices",
       "subtitle": "Configure PLC and controller endpoints on the site LAN that supply live register readings and control commands.",
       "addButton": "Add Device",
       "deleteAria": "Delete device",
@@ -785,7 +788,6 @@
       }
     },
     "registers": {
-      "title": "Register Mappings",
       "unitTag": "unit {id}",
       "subtitle": "Define protocol addresses, data types, units, and access modes for values used on dashboards, history, and alarms.",
       "addButton": "Add Register",
@@ -823,7 +825,6 @@
       },
       "deleteAria": "Delete register",
       "empty": "No registers configured yet.",
-      "testPrefix": "Test: {value}",
       "badPrefix": "BAD: {error}",
       "reading": "Reading...",
       "test": "Test",
@@ -890,7 +891,6 @@
       "emptyTitleSubSite": "Import dashboards from the parent site",
       "emptyDesc": "Build live telemetry and control tile boards with drag-and-drop arrangement and modular tile sizes.",
       "emptyDescSubSite": "The registers and devices used by a dashboard are linked automatically.",
-      "defaultBadge": "Default",
       "settingsButton": "Settings",
       "liveViewButton": "Live View",
       "deleteAria": "Delete dashboard",
@@ -926,7 +926,6 @@
       }
     },
     "history": {
-      "title": "Scheduled History Archival",
       "subtitle": "Select specific register keys to archive on a schedule. Registers without a history entry are only polled while a dashboard is open.",
       "addKeyButton": "Add Key",
       "pollPrefix": "Poll: {value}",
@@ -970,20 +969,18 @@
       }
     },
     "alarms": {
-      "title": "Alarm Rules",
       "subtitle": "Latch and re-arm rules evaluated in scaled units. Active rules poll their register in the background even when no dashboard is open.",
       "addButton": "Add Alarm Rule",
       "deadbandParen": "(deadband {value})",
       "deadbandLabel": "deadband: {value}",
-      "holdPollMobile": "Hold {hold}s | Poll {poll}s",
       "holdPollDesktop": "{hold}s / {poll}s",
       "deleteAria": "Delete alarm rule",
       "empty": "No alarm rules configured for this site yet.",
       "runtime": {
-        "ACTIVE": "ACTIVE",
-        "PENDING": "PENDING",
-        "NORMAL": "NORMAL",
-        "PAUSED": "PAUSED"
+        "ACTIVE": "Active",
+        "PENDING": "Pending",
+        "NORMAL": "Normal",
+        "PAUSED": "Paused"
       },
       "table": {
         "rule": "Rule",
@@ -1166,8 +1163,8 @@
     "usersUnresolvedNotice": "User emails are temporarily unavailable; showing anonymized user IDs.",
     "noServicesEnabled": "Neither WebView nor VNC is enabled on this site.",
     "tabs": {
-      "webview": "WebView ({count})",
-      "vnc": "WebVNC ({count})"
+      "webview": "WebView",
+      "vnc": "WebVNC"
     },
     "filters": {
       "searchPlaceholder": "Filter by user, target, register, or device...",
@@ -1183,10 +1180,7 @@
     },
     "vnc": {
       "title": "Recent VNC Sessions",
-      "startedPrefix": "Started: {time}",
-      "endedPrefix": "Ended: {time}",
-      "reasonPrefix": "Reason: {reason}",
-      "open": "OPEN",
+      "open": "Open",
       "empty": "No VNC sessions recorded yet.",
       "target": "Target",
       "started": "Started",
@@ -1199,7 +1193,6 @@
       "time": "Time",
       "register": "Register / Device",
       "value": "Value",
-      "valuePrefix": "Value: {value}",
       "pulseBadge": "Pulse {ms} ms",
       "result": "Result",
       "statusOk": "OK",

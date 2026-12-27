@@ -25,10 +25,10 @@ export function eventMaxDelta(ev: AlarmEvent): number {
 export function alarmSeverityClasses(sev: string): string {
   switch (sev) {
     case 'CRITICAL':
-      return 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+      return 'text-rose-300'
     case 'WARNING':
-      return 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+      return 'text-amber-300'
     default:
-      return 'border-sky-500/40 bg-sky-500/15 text-sky-300'
+      return 'text-sky-300'
   }
 }

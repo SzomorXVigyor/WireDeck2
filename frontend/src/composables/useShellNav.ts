@@ -1,5 +1,18 @@
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { onUnmounted, ref, watch, type Component } from 'vue'
 import { useRoute } from 'vue-router'
+
+/** One navigation entry, shared by the desktop sidebar, the phone tab bar and the More sheet. */
+export interface ShellNavItem {
+  to: string
+  label: string
+  /** Fits the phone tab bar; falls back to label. */
+  shortLabel?: string
+  icon: Component
+  /** Starts a new divided group; a non-empty string is its heading. */
+  section?: string
+  badge?: number
+  badgeClass?: string
+}
 
 const STORAGE_KEY = 'wd2_sidebar_collapsed'
 
@@ -16,7 +29,11 @@ function readInitialCollapsed(): boolean {
 
 export function useShellNav() {
   const route = useRoute()
-  const mobileDrawerOpen = ref(false)
+  const menuOpen = ref(false)
+
+  function isActive(to: string): boolean {
+    return route.path === to || (to !== '/' && route.path.startsWith(`${to}/`))
+  }
 
   function toggleDesktopCollapsed() {
     desktopCollapsed.value = !desktopCollapsed.value
@@ -27,41 +44,30 @@ export function useShellNav() {
     }
   }
 
-  function openMobileDrawer() {
-    mobileDrawerOpen.value = true
+  function openMenu() {
+    menuOpen.value = true
   }
 
-  function closeMobileDrawer() {
-    mobileDrawerOpen.value = false
+  function closeMenu() {
+    menuOpen.value = false
   }
 
-  function onKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && mobileDrawerOpen.value) {
-      mobileDrawerOpen.value = false
-    }
-  }
-
-  // Close mobile drawer automatically whenever navigation occurs
+  // Close menu sheet automatically whenever navigation occurs
   watch(
     () => route.fullPath,
     () => {
-      mobileDrawerOpen.value = false
+      menuOpen.value = false
     },
   )
 
-  // Prevent background page scroll while mobile drawer is open
-  watch(mobileDrawerOpen, (open) => {
+  // Prevent background page scroll while menu sheet is open
+  watch(menuOpen, (open) => {
     if (typeof document !== 'undefined') {
       document.body.style.overflow = open ? 'hidden' : ''
     }
   })
 
-  onMounted(() => {
-    document.addEventListener('keydown', onKeydown)
-  })
-
   onUnmounted(() => {
-    document.removeEventListener('keydown', onKeydown)
     if (typeof document !== 'undefined') {
       document.body.style.overflow = ''
     }
@@ -69,9 +75,10 @@ export function useShellNav() {
 
   return {
     desktopCollapsed,
-    mobileDrawerOpen,
+    menuOpen,
+    isActive,
     toggleDesktopCollapsed,
-    openMobileDrawer,
-    closeMobileDrawer,
+    openMenu,
+    closeMenu,
   }
 }

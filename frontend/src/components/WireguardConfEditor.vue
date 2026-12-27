@@ -37,7 +37,7 @@ function onFileChange(e: Event) {
 <template>
   <div class="space-y-3">
     <div class="flex items-center justify-between gap-2">
-      <label :for="confId" class="text-xs font-medium uppercase tracking-wider text-slate-400">
+      <label :for="confId" class="text-xs font-semibold text-slate-200">
         {{ t('platformAdmin.wireguardEditor.label') }}
       </label>
       <button

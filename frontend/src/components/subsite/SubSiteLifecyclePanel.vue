@@ -86,7 +86,7 @@ async function confirmDelete() {
 <template>
   <div class="space-y-5">
     <!-- Activation / Deactivation -->
-    <section class="flex flex-col gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+    <section class="flex flex-col gap-3 wd-panel p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
       <div class="min-w-0">
         <h2 class="text-sm font-semibold text-white">
           {{ portal.isActive ? t('siteAdmin.settings.subSite.lifecycle.deactivateTitle') : t('siteAdmin.settings.subSite.lifecycle.activateTitle') }}
@@ -116,7 +116,7 @@ async function confirmDelete() {
     </section>
 
     <!-- Danger Zone: Delete Sub-Site -->
-    <section class="flex flex-col gap-3 rounded-xl border border-rose-500/30 bg-rose-500/5 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+    <section class="flex flex-col gap-3 rounded-lg border border-rose-500/30 bg-rose-500/5 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
       <div class="min-w-0">
         <h2 class="text-sm font-semibold text-rose-200">{{ t('siteAdmin.settings.subSite.lifecycle.deleteTitle') }}</h2>
         <p class="mt-0.5 text-xs text-slate-400">

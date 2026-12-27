@@ -25,8 +25,8 @@ onMounted(() => {
       <div class="h-6 w-48 animate-pulse rounded bg-slate-800" />
       <div class="h-3.5 w-72 max-w-full animate-pulse rounded bg-slate-800/70" />
     </div>
-    <div class="h-44 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60" />
-    <div class="h-40 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60" />
+    <div class="h-44 animate-pulse wd-panel" />
+    <div class="h-40 animate-pulse wd-panel" />
   </div>
 
   <SubSiteSettings v-else-if="site && site.scopeType === 'PORTAL'" :site="site" />

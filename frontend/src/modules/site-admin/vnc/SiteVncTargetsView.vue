@@ -8,6 +8,8 @@ import { useSiteStore } from '../../../stores/sites'
 import { useToastStore } from '../../../stores/toast'
 import type { VncTarget } from '../../../types/vnc'
 import { subnetPlaceholderIp } from '../../../utils/format'
+import PageActions from '../../../components/PageActions.vue'
+import ListRow from '../../../components/ListRow.vue'
 import StatusBadge from '../../../components/StatusBadge.vue'
 import DeleteConfirmModal from '../../../components/DeleteConfirmModal.vue'
 import TablePagination from '../../../components/TablePagination.vue'
@@ -143,27 +145,29 @@ watch(siteId, loadData)
 
 <template>
   <div class="w-full space-y-5 sm:space-y-6">
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div class="wd-page-head">
       <div>
         <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('siteAdmin.vncTargets.title') }}</h1>
         <p class="mt-0.5 text-xs text-slate-400">
           {{ t('siteAdmin.vncTargets.subtitle') }}
         </p>
       </div>
-      <button
-        type="button"
-        class="inline-flex h-10 w-full shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 sm:h-9 sm:w-auto"
-        @click="openCreate"
-      >
-        <Plus class="h-4 w-4" aria-hidden="true" />
-        {{ t('siteAdmin.vncTargets.addButton') }}
-      </button>
+      <PageActions>
+        <button
+          type="button"
+          class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 sm:h-9"
+          @click="openCreate"
+        >
+          <Plus class="h-4 w-4" aria-hidden="true" />
+          {{ t('siteAdmin.vncTargets.addButton') }}
+        </button>
+      </PageActions>
     </div>
 
     <div
       v-if="loadError && targets.length === 0"
       role="alert"
-      class="flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
+      class="flex flex-col items-start justify-between gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
     >
       <span>{{ loadError }}</span>
       <button
@@ -176,7 +180,7 @@ watch(siteId, loadData)
     </div>
 
     <!-- Targets Table & Mobile Cards -->
-    <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
+    <section class="wd-list">
       <div v-if="loading && targets.length === 0" aria-busy="true" class="divide-y divide-slate-800/70">
         <div v-for="idx in 3" :key="idx" class="flex animate-pulse items-center justify-between gap-4 px-4 py-4">
           <div class="space-y-2">
@@ -189,88 +193,77 @@ watch(siteId, loadData)
 
       <template v-else>
         <!-- Mobile Cards -->
-        <div class="divide-y divide-slate-800/70 md:hidden">
-          <div v-for="(item, idx) in targetPag.paginatedItems.value" :key="item.id" class="space-y-2.5 p-4 text-xs">
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0">
-                <p class="flex items-center gap-2 text-sm font-semibold text-white">
-                  <Monitor class="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
-                  <span class="truncate">{{ item.name }}</span>
-                </p>
-                <p class="mt-0.5 font-mono tabular-nums text-slate-400">{{ item.host }}:{{ item.port }}</p>
+        <div class="wd-rows md:hidden">
+          <ListRow v-for="(item, idx) in targetPag.paginatedItems.value" :key="item.id" :title="item.name">
+            <template #meta>
+              <span class="truncate font-mono">{{ item.host }}:{{ item.port }}</span>
+              <span v-if="item.accessMode === 'VIEW_ONLY' || item.viewOnly" class="shrink-0 text-amber-300">{{ t('siteAdmin.vncTargets.readOnly') }}</span>
+            </template>
+            <template #aside>
+              <StatusBadge v-if="!item.isActive" status="DISABLED" />
+            </template>
+            <dl class="wd-facts">
+              <div>
+                <dt>{{ t('siteAdmin.vncTargets.table.endpoint') }}</dt>
+                <dd class="font-mono">{{ item.host }}:{{ item.port }}</dd>
               </div>
-              <StatusBadge :status="item.isActive ? 'ACTIVE' : 'DISABLED'" size="sm" />
-            </div>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <span
-                v-if="item.accessMode === 'VIEW_ONLY' || item.viewOnly"
-                class="inline-flex items-center gap-1 rounded bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-300"
-              >
-                <Eye class="h-3 w-3" aria-hidden="true" /> {{ t('siteAdmin.vncTargets.readOnly') }}
-              </span>
-              <span
-                v-if="item.hasPassword"
-                class="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300"
-              >
-                <KeyRound class="h-3 w-3" aria-hidden="true" /> {{ t('siteAdmin.vncTargets.passwordSet') }}
-              </span>
-              <span v-else class="text-slate-500">{{ t('siteAdmin.vncTargets.noStoredPassword') }}</span>
-            </div>
-            <div class="flex items-center gap-2 pt-0.5">
-              <button
-                type="button"
-                :aria-label="t('siteAdmin.vncTargets.moveUp')"
-                class="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-300 transition hover:bg-slate-700 disabled:opacity-30 sm:h-9 sm:w-9"
-                :disabled="targetPag.startIndex.value + idx === 0"
-                @click="moveTarget(item.id, -1)"
-              >
-                <ChevronUp class="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+              <div>
+                <dt>{{ t('siteAdmin.vncTargets.table.auth') }}</dt>
+                <dd>{{ item.hasPassword ? t('siteAdmin.vncTargets.passwordSet') : t('siteAdmin.vncTargets.noStoredPassword') }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('siteAdmin.vncTargets.table.status') }}</dt>
+                <dd><StatusBadge :status="item.isActive ? 'ACTIVE' : 'DISABLED'" /></dd>
+              </div>
+            </dl>
+            <template #actions>
+              <div class="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  class="wd-sheet-btn"
+                  data-keep-open
+                  :disabled="targetPag.startIndex.value + idx === 0"
+                  @click="moveTarget(item.id, -1)"
+                >
+                  <ChevronUp class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.vncTargets.moveUp') }}
+                </button>
+                <button
+                  type="button"
+                  class="wd-sheet-btn"
+                  data-keep-open
+                  :disabled="targetPag.startIndex.value + idx === targets.length - 1"
+                  @click="moveTarget(item.id, 1)"
+                >
+                  <ChevronDown class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.vncTargets.moveDown') }}
+                </button>
+              </div>
+              <button type="button" class="wd-sheet-btn" @click="openEdit(item)">
+                <Edit3 class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.vncTargets.edit') }}
               </button>
-              <button
-                type="button"
-                :aria-label="t('siteAdmin.vncTargets.moveDown')"
-                class="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-300 transition hover:bg-slate-700 disabled:opacity-30 sm:h-9 sm:w-9"
-                :disabled="targetPag.startIndex.value + idx === targets.length - 1"
-                @click="moveTarget(item.id, 1)"
-              >
-                <ChevronDown class="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+              <button type="button" class="wd-sheet-btn wd-sheet-btn-danger" @click="removeTarget(item)">
+                <Trash2 class="h-4 w-4" aria-hidden="true" /> {{ t('common.actions.delete') }}
               </button>
-              <button
-                type="button"
-                class="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-700 sm:h-9"
-                @click="openEdit(item)"
-              >
-                <Edit3 class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.vncTargets.edit') }}
-              </button>
-              <button
-                type="button"
-                :aria-label="t('siteAdmin.vncTargets.deleteAria')"
-                class="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20 sm:h-9 sm:w-9"
-                @click="removeTarget(item)"
-              >
-                <Trash2 class="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-          <div v-if="targets.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
+            </template>
+          </ListRow>
+          <p v-if="targets.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
             {{ t('siteAdmin.vncTargets.emptyTargets') }}
-          </div>
+          </p>
         </div>
 
         <!-- Desktop Table -->
         <div class="hidden overflow-x-auto md:block">
           <table class="w-full text-left text-xs">
-            <thead class="border-b border-slate-800 text-slate-400">
+            <thead class="wd-band">
               <tr>
-                <th class="w-8 py-3 pl-3 pr-0"><span class="sr-only">{{ t('siteAdmin.vncTargets.table.order') }}</span></th>
-                <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('siteAdmin.vncTargets.table.name') }}</th>
-                <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('siteAdmin.vncTargets.table.endpoint') }}</th>
-                <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('siteAdmin.vncTargets.table.auth') }}</th>
-                <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('siteAdmin.vncTargets.table.status') }}</th>
-                <th class="whitespace-nowrap px-4 py-3 text-right font-medium">{{ t('siteAdmin.vncTargets.table.actions') }}</th>
+                <th class="w-8 py-2 pl-3 pr-0"><span class="sr-only">{{ t('siteAdmin.vncTargets.table.order') }}</span></th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.vncTargets.table.name') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.vncTargets.table.endpoint') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.vncTargets.table.auth') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.vncTargets.table.status') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('siteAdmin.vncTargets.table.actions') }}</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-slate-800/70">
+            <tbody class="wd-rows">
               <tr
                 v-for="item in targetPag.paginatedItems.value"
                 :key="item.id"
@@ -291,7 +284,7 @@ watch(siteId, loadData)
                     <span class="truncate" :title="item.name">{{ item.name }}</span>
                     <span
                       v-if="item.accessMode === 'VIEW_ONLY' || item.viewOnly"
-                      class="inline-flex shrink-0 items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
+                      class="inline-flex shrink-0 items-center gap-1 text-xs text-amber-300"
                     >
                       <Eye class="h-3 w-3" aria-hidden="true" /> {{ t('siteAdmin.vncTargets.readOnly') }}
                     </span>
@@ -301,18 +294,18 @@ watch(siteId, loadData)
                 <td class="whitespace-nowrap px-4 py-3">
                   <span
                     v-if="item.hasPassword"
-                    class="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300"
+                    class="inline-flex items-center gap-1 text-xs text-emerald-300"
                   >
                     <KeyRound class="h-3 w-3" aria-hidden="true" /> {{ t('siteAdmin.vncTargets.passwordSet') }}
                   </span>
                   <span v-else class="text-slate-500">{{ t('siteAdmin.vncTargets.noPassword') }}</span>
                 </td>
-                <td class="whitespace-nowrap px-4 py-3"><StatusBadge :status="item.isActive ? 'ACTIVE' : 'DISABLED'" size="sm" /></td>
+                <td class="whitespace-nowrap px-4 py-3"><StatusBadge :status="item.isActive ? 'ACTIVE' : 'DISABLED'" /></td>
                 <td class="whitespace-nowrap px-4 py-3 text-right">
-                  <div class="inline-flex items-center justify-end gap-1.5">
+                  <div class="wd-actions">
                     <button
                       type="button"
-                      class="inline-flex h-7 items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2.5 text-[11px] font-medium text-slate-200 transition hover:bg-slate-700"
+                      class="wd-act"
                       @click="openEdit(item)"
                     >
                       <Edit3 class="h-3 w-3" aria-hidden="true" /> {{ t('siteAdmin.vncTargets.edit') }}
@@ -320,7 +313,7 @@ watch(siteId, loadData)
                     <button
                       type="button"
                       :aria-label="t('siteAdmin.vncTargets.deleteAria')"
-                      class="inline-flex h-7 w-7 items-center justify-center rounded border border-rose-500/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20"
+                      class="wd-act wd-act-danger"
                       @click="removeTarget(item)"
                     >
                       <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />

@@ -113,7 +113,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
       @click.self="emit('close')"
     >
       <form
-        class="max-h-[90dvh] w-full max-w-sm overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 text-slate-100 shadow-2xl"
+        class="max-h-[90dvh] w-full max-w-sm overflow-hidden rounded-xl border border-slate-700 bg-slate-900 text-slate-100 shadow-2xl"
         @submit.prevent="handleSave"
       >
         <div class="flex items-center justify-between border-b border-slate-800 px-5 py-4">

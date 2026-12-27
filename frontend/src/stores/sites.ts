@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { apiRequest } from '../services/api'
 import type { Site } from '../types/iam'
+import { useViewPrefs } from '../composables/useViewPrefs'
 import { useAuthStore } from './auth'
 
 export const useSiteStore = defineStore('sites', () => {
@@ -136,6 +137,16 @@ export const useSiteStore = defineStore('sites', () => {
     return fallbackSiteId ? `/sites/${fallbackSiteId}/overview` : '/'
   }
 
+  // Sub-sites whose parent site the user can open too; Preferences can hide them from the site lists.
+  const nestedSubSiteIds = computed(() => {
+    const ids = new Set(sites.value.map((s) => s.id))
+    return new Set(sites.value.filter((s) => s.parentSiteId && ids.has(s.parentSiteId)).map((s) => s.id))
+  })
+  const { hideSubSites } = useViewPrefs()
+  const listedSites = computed(() =>
+    hideSubSites.value ? sites.value.filter((s) => !nestedSubSiteIds.value.has(s.id)) : sites.value,
+  )
+
   const hasAnyAlarms = computed(() => sites.value.some((s) => canViewAlarms(s)))
 
   return {
@@ -160,6 +171,8 @@ export const useSiteStore = defineStore('sites', () => {
     canAckAlarms,
     isVncOnly,
     defaultSiteRoute,
+    nestedSubSiteIds,
+    listedSites,
     hasAnyAlarms,
   }
 })

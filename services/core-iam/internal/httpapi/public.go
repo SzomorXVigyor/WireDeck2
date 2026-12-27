@@ -191,6 +191,25 @@ func toAccessibleSiteDTO(item service.AccessibleSite, includeWG bool) SiteDTO {
 	return toSiteDTO(item.Site, item.Role, includeWG)
 }
 
+// toAccessibleSiteDTOs maps a caller's whole site list. A sub-site also carries its parent's ID when
+// that parent is in the same list, so the UI can hide the sub-site; other members never learn of a parent.
+func toAccessibleSiteDTOs(items []service.AccessibleSite, includeWG bool) []SiteDTO {
+	sites := make(map[uuid.UUID]bool, len(items))
+	for _, item := range items {
+		if item.ScopeType != "PORTAL" {
+			sites[item.Site.ID] = true
+		}
+	}
+	out := make([]SiteDTO, len(items))
+	for i, item := range items {
+		out[i] = toAccessibleSiteDTO(item, includeWG)
+		if item.ParentSiteID != nil && sites[*item.ParentSiteID] {
+			out[i].ParentSiteID = item.ParentSiteID
+		}
+	}
+	return out
+}
+
 type SiteMemberDTO struct {
 	UserID    uuid.UUID `json:"userId"`
 	Email     string    `json:"email"`
@@ -539,11 +558,8 @@ func NewPublicRouter(svc *service.IAMService, verifier *auth.Verifier, opts Publ
 			return nil, mapError(err)
 		}
 		out := &ListSitesOutput{}
-		out.Body.Sites = make([]SiteDTO, len(items))
-		for i, item := range items {
-			// WireGuard metadata is strictly Platform Admin only; portals omit internal site fields.
-			out.Body.Sites[i] = toAccessibleSiteDTO(item, claims.IsPlatformAdmin)
-		}
+		// WireGuard metadata is strictly Platform Admin only; portals omit internal site fields.
+		out.Body.Sites = toAccessibleSiteDTOs(items, claims.IsPlatformAdmin)
 		return out, nil
 	})
 

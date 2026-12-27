@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { ArrowLeft, Bell, Mail, Save } from 'lucide-vue-next'
+import { ArrowLeft, Save } from 'lucide-vue-next'
 import { apiRequest } from '../../../services/api'
 import { useSiteStore } from '../../../stores/sites'
 import { useToastStore } from '../../../stores/toast'
@@ -20,6 +20,7 @@ import {
   validateNumberRange,
   validateRequiredText,
 } from '../../../utils/validation'
+import PageActions from '../../../components/PageActions.vue'
 import AlarmTriggerTab, { type TriggerErrorField } from './AlarmTriggerTab.vue'
 import AlarmEmailTab from './AlarmEmailTab.vue'
 import {
@@ -387,94 +388,70 @@ onMounted(() => {
 onUnmounted(() => {
   if (cooldownTimer) clearInterval(cooldownTimer)
 })
+
+const pageTitle = computed(() =>
+  isCreateMode.value
+    ? alarmName.value.trim() || t('siteAdmin.webviewManage.alarms.modal.addTitle')
+    : alarmName.value.trim() || loadedRule.value?.name || t('siteAdmin.webviewManage.alarms.modal.editTitle'),
+)
 </script>
 
 <template>
   <div class="w-full space-y-5 sm:space-y-6">
-    <!-- Top Header + Unified Tab Switcher -->
-    <div class="space-y-3 border-b border-slate-800 pb-4">
-      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div class="min-w-0 space-y-1">
-          <RouterLink
-            :to="backRoute"
-            class="inline-flex min-h-[36px] items-center gap-1.5 py-1 text-xs font-medium text-amber-300 transition hover:text-amber-200 sm:min-h-0 sm:py-0"
-          >
-            <ArrowLeft class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            {{ t('siteAdmin.webviewManage.alarms.emailTemplate.backToAlarms') }}
-          </RouterLink>
-          <h1 class="truncate text-lg font-semibold tracking-tight text-white sm:text-xl">
-            {{
-              isCreateMode
-                ? alarmName.trim() || t('siteAdmin.webviewManage.alarms.modal.addTitle')
-                : alarmName.trim() || loadedRule?.name || t('siteAdmin.webviewManage.alarms.modal.editTitle')
-            }}
-          </h1>
-        </div>
-
-        <div v-if="!loading && !notFound" class="flex shrink-0 flex-wrap items-center gap-2">
-          <button
-            :type="mainTab === 'trigger' ? 'submit' : 'button'"
-            :form="mainTab === 'trigger' ? 'alarm-rule-form' : undefined"
-            :disabled="saving"
-            class="inline-flex h-10 items-center gap-1.5 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45 sm:h-9"
-            @click="mainTab !== 'trigger' && saveRule()"
-          >
-            <Save class="h-3.5 w-3.5" aria-hidden="true" />
-            {{
-              saving
-                ? t('siteAdmin.webviewManage.alarms.emailTemplate.saving')
-                : isCreateMode
-                  ? t('siteAdmin.webviewManage.alarms.addButton')
-                  : t('siteAdmin.webviewManage.saveChanges')
-            }}
-          </button>
-        </div>
-      </div>
-
-      <!-- Top Tab Switch: Trigger & Rule | Email Content -->
-      <div v-if="!loading && !notFound" class="flex flex-wrap gap-1.5 pt-1" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="mainTab === 'trigger'"
-          class="inline-flex min-h-[40px] items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium transition sm:min-h-0 sm:py-1.5"
-          :class="
-            mainTab === 'trigger'
-              ? 'border border-amber-500/35 bg-amber-500/20 text-amber-200'
-              : 'border border-transparent text-slate-400 hover:bg-slate-800 hover:text-white'
-          "
-          @click="switchMainTab('trigger')"
+    <div class="wd-page-head">
+      <div class="min-w-0 space-y-1.5">
+        <RouterLink
+          :to="backRoute"
+          class="hidden items-center gap-1 text-xs text-slate-400 transition hover:text-white lg:inline-flex"
         >
-          <Bell class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          {{ t('siteAdmin.webviewManage.alarms.emailTemplate.tabTrigger') }}
-          <span
-            v-if="submitted && hasTriggerErrors"
-            class="h-1.5 w-1.5 rounded-full bg-rose-400"
-            aria-hidden="true"
-          />
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="mainTab === 'email'"
-          class="inline-flex min-h-[40px] items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium transition sm:min-h-0 sm:py-1.5"
-          :class="
-            mainTab === 'email'
-              ? 'border border-sky-500/35 bg-sky-500/20 text-sky-200'
-              : 'border border-transparent text-slate-400 hover:bg-slate-800 hover:text-white'
-          "
-          @click="switchMainTab('email')"
-        >
-          <Mail class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          {{ t('siteAdmin.webviewManage.alarms.emailTemplate.tabEmail') }}
-          <span
-            v-if="firstEmailError"
-            class="h-1.5 w-1.5 rounded-full bg-rose-400"
-            aria-hidden="true"
-          />
-        </button>
+          <ArrowLeft class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          {{ t('siteAdmin.webviewManage.alarms.emailTemplate.backToAlarms') }}
+        </RouterLink>
+        <h1 class="truncate text-lg font-semibold tracking-tight text-white sm:text-xl">
+          {{ pageTitle }}
+        </h1>
       </div>
+      <PageActions v-if="!loading && !notFound" :title="pageTitle">
+        <button
+          :type="mainTab === 'trigger' ? 'submit' : 'button'"
+          :form="mainTab === 'trigger' ? 'alarm-rule-form' : undefined"
+          :disabled="saving"
+          class="inline-flex h-10 items-center gap-1.5 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45 sm:h-9"
+          @click="mainTab !== 'trigger' && saveRule()"
+        >
+          <Save class="h-3.5 w-3.5" aria-hidden="true" />
+          {{
+            saving
+              ? t('siteAdmin.webviewManage.alarms.emailTemplate.saving')
+              : isCreateMode
+                ? t('siteAdmin.webviewManage.alarms.addButton')
+                : t('siteAdmin.webviewManage.saveChanges')
+          }}
+        </button>
+      </PageActions>
+    </div>
+
+    <div v-if="!loading && !notFound" role="tablist" v-active-tab class="wd-tabs wd-page-tabs">
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="mainTab === 'trigger'"
+        class="wd-tab"
+        @click="switchMainTab('trigger')"
+      >
+        {{ t('siteAdmin.webviewManage.alarms.emailTemplate.tabTrigger') }}
+        <span v-if="submitted && hasTriggerErrors" class="h-1.5 w-1.5 rounded-full bg-rose-400" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="mainTab === 'email'"
+        class="wd-tab"
+        @click="switchMainTab('email')"
+      >
+        {{ t('siteAdmin.webviewManage.alarms.emailTemplate.tabEmail') }}
+        <span v-if="firstEmailError" class="h-1.5 w-1.5 rounded-full bg-rose-400" aria-hidden="true" />
+      </button>
     </div>
 
     <!-- Loading Skeleton -->
@@ -484,15 +461,15 @@ onUnmounted(() => {
       :aria-label="t('siteAdmin.webviewManage.alarms.emailTemplate.loading')"
       class="grid gap-5 xl:grid-cols-12"
     >
-      <div class="h-80 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60 xl:col-span-7" />
-      <div class="h-72 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60 xl:col-span-5" />
+      <div class="h-80 animate-pulse wd-panel xl:col-span-7" />
+      <div class="h-72 animate-pulse wd-panel xl:col-span-5" />
     </div>
 
     <!-- Not Found -->
     <div
       v-else-if="notFound"
       role="status"
-      class="space-y-3 rounded-xl border border-slate-800 bg-slate-900/60 p-8 text-center"
+      class="space-y-3 wd-panel p-8 text-center"
     >
       <p class="text-sm font-medium text-slate-200">
         {{ t('siteAdmin.webviewManage.alarms.emailTemplate.notFound') }}

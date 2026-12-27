@@ -22,11 +22,13 @@ export function useFocusTrap(
   options: UseFocusTrapOptions = {},
 ) {
   let previouslyFocused: HTMLElement | null = null
+  let panel: HTMLElement | null = null
 
   watch(active, async (isOpen) => {
     if (isOpen) {
       previouslyFocused = document.activeElement as HTMLElement | null
       await nextTick()
+      panel = containerRef.value
       if (options.initialFocusRef?.value) {
         options.initialFocusRef.value.focus()
         return
@@ -35,6 +37,12 @@ export function useFocusTrap(
       first?.focus()
     } else {
       await nextTick()
+      // Another dialog opened in the same step (sheet action -> modal): leave its focus alone.
+      const focusedDialog = document.activeElement?.closest('[aria-modal="true"]')
+      if (focusedDialog && focusedDialog !== panel) {
+        previouslyFocused = null
+        return
+      }
       if (options.returnFocusRef?.value) {
         options.returnFocusRef.value.focus()
       } else if (previouslyFocused) {

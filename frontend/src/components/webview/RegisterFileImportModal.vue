@@ -359,7 +359,7 @@ watch(selectedFormatId, () => {
         <div
           v-else-if="previewError"
           role="alert"
-          class="flex items-start gap-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-200"
+          class="flex items-start gap-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-200"
         >
           <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
           <span class="break-words">{{ previewError }}</span>
@@ -398,7 +398,7 @@ watch(selectedFormatId, () => {
           <div
             v-if="preview.exceedsQuota"
             role="alert"
-            class="flex items-start gap-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200"
+            class="flex items-start gap-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200"
           >
             <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
             <span>
@@ -413,7 +413,7 @@ watch(selectedFormatId, () => {
 
           <div
             v-if="preview.warnings && preview.warnings.length > 0"
-            class="space-y-1 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200"
+            class="space-y-1 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200"
           >
             <p v-for="(w, idx) in preview.warnings" :key="idx" class="break-words">{{ w }}</p>
           </div>
@@ -440,7 +440,7 @@ watch(selectedFormatId, () => {
                     </th>
                   </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-800/70">
+                <tbody class="wd-rows">
                   <tr v-for="(item, idx) in preview.items" :key="`${item.line}-${idx}`">
                     <td class="max-w-[200px] px-3 py-2">
                       <p class="truncate font-medium text-white" :title="item.name">{{ item.name }}</p>

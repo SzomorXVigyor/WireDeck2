@@ -11,6 +11,8 @@
     "onboardFirst": "Onboard First Site in Admin Console",
     "noMatchesTitle": "No matching sites",
     "noMatchesMessage": "Try a different search term.",
+    "hideSubSites": "Hide sub-sites",
+    "showSubSites": "Show sub-sites",
     "inactiveBadge": "Inactive",
     "activeAlarmTooltip": "{count} active alarm | {count} active alarms"
   },
@@ -161,6 +163,7 @@
       "90d": "90d",
       "custom": "Custom"
     },
+    "rangeAria": "Time range",
     "rangeTo": "to",
     "rangeFromLabel": "From",
     "rangeToLabel": "To",
@@ -180,13 +183,11 @@
     "selectKeysHint": "Select one or more history keys to plot trends.",
     "noDataPoints": "No archived data points recorded in this time window yet.",
     "rangeStats": "Range Statistics",
-    "pointsShort": "{count} pts",
     "table": {
       "series": "Series",
       "latest": "Latest",
       "min": "Min",
       "max": "Max",
-      "avgShort": "Avg",
       "average": "Average",
       "samples": "Samples"
     }
@@ -221,9 +222,9 @@
       "reset": "Reset filters"
     },
     "severity": {
-      "CRITICAL": "CRITICAL",
-      "WARNING": "WARNING",
-      "INFO": "INFO"
+      "CRITICAL": "Critical",
+      "WARNING": "Warning",
+      "INFO": "Info"
     },
     "staleBadge": "STALE",
     "staleTooltip": "Site or device is currently offline; alarm state is frozen until fresh readings arrive",

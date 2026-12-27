@@ -95,32 +95,34 @@ async function confirmToggle() {
 </script>
 
 <template>
-  <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-    <div class="border-b border-slate-800 px-4 py-3.5 sm:px-5">
-      <h2 class="text-sm font-semibold text-white">{{ t('siteAdmin.settings.subSite.services.title') }}</h2>
-      <p class="mt-0.5 text-xs text-slate-400">
-        {{ t('siteAdmin.settings.subSite.services.subtitle') }}
-      </p>
+  <section class="wd-list">
+    <div class="wd-toolbar">
+      <div>
+        <h2 class="text-sm font-semibold text-white">{{ t('siteAdmin.settings.subSite.services.title') }}</h2>
+        <p class="mt-0.5 text-xs text-slate-400">
+          {{ t('siteAdmin.settings.subSite.services.subtitle') }}
+        </p>
+      </div>
     </div>
 
-    <div class="divide-y divide-slate-800/70">
+    <div class="wd-rows">
       <div
         v-for="svc in services"
         :key="svc.key"
-        class="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+        class="flex items-center justify-between gap-4 px-4 py-3.5"
       >
         <div class="min-w-0">
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <p class="text-sm font-medium text-white">{{ svc.name }}</p>
             <span
-              class="rounded-full px-2 py-0.5 font-mono text-[10px] font-medium uppercase"
-              :class="portal[svc.key] ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-400'"
+              class="wd-state"
+              :class="portal[svc.key] ? 'text-emerald-300' : 'text-slate-400'"
             >
               {{ portal[svc.key] ? t('siteAdmin.settings.subSite.services.enabled') : t('siteAdmin.settings.subSite.services.disabled') }}
             </span>
             <span
               v-if="!portal[svc.parentKey]"
-              class="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-medium text-amber-300"
+              class="font-mono text-xs text-amber-300"
             >
               {{ t('siteAdmin.settings.subSite.services.disabledOnParent') }}
             </span>

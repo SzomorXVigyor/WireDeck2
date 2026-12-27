@@ -131,12 +131,12 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
   <Teleport to="body">
     <div
       v-if="open"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+      class="safe-top safe-bottom safe-x fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs sm:p-4"
       @click.self="emit('close')"
     >
       <form
         novalidate
-        class="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl space-y-4 sm:p-6"
+        class="wd-dialog block space-y-4 overflow-y-auto p-5 sm:max-w-md sm:p-6"
         @submit.prevent="handleSubmit"
       >
         <div class="flex items-center justify-between">
@@ -146,7 +146,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           <button
             type="button"
             :aria-label="t('common.actions.closeModal')"
-            class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
+            class="flex h-10 w-10 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white sm:h-8 sm:w-8"
             @click="emit('close')"
           >
             <X class="h-4 w-4" />
@@ -183,7 +183,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 
         <!-- Tile Scale / Density -->
         <div v-if="!defaultOnly" class="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
-          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <p class="text-xs font-semibold text-slate-200">
             {{ t('siteAdmin.dashboardOptions.tileScaleTitle') }}
           </p>
           <div class="grid grid-cols-3 gap-1.5">
