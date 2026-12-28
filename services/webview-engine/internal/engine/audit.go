@@ -261,18 +261,12 @@ func (s *Service) ScrubNotificationEmail(ctx context.Context, email string) (int
 	if s.db == nil {
 		return 0, nil
 	}
-	res, err := s.db.ExecContext(ctx, `
-		UPDATE alarm_rules
-		SET notify_emails = ARRAY(
-				SELECT e FROM unnest(notify_emails) AS e
-				WHERE LOWER(BTRIM(e)) <> ?
-			),
-			updated_at = NOW()
-		WHERE EXISTS (
-			SELECT 1 FROM unnest(notify_emails) AS e
-			WHERE LOWER(BTRIM(e)) = ?
-		)
-	`, email, email)
+	res, err := s.db.NewUpdate().
+		Model((*models.AlarmRule)(nil)).
+		Set("notify_emails = ARRAY(SELECT e FROM unnest(notify_emails) AS e WHERE LOWER(BTRIM(e)) <> ?)", email).
+		Set("updated_at = NOW()").
+		Where("EXISTS (SELECT 1 FROM unnest(notify_emails) AS e WHERE LOWER(BTRIM(e)) = ?)", email).
+		Exec(ctx)
 	if err != nil {
 		return 0, err
 	}

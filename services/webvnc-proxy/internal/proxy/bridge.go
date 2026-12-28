@@ -612,11 +612,9 @@ func (s *Service) SweepOrphanedSites(ctx context.Context, known map[uuid.UUID]st
 		return
 	}
 	var localIDs []uuid.UUID
-	if err := s.db.NewRaw(`
-		SELECT DISTINCT site_id FROM vnc_targets
-		UNION
-		SELECT DISTINCT site_id FROM vnc_sessions
-	`).Scan(ctx, &localIDs); err != nil {
+	targets := s.db.NewSelect().Model((*models.VncTarget)(nil)).Distinct().Column("site_id")
+	sessions := s.db.NewSelect().Model((*models.VncSession)(nil)).Distinct().Column("site_id")
+	if err := targets.Union(sessions).Scan(ctx, &localIDs); err != nil {
 		slog.Warn("orphan_site_sweep_query_failed", "error", err)
 		return
 	}

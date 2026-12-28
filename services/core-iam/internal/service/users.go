@@ -379,15 +379,18 @@ func (s *IAMService) PurgeExpiredInvitesAt(ctx context.Context, now time.Time) (
 		Email string    `bun:"email"`
 	}
 	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		if err := tx.NewRaw(`
-			DELETE FROM users AS u
-			WHERE u.status = ?
-			  AND COALESCE(
-			    (SELECT MAX(ut.created_at) FROM user_tokens AS ut WHERE ut.user_id = u.id AND ut.type = ?),
-			    u.created_at
-			  ) <= ?
-			RETURNING u.id, u.email
-		`, models.UserStatusInvited, models.TokenTypeInvite, cutoff).Scan(ctx, &purged); err != nil {
+		lastInvite := tx.NewSelect().
+			Model((*models.UserToken)(nil)).
+			ColumnExpr("MAX(ut.created_at)").
+			Where("ut.user_id = u.id").
+			Where("ut.type = ?", models.TokenTypeInvite)
+
+		if err := tx.NewDelete().
+			Model((*models.User)(nil)).
+			Where("u.status = ?", models.UserStatusInvited).
+			Where("COALESCE((?), u.created_at) <= ?", lastInvite, cutoff).
+			Returning("id, email").
+			Scan(ctx, &purged); err != nil {
 			return err
 		}
 		for _, p := range purged {

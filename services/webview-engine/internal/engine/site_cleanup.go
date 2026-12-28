@@ -12,6 +12,15 @@ import (
 	"wiredeck/services/webview-engine/internal/models"
 )
 
+var siteOwnedModels = []any{
+	(*models.WebviewWriteAudit)(nil),
+	(*models.AlarmEvent)(nil),
+	(*models.AlarmRule)(nil),
+	(*models.HistoryEntry)(nil),
+	(*models.Dashboard)(nil),
+	(*models.Device)(nil),
+}
+
 func (s *Service) DeleteSiteData(ctx context.Context, siteID uuid.UUID) error {
 	s.DrainSite(siteID)
 	if s.alarmEng != nil {
@@ -20,14 +29,7 @@ func (s *Service) DeleteSiteData(ctx context.Context, siteID uuid.UUID) error {
 	}
 	if s.db != nil {
 		if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-			for _, model := range []any{
-				(*models.WebviewWriteAudit)(nil),
-				(*models.AlarmEvent)(nil),
-				(*models.AlarmRule)(nil),
-				(*models.HistoryEntry)(nil),
-				(*models.Dashboard)(nil),
-				(*models.Device)(nil),
-			} {
+			for _, model := range siteOwnedModels {
 				if _, err := tx.NewDelete().Model(model).Where("site_id = ?", siteID).Exec(ctx); err != nil {
 					return err
 				}
@@ -54,28 +56,23 @@ func (s *Service) DeleteSiteData(ctx context.Context, siteID uuid.UUID) error {
 	return nil
 }
 
-// SweepOrphanedSites removes residual OLTP and TSDB data for sites that no longer exist in core-iam
-// (e.g. if a previous site-delete hook failed while webview-engine or TSDB was temporarily down).
-// SweepOrphanedSites deletes local data of sites core-iam no longer knows (known comes from the last successful
-// runtime-state sync), covering a site-delete cleanup call that never arrived.
+// SweepOrphanedSites deletes local OLTP and TSDB data for sites core-iam no longer knows
+// (known comes from the last successful runtime-state sync), covering a site-delete hook that never arrived.
 func (s *Service) SweepOrphanedSites(ctx context.Context, known map[uuid.UUID]struct{}) {
 	if s.db == nil {
 		return
 	}
 	var localIDs []uuid.UUID
-	if err := s.db.NewRaw(`
-		SELECT DISTINCT site_id FROM devices
-		UNION
-		SELECT DISTINCT site_id FROM dashboards
-		UNION
-		SELECT DISTINCT site_id FROM alarm_rules
-		UNION
-		SELECT DISTINCT site_id FROM alarm_events
-		UNION
-		SELECT DISTINCT site_id FROM history_entries
-		UNION
-		SELECT DISTINCT site_id FROM webview_write_audits
-	`).Scan(ctx, &localIDs); err != nil {
+	var q *bun.SelectQuery
+	for _, model := range siteOwnedModels {
+		part := s.db.NewSelect().Model(model).Distinct().Column("site_id")
+		if q == nil {
+			q = part
+		} else {
+			q = q.Union(part)
+		}
+	}
+	if err := q.Scan(ctx, &localIDs); err != nil {
 		slog.Warn("orphan_site_sweep_query_failed", "error", err)
 		return
 	}

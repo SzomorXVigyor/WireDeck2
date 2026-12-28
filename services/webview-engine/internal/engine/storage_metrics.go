@@ -270,14 +270,13 @@ func (s *Service) GetTSDBUsage(ctx context.Context) (*internalclient.TSDBUsageRe
 			Configured int       `bun:"configured"`
 			Active     int       `bun:"active"`
 		}
-		if err := s.db.NewRaw(`
-			SELECT
-				site_id,
-				COUNT(*)::int AS configured,
-				COUNT(*) FILTER (WHERE is_active)::int AS active
-			FROM history_entries
-			GROUP BY site_id
-		`).Scan(ctx, &entryCounts); err == nil {
+		if err := s.db.NewSelect().
+			Model((*models.HistoryEntry)(nil)).
+			Column("site_id").
+			ColumnExpr("COUNT(*)::int AS configured").
+			ColumnExpr("COUNT(*) FILTER (WHERE is_active)::int AS active").
+			Group("site_id").
+			Scan(ctx, &entryCounts); err == nil {
 			idxBySite := make(map[uuid.UUID]int, len(report.Sites))
 			for i := range report.Sites {
 				idxBySite[report.Sites[i].SiteID] = i
