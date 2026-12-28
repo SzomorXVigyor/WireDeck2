@@ -84,7 +84,14 @@ func registerAuthRoutes(humaAPI huma.API, svc *service.IAMService, opts PublicRo
 	}, func(ctx context.Context, in *RefreshInput) (*AuthResponse, error) {
 		res, err := svc.Refresh(ctx, in.RefreshCookie.Value)
 		if err != nil {
-			return nil, mapError(err)
+			mapped := mapError(err)
+			if in.RefreshCookie.Value != "" && (errors.Is(err, service.ErrInvalidToken) || errors.Is(err, service.ErrUserDisabled)) {
+				cleared := opts.clearRefreshCookie()
+				return nil, huma.ErrorWithHeaders(mapped, http.Header{
+					"Set-Cookie": {cleared.String()},
+				})
+			}
+			return nil, mapped
 		}
 		out := &AuthResponse{SetCookie: opts.makeRefreshCookie(res.RefreshToken, res.RefreshExpiresAt)}
 		out.Body.AccessToken = res.AccessToken

@@ -116,42 +116,73 @@ func (s *IAMService) Login(ctx context.Context, email, plainPassword string) (*A
 
 var errRefreshAlreadyRotated = errors.New("refresh token already rotated")
 
-// revokeRefreshChainOnReuse revokes every live refresh token of the user after an already-rotated token was
-// presented again (replay or a concurrent duplicate), forcing a fresh login.
+// revokeRefreshChainOnReuse revokes only the live descendant(s) reachable from rt along replaced_by_id,
+// confining rotation-reuse revocation to the compromised session chain without affecting other devices.
 func (s *IAMService) revokeRefreshChainOnReuse(ctx context.Context, rt *models.RefreshToken) {
-	slog.Warn("refresh_token_reuse_detected", "user_id", rt.UserID, "token_id", rt.ID)
-	if _, err := s.db.NewUpdate().Model((*models.RefreshToken)(nil)).
-		Set("revoked_at = ?", time.Now().UTC()).
-		Where("user_id = ? AND revoked_at IS NULL", rt.UserID).
-		Exec(ctx); err != nil {
-		slog.Error("refresh_token_reuse_revoke_failed", "user_id", rt.UserID, "error", err)
+	now := time.Now().UTC()
+	base := s.db.NewSelect().
+		Model((*models.RefreshToken)(nil)).
+		Column("id", "replaced_by_id").
+		Where("id = ?", rt.ID)
+
+	step := s.db.NewSelect().
+		Model((*models.RefreshToken)(nil)).
+		Column("rt.id", "rt.replaced_by_id").
+		Join("INNER JOIN chain AS c ON rt.id = c.replaced_by_id")
+
+	chainIDs := s.db.NewSelect().
+		Table("chain").
+		Column("id")
+
+	res, err := s.db.NewUpdate().
+		WithRecursive("chain", base.Union(step)).
+		Model((*models.RefreshToken)(nil)).
+		Set("revoked_at = ?", now).
+		Where("id IN (?)", chainIDs).
+		Where("revoked_at IS NULL").
+		Exec(ctx)
+	if err != nil {
+		slog.Error("refresh_token_reuse_revoke_failed", "user_id", rt.UserID, "token_id", rt.ID, "error", err)
+		return
+	}
+	n, _ := res.RowsAffected()
+	if n > 0 || rt.ReplacedByID != nil {
+		slog.Warn("refresh_token_reuse_detected", "user_id", rt.UserID, "token_id", rt.ID, "chain_revoked", n)
 	}
 }
 
 func (s *IAMService) Refresh(ctx context.Context, rawRefresh string) (*AuthResult, error) {
-	if rawRefresh == "" {
+	if rawRefresh == "" || s.db == nil {
 		return nil, ErrInvalidToken
 	}
 	hash := wcrypto.HashToken(rawRefresh)
 	rt := new(models.RefreshToken)
 	err := s.db.NewSelect().Model(rt).Where("token_hash = ?", hash).Scan(ctx)
 	if err != nil {
-		return nil, ErrInvalidToken
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrInvalidToken
+		}
+		return nil, err
 	}
 
 	now := time.Now().UTC()
-	// Reuse of an already-rotated or revoked refresh token revokes the entire user chain.
-	if rt.RevokedAt != nil || rt.ReplacedByID != nil {
+	// Reuse of an already-rotated refresh token revokes only that session's rotation chain.
+	if rt.ReplacedByID != nil {
 		s.revokeRefreshChainOnReuse(ctx, rt)
 		return nil, ErrInvalidToken
 	}
-	if now.After(rt.ExpiresAt) {
+	// A token revoked without rotation (logout, password change, or prior revocation) is simply dead;
+	// do not let a stale browser cookie invalidate active sessions on other devices.
+	if rt.RevokedAt != nil || now.After(rt.ExpiresAt) {
 		return nil, ErrInvalidToken
 	}
 
 	u := new(models.User)
 	if err := s.db.NewSelect().Model(u).Where("id = ?", rt.UserID).Scan(ctx); err != nil {
-		return nil, ErrInvalidToken
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrInvalidToken
+		}
+		return nil, err
 	}
 	if u.Status != models.UserStatusActive {
 		return nil, ErrUserDisabled
@@ -212,7 +243,7 @@ func (s *IAMService) Refresh(ctx context.Context, rawRefresh string) (*AuthResul
 }
 
 func (s *IAMService) Logout(ctx context.Context, rawRefresh string) error {
-	if rawRefresh == "" {
+	if rawRefresh == "" || s.db == nil {
 		return nil
 	}
 	now := time.Now().UTC()
@@ -221,6 +252,22 @@ func (s *IAMService) Logout(ctx context.Context, rawRefresh string) error {
 		Where("token_hash = ? AND revoked_at IS NULL", wcrypto.HashToken(rawRefresh)).
 		Exec(ctx)
 	return err
+}
+
+// LogoutAll revokes every active refresh token of userID across all devices and
+// disconnects live downstream WebView/WebVNC sessions.
+func (s *IAMService) LogoutAll(ctx context.Context, userID uuid.UUID) error {
+	if s.db != nil {
+		now := time.Now().UTC()
+		if _, err := s.db.NewUpdate().Model((*models.RefreshToken)(nil)).
+			Set("revoked_at = ?", now).
+			Where("user_id = ? AND revoked_at IS NULL", userID).
+			Exec(ctx); err != nil {
+			return err
+		}
+	}
+	s.notifyWebviewUserRevoked(ctx, userID)
+	return nil
 }
 
 func (s *IAMService) issueSession(ctx context.Context, u models.User) (*AuthResult, error) {

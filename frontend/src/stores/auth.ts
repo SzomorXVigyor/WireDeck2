@@ -196,6 +196,12 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  async function logoutAllDevices() {
+    await apiRequest<void>('/api/v1/iam/me/logout-all', { method: 'POST' })
+    sessionDead.value = true
+    clearSession(true)
+  }
+
   return {
     user,
     accessToken,
@@ -213,5 +219,6 @@ export const useAuthStore = defineStore('auth', () => {
     forgotPassword,
     resetPassword,
     logout,
+    logoutAllDevices,
   }
 })

@@ -56,6 +56,25 @@ func registerUserRoutes(userGroup huma.API, svc *service.IAMService, opts Public
 		return &LogoutOutput{SetCookie: opts.clearRefreshCookie()}, nil
 	})
 
+	huma.Register(userGroup, huma.Operation{
+		OperationID:   "logoutAllDevices",
+		Method:        http.MethodPost,
+		Path:          "/api/v1/iam/me/logout-all",
+		Summary:       "Revoke all active sessions for the current user across every device",
+		Tags:          []string{"User"},
+		Security:      []map[string][]string{{"BearerAuth": {}}},
+		DefaultStatus: http.StatusNoContent,
+	}, func(ctx context.Context, _ *struct{}) (*LogoutOutput, error) {
+		uid, ok := auth.UserIDFromContext(ctx)
+		if !ok {
+			return nil, huma.Error401Unauthorized("unauthenticated")
+		}
+		if err := svc.LogoutAll(ctx, uid); err != nil {
+			return nil, mapError(err)
+		}
+		return &LogoutOutput{SetCookie: opts.clearRefreshCookie()}, nil
+	})
+
 	type DeleteMyAccountInput struct {
 		Body struct {
 			CurrentPassword string `json:"currentPassword" minLength:"1" required:"true"`

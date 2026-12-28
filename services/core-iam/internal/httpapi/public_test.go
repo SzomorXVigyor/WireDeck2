@@ -48,6 +48,7 @@ func TestOpenAPISchemaAndAdminSeparation(t *testing.T) {
 		"/api/v1/iam/auth/accept-invite",
 		"/api/v1/iam/auth/reset-password",
 		"/api/v1/iam/me/change-password",
+		"/api/v1/iam/me/logout-all",
 		"/api/v1/iam/me/delete",
 		"/api/v1/iam/sites/{siteId}/operator/settings",
 		"/api/v1/iam/sites/{siteId}/operator/members/invite",
@@ -444,5 +445,64 @@ func TestAccessibleSiteDTOsParentID(t *testing.T) {
 	}
 	if both[0].ParentSiteName != "" || len(both[0].LanSubnets) != 0 {
 		t.Fatal("only the parent ID may be added for a member")
+	}
+}
+
+func TestRefreshClearsStaleCookieOn401AndLogoutAll(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer := auth.NewSignerFromKey(key, "test-k1", 5*time.Minute)
+	verifier := auth.NewLocalVerifier("test-k1", signer.PublicKey())
+	svc := service.NewIAMService(nil, service.Config{}, signer, nil, nil, nil, nil)
+	handler := NewPublicRouter(svc, verifier, PublicRouterOptions{CookieSecure: false})
+
+	// 1. Stale refresh cookie rejected with 401 must send Set-Cookie to delete wd2_refresh
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/iam/auth/refresh", nil)
+	req.AddCookie(&http.Cookie{Name: refreshCookieName, Value: "stale-revoked-token"})
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for invalid refresh cookie, got %d: %s", rec.Code, rec.Body.String())
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != refreshCookieName || cookies[0].MaxAge >= 0 {
+		t.Fatalf("expected cleared %s cookie on 401 refresh, got %+v (raw header: %q)", refreshCookieName, cookies, rec.Header().Get("Set-Cookie"))
+	}
+
+	// 2. Refresh with no cookie returns 401 without emitting Set-Cookie
+	noCookieReq := httptest.NewRequest(http.MethodPost, "/api/v1/iam/auth/refresh", nil)
+	noCookieRec := httptest.NewRecorder()
+	handler.ServeHTTP(noCookieRec, noCookieReq)
+	if noCookieRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 when refresh cookie missing, got %d", noCookieRec.Code)
+	}
+	if sc := noCookieRec.Header().Get("Set-Cookie"); sc != "" {
+		t.Fatalf("expected no Set-Cookie when no refresh cookie was sent, got %q", sc)
+	}
+
+	// 3. POST /api/v1/iam/me/logout-all requires authentication
+	unauthRec := httptest.NewRecorder()
+	handler.ServeHTTP(unauthRec, httptest.NewRequest(http.MethodPost, "/api/v1/iam/me/logout-all", nil))
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for unauthenticated logout-all, got %d", unauthRec.Code)
+	}
+
+	// 4. Authenticated POST /api/v1/iam/me/logout-all returns 204 and clears wd2_refresh
+	userTok, _, err := signer.IssueAccessToken(uuid.New(), "user@example.com", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logoutAllReq := httptest.NewRequest(http.MethodPost, "/api/v1/iam/me/logout-all", nil)
+	logoutAllReq.Header.Set("Authorization", "Bearer "+userTok)
+	logoutAllRec := httptest.NewRecorder()
+	handler.ServeHTTP(logoutAllRec, logoutAllReq)
+	if logoutAllRec.Code != http.StatusNoContent {
+		t.Fatalf("expected 204 for logout-all, got %d: %s", logoutAllRec.Code, logoutAllRec.Body.String())
+	}
+	logoutCookies := logoutAllRec.Result().Cookies()
+	if len(logoutCookies) != 1 || logoutCookies[0].Name != refreshCookieName || logoutCookies[0].MaxAge >= 0 {
+		t.Fatalf("expected cleared %s cookie on logout-all, got %+v", refreshCookieName, logoutCookies)
 	}
 }

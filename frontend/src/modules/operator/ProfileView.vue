@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { AlertTriangle, KeyRound, Trash2 } from 'lucide-vue-next'
+import { AlertTriangle, KeyRound, LogOut, Trash2 } from 'lucide-vue-next'
 import { useAuthStore } from '../../stores/auth'
 import { useSiteStore } from '../../stores/sites'
 import { useToastStore } from '../../stores/toast'
@@ -19,6 +19,12 @@ const newPassword = ref('')
 const confirmPassword = ref('')
 const error = ref<string | null>(null)
 const saving = ref(false)
+
+// Sign out all devices state
+const showLogoutAllModal = ref(false)
+const loggingOutAll = ref(false)
+const logoutAllError = ref<string | null>(null)
+const logoutAllCancelBtn = ref<HTMLButtonElement | null>(null)
 
 // Self-delete state
 const showDeleteModal = ref(false)
@@ -47,6 +53,11 @@ const canSubmitDelete = computed(
   () => emailMatches.value && deletePassword.value.length > 0 && !deleting.value,
 )
 
+watch(showLogoutAllModal, (open) => {
+  if (!open) return
+  logoutAllError.value = null
+})
+
 watch(showDeleteModal, (open) => {
   if (!open) return
   confirmEmail.value = ''
@@ -74,6 +85,22 @@ async function onChangePassword() {
     error.value = err instanceof Error ? err.message : t('nav.profile.passwordChangeFailed')
   } finally {
     saving.value = false
+  }
+}
+
+async function onLogoutAllDevices() {
+  if (loggingOutAll.value) return
+  logoutAllError.value = null
+  loggingOutAll.value = true
+  try {
+    await auth.logoutAllDevices()
+    showLogoutAllModal.value = false
+    toast.success(t('nav.profile.logoutAllSuccessToast'))
+    await router.push('/login')
+  } catch (err) {
+    logoutAllError.value = err instanceof Error ? err.message : t('nav.profile.logoutAllFailed')
+  } finally {
+    loggingOutAll.value = false
   }
 }
 
@@ -181,6 +208,29 @@ async function onDeleteProfile() {
       </form>
     </section>
 
+    <!-- Active Sessions -->
+    <section class="wd-panel p-4 sm:p-5">
+      <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+        <div class="max-w-3xl space-y-1.5">
+          <div class="flex items-center gap-2">
+            <LogOut class="h-4 w-4 text-amber-400" aria-hidden="true" />
+            <h2 class="text-sm font-semibold text-white">{{ t('nav.profile.sessionsTitle') }}</h2>
+          </div>
+          <p class="text-xs leading-relaxed text-slate-400">
+            {{ t('nav.profile.sessionsDesc') }}
+          </p>
+        </div>
+        <button
+          type="button"
+          class="inline-flex h-10 w-full shrink-0 items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/20 hover:text-amber-100 sm:h-9 sm:w-auto"
+          @click="showLogoutAllModal = true"
+        >
+          <LogOut class="h-3.5 w-3.5" aria-hidden="true" />
+          {{ t('nav.profile.logoutAllButton') }}
+        </button>
+      </div>
+    </section>
+
     <!-- Self-Delete Danger Zone (Standard Users / Site Operators) -->
     <section
       v-if="!auth.isPlatformAdmin"
@@ -215,6 +265,55 @@ async function onDeleteProfile() {
         </button>
       </div>
     </section>
+
+    <!-- Sign Out All Devices Confirmation Modal -->
+    <BaseModal
+      :open="showLogoutAllModal"
+      :title="t('nav.profile.logoutAllModalTitle')"
+      :busy="loggingOutAll"
+      :initial-focus-ref="logoutAllCancelBtn"
+      max-width="md"
+      @close="showLogoutAllModal = false"
+    >
+      <template #header-icon>
+        <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400" aria-hidden="true">
+          <LogOut class="h-4 w-4" />
+        </div>
+      </template>
+
+      <div class="flex min-h-0 flex-1 flex-col">
+        <div class="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 py-4 text-xs leading-relaxed text-slate-300">
+          <p>{{ t('nav.profile.logoutAllModalWarning') }}</p>
+          <p
+            v-if="logoutAllError"
+            role="alert"
+            class="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
+          >
+            {{ logoutAllError }}
+          </p>
+        </div>
+
+        <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-800 px-5 py-3.5">
+          <button
+            ref="logoutAllCancelBtn"
+            type="button"
+            :disabled="loggingOutAll"
+            class="inline-flex h-10 items-center justify-center rounded-lg border border-slate-700/90 bg-slate-900/60 px-4 text-xs font-medium leading-none text-slate-300 transition hover:border-slate-600 hover:bg-slate-800 hover:text-white disabled:opacity-40 sm:h-9"
+            @click="showLogoutAllModal = false"
+          >
+            {{ t('common.actions.cancel') }}
+          </button>
+          <button
+            type="button"
+            :disabled="loggingOutAll"
+            class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-4 text-xs font-semibold leading-none text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:h-9"
+            @click="onLogoutAllDevices"
+          >
+            {{ loggingOutAll ? t('nav.profile.loggingOutAll') : t('nav.profile.logoutAllConfirmButton') }}
+          </button>
+        </div>
+      </div>
+    </BaseModal>
 
     <!-- Self-Delete Confirmation Modal -->
     <BaseModal
