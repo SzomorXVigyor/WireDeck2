@@ -6,7 +6,7 @@ import { ChevronRight, Minus, Plus, Server, Share2, ShieldCheck } from 'lucide-v
 import { ApiError, apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
 import { formatHandshakeState } from '../../utils/format'
-import { firstError, validateCidrList, validateRequiredText, validateSlug } from '../../utils/validation'
+import { firstError, validateCidrList, validatePort, validateRequiredText, validateSlug } from '../../utils/validation'
 import type { PortalDetail, PortalSummary, Site, VpnMode, VpnNode } from '../../types/iam'
 import { SITE_SERVICES, type ServiceKey } from '../../utils/siteServices'
 import LoadErrorBanner from '../../components/LoadErrorBanner.vue'
@@ -15,6 +15,7 @@ import PageActions from '../../components/PageActions.vue'
 import ListRow from '../../components/ListRow.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
 import CustomSelect, { type SelectOption } from '../../components/CustomSelect.vue'
+import NumericTextInput from '../../components/NumericTextInput.vue'
 import SubSiteCreateModal from '../../components/subsite/SubSiteCreateModal.vue'
 import WireguardConfEditor from '../../components/WireguardConfEditor.vue'
 import TablePagination from '../../components/TablePagination.vue'
@@ -98,6 +99,8 @@ const createErrors = computed(() => {
         ? null
         : t('platformAdmin.sites.validation.invalidSubnet16')
       : null,
+    // Empty means the server picks a free port.
+    port: isManaged && newVpnPort.value.trim() ? validatePort(newVpnPort.value) : null,
     conf: !isManaged && !newConf.value.trim() ? t('platformAdmin.sites.validation.confRequired') : null,
     subnets: !isManaged
       ? needsNarrowing.value && !newOverrideSubnets.value.trim()
@@ -107,7 +110,7 @@ const createErrors = computed(() => {
   }
 })
 
-function showCreateErr(field: 'name' | 'slug' | 'subnet' | 'conf' | 'subnets'): string | null {
+function showCreateErr(field: 'name' | 'slug' | 'subnet' | 'port' | 'conf' | 'subnets'): string | null {
   return createSubmitted.value || createTouched.value[field] ? createErrors.value[field] : null
 }
 
@@ -199,8 +202,7 @@ async function createSite() {
     if (newVpnMode.value === 'MANAGED') {
       body.vpnSubnetCidr = newVpnSubnet.value.trim()
       if (newVpnNodeId.value) body.vpnNodeId = newVpnNodeId.value
-      const parsedPort = Number.parseInt(newVpnPort.value.trim(), 10)
-      if (!Number.isNaN(parsedPort) && parsedPort > 0) body.vpnListenPort = parsedPort
+      if (newVpnPort.value.trim()) body.vpnListenPort = Number(newVpnPort.value)
       const parsedMtu = Number.parseInt(newVpnMtu.value.trim(), 10)
       if (!Number.isNaN(parsedMtu) && parsedMtu >= 1280 && parsedMtu <= 1420) body.vpnMtu = parsedMtu
     } else {
@@ -630,12 +632,14 @@ async function createSite() {
                 <label for="create-site-udp-port" class="mb-1 block text-xs text-slate-300">
                   {{ t('platformAdmin.sites.createSiteModal.udpPortAuto') }}
                 </label>
-                <input
+                <NumericTextInput
                   id="create-site-udp-port"
                   v-model="newVpnPort"
-                  type="number"
+                  :min="1"
+                  :max="65535"
                   :placeholder="t('platformAdmin.sites.createSiteModal.autoPlaceholder')"
-                  class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 font-mono text-xs text-white focus:border-indigo-500 sm:h-9"
+                  :external-error="showCreateErr('port')"
+                  @blur="createTouched.port = true"
                 />
               </div>
             </div>

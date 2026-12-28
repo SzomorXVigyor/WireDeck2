@@ -14,6 +14,7 @@ WireDeck2 is a multi-site industrial remote-access platform: per-site WireGuard 
   - Audit log tables (`vnc_sessions`, `webview_write_audits`) contradict D16 ("No audit log table in v1"); user emails live solely in `platform_iam.users` and are resolved on read.
   - Its repo layout lists files that do not exist (`docs/RUNBOOK.md`, `deploy/docker-compose.yml`, `deploy/nginx/`, per-service release workflows). Operator routes are `/operator/*`, not `/admin/targets`.
 - `docs/build-arch.md` is the historical planning document (mentions Go 1.27, Prisma, `SITE_ADMIN`). Not a reference for current behaviour.
+- `docs/KNOWN_ISSUES.md` lists accepted, unfixed edge case bugs. Read it before an audit, so they are not reported again.
 - `docs/legal/` is gitignored.
 
 ## Commands
@@ -65,7 +66,7 @@ CI is `.github/workflows/publish-containers.yml`: `go test -race`, `pnpm type-ch
 | `services/webvnc-proxy` | `/api/v1/vnc` | noVNC WebSocket bridge with server-side RFB auth; VNC target CRUD. |
 | `services/runner-orchestrator` | none | Node agent and sole Docker-socket holder. Spawns and reconciles `site-runner-<siteId>` (WireRelay) and `site-vpn-<siteId>` (WireGate) containers. |
 
-Every HTTP service follows the same dual-port shape: `:8080` is the Huma v2 public API, `:8081` is a plain chi router carrying unauthenticated `/healthz`, `/readyz`, `/metrics` plus `/internal/*` behind `auth.RequireInternalToken`. Each binary's `-healthcheck` flag is its container healthcheck.
+Every HTTP service follows the same dual-port shape: `:8080` is the Huma v2 public API, `:8081` is a plain chi router carrying unauthenticated `/healthz`, `/readyz`, `/metrics` plus `/internal/*` behind `auth.RequireInternalToken`. Each binary's `-healthcheck` flag is its container healthcheck. In `core-iam` and `webview-engine`, `public.go` and `service.go` hold router/middleware/`mapError` and service struct/config/sentinels respectively, while routes and business logic are split into domain files (`public_*.go`, `auth.go`, `sites.go`, `vpn_*.go`, `devices.go`, `dashboards.go`, etc.).
 
 ### Request authorization
 
@@ -81,7 +82,7 @@ Every HTTP service follows the same dual-port shape: `:8080` is the Huma v2 publ
 - Control flow is push plus pull: `core-iam` pushes changes to the owning node's `api_url` (`/runners/{siteId}`, `/vpn-servers/{siteId}`, `/vpn-servers/{siteId}/peers`), and each node periodically pulls its desired state (`/internal/nodes/{name}/runners/desired`, `/internal/vpn-nodes/{name}/desired`) to converge after missed pushes. Create, peer and key-rotation paths report a failed push as a `warnings` entry in the response instead of failing the request.
 - Placement is two independent choices per site: the VPN server node (`site_vpn_servers.node_id` + UDP `listen_port`) and the tunnel node (`sites.tunnel_node_id` + `tunnel_grpc_port`). Ports and peer IPs are allocated inside a transaction holding `FOR UPDATE` on the node or server row, with unique indexes as the backstop. When both are the same node the relay dials `site-vpn-<siteId>:51820` over Docker DNS; otherwise it dials the VPN node's access host and listen port.
 - Site lifecycle fans out from `core-iam`: runner sync to the tunnel node, `POST /internal/sites/{id}/drain` and `DELETE /internal/sites/{id}/data` on `webview-engine` and `webvnc-proxy`. These calls are best-effort. Site delete removes the row first and runs the remote cleanup in the background; what it misses converges (nodes remove containers absent from their desired state, and both services sweep data of unknown sites hourly through `pkg/sitesweep`).
-- MikroTik router management (version read, update channel, check for updates, install or downgrade) goes `core-iam` -> `POST /runners/{siteId}/routeros/rest` on the site's tunnel node -> the runner's `TunnelStream` (`pkg/wirerelay.OpenTCPStream`) -> the router's RouterOS REST API on HTTP port 80. The orchestrator route is a generic REST executor; all RouterOS meaning lives in `services/core-iam/internal/service/router.go`. The router logs in a dedicated `wiredeck` user that the last section of the generated `.rsc` (`mikrotik_templates/05-service-access.txt`) creates, restricted to the site's `.0.2` relay address; its password is `VPNPeerSecrets.ServicePassword`, generated on first render of a primary router peer. Routers are RouterOS 7.20+ before provisioning.
+- MikroTik router management (version read, update channel, check for updates, install or downgrade) goes `core-iam` -> `POST /runners/{siteId}/routeros/rest` on the site's tunnel node -> the runner's `TunnelStream` (`pkg/wirerelay.OpenTCPStream`) -> the router's RouterOS REST API on HTTP port 80. The orchestrator route is a generic REST executor; all RouterOS meaning lives in `services/core-iam/internal/service/router.go`. The router logs in a dedicated `wiredeck` user that the last section of the generated `.rsc` (`pkg/wireguard/mikrotik_templates/05-service-access.txt`) creates, restricted to the site's `.0.2` relay address; its password is `VPNPeerSecrets.ServicePassword`, generated on first render of a primary router peer. Routers are RouterOS 7.20+ before provisioning.
 
 ### Where state lives
 
@@ -96,7 +97,12 @@ Three route trees in `src/router/index.ts`, each with its own layout and module 
 ## Operational Context & Development Mentality
 
 - **Scale & concurrency:** WireDeck2 is a small-scale deployment with relatively few operator users; simultaneous edits to the same setting or parameter by multiple operators are very rare. Prefer clean, zero-migration backend hygiene (`RunInTx` + `FOR UPDATE`, updating only changed columns, atomic conditional SQL updates, Postgres advisory locks for quotas) over heavy optimistic-locking machinery (version columns, `If-Match` headers, conflict-merge UI flows) unless genuinely needed.
-- **Threat model:** Site Operators generally come from trusted close contracts (not expected to mount deliberate attacks), whereas Site Members and external/network inputs **may** be untrusted or malicious. Even so, maintain a high bar for security, authorization boundaries, and data integrity across all layers, and defend the system against both deliberate member abuse and unexpected operational occurrences (double-clicks, partial failures, race conditions, misconfigurations).
+- **Threat model:** Site Operators generally come from trusted close contracts (not expected to mount deliberate attacks), whereas Site Members and external/network inputs **may** be untrusted or malicious. Even so, maintain a high bar for security, authorization boundaries, and data integrity across all layers, and defend the system against deliberate member abuse. For accidental operational occurrences (double-clicks, partial failures, race conditions, misconfigurations) use the bug triage bar below.
+- **Bug triage bar (audits, reviews, fixes):** The goal is simple, well working and safe code, not aerospace or nuclear grade edge case handling. Judge every finding by how often it really happens and what it does:
+  - **Fix or propose a fix:** severity above Low that happens in normal use, not only rarely or occasionally.
+  - **Known issue, do not fix:** needs a very specific edge case (mostly a network or load problem), but the effect cannot be undone, or something is edited or deleted unexpectedly. Mention it briefly and add it to `docs/KNOWN_ISSUES.md`. Fix it only when asked.
+  - **Ignore, do not report:** Low severity, or a rare or occasional edge case whose effect is harmless or easy to undo. Example: on a slow connection the user clicks a button twice and the second response is an error message. That is well handled.
+  - Do not add code, retries, locks or UI states for the last two groups. An attacker can trigger an "edge case" on purpose, so security and authorization flaws are judged by the threat model above, not by how rare they are.
 
 ## Non-Negotiable Architectural Rules
 
@@ -113,7 +119,7 @@ Three route trees in `src/router/index.ts`, each with its own layout and module 
    - Never put raw `@` in `vue-i18n` JSON values (escape as `{'@'}` or keep email placeholders literal in templates), and never translate technical/industrial terms (`WireDeck`, `WireGuard`, `Modbus`, `WebVNC`, `WebView`, `Runner`, `RouterOS`, `MikroTik`, `CIDR`, `MTU`, `SITE_MEMBER`, `SITE_OPERATOR`, etc.).
    - In Hungarian (`hu`), use idiomatic sentence structure, polite `Ön` register, and `Adatpanel` / `adatpanel` (never `Műszerfal`).
    - Never mention Platform Admins, the Platform Admin console, or internal service names (`MailGopher`, `Valkey`, `WireRelay`, `WireGate`, etc.) in copy visible to Site Members or Site Operators.
-   - **Full-width main views & mobile hygiene:** Always use full horizontal width (`w-full space-y-5 sm:space-y-6`) in page roots (never `mx-auto max-w-*`), match standard header/card padding (`p-4 sm:p-5`), and never show manual Refresh buttons on mobile viewports (`hidden sm:inline-flex`).
+   - **Full-width main views & mobile hygiene:** Always use full horizontal width (`w-full space-y-5 sm:space-y-6`) in page roots (never `mx-auto max-w-*`), match standard header/card padding (`p-4 sm:p-5`), and hide manual Refresh buttons below the desktop shell (`hidden lg:inline-flex`).
 
 ## Gotchas
 
@@ -121,5 +127,5 @@ Three route trees in `src/router/index.ts`, each with its own layout and module 
 - The runner image (`RUNNER_IMAGE` / `WIRERELAY_IMAGE_URL`), VPN server agent image (`WIREGATE_IMAGE` / `WIREGATE_IMAGE_URL`), and MailGopher come from sibling repos, not from this one.
 - Goose migrations containing `DO $$ ... $$;` blocks need `-- +goose StatementBegin` / `-- +goose StatementEnd` around them. Never edit an applied migration. In `db/tsdb/sql`, files with TimescaleDB policy or continuous-aggregate DDL need `-- NO_TRANSACTION` on line 1.
 - Node addressing uses `access_host` (how other nodes reach it) and `public_host` (what goes into client configs). Every site has a non-null `tunnel_node_id` + `tunnel_grpc_port`; there is no `ORCHESTRATOR_URL` fallback.
-- Each service has a single squashed `00001_init.sql` (no production data existed when it was squashed). Add schema changes as new `0000N_*.sql` files from here on.
+- Each service started from a squashed `00001_init.sql`; add schema changes as new `0000N_*.sql` files and never edit applied migrations.
 - Configuration is environment variables only, read through `pkg/env` (`Get`, `Must`, `Bool`, `Int`, `Duration`). When a service reads a new variable, add it to the compose files and the matching `deploy/.env.*.example`.

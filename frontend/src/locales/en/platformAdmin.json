@@ -549,6 +549,7 @@
       "fetchConfigFailed": "Failed to fetch endpoint config",
       "keysRotated": "Rotated WireGuard keys for {name}.",
       "rotateFailed": "Failed to rotate keys",
+      "rotateUnclear": "No answer from the server. The keys of {name} may already be replaced, so its current config may no longer work. Once the connection is back, rotate the keys again and install the new config.",
       "peerRemoved": "Removed {name} ({ip}).",
       "deleteFailed": "Failed to delete endpoint",
       "serverStarted": "Managed VPN server started.",

@@ -549,6 +549,7 @@
       "fetchConfigFailed": "A végpont konfigurációjának lekérése sikertelen",
       "keysRotated": "{name} WireGuard kulcsai rotálva.",
       "rotateFailed": "A kulcsok rotálása sikertelen",
+      "rotateUnclear": "Nem érkezett válasz a szervertől. {name} kulcsai már lecserélődhettek, ezért a jelenlegi konfigurációja lehet, hogy már nem működik. Ha a kapcsolat helyreállt, rotálja újra a kulcsokat, és telepítse az új konfigurációt.",
       "peerRemoved": "{name} ({ip}) eltávolítva.",
       "deleteFailed": "A végpont törlése sikertelen",
       "serverStarted": "Menedzselt VPN szerver elindítva.",

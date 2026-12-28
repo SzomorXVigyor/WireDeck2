@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Check, Copy, Power, RefreshCw, RotateCw } from 'lucide-vue-next'
-import { apiRequest } from '../services/api'
+import { apiRequest, mayHaveBeenSaved } from '../services/api'
 import { useToastStore } from '../stores/toast'
 import { copyToClipboard } from '../utils/clipboard'
 import type { SiteLimits, SiteVpnDetails, VpnPeer, VpnPeerConfigDownload } from '../types/iam'
@@ -140,17 +140,39 @@ async function downloadPeerConfig(p: VpnPeer) {
   }
 }
 
+interface RotatedPeer {
+  peer: VpnPeer
+  config?: VpnPeerConfigDownload
+  warnings?: string[]
+}
+
+/** After a rotation without a clear answer: another public key on the server means it did go through. */
+async function findRotated(target: VpnPeer): Promise<RotatedPeer | null> {
+  const { peers } = await apiRequest<SiteVpnDetails>(`/api/v1/iam/admin/sites/${props.siteId}/vpn`)
+  const peer = peers.find((p) => p.id === target.id)
+  if (!peer || peer.publicKey === target.publicKey) return null
+  if (!peer.canDownloadConfig) return { peer }
+  const config = await apiRequest<VpnPeerConfigDownload>(
+    `/api/v1/iam/admin/sites/${props.siteId}/vpn/peers/${peer.id}/config`,
+  )
+  return { peer, config }
+}
+
 async function confirmRotatePeer() {
   if (!peerToRotate.value || rotating.value) return
   const target = peerToRotate.value
+  let unclear = false
   rotating.value = true
   try {
-    const res = await apiRequest<{
-      peer: VpnPeer
-      config?: VpnPeerConfigDownload
-      warnings?: string[]
-    }>(`/api/v1/iam/admin/sites/${props.siteId}/vpn/peers/${target.id}/rotate-keys`, {
-      method: 'POST',
+    const res = await apiRequest<RotatedPeer>(
+      `/api/v1/iam/admin/sites/${props.siteId}/vpn/peers/${target.id}/rotate-keys`,
+      { method: 'POST' },
+    ).catch(async (err: unknown) => {
+      unclear = mayHaveBeenSaved(err)
+      const rotated = unclear ? await findRotated(target) : null
+      unclear = false
+      if (!rotated) throw err
+      return rotated
     })
     peerToRotate.value = null
     toast.success(t('platformAdmin.vpnPanel.toast.keysRotated', { name: target.name }))
@@ -160,7 +182,8 @@ async function confirmRotatePeer() {
     }
     await loadVPN(true)
   } catch (err) {
-    toast.error(err, t('platformAdmin.vpnPanel.toast.rotateFailed'))
+    if (unclear) toast.warning(t('platformAdmin.vpnPanel.toast.rotateUnclear', { name: target.name }))
+    else toast.error(err, t('platformAdmin.vpnPanel.toast.rotateFailed'))
   } finally {
     rotating.value = false
   }

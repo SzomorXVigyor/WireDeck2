@@ -289,6 +289,7 @@ watch(
 onMounted(() => void loadTemplates())
 
 async function submitPeerForm() {
+  if (savingPeer.value) return
   if (!formName.value.trim() || formName.value.trim().length < 2) {
     toast.error(t('platformAdmin.vpnPanel.toast.nameMinLength'), t('siteAdmin.members.validationErrorTitle'))
     return
@@ -483,6 +484,13 @@ async function submitPeerForm() {
       }
 
       const addedCount = extraInterfaceDrafts.value.filter((d) => d.added).length
+      let config = addedCount === 1 ? lastAddedConfig : null
+      if (addedCount > 0 && !config) {
+        // The save itself is done: without the config here, it can be downloaded from the list.
+        config = await apiRequest<VpnPeerConfigDownload>(
+          `/api/v1/iam/admin/sites/${props.siteId}/vpn/peers/${router.id}/config`,
+        ).catch(() => null)
+      }
       emit('close')
       toast.success(
         addedCount > 0
@@ -495,17 +503,8 @@ async function submitPeerForm() {
       if (warnings.length > 0) {
         toast.warning(warnings.join(' '))
       }
-      if (addedCount === 1 && lastAddedConfig) {
-        emit('config', lastAddedConfig)
-      } else if (addedCount > 0) {
-        try {
-          emit(
-            'config',
-            await apiRequest<VpnPeerConfigDownload>(`/api/v1/iam/admin/sites/${props.siteId}/vpn/peers/${router.id}/config`),
-          )
-        } catch {
-          // ignore if config fetch fails after save
-        }
+      if (config) {
+        emit('config', config)
       }
       emit('changed')
     }
@@ -528,6 +527,7 @@ async function submitPeerForm() {
     :open="open"
     :title="peer ? t('platformAdmin.vpnPanel.modal.editTitle', { name: peer.name }) : t('platformAdmin.vpnPanel.modal.addTitle')"
     max-width="lg"
+    :busy="savingPeer"
     @close="emit('close')"
   >
     <form class="flex min-h-0 flex-1 flex-col" @submit.prevent="submitPeerForm">
@@ -897,7 +897,8 @@ async function submitPeerForm() {
       <div class="flex shrink-0 items-center justify-end gap-2 border-t border-slate-800 px-5 py-3.5">
         <button
           type="button"
-          class="inline-flex h-9 items-center rounded-lg border border-slate-700 px-3.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
+          :disabled="savingPeer"
+          class="inline-flex h-9 items-center rounded-lg border border-slate-700 px-3.5 text-xs font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-50"
           @click="emit('close')"
         >
           {{ t('common.actions.cancel') }}

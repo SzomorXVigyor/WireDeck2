@@ -72,7 +72,7 @@ Keep row status indicators quiet: a small `6px` semantic dot + plain text (`wd-s
 - **Full-width page roots:** Always use `w-full space-y-5 sm:space-y-6` (never `mx-auto max-w-*`); standard container padding is `p-4 sm:p-5`.
 - **Breakpoints:** phone below `sm` (640px), phone shell (top bar + tab bar) below `lg` (1024px), sidebar shell from `lg`.
 - **Modal widths matched to task complexity (`BaseModal` `max-width`):**
-  - `sm`: Confirmations (`ConfirmActionModal`, `DeleteConfirmModal`).
+  - `sm` / `card`: Confirmations (`ConfirmActionModal`, `DeleteConfirmModal`) and single-field prompts; passing `card` fixes width to `max-w-sm` (ignoring `max-width`) and keeps the dialog a centered card on phones.
   - `md`: Simple single-object forms (Device, VNC Target, VPN endpoint, alarm acknowledgement).
   - `lg` / `xl`: Forms with more fields (sub-site, history key, register).
   - `2xl`: Generated configuration text and register file import.
@@ -129,7 +129,7 @@ View choices live in `useViewPrefs` (`localStorage`, `wd2_*` keys, read and writ
 
 ## 6. Phone Layout
 
-- **Management shells:** below `lg` the sidebar is replaced by `MobileTopBar` (back, page name, context) and `MobileTabBar` (four or five main targets). The rest sits behind **More** in a `BottomSheet`. Sidebar, tab bar and sheet read the same `ShellNavItem` list.
+- **Management shells:** below `lg` the sidebar (`ShellNav`) is replaced by `MobileTopBar` (back, page name, context) and `MobileTabBar` (up to four main targets plus **More**). The rest sits behind **More** in a `BottomSheet` (which opens from the bottom on phones and as a right-side `26rem` panel from `md` up, with `role="dialog"` and `useFocusTrap`). Sidebar, tab bar and sheet read the same `ShellNavItem` list.
 - **Operator shell:** its own top bar shows the site name and state and opens the site list in a `BottomSheet`; the tab bar has the site sections, or Sites, Alarms, Profile and Preferences outside a site.
 - **Page heading:** `wd-page-head` hides its title below `lg` because the top bar already shows it. Sites, Overview and VNC keep a visible title instead, with the layout switch beside or under it. `PageActions` moves its buttons into the top bar as icon buttons; the label stays for screen readers, so every button needs an icon and its label in a `<span>`. It works in the management shells only.
 - **Detail pages** pass `title` and `status` to `PageActions`, so the top bar shows the object's own name and state.
@@ -153,9 +153,10 @@ View choices live in `useViewPrefs` (`localStorage`, `wd2_*` keys, read and writ
 Always reuse the shared input components and validators rather than raw HTML inputs:
 
 - **Modals:** `components/BaseModal.vue` (dialog role, focus trap, Escape, teleported backdrop), with a scrolling body and a fixed footer in its slot.
-  - A dialog that cannot use it (tile editor, VNC session) needs `role="dialog"`, `aria-modal="true"`, `aria-labelledby` and `useFocusTrap`. Never add another `keydown` listener for Escape or Tab: only the topmost dialog may react.
+  - A dialog that cannot use it (tile editor, VNC session) needs `role="dialog"` (or `role="alertdialog"` for urgent prompts), `aria-modal="true"`, `aria-labelledby` and `useFocusTrap`. Never add another `keydown` listener for Escape or Tab: only the topmost dialog may react.
   - A dropdown inside a dialog closes itself on Escape in the capture phase, stops the event and returns focus to its button. If its popup is teleported and holds an input or buttons to tab through, mark the popup with `data-popup`.
 - **Load errors:** `components/LoadErrorBanner.vue` (`message`, optional `title`, `@retry`) in place of the content that failed to load.
+- **Site status banners:** `components/SiteStatusBanner.vue` (`:site`, `page: 'siteOverview' | 'vnc'`) for `INACTIVE`, `DEGRADED`, `OFFLINE`, and `UNKNOWN` site warnings.
 - **Error toasts:** `toast.error(error or text, title)`. Always pass a translated title; it is also the text when the error has none.
 - **Site services:** `SITE_SERVICES` in `utils/siteServices.ts` is the only list of services (name, color, description).
 - **Dropdowns:** `components/CustomSelect.vue` (never native `<select>`).
@@ -165,6 +166,7 @@ Always reuse the shared input components and validators rather than raw HTML inp
   - Device import on `MANAGED` VPN sites must only accept existing enabled VPN endpoint IPs (validated identically on frontend and backend via `wireguard.ContainsHost`); on `EXTERNAL` VPN sites, device IPs must fall inside the site's allowed LAN subnets.
 - **Numeric / Port fields:** `components/NumericTextInput.vue` + `validatePort` / `validateIntegerRange` / `validateNumberRange` from `utils/validation.ts` (never raw `<input type="number">`, which suffers from accidental scroll-wheel increments and inconsistent decimal handling).
 - **Post-async parent reloads:** Pass callback props (`onReload`, `onImported`, `onUpdated`) instead of relying on `emit(...)` after an `await`, because unmounting a tab or panel drops Vue events.
+- **Uncertain create/import retries:** Use `mayHaveBeenSaved(err)` from `services/api.ts` on non-idempotent create/import requests (network drop or 5xx) to reconcile against server state before retrying instead of blindly sending a duplicate `POST`.
 
 ## 9. Localization, Copy & Role Separation
 

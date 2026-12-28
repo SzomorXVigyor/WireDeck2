@@ -1127,6 +1127,9 @@ func (s *IAMService) RotateVPNPeerKeys(ctx context.Context, siteID, peerID uuid.
 		return nil, nil, nil, err
 	}
 
+	// The old keys are gone: finish even if the browser hung up, or the site's relay runner is left with a dead key.
+	ctx = context.WithoutCancel(ctx)
+
 	var warnings []string
 	if peer.IsEnabled {
 		if fullPayload, err := s.buildFullVPNServerPayload(ctx, srv); err == nil {
