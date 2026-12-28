@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Check, Copy, Download, FileCode2 } from 'lucide-vue-next'
+import { Check, Copy, Download, FileCode2 } from '@lucide/vue'
 import type { VpnPeerConfigDownload } from '../types/iam'
 import { useToastStore } from '../stores/toast'
 import { copyToClipboard } from '../utils/clipboard'

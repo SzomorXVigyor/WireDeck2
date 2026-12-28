@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { Power, Trash2 } from 'lucide-vue-next'
+import { Power, Trash2 } from '@lucide/vue'
 import { apiRequest } from '../../../services/api'
 import { useSiteStore } from '../../../stores/sites'
 import { useToastStore } from '../../../stores/toast'

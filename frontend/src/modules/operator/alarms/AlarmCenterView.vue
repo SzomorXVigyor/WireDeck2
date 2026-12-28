@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { Search, X } from 'lucide-vue-next'
+import { Search, X } from '@lucide/vue'
 import { apiRequest } from '../../../services/api'
 import { useAlarmStore } from '../../../stores/alarms'
 import { useSiteStore } from '../../../stores/sites'

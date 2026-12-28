@@ -20,7 +20,7 @@ function fetchVpnDetails(siteId: string): Promise<SiteVpnDetails> {
 // whatever has been typed narrows that list.
 import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Check, ChevronDown } from 'lucide-vue-next'
+import { Check, ChevronDown } from '@lucide/vue'
 import { apiRequest } from '../services/api'
 import { useSiteStore } from '../stores/sites'
 import type { SiteVpnDetails, VpnPeer } from '../types/iam'

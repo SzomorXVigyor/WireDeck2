@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { AlertTriangle, ArrowLeft, ArrowRight, Check, FileUp, Upload } from 'lucide-vue-next'
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, FileUp, Upload } from '@lucide/vue'
 import { apiRequest, mayHaveBeenSaved } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
 import type {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Lock } from 'lucide-vue-next'
+import { Lock } from '@lucide/vue'
 import type { ColorOption, RegisterMapping, TelemetrySample, WebviewWidget } from '../../types/webview'
 import {
   resolveStateColorValue,

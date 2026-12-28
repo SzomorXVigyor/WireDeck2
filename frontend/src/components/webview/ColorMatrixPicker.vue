@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Check, Link2, Palette, X } from 'lucide-vue-next'
+import { Check, Link2, Palette, X } from '@lucide/vue'
 import type { ColorOption, TileAccent } from '../../types/webview'
 import {
   hexToRgb,

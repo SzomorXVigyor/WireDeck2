@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Mail, MailPlus, Trash2 } from 'lucide-vue-next'
+import { Mail, MailPlus, Trash2 } from '@lucide/vue'
 import { ApiError, apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
 import type { SiteMember } from '../../types/iam'

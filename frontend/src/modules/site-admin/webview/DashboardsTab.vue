@@ -10,7 +10,7 @@ import {
   SlidersHorizontal,
   Star,
   Trash2,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { apiRequest, mayHaveBeenSaved } from '../../../services/api'
 import { useToastStore } from '../../../stores/toast'
 import type {

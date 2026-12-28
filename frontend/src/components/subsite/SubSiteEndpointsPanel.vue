@@ -8,7 +8,7 @@ const savingEndpointPortals = reactive(new Set<string>())
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Plus, RefreshCw, Trash2 } from 'lucide-vue-next'
+import { Plus, RefreshCw, Trash2 } from '@lucide/vue'
 import { apiRequest } from '../../services/api'
 import { useSiteStore } from '../../stores/sites'
 import { useToastStore } from '../../stores/toast'

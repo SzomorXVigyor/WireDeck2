@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronLeft, ChevronRight } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight } from '@lucide/vue'
 import { PAGE_SIZE_OPTIONS } from '../composables/usePagination'
 import CustomSelect, { type SelectOption } from './CustomSelect.vue'
 

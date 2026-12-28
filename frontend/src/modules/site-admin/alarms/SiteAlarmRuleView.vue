@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { ArrowLeft, Save } from 'lucide-vue-next'
+import { ArrowLeft, Save } from '@lucide/vue'
 import { apiRequest } from '../../../services/api'
 import { useSiteStore } from '../../../stores/sites'
 import { useToastStore } from '../../../stores/toast'

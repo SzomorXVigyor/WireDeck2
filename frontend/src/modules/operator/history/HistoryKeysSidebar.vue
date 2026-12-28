@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Check, ChevronDown, Search, X } from 'lucide-vue-next'
+import { Check, ChevronDown, Search, X } from '@lucide/vue'
 import type { HistoryKeyInfo } from '../../../types/webview'
 
 const props = defineProps<{

@@ -11,7 +11,7 @@ import {
   Share2,
   Sliders,
   Users,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { apiRequest } from '../../services/api'
 import { useAuthStore } from '../../stores/auth'
 import { useSiteStore } from '../../stores/sites'

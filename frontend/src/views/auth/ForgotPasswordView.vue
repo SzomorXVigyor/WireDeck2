@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Mail } from 'lucide-vue-next'
+import { Mail } from '@lucide/vue'
 import AuthShell from '../../components/AuthShell.vue'
 import { useAuthStore } from '../../stores/auth'
 

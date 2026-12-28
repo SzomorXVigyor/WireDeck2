@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { ChevronRight, Minus, Plus, Server, Share2, ShieldCheck } from 'lucide-vue-next'
+import { ChevronRight, Minus, Plus, Server, Share2, ShieldCheck } from '@lucide/vue'
 import { ApiError, apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
 import { formatHandshakeState } from '../../utils/format'

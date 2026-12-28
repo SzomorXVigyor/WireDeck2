@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Ellipsis } from 'lucide-vue-next'
+import { Ellipsis } from '@lucide/vue'
 import { useShellNav, type ShellNavItem } from '../composables/useShellNav'
 
 /** Phone section bar. Emits "more" from the last tab when the shell has sections that do not fit. */

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Check, ChevronDown, Globe } from 'lucide-vue-next'
+import { Check, ChevronDown, Globe } from '@lucide/vue'
 import CustomSelect, { type SelectOption } from './CustomSelect.vue'
 import { useLocaleStore, type LocaleMode } from '../stores/locale'
 

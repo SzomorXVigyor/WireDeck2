@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { AlertTriangle, CheckCircle2, KeyRound, Loader2 } from 'lucide-vue-next'
+import { AlertTriangle, CheckCircle2, KeyRound, Loader2 } from '@lucide/vue'
 import AuthShell from '../../components/AuthShell.vue'
 import { useAuthStore } from '../../stores/auth'
 import { useLegalStore } from '../../stores/legal'

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { Edit3, Mail, Plus, Trash2 } from 'lucide-vue-next'
+import { Edit3, Mail, Plus, Trash2 } from '@lucide/vue'
 import { apiRequest } from '../../../services/api'
 import { useToastStore } from '../../../stores/toast'
 import type { AlarmRule, AlarmSeverity } from '../../../types/webview'

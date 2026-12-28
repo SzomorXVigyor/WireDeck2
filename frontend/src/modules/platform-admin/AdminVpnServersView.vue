@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RefreshCw, RotateCw, ShieldCheck } from 'lucide-vue-next'
+import { RefreshCw, RotateCw, ShieldCheck } from '@lucide/vue'
 import { apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
 import type { SiteVpnServer } from '../../types/iam'

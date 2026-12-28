@@ -10,7 +10,7 @@ import {
   RefreshCw,
   RotateCw,
   Server,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
 import type { RunnerDetailResponse, RunnerRecord, Site } from '../../types/iam'

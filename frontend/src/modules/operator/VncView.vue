@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { ExternalLink, Monitor, Pencil } from 'lucide-vue-next'
+import { ExternalLink, Monitor, Pencil } from '@lucide/vue'
 import LoadErrorBanner from '../../components/LoadErrorBanner.vue'
 import SiteStatusBanner from '../../components/SiteStatusBanner.vue'
 import VncTargetFlags from '../../components/VncTargetFlags.vue'

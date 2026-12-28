@@ -11,7 +11,7 @@ import {
   SlidersHorizontal,
   Users,
   Trash2,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
 import { useSiteStore } from '../../stores/sites'

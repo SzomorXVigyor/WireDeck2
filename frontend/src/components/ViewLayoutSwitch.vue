@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { LayoutGrid, List } from 'lucide-vue-next'
+import { LayoutGrid, List } from '@lucide/vue'
 import { useViewPrefs } from '../composables/useViewPrefs'
 
 const { t } = useI18n()

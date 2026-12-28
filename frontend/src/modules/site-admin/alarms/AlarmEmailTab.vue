@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Save, Send } from 'lucide-vue-next'
+import { Save, Send } from '@lucide/vue'
 import CustomSelect, { type SelectOption } from '../../../components/CustomSelect.vue'
 import { apiRequest } from '../../../services/api'
 import { useAuthStore } from '../../../stores/auth'

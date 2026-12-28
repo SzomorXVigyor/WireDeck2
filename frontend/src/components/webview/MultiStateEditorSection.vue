@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown, ChevronUp, Pencil, Plus, Trash2 } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, Pencil, Plus, Trash2 } from '@lucide/vue'
 import type { ColorOption, RegisterMapping, TileAccent } from '../../types/webview'
 import { isSignedDataType, rawTypeBounds } from '../../utils/precision'
 import {

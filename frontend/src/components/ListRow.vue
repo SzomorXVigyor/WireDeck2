@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
-import { ChevronRight } from 'lucide-vue-next'
+import { ChevronRight } from '@lucide/vue'
 import BottomSheet from './BottomSheet.vue'
 
 /**

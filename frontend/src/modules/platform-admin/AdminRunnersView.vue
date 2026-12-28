@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Activity, RefreshCw, RotateCw } from 'lucide-vue-next'
+import { Activity, RefreshCw, RotateCw } from '@lucide/vue'
 import { apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
 import type { RunnerRecord, Site } from '../../types/iam'
