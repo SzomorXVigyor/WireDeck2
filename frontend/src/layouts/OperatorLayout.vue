@@ -227,16 +227,13 @@ function dotColor(status: string) {
             class="flex h-12 min-w-0 items-center gap-2.5 rounded-lg px-2 text-left transition hover:bg-slate-800"
             @click="openMenu"
           >
-            <WireDeckLogo v-if="!activeSite" size="sm" decorative class="shrink-0" />
-            <span class="min-w-0 leading-tight">
-              <span class="flex items-center gap-1">
-                <span class="truncate text-sm font-semibold text-white">{{ mobileHeaderTitle }}</span>
-                <ChevronDown class="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
-              </span>
-              <span v-if="activeSite" class="mt-0.5 flex items-center gap-1.5 text-xs text-slate-400">
-                <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="dotColor(activeSite.status)" aria-hidden="true" />
-                {{ localizedStatus(activeSite.status) }}
-              </span>
+            <span v-if="activeSite" class="h-2 w-2 shrink-0 rounded-full" :class="dotColor(activeSite.status)">
+              <span class="sr-only">{{ localizedStatus(activeSite.status) }}</span>
+            </span>
+            <WireDeckLogo v-else size="sm" decorative class="shrink-0" />
+            <span class="flex min-w-0 items-center gap-1">
+              <span class="truncate text-sm font-semibold text-white">{{ mobileHeaderTitle }}</span>
+              <ChevronDown class="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
             </span>
           </button>
 
