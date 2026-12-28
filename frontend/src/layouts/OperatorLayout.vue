@@ -129,7 +129,7 @@ const tabItems = computed(() => (activeSite.value ? siteSections.value : globalS
 
 // The section bar already counts this site's alarms; the bell is for the other sites.
 const otherSitesUnacked = computed(() =>
-  activeSite.value && siteStore.canViewAlarms(activeSite.value)
+  activeSite.value
     ? alarmStore.summary.unacknowledgedCount - alarmStore.siteUnackedCount(activeSite.value.id)
     : 0,
 )

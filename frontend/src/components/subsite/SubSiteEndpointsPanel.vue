@@ -132,9 +132,9 @@ async function loadParentPeers() {
 async function persistEndpoints(
   endpointsPayload: Array<{ vpnPeerId?: string; cidr?: string; label?: string }>,
   successMsg: string,
-) {
+): Promise<boolean> {
   const portalId = props.portal.id
-  if (savingEndpointPortals.has(portalId)) return
+  if (savingEndpointPortals.has(portalId)) return false
   savingEndpointPortals.add(portalId)
   try {
     const updated = await apiRequest<PortalDetail>(endpointsApiUrl.value, {
@@ -148,8 +148,10 @@ async function persistEndpoints(
       toast.warning(updated.warnings.join(' '))
     }
     void siteStore.fetchSites()
+    return true
   } catch (err) {
     toast.error(err, t('siteAdmin.settings.subSite.toasts.endpointsUpdateFailed'))
+    return false
   } finally {
     savingEndpointPortals.delete(portalId)
   }
@@ -165,8 +167,9 @@ async function attachManagedPeer() {
       .map((ep) => ({ vpnPeerId: ep.vpnPeerId, label: ep.label })),
     { vpnPeerId: peer.id, label: peer.name },
   ]
-  selectedPeerId.value = ''
-  await persistEndpoints(next, t('siteAdmin.settings.subSite.toasts.peerAttached', { name: peer.name }))
+  if (await persistEndpoints(next, t('siteAdmin.settings.subSite.toasts.peerAttached', { name: peer.name }))) {
+    selectedPeerId.value = ''
+  }
 }
 
 async function removeManagedPeer(endpointId: string, label: string) {
@@ -191,7 +194,8 @@ async function addManualCidr() {
     ...props.portal.endpoints.map((ep) => ({ cidr: ep.cidr, label: ep.label })),
     { cidr: cidrVal, label: labelVal || cidrVal },
   ]
-  await persistEndpoints(next, t('siteAdmin.settings.subSite.toasts.cidrAdded', { cidr: cidrVal }))
+  // A refused address stays in the form, so it can be corrected.
+  if (!(await persistEndpoints(next, t('siteAdmin.settings.subSite.toasts.cidrAdded', { cidr: cidrVal })))) return
   newCidr.value = ''
   newCidrLabel.value = ''
   cidrSubmitted.value = false

@@ -7,6 +7,7 @@ import { useToastStore } from '../../../stores/toast'
 import type { SiteMember, SiteRole, User } from '../../../types/iam'
 import { formatDateTime } from '../../../utils/format'
 import { usePagination } from '../../../composables/usePagination'
+import ConfirmActionModal from '../../../components/ConfirmActionModal.vue'
 import CustomSelect, { type SelectOption } from '../../../components/CustomSelect.vue'
 import ListRow from '../../../components/ListRow.vue'
 import TablePagination from '../../../components/TablePagination.vue'
@@ -31,6 +32,7 @@ const users = ref<User[]>([])
 const assignUserId = ref('')
 const assignRole = ref<SiteRole>('SITE_MEMBER')
 const savingMember = ref(false)
+const memberToRemove = ref<SiteMember | null>(null)
 
 const userSelectOptions = computed<SelectOption<string>[]>(() =>
   users.value.filter((u) => !u.isPlatformAdmin).map((u) => ({ value: u.id, label: u.email })),
@@ -79,9 +81,12 @@ async function addOrUpdateMember() {
   }
 }
 
-async function removeMember(userId: string) {
+async function confirmRemoveMember() {
+  const m = memberToRemove.value
+  memberToRemove.value = null
+  if (!m) return
   try {
-    await apiRequest(`/api/v1/iam/admin/sites/${props.siteId}/members/${userId}`, {
+    await apiRequest(`/api/v1/iam/admin/sites/${props.siteId}/members/${m.userId}`, {
       method: 'DELETE',
     })
     toast.success(t('platformAdmin.subSiteDetail.toast.memberRemoved'))
@@ -175,7 +180,7 @@ onActivated(() => {
               </div>
             </dl>
             <template #actions>
-              <button type="button" class="wd-sheet-btn wd-sheet-btn-danger" @click="removeMember(m.userId)">
+              <button type="button" class="wd-sheet-btn wd-sheet-btn-danger" @click="memberToRemove = m">
                 <Trash2 class="h-4 w-4" aria-hidden="true" /> {{ t('platformAdmin.sites.createSiteModal.remove') }}
               </button>
             </template>
@@ -220,7 +225,7 @@ onActivated(() => {
                     <button
                       type="button"
                       class="wd-act wd-act-danger"
-                      @click="removeMember(m.userId)"
+                      @click="memberToRemove = m"
                     >
                       {{ t('platformAdmin.sites.createSiteModal.remove') }}
                     </button>
@@ -237,5 +242,16 @@ onActivated(() => {
         :total-items="siteMembersPag.totalItems.value"
       />
     </section>
+
+    <ConfirmActionModal
+      :open="Boolean(memberToRemove)"
+      :title="t('siteAdmin.members.removeModal.removeTitle')"
+      :item-name="memberToRemove?.email"
+      :description="t('siteAdmin.members.removeModal.removeDesc')"
+      :confirm-label="t('siteAdmin.members.remove')"
+      tone="danger"
+      @close="memberToRemove = null"
+      @confirm="confirmRemoveMember"
+    />
   </div>
 </template>

@@ -185,7 +185,7 @@ async function copyText(val: string) {
         <button
           type="submit"
           :disabled="rotatingWg || !wgConf.trim()"
-          class="inline-flex h-10 items-center justify-center rounded-lg bg-sky-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50 sm:h-9"
+          class="inline-flex h-10 items-center justify-center rounded-lg bg-indigo-500 px-4 text-xs font-semibold text-white transition hover:bg-indigo-400 disabled:opacity-50 sm:h-9"
         >
           {{ rotatingWg ? t('platformAdmin.siteDetail.wireguard.rotating') : t('platformAdmin.siteDetail.wireguard.rotateAction') }}
         </button>

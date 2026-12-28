@@ -335,6 +335,8 @@ async function restartVpnServer() {
               <span class="truncate" :title="details.server.publicKey">{{ details.server.publicKey }}</span>
               <button
                 type="button"
+                :title="t('platformAdmin.vpnPanel.serverPublicKey', { mtu: details.server.mtu })"
+                :aria-label="t('platformAdmin.vpnPanel.serverPublicKey', { mtu: details.server.mtu })"
                 class="inline-flex h-10 w-10 shrink-0 sm:h-6 sm:w-6 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-white"
                 @click="copyText(details.server.publicKey)"
               >

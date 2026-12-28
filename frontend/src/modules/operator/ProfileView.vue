@@ -5,14 +5,12 @@ import { useRouter } from 'vue-router'
 import { AlertTriangle, KeyRound, Trash2 } from 'lucide-vue-next'
 import { useAuthStore } from '../../stores/auth'
 import { useSiteStore } from '../../stores/sites'
-import { useAlarmStore } from '../../stores/alarms'
 import { useToastStore } from '../../stores/toast'
 import BaseModal from '../../components/BaseModal.vue'
 
 const { t } = useI18n()
 const auth = useAuthStore()
 const siteStore = useSiteStore()
-const alarmStore = useAlarmStore()
 const toast = useToastStore()
 const router = useRouter()
 
@@ -86,9 +84,6 @@ async function onDeleteProfile() {
   try {
     await auth.deleteOwnAccount(deletePassword.value)
     showDeleteModal.value = false
-    siteStore.stopPolling()
-    siteStore.sites = []
-    alarmStore.stopPolling()
     toast.success(t('nav.profile.deleteSuccessToast'))
     await router.push('/login')
   } catch (err) {
