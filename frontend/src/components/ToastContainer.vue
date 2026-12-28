@@ -51,7 +51,7 @@ function defaultTitle(kind: ToastKind): string {
     <div
       aria-live="polite"
       aria-atomic="false"
-      class="safe-bottom safe-x pointer-events-none fixed inset-x-3 bottom-3 z-[80] flex flex-col gap-2 sm:inset-x-auto sm:right-5 sm:bottom-5 sm:w-96 sm:max-w-[calc(100vw-2.5rem)]"
+      class="safe-bottom safe-x pointer-events-none fixed inset-x-3 bottom-18 z-[80] flex flex-col gap-2 sm:inset-x-auto sm:right-5 sm:w-96 lg:bottom-5 sm:max-w-[calc(100vw-2.5rem)]"
     >
       <TransitionGroup name="wd-toast">
         <div

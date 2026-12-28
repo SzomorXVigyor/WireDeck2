@@ -102,3 +102,36 @@ export function subnetPlaceholderIp(lanSubnets?: readonly string[] | null, fallb
   }
   return fallback
 }
+
+const POLL_INTERVAL_LABELS: Record<number, string> = {
+  5: 'siteAdmin.webviewManage.options.poll5s',
+  10: 'siteAdmin.webviewManage.options.poll10s',
+  15: 'siteAdmin.webviewManage.options.poll15s',
+  30: 'siteAdmin.webviewManage.options.poll30s',
+  60: 'siteAdmin.webviewManage.options.poll1m',
+  300: 'siteAdmin.webviewManage.options.poll5m',
+  900: 'siteAdmin.webviewManage.options.poll15m',
+  3600: 'siteAdmin.webviewManage.options.poll1h',
+}
+
+const RETENTION_LABELS: Record<number, string> = {
+  1: 'siteAdmin.webviewManage.options.retention1d',
+  7: 'siteAdmin.webviewManage.options.retention7d',
+  30: 'siteAdmin.webviewManage.options.retention30d',
+  90: 'siteAdmin.webviewManage.options.retention90d',
+  365: 'siteAdmin.webviewManage.options.retention365d',
+}
+
+/** Selectable history poll intervals (seconds) and retention periods (days), ascending. */
+export const POLL_INTERVALS = Object.keys(POLL_INTERVAL_LABELS).map(Number)
+export const RETENTION_DAYS = Object.keys(RETENTION_LABELS).map(Number)
+
+export function formatPollInterval(sec: number): string {
+  const key = POLL_INTERVAL_LABELS[sec]
+  return key ? globalT(key) : globalT('siteAdmin.webviewManage.options.pollSecFallback', { sec })
+}
+
+export function formatRetention(days: number): string {
+  const key = RETENTION_LABELS[days]
+  return key ? globalT(key) : globalT('siteAdmin.webviewManage.options.retentionDaysFallback', { days })
+}

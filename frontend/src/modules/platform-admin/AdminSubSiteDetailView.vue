@@ -3,7 +3,6 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  AlertTriangle,
   ArrowLeft,
   ExternalLink,
   Layers,
@@ -11,14 +10,19 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Users,
+  Trash2,
 } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
 import { useSiteStore } from '../../stores/sites'
 import { formatDateTime } from '../../utils/format'
 import { validateOptionalText, validateRequiredText } from '../../utils/validation'
-import type { PortalDetail, User } from '../../types/iam'
+import type { PortalDetail, PortalMember, User } from '../../types/iam'
+import LoadErrorBanner from '../../components/LoadErrorBanner.vue'
+import ListRow from '../../components/ListRow.vue'
+import PageActions from '../../components/PageActions.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
+import ConfirmActionModal from '../../components/ConfirmActionModal.vue'
 import CustomSelect, { type SelectOption } from '../../components/CustomSelect.vue'
 import TablePagination from '../../components/TablePagination.vue'
 import SubSiteServicesList from '../../components/subsite/SubSiteServicesList.vue'
@@ -88,6 +92,7 @@ const users = ref<User[]>([])
 const usersLoaded = ref(false)
 const assignUserEmail = ref('')
 const savingMember = ref(false)
+const memberToRemove = ref<PortalMember | null>(null)
 
 // Settings state
 const editName = ref('')
@@ -188,10 +193,13 @@ async function assignExistingUser() {
   }
 }
 
-async function removeMember(userId: string) {
+async function confirmRemoveMember() {
+  const m = memberToRemove.value
+  memberToRemove.value = null
+  if (!m) return
   try {
     await apiRequest(
-      `/api/v1/iam/admin/sites/${siteId.value}/portals/${portalId.value}/members/${userId}`,
+      `/api/v1/iam/admin/sites/${siteId.value}/portals/${portalId.value}/members/${m.userId}`,
       { method: 'DELETE' },
     )
     toast.success(t('platformAdmin.subSiteDetail.toast.memberRemoved'))
@@ -258,9 +266,9 @@ onMounted(() => {
 <template>
   <div class="w-full space-y-5 sm:space-y-6">
     <!-- Top navigation & action bar -->
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <div class="wd-page-head">
       <div class="min-w-0 space-y-1.5">
-        <div class="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+        <div class="hidden flex-wrap items-center gap-2 text-xs text-slate-400 lg:flex">
           <RouterLink
             to="/admin/sites"
             class="inline-flex items-center gap-1 text-slate-400 transition hover:text-white"
@@ -279,100 +287,78 @@ onMounted(() => {
           <span class="truncate font-mono text-slate-300">{{ portal?.slug || portalId }}</span>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h1 class="truncate text-lg font-semibold tracking-tight text-white sm:text-xl">
             {{ headerTitle }}
           </h1>
-          <StatusBadge v-if="portal" :status="portal.status" size="sm" />
+          <StatusBadge v-if="portal" :status="portal.status" class="max-lg:hidden" />
           <span
             v-if="portal"
-            class="hidden rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-300 sm:inline-flex"
+            class="hidden text-xs text-slate-300 lg:inline"
           >
             {{ portal.isActive ? t('common.status.ACTIVE') : t('common.status.STOPPED') }}
           </span>
           <span
             v-if="portal?.webviewEnabled"
-            class="hidden rounded bg-sky-500/15 px-1.5 py-0.5 text-[11px] font-medium text-sky-300 sm:inline-flex"
+            class="hidden text-xs text-sky-300 lg:inline-flex"
           >
             WebView
           </span>
           <span
             v-if="portal?.vncEnabled"
-            class="hidden rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300 sm:inline-flex"
+            class="hidden text-xs text-emerald-300 lg:inline-flex"
           >
             WebVNC
           </span>
         </div>
       </div>
 
-      <div v-if="portal" class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+      <PageActions v-if="portal" :title="portal.name" :status="portal.status">
         <RouterLink
           :to="`/sites/${portal.id}/manage/settings`"
           class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25 sm:h-9"
         >
           <SlidersHorizontal class="h-3.5 w-3.5" aria-hidden="true" />
-          {{ t('platformAdmin.subSiteDetail.manageSite') }}
+          <span>{{ t('platformAdmin.subSiteDetail.manageSite') }}</span>
         </RouterLink>
         <RouterLink
           :to="`/sites/${portal.id}/overview`"
           class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 sm:h-9"
         >
           <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
-          {{ t('platformAdmin.subSiteDetail.operatorView') }}
+          <span>{{ t('platformAdmin.subSiteDetail.operatorView') }}</span>
         </RouterLink>
-      </div>
+      </PageActions>
     </div>
 
     <!-- Tabs -->
-    <div class="no-scrollbar overflow-x-auto border-b border-slate-800">
-      <div role="tablist" :aria-label="t('platformAdmin.subSiteDetail.tabsAria')" class="flex min-w-max items-center gap-1">
-        <button
-          v-for="tab in tabs"
-          :key="tab.id"
-          type="button"
-          role="tab"
-          :aria-selected="activeTab === tab.id"
-          class="inline-flex min-h-11 items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-xs font-medium transition sm:min-h-10"
-          :class="
-            activeTab === tab.id
-              ? 'border-indigo-400 text-white'
-              : 'border-transparent text-slate-400 hover:border-slate-700 hover:text-slate-200'
-          "
-          @click="setTab(tab.id)"
-        >
-          <component :is="tab.icon" class="h-3.5 w-3.5" aria-hidden="true" />
-          {{ tab.label }}
-        </button>
-      </div>
+    <div role="tablist" :aria-label="t('platformAdmin.subSiteDetail.tabsAria')" v-active-tab class="wd-tabs wd-page-tabs">
+      <button
+        v-for="tab in tabs"
+        :key="tab.id"
+        type="button"
+        role="tab"
+        :aria-selected="activeTab === tab.id"
+        class="wd-tab"
+        @click="setTab(tab.id)"
+      >
+        {{ tab.label }}
+      </button>
     </div>
 
     <!-- Loading skeleton -->
     <div v-if="loading && !portal" aria-busy="true" class="space-y-4">
-      <div class="h-24 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60" />
-      <div class="h-44 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60" />
+      <div class="h-24 animate-pulse wd-panel" />
+      <div class="h-44 animate-pulse wd-panel" />
     </div>
 
     <!-- Load error -->
-    <div
+    <LoadErrorBanner
       v-else-if="loadError && !portal"
-      role="alert"
-      class="flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
-    >
-      <div class="flex items-start gap-2.5">
-        <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
-        <div>
-          <p class="font-semibold text-rose-100">{{ t('platformAdmin.subSiteDetail.unableToLoad') }}</p>
-          <p class="mt-0.5 text-rose-300">{{ loadError }}</p>
-        </div>
-      </div>
-      <button
-        type="button"
-        class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/20 px-3.5 text-xs font-medium text-rose-100 transition hover:bg-rose-500/30 sm:h-8"
-        @click="loadPortal"
-      >
-        {{ t('common.actions.retry') }}
-      </button>
-    </div>
+      :title="t('platformAdmin.subSiteDetail.unableToLoad')"
+      :message="loadError"
+      @retry="loadPortal"
+    />
 
     <template v-else-if="portal">
       <!-- Services tab -->
@@ -408,7 +394,7 @@ onMounted(() => {
 
       <!-- Members tab -->
       <div v-else-if="activeTab === 'members'" class="space-y-5">
-        <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+        <section class="wd-panel p-4 sm:p-5">
           <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.subSiteDetail.members.assignTitle') }}</h2>
           <p class="mt-0.5 text-xs text-slate-400">
             {{ t('platformAdmin.subSiteDetail.members.assignDesc') }}
@@ -432,8 +418,8 @@ onMounted(() => {
           </form>
         </section>
 
-        <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-          <div class="flex items-center justify-between border-b border-slate-800 px-4 py-3 sm:px-5">
+        <section class="wd-list">
+          <div class="wd-toolbar">
             <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.subSiteDetail.members.assignedTitle') }}</h2>
             <span class="font-mono text-[11px] tabular-nums text-slate-500">
               {{ t('platformAdmin.sites.totalCount', { count: membersList.length }) }}
@@ -445,48 +431,51 @@ onMounted(() => {
           </div>
 
           <div v-else>
-            <div class="divide-y divide-slate-800/70 lg:hidden">
-              <div
-                v-for="m in membersPag.paginatedItems.value"
-                :key="m.userId"
-                class="flex items-center justify-between gap-3 p-3.5 text-xs"
-              >
-                <div class="min-w-0">
-                  <p class="truncate font-mono text-slate-100">{{ m.email }}</p>
-                  <div class="mt-1 flex items-center gap-1.5">
-                    <span class="inline-flex rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-300">
-                      SITE_MEMBER
-                    </span>
+            <div class="wd-rows lg:hidden">
+              <ListRow v-for="m in membersPag.paginatedItems.value" :key="m.userId" :title="m.email">
+                <template #meta>
+                  <span>SITE_MEMBER</span>
+                </template>
+                <dl class="wd-facts">
+                  <div>
+                    <dt>{{ t('platformAdmin.subSiteDetail.members.colRole') }}</dt>
+                    <dd class="font-mono text-xs">SITE_MEMBER</dd>
                   </div>
-                </div>
-                <button
-                  type="button"
-                  class="inline-flex h-10 shrink-0 items-center rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20 sm:h-8 sm:text-[11px]"
-                  @click="removeMember(m.userId)"
-                >
-                  {{ t('platformAdmin.sites.createSiteModal.remove') }}
-                </button>
-              </div>
+                  <div>
+                    <dt>{{ t('platformAdmin.subSiteDetail.members.colAccountStatus') }}</dt>
+                    <dd>{{ formatAccountStatus(m.status) }}</dd>
+                  </div>
+                  <div>
+                    <dt>{{ t('platformAdmin.subSiteDetail.members.colAssigned') }}</dt>
+                    <dd class="tabular-nums">{{ formatDateTime(m.createdAt) }}</dd>
+                  </div>
+                </dl>
+                <template #actions>
+                  <button type="button" class="wd-sheet-btn wd-sheet-btn-danger" @click="memberToRemove = m">
+                    <Trash2 class="h-4 w-4" aria-hidden="true" /> {{ t('platformAdmin.sites.createSiteModal.remove') }}
+                  </button>
+                </template>
+              </ListRow>
             </div>
 
             <div class="hidden overflow-x-auto lg:block">
               <table class="w-full text-left text-xs">
-                <thead class="border-b border-slate-800 text-slate-400">
+                <thead class="wd-band">
                   <tr>
-                    <th class="whitespace-nowrap px-4 py-2.5 font-medium sm:px-5">{{ t('platformAdmin.subSiteDetail.members.colEmail') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('platformAdmin.subSiteDetail.members.colRole') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('platformAdmin.subSiteDetail.members.colAccountStatus') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium">{{ t('platformAdmin.subSiteDetail.members.colAssigned') }}</th>
-                    <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium sm:px-5">{{ t('platformAdmin.sites.table.actions') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.subSiteDetail.members.colEmail') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.subSiteDetail.members.colRole') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.subSiteDetail.members.colAccountStatus') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.subSiteDetail.members.colAssigned') }}</th>
+                    <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.sites.table.actions') }}</th>
                   </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-800/70">
-                  <tr v-for="m in membersPag.paginatedItems.value" :key="m.userId" class="hover:bg-slate-800/30">
-                    <td class="max-w-[260px] px-4 py-2.5 font-mono text-slate-100 sm:px-5">
+                <tbody class="wd-rows">
+                  <tr v-for="m in membersPag.paginatedItems.value" :key="m.userId">
+                    <td class="max-w-[260px] px-4 py-2.5 font-mono text-slate-100">
                       <span class="block truncate" :title="m.email">{{ m.email }}</span>
                     </td>
                     <td class="whitespace-nowrap px-4 py-2.5">
-                      <span class="inline-flex rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-300">
+                      <span class="inline-flex font-mono text-xs text-slate-300">
                         SITE_MEMBER
                       </span>
                     </td>
@@ -494,14 +483,16 @@ onMounted(() => {
                     <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-400">
                       {{ formatDateTime(m.createdAt) }}
                     </td>
-                    <td class="whitespace-nowrap px-4 py-2.5 text-right sm:px-5">
-                      <button
-                        type="button"
-                        class="text-xs font-medium text-rose-400 transition hover:text-rose-300 hover:underline"
-                        @click="removeMember(m.userId)"
-                      >
-                        {{ t('platformAdmin.sites.createSiteModal.remove') }}
-                      </button>
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right">
+                      <div class="wd-actions">
+                        <button
+                          type="button"
+                          class="wd-act wd-act-danger"
+                          @click="memberToRemove = m"
+                        >
+                          {{ t('platformAdmin.sites.createSiteModal.remove') }}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 </tbody>
@@ -518,7 +509,7 @@ onMounted(() => {
 
       <!-- Settings and lifecycle tab -->
       <div v-else-if="activeTab === 'settings'" class="space-y-5">
-        <section class="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+        <section class="space-y-4 wd-panel p-4 sm:p-5">
           <div>
             <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.subSiteDetail.settings.generalTitle') }}</h2>
             <p class="mt-0.5 text-xs text-slate-400">
@@ -604,5 +595,16 @@ onMounted(() => {
         />
       </div>
     </template>
+
+    <ConfirmActionModal
+      :open="Boolean(memberToRemove)"
+      :title="t('siteAdmin.members.removeModal.removeTitle')"
+      :item-name="memberToRemove?.email"
+      :description="t('siteAdmin.members.removeModal.removeDesc')"
+      :confirm-label="t('siteAdmin.members.remove')"
+      tone="danger"
+      @close="memberToRemove = null"
+      @confirm="confirmRemoveMember"
+    />
   </div>
 </template>

@@ -7,19 +7,11 @@ import CustomSelect, { type SelectOption } from './CustomSelect.vue'
 
 const { t } = useI18n()
 
-const props = withDefaults(
-  defineProps<{
-    page: number
-    pageSize: number
-    totalItems: number
-    pageSizeOptions?: readonly number[]
-    compact?: boolean
-  }>(),
-  {
-    pageSizeOptions: () => PAGE_SIZE_OPTIONS,
-    compact: false,
-  },
-)
+const props = defineProps<{
+  page: number
+  pageSize: number
+  totalItems: number
+}>()
 
 const emit = defineEmits<{
   'update:page': [value: number]
@@ -46,9 +38,7 @@ const visiblePages = computed<(number | 'ellipsis')[]>(() => {
   return pages
 })
 
-const sizeSelectOptions = computed<SelectOption<number>[]>(() =>
-  props.pageSizeOptions.map((opt) => ({ value: opt, label: String(opt) })),
-)
+const sizeSelectOptions: SelectOption<number>[] = PAGE_SIZE_OPTIONS.map((opt) => ({ value: opt, label: String(opt) }))
 
 function onSizeChange(nextVal: string | number) {
   const next = Number(nextVal)
@@ -69,7 +59,6 @@ function go(next: number) {
 <template>
   <div
     class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-slate-800 px-3.5 py-2.5 text-xs text-slate-400 sm:px-4"
-    :class="compact ? 'px-2.5 py-2' : ''"
   >
     <div class="text-[11px] tabular-nums text-slate-400">
       <i18n-t v-if="totalItems > 0" keypath="common.pagination.showingRange" tag="span">
@@ -112,16 +101,13 @@ function go(next: number) {
           <ChevronLeft class="h-3.5 w-3.5" aria-hidden="true" />
         </button>
 
-        <!-- Compact page readout on mobile or when compact prop is enabled -->
-        <span
-          class="px-1.5 font-mono text-[11px] tabular-nums text-slate-300"
-          :class="compact ? 'inline' : 'inline sm:hidden'"
-        >
+        <!-- Compact page readout on phones -->
+        <span class="px-1.5 font-mono text-[11px] tabular-nums text-slate-300 sm:hidden">
           {{ page }} / {{ totalPages }}
         </span>
 
         <!-- Numbered page pills on tablet/desktop -->
-        <div v-if="!compact" class="hidden items-center gap-1 sm:inline-flex">
+        <div class="hidden items-center gap-1 sm:inline-flex">
           <template v-for="(item, idx) in visiblePages" :key="idx">
             <span v-if="item === 'ellipsis'" class="px-1 text-slate-500">...</span>
             <button

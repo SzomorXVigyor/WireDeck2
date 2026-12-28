@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { Bell, Search, X } from 'lucide-vue-next'
+import { Search, X } from 'lucide-vue-next'
 import { apiRequest } from '../../../services/api'
 import { useAlarmStore } from '../../../stores/alarms'
 import { useSiteStore } from '../../../stores/sites'
@@ -256,45 +256,36 @@ onUnmounted(() => {
 
 <template>
   <div class="w-full space-y-4 sm:space-y-5">
-    <!-- Header -->
-    <div>
-      <component
-        :is="isGlobal ? 'h1' : 'h2'"
-        class="flex items-center gap-2 text-lg font-semibold tracking-tight text-white sm:text-xl"
-      >
-        <Bell class="h-5 w-5 shrink-0 text-sky-400" />
-        {{ isGlobal ? t('operator.alarms.globalTitle') : t('operator.alarms.siteTitle') }}
-      </component>
-      <p class="mt-0.5 text-xs text-slate-400">
-        {{
-          isGlobal
-            ? t('operator.alarms.globalSubtitle')
-            : t('operator.alarms.siteSubtitle')
-        }}
-      </p>
+    <div class="wd-page-head">
+      <div>
+        <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">
+          {{ isGlobal ? t('operator.alarms.globalTitle') : t('operator.alarms.siteTitle') }}
+        </h1>
+        <p class="mt-0.5 text-xs text-slate-400">
+          {{ isGlobal ? t('operator.alarms.globalSubtitle') : t('operator.alarms.siteSubtitle') }}
+        </p>
+      </div>
     </div>
 
     <AlarmKpiStrip :summary="summary" />
 
     <!-- Unified Filters + Events Panel -->
-    <div class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-      <!-- Integrated Filter Toolbar -->
-      <div class="grid grid-cols-1 gap-2 border-b border-slate-800/80 bg-slate-900/40 p-3 sm:flex sm:flex-wrap sm:items-center sm:gap-2.5 sm:px-4 sm:py-3">
-        <!-- State segmented pills -->
-        <div class="grid h-10 grid-cols-3 rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs sm:inline-flex sm:h-8">
+    <div class="wd-list">
+      <div class="wd-toolbar gap-2 sm:justify-start sm:gap-2.5">
+        <div class="wd-seg w-full sm:w-auto">
           <button
             v-for="st in (['ACTIVE', 'CLEARED', 'ALL'] as const)"
             :key="st"
             type="button"
-            class="inline-flex items-center justify-center rounded-md px-3 font-medium transition"
-            :class="stateFilter === st ? 'bg-sky-500/20 text-sky-200' : 'text-slate-400 hover:text-white'"
+            class="flex-1 justify-center"
+            :aria-pressed="stateFilter === st"
             @click="stateFilter = st"
           >
             {{ st === 'ACTIVE' ? t('operator.alarms.filters.active') : st === 'CLEARED' ? t('operator.alarms.filters.cleared') : t('operator.alarms.filters.all') }}
           </button>
         </div>
 
-        <div class="grid grid-cols-2 gap-2 sm:contents">
+        <div class="grid w-full grid-cols-2 gap-2 sm:contents">
           <CustomSelect
             v-model="severityFilter"
             :options="severityOptions"

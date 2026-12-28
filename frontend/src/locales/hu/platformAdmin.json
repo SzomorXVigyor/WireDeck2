@@ -91,7 +91,7 @@
   "nodes": {
     "title": "Orkesztrátorok",
     "subtitle": "Helyi és távoli orkesztrátorok.",
-    "frozenBadge": "FAGYASZTVA",
+    "frozenBadge": "Fagyasztva",
     "featureVpnServer": "VPN szerver",
     "featureTunnel": "Alagút",
     "countSummary": "{vpn} VPN / {tunnel} alagút",
@@ -272,13 +272,11 @@
       "managed": "Menedzselt VPN",
       "external": "Külső WG"
     },
-    "noServices": "Nincs szolgáltatás",
     "none": "Nincs",
     "manage": "Kezelés",
     "emptySites": "Még nincs felvett telephely.",
     "subSitesTitle": "Altelephelyek",
     "totalCount": "Összesen: {count}",
-    "parentLabel": "Szülő:",
     "emptySubSites": "Még nincs létrehozott altelephely.",
     "table": {
       "site": "Telephely",
@@ -316,17 +314,10 @@
       "createSite": "Telephely létrehozása"
     },
     "createSubSiteModal": {
-      "title": "Altelephely létrehozása",
       "parentSite": "Szülő telephely",
       "parentSitePlaceholder": "Válasszon szülő telephelyet...",
       "subSiteName": "Altelephely neve",
-      "subSiteNamePlaceholder": "Partner sor A",
-      "descriptionOptional": "Leírás (opcionális)",
-      "descriptionPlaceholder": "Külső partneri hozzáférés",
-      "subSiteServices": "Altelephelyi szolgáltatások",
-      "disabledOnParent": "A szülő telephelyen letiltva",
-      "activateImmediately": "Altelephely azonnali aktiválása",
-      "creating": "Létrehozás..."
+      "descriptionOptional": "Leírás (opcionális)"
     },
     "validation": {
       "selectParentSite": "Válasszon szülő telephelyet.",
@@ -344,9 +335,7 @@
       "createdSite": "\"{name}\" telephely létrehozva.",
       "narrowingMsg": "A konfiguráció 0.0.0.0/0 útvonalat tartalmaz. Adja meg a telephely LAN alhálózatait az AllowedIPs szűkítéséhez, majd küldje el újra.",
       "narrowingTitle": "Alhálózat-szűkítés szükséges",
-      "createSiteFailed": "A telephely létrehozása sikertelen",
-      "createdSubSite": "\"{name}\" altelephely létrehozva.",
-      "createSubSiteFailed": "Az altelephely létrehozása sikertelen"
+      "createSiteFailed": "A telephely létrehozása sikertelen"
     }
   },
   "subSiteDetail": {
@@ -462,7 +451,6 @@
     "disabled": "Letiltva",
     "onlineDuration": "Online ({duration})",
     "agoDuration": "{duration} ezelőtt",
-    "offline": "Offline",
     "neverConnected": "Még nem csatlakozott",
     "disable": "Letiltás",
     "enable": "Engedélyezés",
@@ -551,6 +539,7 @@
       "ifaceNameMinOrBlank": "{iface} interfész neve legalább 2 karakter legyen (vagy hagyja üresen az alapértelmezetthez).",
       "addedWithExtra": "{name} ({ip}) hozzáadva {count} WireGuard interfésszel.",
       "addedSingle": "{name} ({ip}) hozzáadva.",
+      "addedByEarlierTry": "{name} már az előző próbálkozáskor létrejött. Az űrlapon azóta végzett módosítások nem lettek mentve.",
       "updatedWithAdded": "{name} frissítve és {count} új WireGuard interfész hozzáadva.",
       "updatedSingle": "{name} frissítve.",
       "saveFailed": "A VPN végpont mentése sikertelen",
@@ -560,6 +549,7 @@
       "fetchConfigFailed": "A végpont konfigurációjának lekérése sikertelen",
       "keysRotated": "{name} WireGuard kulcsai rotálva.",
       "rotateFailed": "A kulcsok rotálása sikertelen",
+      "rotateUnclear": "Nem érkezett válasz a szervertől. {name} kulcsai már lecserélődhettek, ezért a jelenlegi konfigurációja lehet, hogy már nem működik. Ha a kapcsolat helyreállt, rotálja újra a kulcsokat, és telepítse az új konfigurációt.",
       "peerRemoved": "{name} ({ip}) eltávolítva.",
       "deleteFailed": "A végpont törlése sikertelen",
       "serverStarted": "Menedzselt VPN szerver elindítva.",
@@ -637,13 +627,9 @@
       "colLastActivity": "Utolsó aktivitás",
       "updatedAt": "Frissítve: {time}",
       "noDevicesReported": "A Valkey futásidejű állapotban még nem szerepel aktív Modbus eszköz.",
-      "healthyBadge": "EGÉSZSÉGES",
-      "backoffBadge": "VISSZATARTVA ({count})",
-      "backingOffBadge": "VISSZATARTVA",
-      "pollLabel": "Lekérdezés:",
-      "lastLabel": "Utolsó:",
-      "inFlight": "folyamatban",
-      "idleLower": "tétlen",
+      "healthyBadge": "Egészséges",
+      "backoffBadge": "Visszatartva ({count})",
+      "backingOffBadge": "Visszatartva",
       "polling": "Lekérdezés alatt",
       "idle": "Tétlen",
       "colDevice": "Eszköz",
@@ -676,11 +662,9 @@
     },
     "subSites": {
       "subtitle": "Hozzon létre szűkített altelephelyeket, amelyek megosztják a telephely WireRelay alagútját, tokenenként elkülönített VPN végpont-engedélylistával.",
-      "loading": "Altelephelyek betöltése...",
       "empty": "Ehhez a telephelyhez még nem tartozik altelephely.",
       "summaryCounts": "{endpoints} végpont | {members} tag",
       "colSubSite": "Altelephely",
-      "parentSiteLabel": "Szülő telephely: {name}",
       "limitBadge": "{used} / {max} altelephely",
       "disabledNotice": "Az altelephelyek létrehozása ezen a telephelyen le van tiltva (korlát: 0)."
     },

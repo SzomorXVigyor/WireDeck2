@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { AlertTriangle, ArrowRight, CheckSquare, Download, Search, Square, Upload, X } from 'lucide-vue-next'
+import { ArrowRight, CheckSquare, Download, Search, Square, X } from 'lucide-vue-next'
+import LoadErrorBanner from '../LoadErrorBanner.vue'
 import BaseModal from '../BaseModal.vue'
 import CustomSelect, { type SelectOption } from '../CustomSelect.vue'
 import {
@@ -25,8 +26,7 @@ const props = withDefaults(
     error?: string | null
     emptyCategoryText?: string
     confirmLabel?: string
-    confirmIcon?: 'download' | 'upload' | 'arrow' | 'none'
-    confirmDisabled?: boolean
+    confirmIcon?: 'download' | 'arrow'
     customView?: boolean
     maxWidth?: '2xl' | '3xl' | '4xl' | '5xl'
   }>(),
@@ -40,7 +40,6 @@ const props = withDefaults(
     emptyCategoryText: '',
     confirmLabel: '',
     confirmIcon: 'download',
-    confirmDisabled: false,
     customView: false,
     maxWidth: '3xl',
   },
@@ -313,7 +312,7 @@ function handleClose() {
 }
 
 function handleConfirm() {
-  if (totalSelectedCount.value === 0 || props.submitting || props.confirmDisabled) return
+  if (totalSelectedCount.value === 0 || props.submitting) return
   emit('confirm', effectiveSelection.value)
 }
 
@@ -397,7 +396,7 @@ defineExpose({
             type="button"
             role="tab"
             :aria-selected="activeTab === tab.key"
-            class="relative inline-flex h-10 shrink-0 items-center gap-2 px-3 text-xs font-medium transition"
+            class="relative inline-flex h-10 shrink-0 items-center gap-2 px-3 text-[13px] font-medium transition"
             :class="
               activeTab === tab.key
                 ? 'text-white'
@@ -471,8 +470,6 @@ defineExpose({
           </button>
         </div>
 
-        <slot name="before-list" />
-
         <!-- Flat Hairline-Divided Scrollable List -->
         <div class="min-h-[280px] flex-1 overflow-y-auto">
           <div v-if="loading" class="divide-y divide-slate-800/60 px-5">
@@ -483,22 +480,7 @@ defineExpose({
             </div>
           </div>
 
-          <div
-            v-else-if="error"
-            class="m-5 flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
-          >
-            <div class="flex items-start gap-2.5">
-              <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
-              <span>{{ error }}</span>
-            </div>
-            <button
-              type="button"
-              class="inline-flex h-10 shrink-0 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3 text-xs font-medium text-rose-100 hover:bg-rose-500/30 sm:h-9"
-              @click="emit('retry')"
-            >
-              {{ t('common.actions.retry') }}
-            </button>
-          </div>
+          <LoadErrorBanner v-else-if="error" :message="error" class="m-5" @retry="emit('retry')" />
 
           <div v-else-if="activeRows.length === 0" class="px-5 py-14 text-center text-xs text-slate-500">
             {{ emptyCategoryText || t('siteAdmin.subSiteImport.emptyCategory') }}
@@ -601,13 +583,12 @@ defineExpose({
             <slot name="footer-secondary" />
             <button
               type="button"
-              :disabled="totalSelectedCount === 0 || submitting || confirmDisabled"
+              :disabled="totalSelectedCount === 0 || submitting"
               class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:h-9"
               @click="handleConfirm"
             >
               <Download v-if="confirmIcon === 'download'" class="h-3.5 w-3.5" aria-hidden="true" />
-              <Upload v-else-if="confirmIcon === 'upload'" class="h-3.5 w-3.5" aria-hidden="true" />
-              <ArrowRight v-else-if="confirmIcon === 'arrow'" class="h-3.5 w-3.5" aria-hidden="true" />
+              <ArrowRight v-else class="h-3.5 w-3.5" aria-hidden="true" />
               {{ confirmLabel || t('siteAdmin.subSiteImport.importCount', { count: totalSelectedCount }) }}
             </button>
           </div>

@@ -6,11 +6,14 @@
     "searchPlaceholder": "Telephelyek keresése...",
     "loadingAria": "Telephelyek betöltése",
     "loadingSr": "Telephelyek betöltése...",
+    "loadFailed": "A telephelyek betöltése sikertelen",
     "emptyTitle": "Nincs elérhető telephely",
     "emptyMessage": "Még nincs hozzáférése egyetlen telephelyhez sem. Hozzáférés igényléséhez forduljon a telephely-operátorhoz vagy az ügyfélszolgálathoz.",
     "onboardFirst": "Első telephely felvétele az Admin konzolon",
     "noMatchesTitle": "Nincs egyező telephely",
     "noMatchesMessage": "Próbáljon másik keresési kifejezést.",
+    "hideSubSites": "Altelephelyek elrejtése",
+    "showSubSites": "Altelephelyek megjelenítése",
     "inactiveBadge": "Inaktív",
     "activeAlarmTooltip": "{count} aktív riasztás | {count} aktív riasztás"
   },
@@ -129,6 +132,7 @@
     "writeFailed": "Az írási parancs sikertelen",
     "telemetryReadFailed": "Nem sikerült telemetriát olvasni az eszközről.",
     "connectionProblem": "Kapcsolati hiba",
+    "connectionLost": "Megszakadt az élő telemetria kapcsolata. Újracsatlakozás folyamatban...",
     "edit": "Szerkesztés",
     "emptyTitle": "Nincs beállított WebView adatpanel",
     "emptyOperatorHint": "Kérje meg a telephely-operátort eszközök, regiszterek és adatpanelek felvételére a Telephely kezelése -> WebView menüben.",
@@ -161,6 +165,7 @@
       "90d": "90 n",
       "custom": "Egyéni"
     },
+    "rangeAria": "Időtartomány",
     "rangeTo": "-",
     "rangeFromLabel": "Kezdet",
     "rangeToLabel": "Vég",
@@ -180,13 +185,11 @@
     "selectKeysHint": "Válasszon egy vagy több előzménykulcsot a grafikon megjelenítéséhez.",
     "noDataPoints": "Ebben az időablakban még nincs rögzített adatpont.",
     "rangeStats": "Időszak statisztikái",
-    "pointsShort": "{count} pont",
     "table": {
       "series": "Adatsor",
       "latest": "Legutóbbi",
       "min": "Min",
       "max": "Max",
-      "avgShort": "Átl.",
       "average": "Átlag",
       "samples": "Minták"
     }
@@ -221,9 +224,9 @@
       "reset": "Szűrők visszaállítása"
     },
     "severity": {
-      "CRITICAL": "KRITIKUS",
-      "WARNING": "FIGYELMEZTETÉS",
-      "INFO": "INFO"
+      "CRITICAL": "Kritikus",
+      "WARNING": "Figyelmeztetés",
+      "INFO": "Info"
     },
     "staleBadge": "ELAVULT",
     "staleTooltip": "A telephely vagy eszköz jelenleg nem elérhető; a riasztási állapot friss mérések érkezéséig fagyasztva van",
@@ -326,6 +329,7 @@
       "readFailed": "Regiszter olvasása sikertelen",
       "noRegistersBound": "Nincs regiszter rendelve ehhez a grafikonhoz.",
       "noDataError": "Nincs adat: {error}",
+      "historyLoadFailed": "Az előzményadatok betöltése sikertelen",
       "noTelemetry": "Nem érkezett telemetria adat.",
       "noData": "Nincs adat",
       "noDataBadge": "NINCS ADAT",

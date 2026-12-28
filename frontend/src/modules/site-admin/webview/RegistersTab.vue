@@ -20,6 +20,7 @@ import {
   validateOptionalText,
   validateRequiredText,
 } from '../../../utils/validation'
+import ListRow from '../../../components/ListRow.vue'
 import BaseModal from '../../../components/BaseModal.vue'
 import CustomSelect, { type SelectOption } from '../../../components/CustomSelect.vue'
 import NumericTextInput from '../../../components/NumericTextInput.vue'
@@ -253,157 +254,149 @@ async function testRead(m: RegisterMapping) {
 
 <template>
   <div class="space-y-4">
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div class="min-w-0">
-        <div class="flex flex-wrap items-center gap-2">
-          <h2 class="text-sm font-semibold text-white">{{ t('siteAdmin.webviewManage.registers.title') }}</h2>
+    <div class="wd-list">
+      <div v-if="!isSubSite" class="wd-toolbar">
+        <p class="min-w-0 text-xs text-slate-400 lg:flex-1">
+          <span class="hidden lg:inline">{{ t('siteAdmin.webviewManage.registers.subtitle') }}</span>
           <span
-            v-if="!isSubSite && maxRegisters !== undefined"
-            class="inline-flex rounded-md border px-2 py-0.5 font-mono text-[11px] tabular-nums"
-            :class="
-              mappings.length >= maxRegisters
-                ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
-                : 'border-slate-700 bg-slate-900/70 text-slate-300'
-            "
+            v-if="maxRegisters !== undefined"
+            class="font-mono tabular-nums lg:hidden"
+            :class="{ 'text-amber-200': mappings.length >= maxRegisters }"
           >
             {{ t('siteAdmin.webviewManage.registers.limitBadge', { used: mappings.length, max: maxRegisters }) }}
           </span>
-        </div>
-        <p class="mt-0.5 text-xs text-slate-400">
-          {{ t('siteAdmin.webviewManage.registers.subtitle') }}
         </p>
-      </div>
-      <div v-if="!isSubSite" class="flex shrink-0 flex-wrap items-center gap-2 self-start sm:self-auto">
-        <button
-          type="button"
-          :disabled="devices.length === 0 || (maxRegisters !== undefined && mappings.length >= maxRegisters)"
-          class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 disabled:opacity-40 sm:h-9"
-          @click="fileImportOpen = true"
+        <span
+          v-if="maxRegisters !== undefined"
+          class="hidden font-mono text-xs tabular-nums lg:inline"
+          :class="mappings.length >= maxRegisters ? 'text-amber-200' : 'text-slate-400'"
         >
-          <Upload class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.registers.importFileButton') }}
-        </button>
-        <button
-          type="button"
-          :disabled="devices.length === 0 || (maxRegisters !== undefined && mappings.length >= maxRegisters)"
-          class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:h-9"
-          @click="openCreateRegister"
-        >
-          <Plus class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.registers.addButton') }}
-        </button>
+          {{ t('siteAdmin.webviewManage.registers.limitBadge', { used: mappings.length, max: maxRegisters }) }}
+        </span>
+        <div class="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            :disabled="devices.length === 0 || (maxRegisters !== undefined && mappings.length >= maxRegisters)"
+            class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 disabled:opacity-40 sm:h-9"
+            @click="fileImportOpen = true"
+          >
+            <Upload class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.registers.importFileButton') }}
+          </button>
+          <button
+            type="button"
+            :disabled="devices.length === 0 || (maxRegisters !== undefined && mappings.length >= maxRegisters)"
+            class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:h-9"
+            @click="openCreateRegister"
+          >
+            <Plus class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.registers.addButton') }}
+          </button>
+        </div>
       </div>
-    </div>
 
-    <div class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-      <!-- Mobile / Tablet Cards (< xl) -->
-      <div class="divide-y divide-slate-800/70 xl:hidden">
-        <div v-for="m in mappingsPag.paginatedItems.value" :key="m.id" class="p-4 text-xs">
-          <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-4">
-            <div class="min-w-0 flex-1 space-y-2">
-              <div class="flex items-start justify-between gap-2">
-                <div class="min-w-0">
-                  <p class="truncate text-sm font-semibold text-white" :title="m.name">{{ m.name }}</p>
-                  <p class="truncate text-[11px] text-slate-400">{{ (m.deviceId && deviceMap[m.deviceId]?.name) || m.deviceId || '-' }}</p>
-                </div>
-                <span class="shrink-0 rounded bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-slate-300">
-                  {{ m.protocolAttributes?.accessMode === 'READ_WRITE' ? 'R/W' : 'R' }}
+      <!-- Phone / tablet rows (< xl) -->
+      <div class="wd-rows xl:hidden">
+        <ListRow v-for="m in mappingsPag.paginatedItems.value" :key="m.id" :title="m.name">
+          <template #meta>
+            <span class="truncate">{{ (m.deviceId && deviceMap[m.deviceId]?.name) || m.deviceId || '-' }}</span>
+            <span class="shrink-0 font-mono">{{ m.protocolAttributes?.registerAddress }} {{ m.protocolAttributes?.dataType }}</span>
+          </template>
+          <template #aside>
+            <span class="shrink-0 font-mono text-xs text-slate-400">
+              {{ m.protocolAttributes?.accessMode === 'READ_WRITE' ? 'R/W' : 'R' }}
+            </span>
+          </template>
+          <dl class="wd-facts">
+            <div>
+              <dt>{{ t('siteAdmin.webviewManage.registers.table.device') }}</dt>
+              <dd>{{ (m.deviceId && deviceMap[m.deviceId]?.name) || m.deviceId || '-' }}</dd>
+            </div>
+            <div>
+              <dt>{{ t('siteAdmin.webviewManage.registers.table.protocolAttributes') }}</dt>
+              <dd class="font-mono text-xs">
+                {{ t('siteAdmin.webviewManage.registers.unitTag', { id: m.protocolAttributes?.slaveAddress ?? 1 }) }} |
+                {{ m.protocolAttributes?.functionCode }} @ {{ m.protocolAttributes?.registerAddress }}
+                [{{ m.protocolAttributes?.dataType }}/{{ m.protocolAttributes?.wordOrder || 'BIG' }}]
+                <span v-if="m.protocolAttributes?.unit || m.protocolAttributes?.precision !== undefined" class="text-sky-300">
+                  {{ m.protocolAttributes?.unit || '' }} {{ m.protocolAttributes?.precision !== undefined ? `10^${-m.protocolAttributes.precision}` : '' }}
                 </span>
-              </div>
-
-              <div class="space-y-1 border-t border-slate-800/60 pt-2 font-mono text-[11px] text-slate-300">
-                <p class="break-words">
-                  {{ t('siteAdmin.webviewManage.registers.unitTag', { id: m.protocolAttributes?.slaveAddress ?? 1 }) }} |
-                  {{ m.protocolAttributes?.functionCode }} @ {{ m.protocolAttributes?.registerAddress }}
-                  [{{ m.protocolAttributes?.dataType }}/{{ m.protocolAttributes?.wordOrder || 'BIG' }}]
-                  <span
-                    v-if="m.protocolAttributes?.unit || m.protocolAttributes?.precision !== undefined"
-                    class="ml-1.5 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-sky-300"
-                  >
-                    {{ m.protocolAttributes?.unit || '' }}{{ m.protocolAttributes?.unit && m.protocolAttributes?.precision !== undefined ? ' ' : '' }}{{ m.protocolAttributes?.precision !== undefined ? `10^${-m.protocolAttributes.precision}` : '' }}
-                  </span>
-                </p>
-                <p v-if="testResults[m.id]">
-                  <span v-if="testResults[m.id]?.quality === 'GOOD'" class="text-emerald-300">
-                    {{ t('siteAdmin.webviewManage.registers.testPrefix', { value: testResults[m.id].value }) }}
-                  </span>
-                  <span v-else class="break-words text-rose-300">
-                    {{ t('siteAdmin.webviewManage.registers.badPrefix', { error: testResults[m.id].error || '' }) }}
-                  </span>
-                </p>
-              </div>
+              </dd>
             </div>
-
-            <div class="flex shrink-0 items-center gap-2">
-              <button
-                type="button"
-                :disabled="testingId === m.id"
-                class="inline-flex h-10 flex-1 items-center justify-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 text-xs font-medium text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-40 md:h-8 md:flex-initial"
-                @click="testRead(m)"
-              >
-                <Play class="h-3 w-3" aria-hidden="true" />
-                {{ testingId === m.id ? t('siteAdmin.webviewManage.registers.reading') : t('siteAdmin.webviewManage.registers.test') }}
-              </button>
-              <button
-                v-if="!isSubSite"
-                type="button"
-                class="inline-flex h-10 flex-1 items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-700 md:h-8 md:flex-initial"
-                @click="openEditRegister(m)"
-              >
-                <Edit3 class="h-3 w-3" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.edit') }}
-              </button>
-              <button
-                type="button"
-                :aria-label="t('siteAdmin.webviewManage.registers.deleteAria')"
-                class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20 md:h-8 md:w-8"
-                @click="confirmDeleteRegister(m)"
-              >
-                <Trash2 class="h-4 w-4 md:h-3.5 md:w-3.5" />
-              </button>
+            <div>
+              <dt>{{ t('siteAdmin.webviewManage.registers.table.access') }}</dt>
+              <dd class="font-mono">{{ m.protocolAttributes?.accessMode === 'READ_WRITE' ? 'R/W' : 'R' }}</dd>
             </div>
-          </div>
-        </div>
-        <div v-if="mappings.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
+            <div>
+              <dt>{{ t('siteAdmin.webviewManage.registers.table.liveTest') }}</dt>
+              <dd class="font-mono">
+                <span v-if="testResults[m.id]?.quality === 'GOOD'" class="text-emerald-300">{{ testResults[m.id].value }}</span>
+                <span v-else-if="testResults[m.id]" class="text-rose-300">
+                  {{ t('siteAdmin.webviewManage.registers.badPrefix', { error: testResults[m.id].error || '' }) }}
+                </span>
+                <template v-else>-</template>
+              </dd>
+            </div>
+          </dl>
+          <template #actions>
+            <button
+              type="button"
+              class="wd-sheet-btn"
+              data-keep-open
+              :disabled="testingId === m.id"
+              @click="testRead(m)"
+            >
+              <Play class="h-4 w-4" aria-hidden="true" /> {{ testingId === m.id ? t('siteAdmin.webviewManage.registers.reading') : t('siteAdmin.webviewManage.registers.test') }}
+            </button>
+            <button type="button" class="wd-sheet-btn" v-if="!isSubSite" @click="openEditRegister(m)">
+              <Edit3 class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.edit') }}
+            </button>
+            <button type="button" class="wd-sheet-btn wd-sheet-btn-danger" @click="confirmDeleteRegister(m)">
+              <Trash2 class="h-4 w-4" aria-hidden="true" /> {{ t('common.actions.delete') }}
+            </button>
+          </template>
+        </ListRow>
+        <p v-if="mappings.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
           {{ t('siteAdmin.webviewManage.registers.empty') }}
-        </div>
+        </p>
       </div>
 
       <!-- Desktop Table (xl+) -->
       <div class="hidden overflow-x-auto xl:block">
         <table class="w-full text-left text-xs">
-          <thead class="border-b border-slate-800 text-slate-400">
+          <thead class="wd-band">
             <tr>
-              <th class="whitespace-nowrap px-3.5 py-3 font-medium">{{ t('siteAdmin.webviewManage.registers.table.name') }}</th>
-              <th class="whitespace-nowrap px-3.5 py-3 font-medium">{{ t('siteAdmin.webviewManage.registers.table.device') }}</th>
-              <th class="whitespace-nowrap px-3.5 py-3 font-medium">{{ t('siteAdmin.webviewManage.registers.table.protocolAttributes') }}</th>
-              <th class="whitespace-nowrap px-3.5 py-3 font-medium">{{ t('siteAdmin.webviewManage.registers.table.access') }}</th>
-              <th class="whitespace-nowrap px-3.5 py-3 font-medium">{{ t('siteAdmin.webviewManage.registers.table.liveTest') }}</th>
-              <th class="whitespace-nowrap px-3.5 py-3 text-right font-medium">{{ t('siteAdmin.webviewManage.registers.table.actions') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.webviewManage.registers.table.name') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.webviewManage.registers.table.device') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.webviewManage.registers.table.protocolAttributes') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.webviewManage.registers.table.access') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.webviewManage.registers.table.liveTest') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('siteAdmin.webviewManage.registers.table.actions') }}</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-slate-800/70">
-            <tr v-for="m in mappingsPag.paginatedItems.value" :key="m.id" class="hover:bg-slate-800/30">
-              <td class="max-w-[220px] px-3.5 py-3 font-medium text-white">
+          <tbody class="wd-rows">
+            <tr v-for="m in mappingsPag.paginatedItems.value" :key="m.id">
+              <td class="max-w-[220px] px-4 py-3 font-medium text-white">
                 <span class="block truncate" :title="m.name">{{ m.name }}</span>
               </td>
-              <td class="max-w-[160px] px-3.5 py-3 text-slate-300">
+              <td class="max-w-[160px] px-4 py-3 text-slate-300">
                 <span class="block truncate" :title="(m.deviceId && deviceMap[m.deviceId]?.name) || m.deviceId || '-'">
                   {{ (m.deviceId && deviceMap[m.deviceId]?.name) || m.deviceId || '-' }}
                 </span>
               </td>
-              <td class="px-3.5 py-3 font-mono text-slate-300">
+              <td class="px-4 py-3 font-mono text-slate-300">
                 {{ t('siteAdmin.webviewManage.registers.unitTag', { id: m.protocolAttributes?.slaveAddress ?? 1 }) }} |
                 {{ m.protocolAttributes?.functionCode }} @ {{ m.protocolAttributes?.registerAddress }}
                 [{{ m.protocolAttributes?.dataType }}/{{ m.protocolAttributes?.wordOrder || 'BIG' }}]
                 <span
                   v-if="m.protocolAttributes?.unit || m.protocolAttributes?.precision !== undefined"
-                  class="ml-1.5 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-sky-300"
+                  class="ml-1.5 text-xs text-sky-300"
                 >
                   {{ m.protocolAttributes?.unit || '' }}{{ m.protocolAttributes?.unit && m.protocolAttributes?.precision !== undefined ? ' ' : '' }}{{ m.protocolAttributes?.precision !== undefined ? `10^${-m.protocolAttributes.precision}` : '' }}
                 </span>
               </td>
-              <td class="whitespace-nowrap px-3.5 py-3 font-mono text-slate-400">
+              <td class="whitespace-nowrap px-4 py-3 font-mono text-slate-400">
                 {{ m.protocolAttributes?.accessMode === 'READ_WRITE' ? 'R/W' : 'R' }}
               </td>
-              <td class="max-w-[200px] px-3.5 py-3 font-mono">
+              <td class="max-w-[200px] px-4 py-3 font-mono">
                 <span v-if="testResults[m.id]?.quality === 'GOOD'" class="block truncate text-emerald-300" :title="String(testResults[m.id].value)">
                   {{ testResults[m.id].value }}
                 </span>
@@ -412,12 +405,12 @@ async function testRead(m: RegisterMapping) {
                 </span>
                 <span v-else class="text-slate-600">-</span>
               </td>
-              <td class="whitespace-nowrap px-3.5 py-3 text-right">
-                <div class="inline-flex items-center justify-end gap-1.5">
+              <td class="whitespace-nowrap px-4 py-3 text-right">
+                <div class="wd-actions">
                   <button
                     type="button"
                     :disabled="testingId === m.id"
-                    class="inline-flex h-7 items-center gap-1 rounded border border-sky-500/40 bg-sky-500/15 px-2.5 text-[11px] text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-40"
+                    class="wd-act"
                     @click="testRead(m)"
                   >
                     <Play class="h-3 w-3" aria-hidden="true" />
@@ -426,7 +419,7 @@ async function testRead(m: RegisterMapping) {
                   <button
                     v-if="!isSubSite"
                     type="button"
-                    class="inline-flex h-7 items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2.5 text-[11px] text-slate-200 transition hover:bg-slate-700"
+                    class="wd-act"
                     @click="openEditRegister(m)"
                   >
                     <Edit3 class="h-3 w-3" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.edit') }}
@@ -434,7 +427,7 @@ async function testRead(m: RegisterMapping) {
                   <button
                     type="button"
                     :aria-label="t('siteAdmin.webviewManage.registers.deleteAria')"
-                    class="inline-flex h-7 w-7 items-center justify-center rounded border border-rose-500/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20"
+                    class="wd-act wd-act-danger"
                     @click="confirmDeleteRegister(m)"
                   >
                     <Trash2 class="h-3.5 w-3.5" />
@@ -492,7 +485,7 @@ async function testRead(m: RegisterMapping) {
 
           <!-- Dynamic Protocol Section: MODBUS_TCP -->
           <div v-if="!selectedRegDevice || selectedRegDevice.protocol === 'MODBUS_TCP'" class="space-y-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-            <p class="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+            <p class="text-xs font-semibold text-slate-200">
               {{ t('siteAdmin.webviewManage.registers.modal.modbusSectionTitle') }}
             </p>
             <div class="grid items-end gap-3 sm:grid-cols-3">

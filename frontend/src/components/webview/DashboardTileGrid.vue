@@ -154,7 +154,7 @@ function cycleSize(w: WebviewWidget) {
 
         <!-- Drag Grip Hint (Top-Left) -->
         <div
-          class="pointer-events-none absolute top-2 left-2 z-20 flex h-6 w-6 items-center justify-center rounded-md bg-slate-950/75 text-slate-300 opacity-75 backdrop-blur-xs transition group-hover:bg-amber-500 group-hover:text-slate-950 group-hover:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+          class="pointer-events-none absolute bottom-2 left-2 z-20 flex sm:top-2 sm:bottom-auto h-6 w-6 items-center justify-center rounded-md bg-slate-950/75 text-slate-300 opacity-75 backdrop-blur-xs transition group-hover:bg-amber-500 group-hover:text-slate-950 group-hover:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
           :title="t('operator.widgets.dragToReorder')"
         >
           <GripVertical class="h-3.5 w-3.5" />

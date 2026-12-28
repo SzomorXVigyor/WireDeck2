@@ -10,7 +10,6 @@ import {
   RefreshCw,
   RotateCw,
   Server,
-  ShieldCheck,
 } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
@@ -23,6 +22,8 @@ import {
   formatHandshakeState,
   shortKey,
 } from '../../utils/format'
+import LoadErrorBanner from '../../components/LoadErrorBanner.vue'
+import PageActions from '../../components/PageActions.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
 import ConfirmActionModal from '../../components/ConfirmActionModal.vue'
 
@@ -129,9 +130,9 @@ onUnmounted(stopPolling)
 <template>
   <div class="w-full space-y-5 sm:space-y-6">
     <!-- Top navigation & action bar -->
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <div class="wd-page-head">
       <div class="min-w-0 space-y-1.5">
-        <div class="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+        <div class="hidden flex-wrap items-center gap-2 text-xs text-slate-400 lg:flex">
           <RouterLink
             to="/admin/runners"
             class="inline-flex items-center gap-1 text-slate-400 transition hover:text-white"
@@ -143,7 +144,7 @@ onUnmounted(stopPolling)
           <span class="truncate font-mono text-slate-300">{{ site?.slug || siteId }}</span>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h1 class="truncate text-lg font-semibold tracking-tight text-white sm:text-xl">
             {{
               site?.name
@@ -151,43 +152,43 @@ onUnmounted(stopPolling)
                 : t('platformAdmin.runnerDetail.fallbackTitle')
             }}
           </h1>
-          <StatusBadge v-if="runner" :status="runner.status" size="sm" />
+          <StatusBadge v-if="runner" :status="runner.status" class="max-lg:hidden" />
           <span
             v-if="runner"
-            class="hidden rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-300 md:inline-flex"
+            class="hidden font-mono text-xs text-slate-300 lg:inline-flex"
           >
             {{ runner.desiredState }} / {{ runner.observedState || t('platformAdmin.runners.unknownState') }}
           </span>
           <span
             v-if="runner?.nodeName"
-            class="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-slate-300"
+            class="hidden font-mono text-xs text-slate-300 lg:inline"
           >
-            {{ runner.nodeName }}<span class="hidden md:inline">{{ runner.nodeLabel ? ` (${runner.nodeLabel})` : '' }}</span>
+            {{ runner.nodeName }}{{ runner.nodeLabel ? ` (${runner.nodeLabel})` : '' }}
           </span>
         </div>
 
-        <p v-if="runner" class="hidden truncate font-mono text-xs text-slate-400 md:block">
+        <p v-if="runner" class="hidden truncate font-mono text-xs text-slate-400 lg:block">
           {{ runner.containerName }}
           <span v-if="stats?.interface" class="text-slate-500">({{ stats.interface }})</span>
         </p>
       </div>
 
-      <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+      <PageActions :title="site?.name" :status="runner?.status">
         <RouterLink
           :to="`/admin/sites/${siteId}`"
           class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 sm:h-9"
         >
           <Server class="h-3.5 w-3.5 text-indigo-400" aria-hidden="true" />
-          {{ t('platformAdmin.runnerDetail.siteMetricsButton') }}
+          <span>{{ t('platformAdmin.runnerDetail.siteMetricsButton') }}</span>
         </RouterLink>
         <button
           type="button"
-          class="hidden h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 md:inline-flex"
+          class="hidden h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 lg:inline-flex"
           :disabled="refreshing"
           @click="loadRunner(true)"
         >
           <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshing }" aria-hidden="true" />
-          {{ t('common.actions.refresh') }}
+          <span>{{ t('common.actions.refresh') }}</span>
         </button>
         <button
           type="button"
@@ -196,45 +197,31 @@ onUnmounted(stopPolling)
           @click="showRestartConfirm = true"
         >
           <RotateCw class="h-3.5 w-3.5" :class="{ 'animate-spin': restarting }" aria-hidden="true" />
-          {{ t('platformAdmin.runnerDetail.restartRunnerButton') }}
+          <span>{{ t('platformAdmin.runnerDetail.restartRunnerButton') }}</span>
         </button>
-      </div>
+      </PageActions>
     </div>
 
     <!-- Loading skeleton -->
     <div v-if="loading && !runner" aria-busy="true" class="space-y-4">
-      <div class="h-28 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60" />
-      <div class="h-44 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60" />
+      <div class="h-28 animate-pulse wd-panel" />
+      <div class="h-44 animate-pulse wd-panel" />
     </div>
 
     <!-- Fatal load error -->
-    <div
+    <LoadErrorBanner
       v-else-if="loadError && !runner"
-      role="alert"
-      class="flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
-    >
-      <div class="flex items-start gap-2.5">
-        <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
-        <div>
-          <p class="font-semibold text-rose-100">{{ t('platformAdmin.runnerDetail.loadErrorTitle') }}</p>
-          <p class="mt-0.5 text-rose-300">{{ loadError }}</p>
-        </div>
-      </div>
-      <button
-        type="button"
-        class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/20 px-3.5 text-xs font-medium text-rose-100 transition hover:bg-rose-500/30 sm:h-8"
-        @click="loadRunner(false)"
-      >
-        {{ t('common.actions.retry') }}
-      </button>
-    </div>
+      :title="t('platformAdmin.runnerDetail.loadErrorTitle')"
+      :message="loadError"
+      @retry="loadRunner(false)"
+    />
 
     <template v-else-if="runner">
       <!-- Runner error alert -->
       <div
         v-if="runner.lastError"
         role="alert"
-        class="flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs sm:flex-row sm:items-center"
+        class="flex flex-col items-start justify-between gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-4 text-xs sm:flex-row sm:items-center"
       >
         <div class="flex items-start gap-2.5">
           <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
@@ -255,7 +242,7 @@ onUnmounted(stopPolling)
       </div>
 
       <!-- Unified Live Tunnel Telemetry Strip (2-col mobile, 3-col tablet/laptop, 6-col xl+) -->
-      <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
+      <section class="wd-list">
         <div class="grid grid-cols-2 divide-slate-800/80 sm:grid-cols-3 xl:grid-cols-6 xl:divide-x">
           <!-- RX Throughput -->
           <div class="p-3.5 sm:p-4">
@@ -357,9 +344,8 @@ onUnmounted(stopPolling)
       </section>
 
       <!-- Container Runtime & WireGuard Metadata -->
-      <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
-        <h2 class="mb-4 flex items-center gap-2 text-sm font-semibold text-white">
-          <ShieldCheck class="h-4 w-4 text-indigo-400" aria-hidden="true" />
+      <section class="wd-panel p-4 sm:p-5">
+        <h2 class="mb-4 text-sm font-semibold text-white">
           {{ t('platformAdmin.runnerDetail.configSectionTitle') }}
         </h2>
         <dl class="grid gap-x-6 gap-y-4 text-xs sm:grid-cols-2 xl:grid-cols-4">

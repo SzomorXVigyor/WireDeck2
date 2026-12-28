@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -7,18 +7,20 @@ import {
   Bell,
   ChevronDown,
   LineChart,
-  Menu,
   Monitor,
   PanelLeftClose,
   PanelLeftOpen,
+  Server,
   Settings,
   Sliders,
-  X,
+  SlidersHorizontal,
+  User as UserIcon,
 } from 'lucide-vue-next'
+import BottomSheet from '../components/BottomSheet.vue'
 import WireDeckLogo from '../components/WireDeckLogo.vue'
+import MobileTabBar from './MobileTabBar.vue'
 import OperatorSidebarNav from './OperatorSidebarNav.vue'
-import { useFocusTrap } from '../composables/useFocusTrap'
-import { useShellNav } from '../composables/useShellNav'
+import { useShellNav, type ShellNavItem } from '../composables/useShellNav'
 import { useAuthStore } from '../stores/auth'
 import { useSiteStore } from '../stores/sites'
 import { useAlarmStore } from '../stores/alarms'
@@ -31,25 +33,10 @@ const alarmStore = useAlarmStore()
 const route = useRoute()
 const router = useRouter()
 
-const {
-  desktopCollapsed,
-  mobileDrawerOpen,
-  toggleDesktopCollapsed,
-  openMobileDrawer,
-  closeMobileDrawer,
-} = useShellNav()
+const { desktopCollapsed, menuOpen, isActive, toggleDesktopCollapsed, openMenu, closeMenu } = useShellNav()
 
 const sitesSectionOpen = ref(true)
 const siteFilter = ref('')
-const mobileSiteNavOpen = ref(false)
-const mobileMenuBtnRef = ref<HTMLButtonElement | null>(null)
-const mobileDrawerRef = ref<HTMLElement | null>(null)
-const mobileCloseBtnRef = ref<HTMLButtonElement | null>(null)
-
-useFocusTrap(mobileDrawerOpen, mobileDrawerRef, {
-  initialFocusRef: mobileCloseBtnRef,
-  returnFocusRef: mobileMenuBtnRef,
-})
 
 const activeSiteId = computed(() =>
   typeof route.params.siteId === 'string' ? route.params.siteId : undefined,
@@ -64,8 +51,8 @@ function siteDisplayName(s: Site): string {
 
 const filteredSites = computed(() => {
   const q = siteFilter.value.trim().toLowerCase()
-  if (!q) return siteStore.sites
-  return siteStore.sites.filter(
+  if (!q) return siteStore.listedSites
+  return siteStore.listedSites.filter(
     (s) =>
       siteStore.displayName(s).toLowerCase().includes(q) ||
       (s.slug || '').toLowerCase().includes(q),
@@ -91,42 +78,67 @@ const mobileHeaderTitle = computed(() => {
   }
 })
 
-const currentSiteSection = computed(() => {
-  switch (route.name) {
-    case 'site-vnc':
-      return { label: t('nav.operatorShell.sections.vnc'), icon: Monitor }
-    case 'site-webview':
-    case 'site-webview-dashboard':
-      return { label: t('nav.operatorShell.sections.webview'), icon: Sliders }
-    case 'site-history':
-      return { label: t('nav.operatorShell.sections.history'), icon: LineChart }
-    case 'site-alarms':
-      return { label: t('nav.operatorShell.sections.alarms'), icon: Bell }
-    default:
-      return { label: t('nav.operatorShell.sections.overview'), icon: Activity }
-  }
+const siteSections = computed<ShellNavItem[]>(() => {
+  const site = activeSite.value
+  if (!site || siteStore.isVncOnly(site)) return []
+  const items: (ShellNavItem | false)[] = [
+    { to: `/sites/${site.id}/overview`, label: t('nav.operatorShell.sections.overview'), icon: Activity },
+    siteStore.canViewVnc(site) && {
+      to: `/sites/${site.id}/vnc`,
+      label: t('nav.operatorShell.sections.vnc'),
+      icon: Monitor,
+    },
+    siteStore.canViewWebview(site) && {
+      to: `/sites/${site.id}/webview`,
+      label: t('nav.operatorShell.sections.webview'),
+      icon: Sliders,
+    },
+    siteStore.canViewHistory(site) && {
+      to: `/sites/${site.id}/history`,
+      label: t('nav.operatorShell.sections.history'),
+      icon: LineChart,
+    },
+    siteStore.canViewAlarms(site) && {
+      to: `/sites/${site.id}/alarms`,
+      label: t('nav.operatorShell.sections.alarms'),
+      icon: Bell,
+      badge: alarmStore.siteUnackedCount(site.id),
+      badgeClass: alarmStore.siteUnackedBadgeSolidClass(site.id),
+    },
+  ]
+  return items.filter((item): item is ShellNavItem => Boolean(item))
 })
 
-watch(
-  () => route.fullPath,
-  () => {
-    mobileSiteNavOpen.value = false
-  },
+const globalSections = computed<ShellNavItem[]>(() => {
+  const items: (ShellNavItem | false)[] = [
+    { to: '/', label: t('nav.tabs.sites'), icon: Server },
+    siteStore.hasAnyAlarms && {
+      to: '/alarms',
+      label: t('nav.operatorShell.sections.alarms'),
+      icon: Bell,
+      badge: alarmStore.summary.unacknowledgedCount,
+      badgeClass: alarmStore.globalUnackedBadgeSolidClass,
+    },
+    { to: '/profile', label: t('nav.tabs.profile'), icon: UserIcon },
+    { to: '/preferences', label: t('nav.operatorShell.preferences'), icon: SlidersHorizontal },
+  ]
+  return items.filter((item): item is ShellNavItem => Boolean(item))
+})
+
+const tabItems = computed(() => (activeSite.value ? siteSections.value : globalSections.value))
+
+// The section bar already counts this site's alarms; the bell is for the other sites.
+const otherSitesUnacked = computed(() =>
+  activeSite.value
+    ? alarmStore.summary.unacknowledgedCount - alarmStore.siteUnackedCount(activeSite.value.id)
+    : 0,
 )
 
-function onEscapeMobileNav(e: KeyboardEvent) {
-  if (e.key === 'Escape' && mobileSiteNavOpen.value) {
-    mobileSiteNavOpen.value = false
-  }
-}
-
 onMounted(() => {
-  document.addEventListener('keydown', onEscapeMobileNav)
   siteStore.startPolling()
   alarmStore.startPolling()
 })
 onUnmounted(() => {
-  document.removeEventListener('keydown', onEscapeMobileNav)
   siteStore.stopPolling()
   alarmStore.stopPolling()
 })
@@ -177,12 +189,7 @@ function dotColor(status: string) {
           class="flex min-w-0 items-center gap-2.5 rounded-lg py-1 pl-1 pr-2 transition hover:bg-slate-800/70"
         >
           <WireDeckLogo size="md" class="shrink-0" />
-          <div class="min-w-0 leading-tight">
-            <p class="truncate text-sm font-semibold tracking-tight text-white">WireDeck</p>
-            <p class="truncate text-[10px] uppercase tracking-wider text-slate-400">
-              {{ t('nav.operatorShell.operations') }}
-            </p>
-          </div>
+          <span class="truncate text-sm font-semibold tracking-tight text-white">WireDeck</span>
         </RouterLink>
         <button
           type="button"
@@ -208,203 +215,62 @@ function dotColor(status: string) {
       />
     </aside>
 
-    <!-- Mobile Slide-Over Navigation Drawer -->
-    <Teleport to="body">
-      <div
-        v-if="mobileDrawerOpen"
-        class="fixed inset-0 z-50 flex lg:hidden"
-        role="dialog"
-        aria-modal="true"
-        :aria-label="t('nav.operatorShell.navigationMenu')"
-      >
-        <div class="fixed inset-0 bg-black/65 backdrop-blur-xs" @click="closeMobileDrawer" />
-        <aside
-          ref="mobileDrawerRef"
-          class="safe-top safe-bottom relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r border-slate-800 bg-slate-900 text-slate-100 shadow-2xl"
-        >
-          <div class="flex h-14 shrink-0 items-center justify-between border-b border-slate-800 px-4">
-            <RouterLink
-              to="/"
-              :title="t('nav.operatorShell.allSites')"
-              class="flex min-w-0 items-center gap-2.5 rounded-lg py-1 pr-2 transition hover:bg-slate-800/70"
-              @click="closeMobileDrawer"
-            >
-              <WireDeckLogo size="md" />
-              <div class="leading-tight">
-                <p class="text-sm font-semibold tracking-tight text-white">WireDeck</p>
-                <p class="text-[10px] uppercase tracking-wider text-slate-400">{{ t('nav.operatorShell.operations') }}</p>
-              </div>
-            </RouterLink>
-            <button
-              ref="mobileCloseBtnRef"
-              type="button"
-              :aria-label="t('nav.operatorShell.closeNavigationMenu')"
-              class="-mr-1.5 flex h-11 w-11 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white"
-              @click="closeMobileDrawer"
-            >
-              <X class="h-5 w-5" />
-            </button>
-          </div>
-
-          <OperatorSidebarNav
-            v-model:sites-section-open="sitesSectionOpen"
-            v-model:site-filter="siteFilter"
-            :active-site-id="activeSiteId"
-            :filtered-sites="filteredSites"
-            mobile
-            :dot-color="dotColor"
-            :localized-status="localizedStatus"
-            @logout="handleLogout"
-          />
-        </aside>
-      </div>
-    </Teleport>
-
     <!-- Main Operator Area -->
     <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
-      <!-- Mobile Top Bar (< lg) -->
-      <header class="safe-top safe-x shrink-0 border-b border-slate-800 bg-slate-900/90 lg:hidden">
-        <div class="flex h-14 items-center justify-between gap-2 px-4 sm:px-6">
-          <div class="flex min-w-0 items-center gap-2">
-            <button
-              ref="mobileMenuBtnRef"
-              type="button"
-              :aria-label="t('nav.operatorShell.openNavigationMenu')"
-              class="-ml-2.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-300 transition hover:bg-slate-800 hover:text-white"
-              @click="openMobileDrawer"
-            >
-              <Menu class="h-5 w-5" />
-            </button>
-            <div v-if="activeSite" class="flex min-w-0 items-center gap-2">
-              <span
-                class="h-2.5 w-2.5 shrink-0 rounded-full"
-                :class="dotColor(activeSite.status)"
-                :title="localizedStatus(activeSite.status)"
-              />
-              <h1 class="truncate text-sm font-semibold leading-none text-white" :title="mobileHeaderTitle">
-                {{ mobileHeaderTitle }}
-              </h1>
-            </div>
-            <RouterLink v-else to="/" :title="t('nav.operatorShell.allSites')" class="flex min-w-0 items-center gap-2 rounded-lg py-1 pr-1 transition hover:opacity-90">
-              <WireDeckLogo size="sm" class="shrink-0" />
-              <span class="truncate text-sm font-semibold leading-none text-white">{{ mobileHeaderTitle }}</span>
-            </RouterLink>
-          </div>
+      <!-- Phone top bar: the site name opens the site list -->
+      <header class="safe-top safe-x shrink-0 border-b border-slate-800 bg-slate-900 lg:hidden">
+        <div class="flex h-14 items-center justify-between gap-2 pl-2 pr-1.5">
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            :title="t('nav.operatorShell.navigationMenu')"
+            class="flex h-12 min-w-0 items-center gap-2.5 rounded-lg px-2 text-left transition hover:bg-slate-800"
+            @click="openMenu"
+          >
+            <span v-if="activeSite" class="h-2 w-2 shrink-0 rounded-full" :class="dotColor(activeSite.status)">
+              <span class="sr-only">{{ localizedStatus(activeSite.status) }}</span>
+            </span>
+            <WireDeckLogo v-else size="sm" decorative class="shrink-0" />
+            <span class="flex min-w-0 items-center gap-1">
+              <span class="truncate text-sm font-semibold text-white">{{ mobileHeaderTitle }}</span>
+              <ChevronDown class="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+            </span>
+          </button>
 
-          <div class="flex shrink-0 items-center gap-1.5">
+          <div class="flex shrink-0 items-center">
             <RouterLink
-              v-if="siteStore.hasAnyAlarms && alarmStore.summary.unacknowledgedCount > 0 && route.name !== 'global-alarms'"
+              v-if="otherSitesUnacked > 0"
               to="/alarms"
               :aria-label="t('nav.operatorShell.activeAlarmsAria')"
-              class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold leading-none"
-              :class="alarmStore.globalUnackedBadgeSoftClass"
+              class="relative flex h-11 w-11 items-center justify-center rounded-lg text-slate-300 transition hover:bg-slate-800 hover:text-white"
             >
-              <Bell class="h-3.5 w-3.5" />
-              <span class="tabular-nums">{{ alarmStore.summary.unacknowledgedCount }}</span>
+              <Bell class="h-5 w-5" aria-hidden="true" />
+              <span
+                class="absolute right-1 top-1 min-w-4 rounded-full px-1 py-0.5 text-center text-[10px] font-semibold leading-none tabular-nums"
+                :class="alarmStore.globalUnackedBadgeSolidClass"
+              >
+                {{ otherSitesUnacked }}
+              </span>
             </RouterLink>
             <RouterLink
               v-if="activeSite && siteStore.canOperateSite(activeSite.id)"
               :to="`/sites/${activeSite.id}/manage/settings`"
-              class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 text-xs font-medium leading-none text-amber-200 hover:bg-amber-500/25"
+              :title="t('nav.operatorShell.manageSite')"
+              :aria-label="t('nav.operatorShell.manageSite')"
+              class="flex h-11 w-11 items-center justify-center rounded-lg text-slate-300 transition hover:bg-slate-800 hover:text-white"
             >
-              <Settings class="h-3.5 w-3.5" />
-              <span class="hidden sm:inline">{{ t('nav.operatorShell.manageSite') }}</span>
-              <span class="sm:hidden">{{ t('nav.operatorShell.manageShort') }}</span>
+              <Settings class="h-5 w-5" aria-hidden="true" />
             </RouterLink>
           </div>
         </div>
       </header>
 
-      <!-- Mobile Collapsible Site Section Menu (< lg) -->
-      <div
-        v-if="activeSite && !siteStore.isVncOnly(activeSite)"
-        class="safe-x shrink-0 border-b border-slate-800 bg-slate-900/50 lg:hidden"
-      >
-        <button
-          type="button"
-          class="flex h-11 w-full items-center justify-between gap-2 px-4 text-xs font-medium text-slate-200 transition hover:bg-slate-800/40 sm:px-6"
-          :aria-expanded="mobileSiteNavOpen"
-          @click="mobileSiteNavOpen = !mobileSiteNavOpen"
-        >
-          <span class="flex items-center gap-2 leading-none">
-            <component :is="currentSiteSection.icon" class="h-4 w-4 text-sky-400" />
-            <span>{{ currentSiteSection.label }}</span>
-            <span
-              v-if="siteStore.canViewAlarms(activeSite) && alarmStore.siteUnackedCount(activeSite.id) > 0 && route.name !== 'site-alarms'"
-              class="rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums"
-              :class="alarmStore.siteUnackedBadgeSolidClass(activeSite.id)"
-            >
-              {{ alarmStore.siteUnackedCount(activeSite.id) }}
-            </span>
-          </span>
-          <ChevronDown
-            class="h-4 w-4 text-slate-400 transition-transform duration-150"
-            :class="mobileSiteNavOpen ? 'rotate-180' : ''"
-          />
-        </button>
-
-        <nav
-          v-if="mobileSiteNavOpen"
-          :aria-label="t('nav.operatorShell.siteSectionsAria')"
-          class="max-h-[55dvh] space-y-1 overflow-y-auto border-t border-slate-800/80 px-4 py-2 sm:px-6"
-        >
-          <RouterLink
-            :to="`/sites/${activeSite.id}/overview`"
-            class="flex min-h-[44px] items-center gap-2.5 rounded-lg px-3 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
-            active-class="bg-slate-800 text-white"
-          >
-            <Activity class="h-4 w-4" /> {{ t('nav.operatorShell.sections.overview') }}
-          </RouterLink>
-          <RouterLink
-            v-if="siteStore.canViewVnc(activeSite)"
-            :to="`/sites/${activeSite.id}/vnc`"
-            class="flex min-h-[44px] items-center gap-2.5 rounded-lg px-3 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
-            active-class="bg-slate-800 text-white"
-          >
-            <Monitor class="h-4 w-4" /> {{ t('nav.operatorShell.sections.vnc') }}
-          </RouterLink>
-          <RouterLink
-            v-if="siteStore.canViewWebview(activeSite)"
-            :to="`/sites/${activeSite.id}/webview`"
-            class="flex min-h-[44px] items-center gap-2.5 rounded-lg px-3 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
-            active-class="bg-slate-800 text-white"
-          >
-            <Sliders class="h-4 w-4" /> {{ t('nav.operatorShell.sections.webview') }}
-          </RouterLink>
-          <RouterLink
-            v-if="siteStore.canViewHistory(activeSite)"
-            :to="`/sites/${activeSite.id}/history`"
-            class="flex min-h-[44px] items-center gap-2.5 rounded-lg px-3 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
-            active-class="bg-slate-800 text-white"
-          >
-            <LineChart class="h-4 w-4" /> {{ t('nav.operatorShell.sections.history') }}
-          </RouterLink>
-          <RouterLink
-            v-if="siteStore.canViewAlarms(activeSite)"
-            :to="`/sites/${activeSite.id}/alarms`"
-            class="flex min-h-[44px] items-center justify-between gap-2 rounded-lg px-3 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
-            active-class="bg-slate-800 text-white"
-          >
-            <span class="flex items-center gap-2.5">
-              <Bell class="h-4 w-4" /> {{ t('nav.operatorShell.sections.alarms') }}
-            </span>
-            <span
-              v-if="alarmStore.siteUnackedCount(activeSite.id) > 0"
-              class="rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums"
-              :class="alarmStore.siteUnackedBadgeSolidClass(activeSite.id)"
-            >
-              {{ alarmStore.siteUnackedCount(activeSite.id) }}
-            </span>
-          </RouterLink>
-        </nav>
-      </div>
-
-      <!-- Desktop Site Context Sub-Header (lg+) -->
+      <!-- Desktop site header: name, section tabs, manage -->
       <header
         v-if="activeSite"
-        class="hidden h-14 shrink-0 items-center justify-between gap-4 border-b border-slate-800 bg-slate-900/40 px-6 lg:flex"
+        class="hidden h-14 shrink-0 items-stretch justify-between gap-4 border-b border-slate-800 bg-slate-900/40 px-6 lg:flex"
       >
-        <div class="flex min-w-0 flex-1 items-center gap-3.5">
+        <div class="flex min-w-0 flex-1 items-stretch gap-5">
           <div class="flex max-w-[190px] shrink-0 items-center gap-2 xl:max-w-[260px]">
             <span class="h-2 w-2 shrink-0 rounded-full" :class="dotColor(activeSite.status)" :title="localizedStatus(activeSite.status)" />
             <h1 class="truncate text-sm font-semibold leading-none text-white" :title="siteDisplayName(activeSite)">
@@ -412,61 +278,21 @@ function dotColor(status: string) {
             </h1>
           </div>
 
-          <span
-            v-if="!siteStore.isVncOnly(activeSite)"
-            aria-hidden="true"
-            class="h-5 w-px shrink-0 bg-slate-800"
-          />
-
-          <nav
-            v-if="!siteStore.isVncOnly(activeSite)"
-            :aria-label="t('nav.operatorShell.siteSectionsAria')"
-            class="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
-          >
+          <nav v-if="siteSections.length > 0" :aria-label="t('nav.operatorShell.siteSectionsAria')" v-active-tab class="wd-tabs min-w-0 flex-1">
             <RouterLink
-              :to="`/sites/${activeSite.id}/overview`"
-              class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium leading-none text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
-              active-class="bg-slate-800 text-white"
+              v-for="item in siteSections"
+              :key="item.to"
+              :to="item.to"
+              :aria-current="isActive(item.to) ? 'page' : undefined"
+              class="wd-tab sm:h-full"
             >
-              <Activity class="h-3.5 w-3.5" /> {{ t('nav.operatorShell.sections.overview') }}
-            </RouterLink>
-            <RouterLink
-              v-if="siteStore.canViewVnc(activeSite)"
-              :to="`/sites/${activeSite.id}/vnc`"
-              class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium leading-none text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
-              active-class="bg-slate-800 text-white"
-            >
-              <Monitor class="h-3.5 w-3.5" /> {{ t('nav.operatorShell.sections.vnc') }}
-            </RouterLink>
-            <RouterLink
-              v-if="siteStore.canViewWebview(activeSite)"
-              :to="`/sites/${activeSite.id}/webview`"
-              class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium leading-none text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
-              active-class="bg-slate-800 text-white"
-            >
-              <Sliders class="h-3.5 w-3.5" /> {{ t('nav.operatorShell.sections.webview') }}
-            </RouterLink>
-            <RouterLink
-              v-if="siteStore.canViewHistory(activeSite)"
-              :to="`/sites/${activeSite.id}/history`"
-              class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium leading-none text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
-              active-class="bg-slate-800 text-white"
-            >
-              <LineChart class="h-3.5 w-3.5" /> {{ t('nav.operatorShell.sections.history') }}
-            </RouterLink>
-            <RouterLink
-              v-if="siteStore.canViewAlarms(activeSite)"
-              :to="`/sites/${activeSite.id}/alarms`"
-              class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium leading-none text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
-              active-class="bg-slate-800 text-white"
-            >
-              <Bell class="h-3.5 w-3.5" /> {{ t('nav.operatorShell.sections.alarms') }}
+              {{ item.label }}
               <span
-                v-if="alarmStore.siteUnackedCount(activeSite.id) > 0"
+                v-if="item.badge"
                 class="rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums"
-                :class="alarmStore.siteUnackedBadgeSolidClass(activeSite.id)"
+                :class="item.badgeClass"
               >
-                {{ alarmStore.siteUnackedCount(activeSite.id) }}
+                {{ item.badge }}
               </span>
             </RouterLink>
           </nav>
@@ -475,9 +301,9 @@ function dotColor(status: string) {
         <RouterLink
           v-if="siteStore.canOperateSite(activeSite.id)"
           :to="`/sites/${activeSite.id}/manage/settings`"
-          class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-medium leading-none text-amber-200 transition hover:bg-amber-500/25"
+          class="inline-flex h-9 shrink-0 items-center gap-1.5 self-center rounded-lg border border-slate-700/90 px-3 text-xs font-medium leading-none text-slate-200 transition hover:bg-slate-800"
         >
-          <Settings class="h-3.5 w-3.5" />
+          <Settings class="h-3.5 w-3.5" aria-hidden="true" />
           {{ t('nav.operatorShell.manageSite') }}
         </RouterLink>
       </header>
@@ -489,6 +315,21 @@ function dotColor(status: string) {
           </Transition>
         </RouterView>
       </main>
+
+      <MobileTabBar v-if="tabItems.length > 0" :items="tabItems" accent="sky" :aria-label="t('nav.operatorShell.siteSectionsAria')" />
     </div>
+
+    <BottomSheet :open="menuOpen" :title="t('nav.operatorShell.allSites')" @close="closeMenu">
+      <OperatorSidebarNav
+        v-model:sites-section-open="sitesSectionOpen"
+        v-model:site-filter="siteFilter"
+        :active-site-id="activeSiteId"
+        :filtered-sites="filteredSites"
+        mobile
+        :dot-color="dotColor"
+        :localized-status="localizedStatus"
+        @logout="handleLogout"
+      />
+    </BottomSheet>
   </div>
 </template>

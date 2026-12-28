@@ -38,7 +38,6 @@ const emit = defineEmits<{
   <WidgetLamp
     v-else-if="widget.widgetType === 'lamp'"
     :widget="widget"
-    :mapping="mapping"
     :sample="sample"
     :preview="preview"
     :preview-state="previewState"
@@ -56,7 +55,6 @@ const emit = defineEmits<{
     v-else-if="widget.widgetType === 'button'"
     :widget="widget"
     :mapping="mapping"
-    :sample="sample"
     :preview="preview"
     :preview-triggered="previewTriggered"
     @write="(mid, val, pulse) => emit('write', mid, val, pulse)"
@@ -80,7 +78,6 @@ const emit = defineEmits<{
   <WidgetMultiStateDisplay
     v-else-if="widget.widgetType === 'multistate_display'"
     :widget="widget"
-    :mapping="mapping"
     :sample="sample"
     :preview="preview"
     :preview-state-index="previewMultiStateIndex"

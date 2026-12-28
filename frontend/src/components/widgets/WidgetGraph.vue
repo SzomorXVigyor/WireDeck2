@@ -293,7 +293,7 @@ async function fetchHistory() {
   } catch (err) {
     if (seq !== historyFetchSeq) return
     historyLoaded.value = true
-    historyError.value = err instanceof Error ? err.message : 'Unable to load historical data'
+    historyError.value = err instanceof Error ? err.message : t('operator.widgets.graph.historyLoadFailed')
     renderChart()
   }
 }

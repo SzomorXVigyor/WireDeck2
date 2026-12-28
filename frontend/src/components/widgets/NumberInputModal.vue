@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Pencil, X } from 'lucide-vue-next'
+import { Pencil } from 'lucide-vue-next'
+import BaseModal from '../BaseModal.vue'
 
 const { t } = useI18n()
 import type { RegisterMapping, TelemetrySample, WebviewWidget } from '../../types/webview'
@@ -71,7 +72,6 @@ watch(
         ? formatPrecisionValue(cur, precision.value)
         : ''
       await nextTick()
-      inputEl.value?.focus()
       inputEl.value?.select()
     }
   },
@@ -94,93 +94,61 @@ function handleSave() {
   emit('submit', rawValue)
   emit('close')
 }
-
-function onKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && props.open) {
-    emit('close')
-  }
-}
-
-onMounted(() => document.addEventListener('keydown', onKeydown))
-onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 </script>
 
 <template>
-  <Teleport to="body">
-    <div
-      v-if="open"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
-      @click.self="emit('close')"
-    >
-      <form
-        class="max-h-[90dvh] w-full max-w-sm overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 text-slate-100 shadow-2xl"
-        @submit.prevent="handleSave"
-      >
-        <div class="flex items-center justify-between border-b border-slate-800 px-5 py-4">
-          <div class="flex items-center gap-3 min-w-0">
-            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
-              <Pencil class="h-4 w-4" />
-            </div>
-            <div class="min-w-0">
-              <h3 class="truncate text-sm font-semibold text-white">{{ t('operator.widgets.numberInput.setValue') }}</h3>
-              <p class="truncate text-xs text-slate-400">{{ widget.name }}</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            :aria-label="t('common.actions.closeModal')"
-            class="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-            @click="emit('close')"
-          >
-            <X class="h-4 w-4" />
-          </button>
-        </div>
+  <BaseModal :open="open" :title="t('operator.widgets.numberInput.setValue')" :subtitle="widget.name" card :initial-focus-ref="inputEl" @close="emit('close')">
+    <template #header-icon>
+      <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400" aria-hidden="true">
+        <Pencil class="h-4 w-4" />
+      </div>
+    </template>
 
-        <div class="px-5 py-4">
-          <label class="block text-xs font-medium text-slate-300">{{ t('operator.widgets.numberInput.newValue') }}</label>
-          <div class="mt-1.5 flex items-center gap-2">
-            <span v-if="prefix" class="text-sm text-slate-400">{{ prefix }}</span>
-            <input
-              ref="inputEl"
-              :value="inputText"
-              type="text"
-              inputmode="decimal"
-              :placeholder="t('operator.widgets.numberInput.enterValuePlaceholder')"
-              class="w-full rounded-lg border bg-slate-950 px-3 py-2 font-mono text-sm text-white focus:outline-none"
-              :class="
-                touched && !validation.valid
-                  ? 'border-rose-500 focus:border-rose-400'
-                  : 'border-slate-700 focus:border-sky-500'
-              "
-              @input="onInput"
-            />
-            <span v-if="unit" class="shrink-0 text-xs font-medium text-slate-400">{{ unit }}</span>
-          </div>
-          <p v-if="touched && validation.error" class="mt-1.5 text-xs text-rose-400">
-            {{ validation.error }}
-          </p>
-          <p class="mt-1.5 text-[11px] text-slate-500">
-            {{ t('operator.widgets.numberInput.allowedRange', { min: bounds.min, max: bounds.max, dataType: dataType || 'UINT16', exp: -precision }) }}
-          </p>
+    <form class="flex min-h-0 flex-1 flex-col" @submit.prevent="handleSave">
+      <div class="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <label class="block text-xs font-medium text-slate-300">{{ t('operator.widgets.numberInput.newValue') }}</label>
+        <div class="mt-1.5 flex items-center gap-2">
+          <span v-if="prefix" class="text-sm text-slate-400">{{ prefix }}</span>
+          <input
+            ref="inputEl"
+            :value="inputText"
+            type="text"
+            inputmode="decimal"
+            :placeholder="t('operator.widgets.numberInput.enterValuePlaceholder')"
+            class="w-full rounded-lg border bg-slate-950 px-3 py-2 font-mono text-sm text-white focus:outline-none"
+            :class="
+              touched && !validation.valid
+                ? 'border-rose-500 focus:border-rose-400'
+                : 'border-slate-700 focus:border-sky-500'
+            "
+            @input="onInput"
+          />
+          <span v-if="unit" class="shrink-0 text-xs font-medium text-slate-400">{{ unit }}</span>
         </div>
+        <p v-if="touched && validation.error" class="mt-1.5 text-xs text-rose-400">
+          {{ validation.error }}
+        </p>
+        <p class="mt-1.5 text-[11px] text-slate-500">
+          {{ t('operator.widgets.numberInput.allowedRange', { min: bounds.min, max: bounds.max, dataType: dataType || 'UINT16', exp: -precision }) }}
+        </p>
+      </div>
 
-        <div class="flex justify-end gap-2 border-t border-slate-800 px-5 py-3.5">
-          <button
-            type="button"
-            class="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
-            @click="emit('close')"
-          >
-            {{ t('common.actions.cancel') }}
-          </button>
-          <button
-            type="submit"
-            :disabled="!validation.valid"
-            class="rounded-lg bg-sky-500 px-4 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {{ t('operator.widgets.numberInput.setValue') }}
-          </button>
-        </div>
-      </form>
-    </div>
-  </Teleport>
+      <div class="flex shrink-0 justify-end gap-2 border-t border-slate-800 px-5 py-3.5">
+        <button
+          type="button"
+          class="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+          @click="emit('close')"
+        >
+          {{ t('common.actions.cancel') }}
+        </button>
+        <button
+          type="submit"
+          :disabled="!validation.valid"
+          class="rounded-lg bg-sky-500 px-4 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {{ t('operator.widgets.numberInput.setValue') }}
+        </button>
+      </div>
+    </form>
+  </BaseModal>
 </template>

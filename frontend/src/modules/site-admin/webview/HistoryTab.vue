@@ -5,7 +5,8 @@ import { Database, Edit3, Plus, Trash2 } from 'lucide-vue-next'
 import { apiRequest } from '../../../services/api'
 import { useToastStore } from '../../../stores/toast'
 import type { HistoryEntry, RegisterMapping, WebviewDevice } from '../../../types/webview'
-import { formatBytes } from '../../../utils/format'
+import { formatBytes, formatPollInterval, formatRetention, POLL_INTERVALS, RETENTION_DAYS } from '../../../utils/format'
+import ListRow from '../../../components/ListRow.vue'
 import BaseModal from '../../../components/BaseModal.vue'
 import CustomSelect, { type SelectOption } from '../../../components/CustomSelect.vue'
 import RegisterPicker from '../../../components/RegisterPicker.vue'
@@ -41,81 +42,16 @@ const availableHistoryMappings = computed(() => {
   return props.mappings.filter((m) => !used.has(m.id))
 })
 
-function formatPollInterval(sec: number): string {
-  switch (sec) {
-    case 5:
-      return t('siteAdmin.webviewManage.options.poll5s')
-    case 10:
-      return t('siteAdmin.webviewManage.options.poll10s')
-    case 15:
-      return t('siteAdmin.webviewManage.options.poll15s')
-    case 30:
-      return t('siteAdmin.webviewManage.options.poll30s')
-    case 60:
-      return t('siteAdmin.webviewManage.options.poll1m')
-    case 300:
-      return t('siteAdmin.webviewManage.options.poll5m')
-    case 900:
-      return t('siteAdmin.webviewManage.options.poll15m')
-    case 3600:
-      return t('siteAdmin.webviewManage.options.poll1h')
-    default:
-      return t('siteAdmin.webviewManage.options.pollSecFallback', { sec })
-  }
-}
-
-function formatRetention(days: number): string {
-  switch (days) {
-    case 1:
-      return t('siteAdmin.webviewManage.options.retention1d')
-    case 7:
-      return t('siteAdmin.webviewManage.options.retention7d')
-    case 30:
-      return t('siteAdmin.webviewManage.options.retention30d')
-    case 90:
-      return t('siteAdmin.webviewManage.options.retention90d')
-    case 365:
-      return t('siteAdmin.webviewManage.options.retention365d')
-    default:
-      return t('siteAdmin.webviewManage.options.retentionDaysFallback', { days })
-  }
-}
-
 const HIST_POLL_OPTIONS = computed<SelectOption<number>[]>(() => {
-  const all: SelectOption<number>[] = [
-    { value: 5, label: t('siteAdmin.webviewManage.options.poll5s') },
-    { value: 10, label: t('siteAdmin.webviewManage.options.poll10s') },
-    { value: 15, label: t('siteAdmin.webviewManage.options.poll15s') },
-    { value: 30, label: t('siteAdmin.webviewManage.options.poll30s') },
-    { value: 60, label: t('siteAdmin.webviewManage.options.poll1m') },
-    { value: 300, label: t('siteAdmin.webviewManage.options.poll5m') },
-    { value: 900, label: t('siteAdmin.webviewManage.options.poll15m') },
-    { value: 3600, label: t('siteAdmin.webviewManage.options.poll1h') },
-  ]
-  const minPoll = props.minHistoryPollSeconds
-  if (!minPoll) return all
-  const filtered = all.filter((opt) => opt.value >= minPoll)
-  if (filtered.length === 0) {
-    return [{ value: minPoll, label: formatPollInterval(minPoll) }]
-  }
-  return filtered
+  const min = props.minHistoryPollSeconds || 0
+  const allowed = POLL_INTERVALS.filter((sec) => sec >= min)
+  return (allowed.length > 0 ? allowed : [min]).map((value) => ({ value, label: formatPollInterval(value) }))
 })
 
 const HIST_RETENTION_OPTIONS = computed<SelectOption<number>[]>(() => {
-  const all: SelectOption<number>[] = [
-    { value: 1, label: t('siteAdmin.webviewManage.options.retention1d') },
-    { value: 7, label: t('siteAdmin.webviewManage.options.retention7d') },
-    { value: 30, label: t('siteAdmin.webviewManage.options.retention30d') },
-    { value: 90, label: t('siteAdmin.webviewManage.options.retention90d') },
-    { value: 365, label: t('siteAdmin.webviewManage.options.retention365d') },
-  ]
-  const maxDays = props.maxHistoryRetentionDays
-  if (!maxDays) return all
-  const filtered = all.filter((opt) => opt.value <= maxDays)
-  if (filtered.length === 0) {
-    return [{ value: maxDays, label: formatRetention(maxDays) }]
-  }
-  return filtered
+  const max = props.maxHistoryRetentionDays || Infinity
+  const allowed = RETENTION_DAYS.filter((days) => days <= max)
+  return (allowed.length > 0 ? allowed : [max]).map((value) => ({ value, label: formatRetention(value) }))
 })
 
 function registerKeyLabel(m: RegisterMapping): string {
@@ -264,83 +200,75 @@ function confirmDeleteHistoryEntry(he: HistoryEntry) {
 
 <template>
   <div class="space-y-4">
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div class="min-w-0">
-        <h2 class="text-sm font-semibold text-white">{{ t('siteAdmin.webviewManage.history.title') }}</h2>
-        <p class="mt-0.5 text-xs text-slate-400">
-          {{ t('siteAdmin.webviewManage.history.subtitle') }}
-        </p>
-      </div>
-      <div v-if="!isSubSite" class="flex shrink-0 flex-wrap items-center gap-2 self-start sm:self-auto">
+    <div class="wd-list">
+      <div v-if="!isSubSite" class="wd-toolbar">
+        <p class="hidden min-w-0 flex-1 text-xs text-slate-400 lg:block">{{ t('siteAdmin.webviewManage.history.subtitle') }}</p>
         <button
           type="button"
           :disabled="availableHistoryMappings.length === 0"
-          class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:h-9"
+          class="ml-auto inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:h-9"
           @click="openCreateHistoryEntry"
         >
           <Plus class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.history.addKeyButton') }}
         </button>
       </div>
-    </div>
 
-    <div class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-      <!-- Mobile / Tablet Cards (< lg) -->
-      <div class="divide-y divide-slate-800/70 lg:hidden">
-        <div v-for="he in historyPag.paginatedItems.value" :key="he.id" class="space-y-2.5 p-4 text-xs">
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <p class="truncate text-sm font-semibold text-white">
-                {{ mappingMap[he.registerMappingId]?.name || he.registerMappingId }}
-              </p>
-              <p v-if="mappingMap[he.registerMappingId]" class="mt-0.5 break-words font-mono text-[11px] text-slate-400">
-                {{ registerMetaLabel(mappingMap[he.registerMappingId]) }}
-              </p>
+      <!-- Phone / tablet rows (< lg) -->
+      <div class="wd-rows lg:hidden">
+        <ListRow v-for="he in historyPag.paginatedItems.value" :key="he.id" :title="mappingMap[he.registerMappingId]?.name || he.registerMappingId">
+          <template #meta>
+            <span class="truncate">{{ t('siteAdmin.webviewManage.history.pollPrefix', { value: formatPollInterval(he.pollIntervalSeconds) }) }}</span>
+            <span class="truncate">{{ t('siteAdmin.webviewManage.history.keepPrefix', { value: formatRetention(he.retentionDays) }) }}</span>
+          </template>
+          <template #aside>
+            <StatusBadge v-if="!he.isActive" status="DISABLED" />
+          </template>
+          <dl class="wd-facts">
+            <div v-if="mappingMap[he.registerMappingId]">
+              <dt>{{ t('siteAdmin.webviewManage.history.table.registerKey') }}</dt>
+              <dd class="font-mono text-xs">{{ registerMetaLabel(mappingMap[he.registerMappingId]) }}</dd>
             </div>
-            <StatusBadge :status="he.isActive ? 'ACTIVE' : 'DISABLED'" size="sm" />
-          </div>
-          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-slate-400">
-            <span>{{ t('siteAdmin.webviewManage.history.pollPrefix', { value: formatPollInterval(he.pollIntervalSeconds) }) }}</span>
-            <span aria-hidden="true">|</span>
-            <span>{{ t('siteAdmin.webviewManage.history.keepPrefix', { value: formatRetention(he.retentionDays) }) }}</span>
-          </div>
-          <div class="flex items-center gap-2 pt-0.5">
-            <button
-              v-if="!isSubSite"
-              type="button"
-              class="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-700 sm:h-9 sm:flex-initial"
-              @click="openEditHistoryEntry(he)"
-            >
-              <Edit3 class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.edit') }}
+            <div>
+              <dt>{{ t('siteAdmin.webviewManage.history.table.pollInterval') }}</dt>
+              <dd>{{ formatPollInterval(he.pollIntervalSeconds) }}</dd>
+            </div>
+            <div>
+              <dt>{{ t('siteAdmin.webviewManage.history.table.retention') }}</dt>
+              <dd>{{ formatRetention(he.retentionDays) }}</dd>
+            </div>
+            <div>
+              <dt>{{ t('siteAdmin.webviewManage.history.table.status') }}</dt>
+              <dd><StatusBadge :status="he.isActive ? 'ACTIVE' : 'DISABLED'" /></dd>
+            </div>
+          </dl>
+          <template #actions>
+            <button type="button" class="wd-sheet-btn" v-if="!isSubSite" @click="openEditHistoryEntry(he)">
+              <Edit3 class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.edit') }}
             </button>
-            <button
-              type="button"
-              :aria-label="t('siteAdmin.webviewManage.history.removeAria')"
-              class="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20 sm:h-9 sm:w-9"
-              @click="confirmDeleteHistoryEntry(he)"
-            >
-              <Trash2 class="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+            <button type="button" class="wd-sheet-btn wd-sheet-btn-danger" @click="confirmDeleteHistoryEntry(he)">
+              <Trash2 class="h-4 w-4" aria-hidden="true" /> {{ t('common.actions.delete') }}
             </button>
-          </div>
-        </div>
-        <div v-if="historyEntries.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
+          </template>
+        </ListRow>
+        <p v-if="historyEntries.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
           {{ t('siteAdmin.webviewManage.history.empty') }}
-        </div>
+        </p>
       </div>
 
       <!-- Desktop Table (lg+) -->
       <div class="hidden overflow-x-auto lg:block">
         <table class="w-full text-left text-xs">
-          <thead class="border-b border-slate-800 text-slate-400">
+          <thead class="wd-band">
             <tr>
-              <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('siteAdmin.webviewManage.history.table.registerKey') }}</th>
-              <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('siteAdmin.webviewManage.history.table.pollInterval') }}</th>
-              <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('siteAdmin.webviewManage.history.table.retention') }}</th>
-              <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('siteAdmin.webviewManage.history.table.status') }}</th>
-              <th class="whitespace-nowrap px-4 py-3 text-right font-medium">{{ t('siteAdmin.webviewManage.history.table.actions') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.webviewManage.history.table.registerKey') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.webviewManage.history.table.pollInterval') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.webviewManage.history.table.retention') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.webviewManage.history.table.status') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('siteAdmin.webviewManage.history.table.actions') }}</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-slate-800/70">
-            <tr v-for="he in historyPag.paginatedItems.value" :key="he.id" class="hover:bg-slate-800/30">
+          <tbody class="wd-rows">
+            <tr v-for="he in historyPag.paginatedItems.value" :key="he.id">
               <td class="max-w-[360px] px-4 py-3">
                 <p class="truncate font-medium text-white" :title="mappingMap[he.registerMappingId]?.name || he.registerMappingId">
                   {{ mappingMap[he.registerMappingId]?.name || he.registerMappingId }}
@@ -360,14 +288,14 @@ function confirmDeleteHistoryEntry(he: HistoryEntry) {
                 {{ formatRetention(he.retentionDays) }}
               </td>
               <td class="whitespace-nowrap px-4 py-3">
-                <StatusBadge :status="he.isActive ? 'ACTIVE' : 'DISABLED'" size="sm" />
+                <StatusBadge :status="he.isActive ? 'ACTIVE' : 'DISABLED'" />
               </td>
               <td class="whitespace-nowrap px-4 py-3 text-right">
-                <div class="inline-flex items-center justify-end gap-1.5">
+                <div class="wd-actions">
                   <button
                     v-if="!isSubSite"
                     type="button"
-                    class="inline-flex h-7 items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2.5 text-[11px] text-slate-200 transition hover:bg-slate-700"
+                    class="wd-act"
                     @click="openEditHistoryEntry(he)"
                   >
                     <Edit3 class="h-3 w-3" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.edit') }}
@@ -375,7 +303,7 @@ function confirmDeleteHistoryEntry(he: HistoryEntry) {
                   <button
                     type="button"
                     :aria-label="t('siteAdmin.webviewManage.history.removeAria')"
-                    class="inline-flex h-7 w-7 items-center justify-center rounded border border-rose-500/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20"
+                    class="wd-act wd-act-danger"
                     @click="confirmDeleteHistoryEntry(he)"
                   >
                     <Trash2 class="h-3.5 w-3.5" />

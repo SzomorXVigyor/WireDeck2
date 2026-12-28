@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"wiredeck/pkg/auth"
+	"wiredeck/services/core-iam/internal/models"
 	"wiredeck/services/core-iam/internal/service"
 )
 
@@ -422,5 +423,26 @@ func TestOpenAPISchemaAndAdminSeparation(t *testing.T) {
 		if rec.Code != http.StatusUnprocessableEntity {
 			t.Fatalf("%s: expected 422, got %d: %s", tc.name, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+func TestAccessibleSiteDTOsParentID(t *testing.T) {
+	parent, sub := uuid.New(), uuid.New()
+	subSite := service.AccessibleSite{
+		Site: models.Site{ID: sub}, Role: models.RoleSiteMember, ScopeType: "PORTAL",
+		ParentSiteID: &parent, ParentSiteName: "Parent", LanSubnets: []string{"10.0.0.0/24"},
+	}
+	parentSite := service.AccessibleSite{Site: models.Site{ID: parent}, Role: models.RoleSiteMember, ScopeType: "SITE"}
+
+	only := toAccessibleSiteDTOs([]service.AccessibleSite{subSite}, false)
+	if only[0].ParentSiteID != nil {
+		t.Fatal("a member of the sub-site alone must not learn its parent")
+	}
+	both := toAccessibleSiteDTOs([]service.AccessibleSite{subSite, parentSite}, false)
+	if both[0].ParentSiteID == nil || *both[0].ParentSiteID != parent {
+		t.Fatal("expected the parent ID when the caller can open the parent too")
+	}
+	if both[0].ParentSiteName != "" || len(both[0].LanSubnets) != 0 {
+		t.Fatal("only the parent ID may be added for a member")
 	}
 }

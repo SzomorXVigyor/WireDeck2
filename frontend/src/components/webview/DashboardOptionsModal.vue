@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { X } from 'lucide-vue-next'
 import type { DashboardLayoutConfig, TileDensity, WebviewDashboard } from '../../types/webview'
 import { resolveDashboardLayout } from '../../utils/tiles'
 import { firstError, validateIntegerRange, validateRequiredText } from '../../utils/validation'
 import { useToastStore } from '../../stores/toast'
+import BaseModal from '../BaseModal.vue'
 import NumericTextInput from '../NumericTextInput.vue'
 
 export interface DashboardOptionsPayload {
@@ -21,7 +21,6 @@ const props = defineProps<{
   defaultIfNew?: boolean
   /** Sub-sites own only the default flag; the rest is shared with the parent site. */
   defaultOnly?: boolean
-  submitLabel?: string
 }>()
 
 const emit = defineEmits<{
@@ -116,43 +115,17 @@ function handleSubmit() {
     },
   })
 }
-
-function onKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && props.open) {
-    emit('close')
-  }
-}
-
-onMounted(() => document.addEventListener('keydown', onKeydown))
-onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 </script>
 
 <template>
-  <Teleport to="body">
-    <div
-      v-if="open"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
-      @click.self="emit('close')"
-    >
-      <form
-        novalidate
-        class="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl space-y-4 sm:p-6"
-        @submit.prevent="handleSubmit"
-      >
-        <div class="flex items-center justify-between">
-          <h3 class="text-sm font-semibold text-white">
-            {{ dashboard ? t('siteAdmin.dashboardOptions.editTitle') : t('siteAdmin.dashboardOptions.createTitle') }}
-          </h3>
-          <button
-            type="button"
-            :aria-label="t('common.actions.closeModal')"
-            class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
-            @click="emit('close')"
-          >
-            <X class="h-4 w-4" />
-          </button>
-        </div>
-
+  <BaseModal
+    :open="open"
+    :title="dashboard ? t('siteAdmin.dashboardOptions.editTitle') : t('siteAdmin.dashboardOptions.createTitle')"
+    max-width="md"
+    @close="emit('close')"
+  >
+    <form novalidate class="flex min-h-0 flex-1 flex-col" @submit.prevent="handleSubmit">
+      <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
         <div v-if="!defaultOnly">
           <label class="mb-1 block text-xs text-slate-400">{{ t('siteAdmin.dashboardOptions.nameLabel') }}</label>
           <input
@@ -183,7 +156,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 
         <!-- Tile Scale / Density -->
         <div v-if="!defaultOnly" class="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
-          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <p class="text-xs font-semibold text-slate-200">
             {{ t('siteAdmin.dashboardOptions.tileScaleTitle') }}
           </p>
           <div class="grid grid-cols-3 gap-1.5">
@@ -213,23 +186,23 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
             {{ t('siteAdmin.dashboardOptions.defaultHint') }}
           </p>
         </div>
+      </div>
 
-        <div class="flex justify-end gap-2 pt-2">
-          <button
-            type="button"
-            class="h-9 rounded-lg border border-slate-700 px-3.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
-            @click="emit('close')"
-          >
-            {{ t('common.actions.cancel') }}
-          </button>
-          <button
-            type="submit"
-            class="h-9 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 hover:bg-amber-400"
-          >
-            {{ submitLabel || t('common.actions.save') }}
-          </button>
-        </div>
-      </form>
-    </div>
-  </Teleport>
+      <div class="flex shrink-0 justify-end gap-2 border-t border-slate-800 px-5 py-3.5">
+        <button
+          type="button"
+          class="h-9 rounded-lg border border-slate-700 px-3.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
+          @click="emit('close')"
+        >
+          {{ t('common.actions.cancel') }}
+        </button>
+        <button
+          type="submit"
+          class="h-9 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 hover:bg-amber-400"
+        >
+          {{ t('common.actions.save') }}
+        </button>
+      </div>
+    </form>
+  </BaseModal>
 </template>

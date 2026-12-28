@@ -8,11 +8,13 @@ import WireDeckLogo from '../../components/WireDeckLogo.vue'
 import { useThemeStore, type ThemeMode } from '../../stores/theme'
 import { useLocaleStore } from '../../stores/locale'
 import { useLegalStore } from '../../stores/legal'
+import { useViewPrefs, type ViewLayout } from '../../composables/useViewPrefs'
 
 const { t } = useI18n()
 const theme = useThemeStore()
 const localeStore = useLocaleStore()
 const legal = useLegalStore()
+const { viewLayout, setViewLayout, hideSubSites, setHideSubSites } = useViewPrefs()
 const appVersion = __APP_VERSION__
 
 const systemLabel = computed(() =>
@@ -22,6 +24,16 @@ const themeOptions = computed<SelectOption<ThemeMode>[]>(() => [
   { value: 'system', label: t('nav.preferences.themeSystem', { resolved: systemLabel.value }) },
   { value: 'light', label: t('nav.preferences.themeLight') },
   { value: 'dark', label: t('nav.preferences.themeDark') },
+])
+
+const layoutOptions = computed<SelectOption<ViewLayout>[]>(() => [
+  { value: 'list', label: t('nav.preferences.layoutList') },
+  { value: 'cards', label: t('nav.preferences.layoutCards') },
+])
+
+const subSitesOptions = computed<SelectOption<'show' | 'hide'>[]>(() => [
+  { value: 'show', label: t('nav.preferences.subSitesShow') },
+  { value: 'hide', label: t('nav.preferences.subSitesHide') },
 ])
 
 function onThemeChange(val: ThemeMode) {
@@ -35,17 +47,19 @@ onMounted(() => {
 
 <template>
   <div class="w-full space-y-5 sm:space-y-6">
-    <div>
-      <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">
-        {{ t('nav.preferences.title') }}
-      </h1>
-      <p class="mt-0.5 text-xs text-slate-400">
-        {{ t('nav.preferences.subtitle') }}
-      </p>
+    <div class="wd-page-head">
+      <div>
+        <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">
+          {{ t('nav.preferences.title') }}
+        </h1>
+        <p class="mt-0.5 text-xs text-slate-400">
+          {{ t('nav.preferences.subtitle') }}
+        </p>
+      </div>
     </div>
 
     <!-- Color Theme -->
-    <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+    <section class="wd-panel p-4 sm:p-5">
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <div class="min-w-0 flex-1">
           <h2 class="text-sm font-semibold text-white">{{ t('nav.preferences.colorTheme') }}</h2>
@@ -68,8 +82,46 @@ onMounted(() => {
       </div>
     </section>
 
+    <!-- Sites, Overview and VNC layout -->
+    <section class="wd-panel p-4 sm:p-5">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        <div class="min-w-0 flex-1">
+          <h2 class="text-sm font-semibold text-white">{{ t('nav.preferences.layoutTitle') }}</h2>
+          <p class="mt-0.5 text-xs text-slate-400">{{ t('nav.preferences.layoutDesc') }}</p>
+        </div>
+
+        <CustomSelect
+          :model-value="viewLayout"
+          :options="layoutOptions"
+          :aria-label="t('nav.preferences.layoutTitle')"
+          trigger-class="min-h-[44px] sm:min-h-[36px]"
+          class="w-full shrink-0 sm:w-52"
+          @change="setViewLayout"
+        />
+      </div>
+    </section>
+
+    <!-- Sub-sites in the site lists -->
+    <section class="wd-panel p-4 sm:p-5">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        <div class="min-w-0 flex-1">
+          <h2 class="text-sm font-semibold text-white">{{ t('nav.preferences.subSitesTitle') }}</h2>
+          <p class="mt-0.5 text-xs text-slate-400">{{ t('nav.preferences.subSitesDesc') }}</p>
+        </div>
+
+        <CustomSelect
+          :model-value="hideSubSites ? 'hide' : 'show'"
+          :options="subSitesOptions"
+          :aria-label="t('nav.preferences.subSitesTitle')"
+          trigger-class="min-h-[44px] sm:min-h-[36px]"
+          class="w-full shrink-0 sm:w-52"
+          @change="(v) => setHideSubSites(v === 'hide')"
+        />
+      </div>
+    </section>
+
     <!-- Language -->
-    <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+    <section class="wd-panel p-4 sm:p-5">
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <div class="min-w-0 flex-1">
           <h2 class="text-sm font-semibold text-white">{{ t('nav.preferences.languageTitle') }}</h2>
@@ -86,7 +138,7 @@ onMounted(() => {
     <!-- Legal Documents -->
     <section
       v-if="legal.hasLegalDocs"
-      class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5"
+      class="wd-panel p-4 sm:p-5"
     >
       <div class="flex items-center gap-2">
         <FileText class="h-4 w-4 shrink-0 text-sky-400" aria-hidden="true" />
@@ -120,7 +172,7 @@ onMounted(() => {
     </section>
 
     <!-- About / Version -->
-    <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+    <section class="wd-panel p-4 sm:p-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex min-w-0 items-center gap-3">
           <WireDeckLogo size="md" class="shrink-0" />

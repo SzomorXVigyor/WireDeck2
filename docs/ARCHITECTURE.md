@@ -148,10 +148,10 @@ Every public HTTP service (`core-iam`, `webview-engine`, `webvnc-proxy`) uses **
 - **Auto-Generated OpenAPI 3.1 + Interactive Swagger/Scalar UI:** Served at `/api/v1/<service>/openapi.json` and `/api/v1/<service>/docs` (controlled via `ENABLE_OPENAPI_DOCS`), used to generate typed TypeScript clients (`openapi-typescript`) for `frontend/`.
 - **Strict Router-Group Separation:**
   - **Public (Unauth):** `/api/v1/iam/auth/*` (login, cookie refresh, accept-invite, forgot/reset password), `/api/v1/iam/.well-known/jwks.json`.
-  - **Self-Service User:** `/api/v1/iam/me/*` (`RequireAuth`: profile, change-password, accessible sites).
-  - **Site Member / Service Consumer:** `/api/v1/webview/sites/{siteId}/*`, `/api/v1/vnc/sites/{siteId}/*`, `/api/v1/webview/alarms` (`RequireAuth` + `RequireSiteMember`; a Site Member may write registers and acknowledge alarms, there is no per-member policy).
-  - **Site Operator:** `/api/v1/iam/sites/{siteId}/operator/members*` (list, invite new email as `SITE_MEMBER`, remove `SITE_MEMBER`), `/api/v1/webview/sites/{siteId}/operator/*` (devices, registers, dashboards, history settings, alarm rules), `/api/v1/vnc/sites/{siteId}/operator/*` (VNC edge points) (`RequireAuth` + `RequireSiteOperator`). **Site Operators cannot access WireGuard configs or site feature flags.**
-  - **Platform Admin:** `/api/v1/iam/admin/*` (`RequireAuth` + `RequirePlatformAdmin` — sole owner of site creation/deletion/activation, `vnc_enabled`/`webview_enabled` toggles, WireGuard conf upload/rotation, global user management, `SITE_OPERATOR` assignment, and runners).
+  - **Self-Service User:** `/api/v1/iam/me/*` (`humaAuthMiddleware`: profile, change-password, accessible sites).
+  - **Site Member / Service Consumer:** `/api/v1/webview/sites/{siteId}/*`, `/api/v1/vnc/sites/{siteId}/*`, `/api/v1/webview/alarms` (`humaAuthMiddleware` + `humaSiteAuthzMiddleware`; a Site Member may write registers and acknowledge alarms, there is no per-member policy).
+  - **Site Operator:** `/api/v1/iam/sites/{siteId}/operator/members*` (list, invite new email as `SITE_MEMBER`, remove `SITE_MEMBER`), `/api/v1/webview/sites/{siteId}/operator/*` (devices, registers, dashboards, history settings, alarm rules), `/api/v1/vnc/sites/{siteId}/operator/*` (VNC edge points) (`humaAuthMiddleware` + `humaSiteOperatorMiddleware` in `core-iam`, `humaSiteAuthzMiddleware` in the other services). **Site Operators cannot access WireGuard configs or site feature flags.**
+  - **Platform Admin:** `/api/v1/iam/admin/*` (`humaAuthMiddleware` + `humaPlatformAdminMiddleware` — sole owner of site creation/deletion/activation, `vnc_enabled`/`webview_enabled` toggles, WireGuard conf upload/rotation, global user management, `SITE_OPERATOR` assignment, and runners).
   - **Internal Control Plane:** `:8081/internal/*` (`RequireInternalToken`, never exposed to Traefik or public OpenAPI).
 
 ---

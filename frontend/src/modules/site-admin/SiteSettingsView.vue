@@ -7,6 +7,8 @@ import { ApiError, apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
 import type { SiteMember } from '../../types/iam'
 import { validateEmail } from '../../utils/validation'
+import LoadErrorBanner from '../../components/LoadErrorBanner.vue'
+import ListRow from '../../components/ListRow.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
 import DeleteConfirmModal from '../../components/DeleteConfirmModal.vue'
 import TablePagination from '../../components/TablePagination.vue'
@@ -132,17 +134,19 @@ async function confirmRemoveMember() {
 
 <template>
   <div class="w-full space-y-5 sm:space-y-6">
-    <div>
+    <div class="wd-page-head">
+      <div>
       <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('siteAdmin.members.title') }}</h1>
       <i18n-t keypath="siteAdmin.members.subtitle" tag="p" class="mt-0.5 text-xs text-slate-400">
         <template #role>
           <code class="font-mono text-slate-200">SITE_MEMBER</code>
         </template>
       </i18n-t>
+      </div>
     </div>
 
     <!-- Invite or Add Member as SITE_MEMBER -->
-    <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+    <section class="wd-panel p-4 sm:p-5">
       <h2 class="text-sm font-semibold text-white">{{ t('siteAdmin.members.addOrInviteTitle') }}</h2>
       <p class="mt-1 text-xs text-slate-400">
         {{ t('siteAdmin.members.addOrInviteDesc') }}
@@ -174,23 +178,10 @@ async function confirmRemoveMember() {
     </section>
 
     <!-- Load Error -->
-    <div
-      v-if="loadError && members.length === 0"
-      role="alert"
-      class="flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
-    >
-      <span>{{ loadError }}</span>
-      <button
-        type="button"
-        class="inline-flex h-10 shrink-0 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3.5 text-xs font-medium text-rose-100 transition hover:bg-rose-500/30 sm:h-8"
-        @click="loadMembers"
-      >
-        {{ t('common.actions.retry') }}
-      </button>
-    </div>
+    <LoadErrorBanner v-if="loadError && members.length === 0" :message="loadError" @retry="loadMembers" />
 
     <!-- Current Site Members -->
-    <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
+    <section class="wd-list">
       <div class="px-4 pt-4 pb-3 sm:px-5 sm:pt-5">
         <h2 class="text-sm font-semibold text-white">{{ t('siteAdmin.members.listTitle') }}</h2>
         <i18n-t keypath="siteAdmin.members.listDesc" tag="p" class="mt-0.5 text-xs text-slate-400">
@@ -213,83 +204,83 @@ async function confirmRemoveMember() {
 
       <template v-else>
         <!-- Mobile Cards -->
-        <div class="divide-y divide-slate-800/70 md:hidden">
-          <div v-for="m in memberPag.paginatedItems.value" :key="m.userId" class="space-y-2.5 p-4 text-xs">
-            <div class="flex items-start justify-between gap-2">
-              <p class="break-all font-mono text-sm text-slate-100">{{ m.email }}</p>
-              <StatusBadge :status="m.status" size="sm" />
-            </div>
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span
-                class="rounded px-2 py-0.5 font-mono text-[11px]"
-                :class="m.role === 'SITE_OPERATOR' ? 'bg-amber-500/15 text-amber-300' : 'bg-slate-800 text-slate-300'"
-              >
-                {{ m.role }}
-              </span>
-              <div v-if="m.role === 'SITE_MEMBER'" class="flex flex-wrap items-center gap-2">
-                <button
-                  v-if="m.status === 'INVITED'"
-                  type="button"
-                  :disabled="resendingId === m.userId"
-                  class="inline-flex h-10 items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 text-xs font-medium text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-50 sm:h-8 sm:px-2.5 sm:text-[11px]"
-                  @click="resendInvite(m)"
-                >
-                  <Mail class="h-3.5 w-3.5 sm:h-3 sm:w-3" aria-hidden="true" /> {{ t('siteAdmin.members.resendInvite') }}
-                </button>
-                <button
-                  type="button"
-                  class="inline-flex h-10 items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20 sm:h-8 sm:px-2.5 sm:text-[11px]"
-                  @click="removeMember(m)"
-                >
-                  <Trash2 class="h-3.5 w-3.5 sm:h-3 sm:w-3" aria-hidden="true" /> {{ t('siteAdmin.members.remove') }}
-                </button>
+        <div class="wd-rows md:hidden">
+          <ListRow v-for="m in memberPag.paginatedItems.value" :key="m.userId" :title="m.email">
+            <template #meta>
+              <span :class="{ 'text-amber-300': m.role === 'SITE_OPERATOR' }">{{ m.role }}</span>
+            </template>
+            <template #aside>
+              <StatusBadge v-if="m.status !== 'ACTIVE'" :status="m.status" />
+            </template>
+            <dl class="wd-facts">
+              <div>
+                <dt>{{ t('siteAdmin.members.table.siteRole') }}</dt>
+                <dd>{{ m.role }}</dd>
               </div>
-            </div>
-          </div>
-          <div v-if="members.length === 0" class="px-4 py-6 text-center text-xs text-slate-500">
+              <div>
+                <dt>{{ t('siteAdmin.members.table.accountStatus') }}</dt>
+                <dd><StatusBadge :status="m.status" /></dd>
+              </div>
+            </dl>
+            <template v-if="m.role === 'SITE_MEMBER'" #actions>
+              <button
+                v-if="m.status === 'INVITED'"
+                type="button"
+                class="wd-sheet-btn"
+                :disabled="resendingId === m.userId"
+                @click="resendInvite(m)"
+              >
+                <Mail class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.members.resendInvite') }}
+              </button>
+              <button type="button" class="wd-sheet-btn wd-sheet-btn-danger" @click="removeMember(m)">
+                <Trash2 class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.members.remove') }}
+              </button>
+            </template>
+          </ListRow>
+          <p v-if="members.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
             {{ t('siteAdmin.members.empty') }}
-          </div>
+          </p>
         </div>
 
         <!-- Desktop Table -->
         <div class="hidden overflow-x-auto md:block">
           <table class="w-full text-left text-xs">
-            <thead class="border-b border-slate-800 text-slate-400">
+            <thead class="wd-band">
               <tr>
-                <th class="whitespace-nowrap px-5 py-2.5 font-medium">{{ t('siteAdmin.members.table.email') }}</th>
-                <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('siteAdmin.members.table.siteRole') }}</th>
-                <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('siteAdmin.members.table.accountStatus') }}</th>
-                <th class="whitespace-nowrap px-5 py-2.5 text-right font-medium">{{ t('siteAdmin.members.table.actions') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.members.table.email') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.members.table.siteRole') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.members.table.accountStatus') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('siteAdmin.members.table.actions') }}</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-slate-800/70">
-              <tr v-for="m in memberPag.paginatedItems.value" :key="m.userId" class="hover:bg-slate-800/30">
-                <td class="max-w-[300px] px-5 py-2.5 font-mono text-slate-200">
+            <tbody class="wd-rows">
+              <tr v-for="m in memberPag.paginatedItems.value" :key="m.userId">
+                <td class="max-w-[300px] px-4 py-2.5 font-mono text-slate-200">
                   <span class="block truncate" :title="m.email">{{ m.email }}</span>
                 </td>
                 <td class="whitespace-nowrap px-4 py-2.5">
                   <span
-                    class="rounded px-1.5 py-0.5 font-mono text-[11px]"
-                    :class="m.role === 'SITE_OPERATOR' ? 'bg-amber-500/15 text-amber-300' : 'bg-slate-800 text-slate-300'"
+                    class="font-mono text-xs"
+                    :class="m.role === 'SITE_OPERATOR' ? 'text-amber-300' : 'text-slate-300'"
                   >
                     {{ m.role }}
                   </span>
                 </td>
-                <td class="whitespace-nowrap px-4 py-2.5"><StatusBadge :status="m.status" size="sm" /></td>
-                <td class="whitespace-nowrap px-5 py-2.5 text-right">
-                  <div v-if="m.role === 'SITE_MEMBER'" class="inline-flex items-center justify-end gap-1.5">
+                <td class="whitespace-nowrap px-4 py-2.5"><StatusBadge :status="m.status" /></td>
+                <td class="whitespace-nowrap px-4 py-2.5 text-right">
+                  <div v-if="m.role === 'SITE_MEMBER'" class="wd-actions">
                     <button
                       v-if="m.status === 'INVITED'"
                       type="button"
                       :disabled="resendingId === m.userId"
-                      class="inline-flex h-7 items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-50"
+                      class="wd-act"
                       @click="resendInvite(m)"
                     >
                       <Mail class="h-3 w-3" aria-hidden="true" /> {{ t('siteAdmin.members.resendInvite') }}
                     </button>
                     <button
                       type="button"
-                      class="inline-flex h-7 items-center gap-1 rounded border border-rose-500/30 bg-rose-500/10 px-2.5 text-[11px] font-medium text-rose-300 transition hover:bg-rose-500/20"
+                      class="wd-act wd-act-danger"
                       @click="removeMember(m)"
                     >
                       <Trash2 class="h-3 w-3" aria-hidden="true" /> {{ t('siteAdmin.members.remove') }}
@@ -298,7 +289,7 @@ async function confirmRemoveMember() {
                 </td>
               </tr>
               <tr v-if="members.length === 0">
-                <td colspan="4" class="px-5 py-6 text-center text-slate-500">{{ t('siteAdmin.members.empty') }}</td>
+                <td colspan="4" class="px-4 py-6 text-center text-slate-500">{{ t('siteAdmin.members.empty') }}</td>
               </tr>
             </tbody>
           </table>

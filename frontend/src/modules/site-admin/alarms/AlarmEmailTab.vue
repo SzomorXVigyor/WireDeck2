@@ -192,7 +192,7 @@ async function sendTestEmail() {
 <template>
   <div class="grid gap-5 xl:grid-cols-12">
     <!-- Left: Template Editor -->
-    <section class="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5 xl:col-span-7">
+    <section class="space-y-4 wd-panel p-4 sm:p-5 xl:col-span-7">
       <p class="text-xs text-slate-400">
         {{ t('siteAdmin.webviewManage.alarms.emailTemplate.sectionHint') }}
       </p>
@@ -202,18 +202,12 @@ async function sendTestEmail() {
         <div
           v-if="notifyOnClear"
           role="tablist"
-          class="inline-flex self-start rounded-lg border border-slate-800 bg-slate-950 p-0.5"
+          class="wd-seg self-start"
         >
           <button
             type="button"
             role="tab"
             :aria-selected="emailTab === 'TRIGGER'"
-            class="inline-flex h-9 items-center rounded-md px-3 text-xs font-medium transition sm:h-8"
-            :class="
-              emailTab === 'TRIGGER'
-                ? 'bg-amber-500/20 text-amber-200'
-                : 'text-slate-400 hover:text-slate-200'
-            "
             @click="emailTab = 'TRIGGER'"
           >
             {{ t('siteAdmin.webviewManage.alarms.emailTemplate.triggerTab') }}
@@ -222,12 +216,6 @@ async function sendTestEmail() {
             type="button"
             role="tab"
             :aria-selected="emailTab === 'CLEAR'"
-            class="inline-flex h-9 items-center rounded-md px-3 text-xs font-medium transition sm:h-8"
-            :class="
-              emailTab === 'CLEAR'
-                ? 'bg-emerald-500/20 text-emerald-200'
-                : 'text-slate-400 hover:text-slate-200'
-            "
             @click="emailTab = 'CLEAR'"
           >
             {{ t('siteAdmin.webviewManage.alarms.emailTemplate.clearTab') }}
@@ -312,7 +300,7 @@ async function sendTestEmail() {
           {{ t('siteAdmin.webviewManage.alarms.emailTemplate.variablesHint') }}
         </p>
         <div v-for="grp in variableGroups" :key="grp.id" class="space-y-1.5">
-          <p class="text-[10px] uppercase tracking-wider text-slate-500">
+          <p class="text-[11px] text-slate-400">
             {{ t(`siteAdmin.webviewManage.alarms.emailTemplate.varGroups.${grp.id}`) }}
           </p>
           <div class="flex flex-wrap gap-1.5">
@@ -342,7 +330,7 @@ async function sendTestEmail() {
 
     <!-- Right: Live Email Preview & Send Test -->
     <aside class="space-y-4 xl:sticky xl:top-0 xl:col-span-5 xl:self-start">
-      <section class="space-y-3 rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+      <section class="space-y-3 wd-panel p-4 sm:p-5">
         <div class="flex items-center justify-between gap-2">
           <h2 class="min-w-0 truncate text-sm font-semibold text-white">
             {{ t('siteAdmin.webviewManage.alarms.emailTemplate.previewTitle') }}
@@ -351,7 +339,7 @@ async function sendTestEmail() {
         </div>
 
         <div class="rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-xs">
-          <span class="text-[10px] uppercase tracking-wider text-slate-500">
+          <span class="text-[11px] text-slate-400">
             {{ t('siteAdmin.webviewManage.alarms.emailTemplate.previewSubject') }}
           </span>
           <p class="mt-0.5 break-words font-medium text-white">{{ preview.subject }}</p>
@@ -385,7 +373,7 @@ async function sendTestEmail() {
         </div>
       </section>
 
-      <section class="space-y-3 rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+      <section class="space-y-3 wd-panel p-4 sm:p-5">
         <div>
           <h2 class="text-sm font-semibold text-white">
             {{ t('siteAdmin.webviewManage.alarms.emailTemplate.testSectionTitle') }}

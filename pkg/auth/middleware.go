@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -45,42 +46,6 @@ func extractBearer(r *http.Request) string {
 	return ""
 }
 
-// RequireAuth validates the RS256 Bearer JWT and stores Claims in request context.
-func RequireAuth(v *Verifier) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			raw := extractBearer(r)
-			if raw == "" {
-				writeJSONError(w, http.StatusUnauthorized, "Unauthorized", "missing bearer access token")
-				return
-			}
-			claims, err := v.Verify(r.Context(), raw)
-			if err != nil {
-				writeJSONError(w, http.StatusUnauthorized, "Unauthorized", "invalid or expired access token")
-				return
-			}
-			next.ServeHTTP(w, r.WithContext(WithClaims(r.Context(), claims)))
-		})
-	}
-}
-
-// RequirePlatformAdmin enforces that the authenticated caller is a Platform Admin.
-// Must be mounted after RequireAuth on /api/v1/*/admin/* router groups.
-func RequirePlatformAdmin(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		claims, ok := ClaimsFromContext(r.Context())
-		if !ok {
-			writeJSONError(w, http.StatusUnauthorized, "Unauthorized", "authentication required")
-			return
-		}
-		if !claims.IsPlatformAdmin {
-			writeJSONError(w, http.StatusForbidden, "Forbidden", "platform administrator privileges required")
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
 // RequireInternalToken enforces the shared Bearer secret on :8081 internal endpoints.
 func RequireInternalToken(expected string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -102,18 +67,5 @@ func RequireInternalToken(expected string) func(http.Handler) http.Handler {
 func writeJSONError(w http.ResponseWriter, status int, title, detail string) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
-	_, _ = w.Write([]byte(`{"title":"` + title + `","status":` + http.StatusText(status)[0:0] + strconvItoa(status) + `,"detail":"` + detail + `"}`))
-}
-
-func strconvItoa(n int) string {
-	switch n {
-	case 401:
-		return "401"
-	case 403:
-		return "403"
-	case 500:
-		return "500"
-	default:
-		return "400"
-	}
+	_, _ = w.Write([]byte(`{"title":"` + title + `","status":` + strconv.Itoa(status) + `,"detail":"` + detail + `"}`))
 }

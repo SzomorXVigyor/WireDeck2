@@ -98,18 +98,9 @@ export const useAlarmStore = defineStore('alarms', () => {
     alarmBadgeSolidClass(alarmSeverityTier(summary.value.unacknowledgedCritical, summary.value.unacknowledgedWarning)),
   )
 
-  const globalUnackedBadgeSoftClass = computed(() =>
-    alarmBadgeSoftClass(alarmSeverityTier(summary.value.unacknowledgedCritical, summary.value.unacknowledgedWarning)),
-  )
-
   function siteUnackedBadgeSolidClass(siteId: string): string {
     const s = siteSummary(siteId)
     return alarmBadgeSolidClass(alarmSeverityTier(s.unacknowledgedCritical, s.unacknowledgedWarning))
-  }
-
-  function siteActiveBadgeSolidClass(siteId: string): string {
-    const s = siteSummary(siteId)
-    return alarmBadgeSolidClass(alarmSeverityTier(s.activeCritical, s.activeWarning))
   }
 
   function siteActiveBadgeSoftClass(siteId: string): string {
@@ -128,9 +119,7 @@ export const useAlarmStore = defineStore('alarms', () => {
     siteUnackedCount,
     siteActiveCount,
     globalUnackedBadgeSolidClass,
-    globalUnackedBadgeSoftClass,
     siteUnackedBadgeSolidClass,
-    siteActiveBadgeSolidClass,
     siteActiveBadgeSoftClass,
   }
 })

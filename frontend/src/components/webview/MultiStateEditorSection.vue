@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown, ChevronUp, Pencil, Plus, Trash2, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, Pencil, Plus, Trash2 } from 'lucide-vue-next'
 import type { ColorOption, RegisterMapping, TileAccent } from '../../types/webview'
 import { isSignedDataType, rawTypeBounds } from '../../utils/precision'
 import {
@@ -11,6 +11,7 @@ import {
 } from '../../utils/tiles'
 import { firstError, validateRequiredText } from '../../utils/validation'
 import { useToastStore } from '../../stores/toast'
+import BaseModal from '../BaseModal.vue'
 import NumericTextInput from '../NumericTextInput.vue'
 import ColorMatrixPicker from './ColorMatrixPicker.vue'
 
@@ -182,22 +183,12 @@ function moveRow(index: number, delta: -1 | 1) {
   next.splice(target, 0, moved)
   emit('update:modelValue', next)
 }
-
-function onGlobalKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && modalOpen.value) {
-    e.stopPropagation()
-    modalOpen.value = false
-  }
-}
-
-onMounted(() => document.addEventListener('keydown', onGlobalKeydown, true))
-onUnmounted(() => document.removeEventListener('keydown', onGlobalKeydown, true))
 </script>
 
 <template>
   <div class="space-y-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
     <div class="flex items-center justify-between gap-2">
-      <p class="text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+      <p class="text-xs font-semibold text-slate-200">
         {{ t('siteAdmin.widgetEditor.multiState.statesCount', { count: modelValue.length, max: MAX_MULTISTATE_STATES }) }}
       </p>
       <button
@@ -234,7 +225,7 @@ onUnmounted(() => document.removeEventListener('keydown', onGlobalKeydown, true)
               {{ row.text || t('siteAdmin.widgetEditor.multiState.stateNumber', { num: idx + 1 }) }}
             </p>
             <div class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-400">
-              <span class="rounded bg-slate-800 px-1.5 py-0.2 font-mono text-slate-300">
+              <span class="font-mono text-slate-300 text-xs">
                 {{ t('siteAdmin.widgetEditor.multiState.valuePrefix', { value: row.value }) }}
               </span>
               <span class="font-mono text-slate-500">
@@ -255,7 +246,7 @@ onUnmounted(() => document.removeEventListener('keydown', onGlobalKeydown, true)
             :disabled="idx === 0"
             :title="t('siteAdmin.widgetEditor.multiState.moveUp')"
             :aria-label="t('siteAdmin.widgetEditor.multiState.moveUp')"
-            class="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-700/80 bg-slate-800/80 text-slate-300 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-35"
+            class="wd-act"
             @click="moveRow(idx, -1)"
           >
             <ChevronUp class="h-3.5 w-3.5" />
@@ -266,7 +257,7 @@ onUnmounted(() => document.removeEventListener('keydown', onGlobalKeydown, true)
             :disabled="idx === modelValue.length - 1"
             :title="t('siteAdmin.widgetEditor.multiState.moveDown')"
             :aria-label="t('siteAdmin.widgetEditor.multiState.moveDown')"
-            class="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-700/80 bg-slate-800/80 text-slate-300 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-35"
+            class="wd-act"
             @click="moveRow(idx, 1)"
           >
             <ChevronDown class="h-3.5 w-3.5" />
@@ -275,7 +266,7 @@ onUnmounted(() => document.removeEventListener('keydown', onGlobalKeydown, true)
             type="button"
             :title="t('siteAdmin.widgetEditor.multiState.editState')"
             :aria-label="t('siteAdmin.widgetEditor.multiState.editState')"
-            class="inline-flex h-7 items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 text-[11px] font-medium text-slate-200 transition hover:bg-slate-700"
+            class="wd-act"
             @click="openEditModal(row)"
           >
             <Pencil class="h-3 w-3" />
@@ -286,7 +277,7 @@ onUnmounted(() => document.removeEventListener('keydown', onGlobalKeydown, true)
             type="button"
             :title="t('siteAdmin.widgetEditor.multiState.removeState')"
             :aria-label="t('siteAdmin.widgetEditor.multiState.removeState')"
-            class="inline-flex h-7 w-7 items-center justify-center rounded-md border border-rose-500/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20"
+            class="wd-act wd-act-danger"
             @click="removeRow(row.uid)"
           >
             <Trash2 class="h-3.5 w-3.5" />
@@ -300,35 +291,18 @@ onUnmounted(() => document.removeEventListener('keydown', onGlobalKeydown, true)
     </p>
 
     <!-- SEPARATE MODAL: ADD / EDIT STATE -->
-    <Teleport to="body">
-      <div
-        v-if="modalOpen"
-        class="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
-        @click.self="modalOpen = false"
-      >
-        <form
-          novalidate
-          class="max-h-[90dvh] w-full max-w-md space-y-4 overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl sm:p-6"
-          @submit.prevent="saveModal"
-        >
-          <div class="flex items-center justify-between gap-2">
-            <h3 class="text-sm font-semibold text-white">
-              {{
-                editingUid !== null
-                  ? t('siteAdmin.widgetEditor.multiState.modal.editTitle')
-                  : t('siteAdmin.widgetEditor.multiState.modal.addTitle')
-              }}
-            </h3>
-            <button
-              type="button"
-              :aria-label="t('common.actions.closeModal')"
-              class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
-              @click="modalOpen = false"
-            >
-              <X class="h-4 w-4" />
-            </button>
-          </div>
-
+    <BaseModal
+      :open="modalOpen"
+      :title="
+        editingUid !== null
+          ? t('siteAdmin.widgetEditor.multiState.modal.editTitle')
+          : t('siteAdmin.widgetEditor.multiState.modal.addTitle')
+      "
+      max-width="md"
+      @close="modalOpen = false"
+    >
+      <form novalidate class="flex min-h-0 flex-1 flex-col" @submit.prevent="saveModal">
+        <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
           <div>
             <label class="mb-1 block text-xs text-slate-400">
               {{ t('siteAdmin.widgetEditor.multiState.modal.matchValueLabel') }}
@@ -379,28 +353,28 @@ onUnmounted(() => document.removeEventListener('keydown', onGlobalKeydown, true)
             </label>
             <ColorMatrixPicker v-model="draftColor" mode="state" :tile-accent="tileAccent" />
           </div>
+        </div>
 
-          <div class="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              class="h-9 rounded-lg border border-slate-700 px-3.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
-              @click="modalOpen = false"
-            >
-              {{ t('common.actions.cancel') }}
-            </button>
-            <button
-              type="submit"
-              class="h-9 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 hover:bg-amber-400"
-            >
-              {{
-                editingUid !== null
-                  ? t('siteAdmin.widgetEditor.multiState.modal.saveState')
-                  : t('siteAdmin.widgetEditor.multiState.addState')
-              }}
-            </button>
-          </div>
-        </form>
-      </div>
-    </Teleport>
+        <div class="flex shrink-0 justify-end gap-2 border-t border-slate-800 px-5 py-3.5">
+          <button
+            type="button"
+            class="h-9 rounded-lg border border-slate-700 px-3.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
+            @click="modalOpen = false"
+          >
+            {{ t('common.actions.cancel') }}
+          </button>
+          <button
+            type="submit"
+            class="h-9 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 hover:bg-amber-400"
+          >
+            {{
+              editingUid !== null
+                ? t('siteAdmin.widgetEditor.multiState.modal.saveState')
+                : t('siteAdmin.widgetEditor.multiState.addState')
+            }}
+          </button>
+        </div>
+      </form>
+    </BaseModal>
   </div>
 </template>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { FontSizeOption, RegisterMapping, TelemetrySample, WebviewWidget } from '../../types/webview'
+import type { FontSizeOption, TelemetrySample, WebviewWidget } from '../../types/webview'
 import {
   extractMultiStates,
   findMatchingMultiState,
@@ -20,7 +20,6 @@ const { t } = useI18n()
 
 const props = defineProps<{
   widget: WebviewWidget
-  mapping?: RegisterMapping
   sample?: TelemetrySample
   preview?: boolean
   previewStateIndex?: number

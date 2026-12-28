@@ -33,17 +33,17 @@
     "switchToDark": "Switch to dark mode"
   },
   "status": {
-    "ONLINE": "ONLINE",
-    "DEGRADED": "DEGRADED",
-    "OFFLINE": "OFFLINE",
-    "UNKNOWN": "UNKNOWN",
-    "INACTIVE": "INACTIVE",
-    "ACTIVE": "ACTIVE",
-    "RUNNING": "RUNNING",
-    "STOPPED": "STOPPED",
-    "INVITED": "INVITED",
-    "DISABLED": "DISABLED",
-    "CLEARED": "CLEARED"
+    "ONLINE": "Online",
+    "DEGRADED": "Degraded",
+    "OFFLINE": "Offline",
+    "UNKNOWN": "Unknown",
+    "INACTIVE": "Inactive",
+    "ACTIVE": "Active",
+    "RUNNING": "Running",
+    "STOPPED": "Stopped",
+    "INVITED": "Invited",
+    "DISABLED": "Disabled",
+    "CLEARED": "Cleared"
   },
   "toast": {
     "done": "Done",

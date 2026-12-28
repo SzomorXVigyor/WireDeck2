@@ -33,17 +33,17 @@
     "switchToDark": "Váltás sötét módra"
   },
   "status": {
-    "ONLINE": "ELÉRHETŐ",
-    "DEGRADED": "KORLÁTOZOTT",
-    "OFFLINE": "NEM ELÉRHETŐ",
-    "UNKNOWN": "ISMERETLEN",
-    "INACTIVE": "INAKTÍV",
-    "ACTIVE": "AKTÍV",
-    "RUNNING": "FUT",
-    "STOPPED": "LEÁLLÍTVA",
-    "INVITED": "MEGHÍVVA",
-    "DISABLED": "LETILTVA",
-    "CLEARED": "MEGSZŰNT"
+    "ONLINE": "Elérhető",
+    "DEGRADED": "Korlátozott",
+    "OFFLINE": "Nem elérhető",
+    "UNKNOWN": "Ismeretlen",
+    "INACTIVE": "Inaktív",
+    "ACTIVE": "Aktív",
+    "RUNNING": "Fut",
+    "STOPPED": "Leállítva",
+    "INVITED": "Meghívva",
+    "DISABLED": "Letiltva",
+    "CLEARED": "Megszűnt"
   },
   "toast": {
     "done": "Kész",

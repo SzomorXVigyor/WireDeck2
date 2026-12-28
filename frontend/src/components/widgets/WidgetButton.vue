@@ -2,7 +2,7 @@
 import { computed, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Lock } from 'lucide-vue-next'
-import type { ColorOption, RegisterMapping, TelemetrySample, WebviewWidget } from '../../types/webview'
+import type { ColorOption, RegisterMapping, WebviewWidget } from '../../types/webview'
 import {
   getTileAccentVisual,
   resolveStateColorValue,
@@ -18,7 +18,6 @@ const { t } = useI18n()
 const props = defineProps<{
   widget: WebviewWidget
   mapping?: RegisterMapping
-  sample?: TelemetrySample
   preview?: boolean
   previewTriggered?: boolean
 }>()

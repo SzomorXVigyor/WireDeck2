@@ -33,7 +33,7 @@ export function auditRoleLabel(
 
 export function auditRoleBadgeClass(role: string | undefined): string {
   if (role === 'SITE_OPERATOR') {
-    return 'border border-amber-500/30 bg-amber-500/15 text-amber-300'
+    return 'text-amber-300'
   }
-  return 'border border-sky-500/30 bg-sky-500/15 text-sky-300'
+  return 'text-sky-300'
 }

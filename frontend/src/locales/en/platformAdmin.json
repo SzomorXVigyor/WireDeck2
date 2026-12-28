@@ -91,7 +91,7 @@
   "nodes": {
     "title": "Orchestrators",
     "subtitle": "Local and remote orchestrators.",
-    "frozenBadge": "FROZEN",
+    "frozenBadge": "Frozen",
     "featureVpnServer": "VPN Server",
     "featureTunnel": "Tunnel",
     "countSummary": "{vpn} VPN / {tunnel} Tunnel",
@@ -272,13 +272,11 @@
       "managed": "Managed VPN",
       "external": "External WG"
     },
-    "noServices": "No services",
     "none": "None",
     "manage": "Manage",
     "emptySites": "No sites onboarded yet.",
     "subSitesTitle": "Sub-Sites",
     "totalCount": "{count} total",
-    "parentLabel": "Parent:",
     "emptySubSites": "No sub-sites created yet.",
     "table": {
       "site": "Site",
@@ -316,17 +314,10 @@
       "createSite": "Create Site"
     },
     "createSubSiteModal": {
-      "title": "Create Sub-Site",
       "parentSite": "Parent Site",
       "parentSitePlaceholder": "Select parent site...",
       "subSiteName": "Sub-Site Name",
-      "subSiteNamePlaceholder": "Partner Line A",
-      "descriptionOptional": "Description (optional)",
-      "descriptionPlaceholder": "External partner access",
-      "subSiteServices": "Sub-Site Services",
-      "disabledOnParent": "Disabled on parent",
-      "activateImmediately": "Activate sub-site immediately",
-      "creating": "Creating..."
+      "descriptionOptional": "Description (optional)"
     },
     "validation": {
       "selectParentSite": "Select a parent site.",
@@ -344,9 +335,7 @@
       "createdSite": "Created site \"{name}\".",
       "narrowingMsg": "Config uses 0.0.0.0/0. Enter the site LAN subnets to narrow AllowedIPs and submit again.",
       "narrowingTitle": "Subnet Narrowing Required",
-      "createSiteFailed": "Failed to create site",
-      "createdSubSite": "Created sub-site \"{name}\".",
-      "createSubSiteFailed": "Failed to create sub-site"
+      "createSiteFailed": "Failed to create site"
     }
   },
   "subSiteDetail": {
@@ -462,7 +451,6 @@
     "disabled": "Disabled",
     "onlineDuration": "Online ({duration})",
     "agoDuration": "{duration} ago",
-    "offline": "Offline",
     "neverConnected": "Never connected",
     "disable": "Disable",
     "enable": "Enable",
@@ -551,6 +539,7 @@
       "ifaceNameMinOrBlank": "Interface {iface} name must be at least 2 characters (or leave blank for default).",
       "addedWithExtra": "Added {name} ({ip}) with {count} WireGuard interfaces.",
       "addedSingle": "Added {name} ({ip}).",
+      "addedByEarlierTry": "{name} was already added by the earlier try. What you changed in the form since then was not saved.",
       "updatedWithAdded": "Updated {name} and added {count} WireGuard interface(s).",
       "updatedSingle": "Updated {name}.",
       "saveFailed": "Failed to save VPN endpoint",
@@ -560,6 +549,7 @@
       "fetchConfigFailed": "Failed to fetch endpoint config",
       "keysRotated": "Rotated WireGuard keys for {name}.",
       "rotateFailed": "Failed to rotate keys",
+      "rotateUnclear": "No answer from the server. The keys of {name} may already be replaced, so its current config may no longer work. Once the connection is back, rotate the keys again and install the new config.",
       "peerRemoved": "Removed {name} ({ip}).",
       "deleteFailed": "Failed to delete endpoint",
       "serverStarted": "Managed VPN server started.",
@@ -637,13 +627,9 @@
       "colLastActivity": "Last Activity",
       "updatedAt": "Updated {time}",
       "noDevicesReported": "No active Modbus devices reported in Valkey runtime state yet.",
-      "healthyBadge": "HEALTHY",
-      "backoffBadge": "BACKOFF ({count})",
-      "backingOffBadge": "BACKING OFF",
-      "pollLabel": "Poll:",
-      "lastLabel": "Last:",
-      "inFlight": "in-flight",
-      "idleLower": "idle",
+      "healthyBadge": "Healthy",
+      "backoffBadge": "Backoff ({count})",
+      "backingOffBadge": "Backing off",
       "polling": "Polling",
       "idle": "Idle",
       "colDevice": "Device",
@@ -676,11 +662,9 @@
     },
     "subSites": {
       "subtitle": "Create scoped sub-sites sharing this site's WireRelay tunnel with isolated per-token VPN endpoint allowlists.",
-      "loading": "Loading sub-sites...",
       "empty": "No sub-sites created under this site yet.",
       "summaryCounts": "{endpoints} endpoints | {members} members",
       "colSubSite": "Sub-Site",
-      "parentSiteLabel": "Parent site: {name}",
       "limitBadge": "{used} / {max} sub-sites",
       "disabledNotice": "Sub-sites are disabled for this site (limit set to 0)."
     },

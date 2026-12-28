@@ -8,13 +8,14 @@ const savingEndpointPortals = reactive(new Set<string>())
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Plus, RefreshCw } from 'lucide-vue-next'
+import { Plus, RefreshCw, Trash2 } from 'lucide-vue-next'
 import { apiRequest } from '../../services/api'
 import { useSiteStore } from '../../stores/sites'
 import { useToastStore } from '../../stores/toast'
 import type { PortalDetail, SiteVpnDetails, VpnPeer } from '../../types/iam'
 import { formatBytes, formatDateTime } from '../../utils/format'
 import { buildCidrExamplePlaceholder, validateSingleIpv4OrCidr } from '../../utils/cidr'
+import ListRow from '../ListRow.vue'
 import CustomSelect, { type SelectOption } from '../CustomSelect.vue'
 
 const props = withDefaults(
@@ -131,9 +132,9 @@ async function loadParentPeers() {
 async function persistEndpoints(
   endpointsPayload: Array<{ vpnPeerId?: string; cidr?: string; label?: string }>,
   successMsg: string,
-) {
+): Promise<boolean> {
   const portalId = props.portal.id
-  if (savingEndpointPortals.has(portalId)) return
+  if (savingEndpointPortals.has(portalId)) return false
   savingEndpointPortals.add(portalId)
   try {
     const updated = await apiRequest<PortalDetail>(endpointsApiUrl.value, {
@@ -147,8 +148,10 @@ async function persistEndpoints(
       toast.warning(updated.warnings.join(' '))
     }
     void siteStore.fetchSites()
+    return true
   } catch (err) {
     toast.error(err, t('siteAdmin.settings.subSite.toasts.endpointsUpdateFailed'))
+    return false
   } finally {
     savingEndpointPortals.delete(portalId)
   }
@@ -164,8 +167,9 @@ async function attachManagedPeer() {
       .map((ep) => ({ vpnPeerId: ep.vpnPeerId, label: ep.label })),
     { vpnPeerId: peer.id, label: peer.name },
   ]
-  selectedPeerId.value = ''
-  await persistEndpoints(next, t('siteAdmin.settings.subSite.toasts.peerAttached', { name: peer.name }))
+  if (await persistEndpoints(next, t('siteAdmin.settings.subSite.toasts.peerAttached', { name: peer.name }))) {
+    selectedPeerId.value = ''
+  }
 }
 
 async function removeManagedPeer(endpointId: string, label: string) {
@@ -190,7 +194,8 @@ async function addManualCidr() {
     ...props.portal.endpoints.map((ep) => ({ cidr: ep.cidr, label: ep.label })),
     { cidr: cidrVal, label: labelVal || cidrVal },
   ]
-  await persistEndpoints(next, t('siteAdmin.settings.subSite.toasts.cidrAdded', { cidr: cidrVal }))
+  // A refused address stays in the form, so it can be corrected.
+  if (!(await persistEndpoints(next, t('siteAdmin.settings.subSite.toasts.cidrAdded', { cidr: cidrVal })))) return
   newCidr.value = ''
   newCidrLabel.value = ''
   cidrSubmitted.value = false
@@ -229,7 +234,7 @@ onMounted(() => {
 <template>
   <div class="space-y-5">
     <!-- Live Traffic Summary -->
-    <section v-if="portal.tokenStats" class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
+    <section v-if="portal.tokenStats" class="wd-list">
       <div class="grid grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-slate-800/80">
         <div class="p-3.5 sm:p-4">
           <p class="text-[11px] text-slate-400">{{ t('siteAdmin.settings.subSite.endpoints.activeStreams') }}</p>
@@ -263,7 +268,7 @@ onMounted(() => {
 
     <!-- MANAGED parent site: select eligible VPN peers -->
     <template v-if="portal.parentVpnMode === 'MANAGED'">
-      <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+      <section class="wd-panel p-4 sm:p-5">
         <div class="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h2 class="text-sm font-semibold text-white">{{ t('siteAdmin.settings.subSite.endpoints.attachTitle') }}</h2>
@@ -273,7 +278,7 @@ onMounted(() => {
           </div>
           <button
             type="button"
-            class="hidden h-8 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 sm:inline-flex"
+            class="hidden h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 lg:inline-flex"
             :disabled="loadingVpn"
             @click="loadParentPeers"
           >
@@ -330,8 +335,8 @@ onMounted(() => {
         </form>
       </section>
 
-      <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-        <div class="flex items-center justify-between border-b border-slate-800 px-4 py-3 sm:px-5">
+      <section class="wd-list">
+        <div class="wd-toolbar">
           <h2 class="text-sm font-semibold text-white">{{ t('siteAdmin.settings.subSite.endpoints.attachedListTitle') }}</h2>
           <span class="font-mono text-[11px] tabular-nums text-slate-500">
             {{ t('siteAdmin.settings.subSite.endpoints.attachedCount', { count: portal.endpoints.length }) }}
@@ -343,53 +348,62 @@ onMounted(() => {
         </div>
 
         <div v-else>
-          <div class="divide-y divide-slate-800/70 lg:hidden">
-            <div
-              v-for="ep in portal.endpoints"
-              :key="ep.id"
-              class="flex items-center justify-between gap-3 p-4 text-xs"
-            >
-              <div class="min-w-0">
-                <p class="truncate font-medium text-white">{{ ep.label }}</p>
-                <p class="mt-0.5 font-mono text-[11px] text-slate-400">{{ ep.cidr }}</p>
-              </div>
-              <button
-                type="button"
-                :disabled="savingEndpoints"
-                class="inline-flex h-10 shrink-0 items-center rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-50 sm:h-8 sm:text-[11px]"
-                @click="removeManagedPeer(ep.id, ep.label)"
-              >
-                {{ t('siteAdmin.settings.subSite.endpoints.detach') }}
-              </button>
-            </div>
+          <div class="wd-rows lg:hidden">
+            <ListRow v-for="ep in portal.endpoints" :key="ep.id" :title="ep.label">
+              <template #meta>
+                <span class="font-mono">{{ ep.cidr }}</span>
+              </template>
+              <dl class="wd-facts">
+                <div>
+                  <dt>{{ t('siteAdmin.settings.subSite.endpoints.colAllowedIp') }}</dt>
+                  <dd class="font-mono">{{ ep.cidr }}</dd>
+                </div>
+                <div>
+                  <dt>{{ t('siteAdmin.settings.subSite.endpoints.colAttached') }}</dt>
+                  <dd class="tabular-nums">{{ formatDateTime(ep.createdAt) }}</dd>
+                </div>
+              </dl>
+              <template #actions>
+                <button
+                  type="button"
+                  class="wd-sheet-btn wd-sheet-btn-danger"
+                  :disabled="savingEndpoints"
+                  @click="removeManagedPeer(ep.id, ep.label)"
+                >
+                  <Trash2 class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.settings.subSite.endpoints.detach') }}
+                </button>
+              </template>
+            </ListRow>
           </div>
 
           <div class="hidden overflow-x-auto lg:block">
             <table class="w-full text-left text-xs">
-              <thead class="border-b border-slate-800 text-slate-400">
+              <thead class="wd-band">
                 <tr>
-                  <th class="whitespace-nowrap px-4 py-2.5 font-medium sm:px-5">{{ t('siteAdmin.settings.subSite.endpoints.colEndpoint') }}</th>
-                  <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('siteAdmin.settings.subSite.endpoints.colAllowedIp') }}</th>
-                  <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium">{{ t('siteAdmin.settings.subSite.endpoints.colAttached') }}</th>
-                  <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium sm:px-5">{{ t('siteAdmin.members.table.actions') }}</th>
+                  <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.settings.subSite.endpoints.colEndpoint') }}</th>
+                  <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.settings.subSite.endpoints.colAllowedIp') }}</th>
+                  <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('siteAdmin.settings.subSite.endpoints.colAttached') }}</th>
+                  <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('siteAdmin.members.table.actions') }}</th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-slate-800/70">
-                <tr v-for="ep in portal.endpoints" :key="ep.id" class="hover:bg-slate-800/30">
-                  <td class="px-4 py-2.5 font-medium text-white sm:px-5">{{ ep.label }}</td>
+              <tbody class="wd-rows">
+                <tr v-for="ep in portal.endpoints" :key="ep.id">
+                  <td class="px-4 py-2.5 font-medium text-white">{{ ep.label }}</td>
                   <td class="whitespace-nowrap px-4 py-2.5 font-mono text-slate-200">{{ ep.cidr }}</td>
                   <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-400">
                     {{ formatDateTime(ep.createdAt) }}
                   </td>
-                  <td class="whitespace-nowrap px-4 py-2.5 text-right sm:px-5">
-                    <button
-                      type="button"
-                      :disabled="savingEndpoints"
-                      class="text-xs font-medium text-rose-400 transition hover:text-rose-300 hover:underline disabled:opacity-50"
-                      @click="removeManagedPeer(ep.id, ep.label)"
-                    >
-                      {{ t('siteAdmin.settings.subSite.endpoints.detach') }}
-                    </button>
+                  <td class="whitespace-nowrap px-4 py-2.5 text-right">
+                    <div class="wd-actions">
+                      <button
+                        type="button"
+                        :disabled="savingEndpoints"
+                        class="wd-act wd-act-danger"
+                        @click="removeManagedPeer(ep.id, ep.label)"
+                      >
+                        {{ t('siteAdmin.settings.subSite.endpoints.detach') }}
+                      </button>
+                    </div>
                   </td>
                 </tr>
               </tbody>
@@ -401,7 +415,7 @@ onMounted(() => {
 
     <!-- EXTERNAL parent site: manual IPv4/CIDR allowlist -->
     <template v-else>
-      <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+      <section class="wd-panel p-4 sm:p-5">
         <h2 class="text-sm font-semibold text-white">{{ t('siteAdmin.settings.subSite.endpoints.addCidrTitle') }}</h2>
         <p class="mt-0.5 text-xs text-slate-400">
           {{ t('siteAdmin.settings.subSite.endpoints.addCidrDesc') }}
@@ -454,8 +468,8 @@ onMounted(() => {
         </form>
       </section>
 
-      <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-        <div class="flex items-center justify-between border-b border-slate-800 px-4 py-3 sm:px-5">
+      <section class="wd-list">
+        <div class="wd-toolbar">
           <h2 class="text-sm font-semibold text-white">{{ t('siteAdmin.settings.subSite.endpoints.configuredListTitle') }}</h2>
           <span class="font-mono text-[11px] tabular-nums text-slate-500">
             {{ t('siteAdmin.settings.subSite.endpoints.configuredCount', { count: portal.endpoints.length }) }}
@@ -467,53 +481,62 @@ onMounted(() => {
         </div>
 
         <div v-else>
-          <div class="divide-y divide-slate-800/70 lg:hidden">
-            <div
-              v-for="ep in portal.endpoints"
-              :key="ep.id"
-              class="flex items-center justify-between gap-3 p-4 text-xs"
-            >
-              <div class="min-w-0">
-                <p class="truncate font-medium text-white">{{ ep.label }}</p>
-                <p class="mt-0.5 font-mono text-[11px] text-slate-400">{{ ep.cidr }}</p>
-              </div>
-              <button
-                type="button"
-                :disabled="savingEndpoints"
-                class="inline-flex h-10 shrink-0 items-center rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-50 sm:h-8 sm:text-[11px]"
-                @click="removeManualCidr(ep.id, ep.cidr)"
-              >
-                {{ t('siteAdmin.members.remove') }}
-              </button>
-            </div>
+          <div class="wd-rows lg:hidden">
+            <ListRow v-for="ep in portal.endpoints" :key="ep.id" :title="ep.label">
+              <template #meta>
+                <span class="font-mono">{{ ep.cidr }}</span>
+              </template>
+              <dl class="wd-facts">
+                <div>
+                  <dt>{{ t('siteAdmin.settings.subSite.endpoints.colAllowedIp') }}</dt>
+                  <dd class="font-mono">{{ ep.cidr }}</dd>
+                </div>
+                <div>
+                  <dt>{{ t('siteAdmin.settings.subSite.endpoints.colAdded') }}</dt>
+                  <dd class="tabular-nums">{{ formatDateTime(ep.createdAt) }}</dd>
+                </div>
+              </dl>
+              <template #actions>
+                <button
+                  type="button"
+                  class="wd-sheet-btn wd-sheet-btn-danger"
+                  :disabled="savingEndpoints"
+                  @click="removeManualCidr(ep.id, ep.cidr)"
+                >
+                  <Trash2 class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.members.remove') }}
+                </button>
+              </template>
+            </ListRow>
           </div>
 
           <div class="hidden overflow-x-auto lg:block">
             <table class="w-full text-left text-xs">
-              <thead class="border-b border-slate-800 text-slate-400">
+              <thead class="wd-band">
                 <tr>
-                  <th class="whitespace-nowrap px-4 py-2.5 font-medium sm:px-5">{{ t('siteAdmin.settings.subSite.endpoints.colLabel') }}</th>
-                  <th class="whitespace-nowrap px-4 py-2.5 font-medium">{{ t('siteAdmin.settings.subSite.endpoints.colAllowedIp') }}</th>
-                  <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium">{{ t('siteAdmin.settings.subSite.endpoints.colAdded') }}</th>
-                  <th class="whitespace-nowrap px-4 py-2.5 text-right font-medium sm:px-5">{{ t('siteAdmin.members.table.actions') }}</th>
+                  <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.settings.subSite.endpoints.colLabel') }}</th>
+                  <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('siteAdmin.settings.subSite.endpoints.colAllowedIp') }}</th>
+                  <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('siteAdmin.settings.subSite.endpoints.colAdded') }}</th>
+                  <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('siteAdmin.members.table.actions') }}</th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-slate-800/70">
-                <tr v-for="ep in portal.endpoints" :key="ep.id" class="hover:bg-slate-800/30">
-                  <td class="px-4 py-2.5 font-medium text-white sm:px-5">{{ ep.label }}</td>
+              <tbody class="wd-rows">
+                <tr v-for="ep in portal.endpoints" :key="ep.id">
+                  <td class="px-4 py-2.5 font-medium text-white">{{ ep.label }}</td>
                   <td class="whitespace-nowrap px-4 py-2.5 font-mono text-slate-200">{{ ep.cidr }}</td>
                   <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-400">
                     {{ formatDateTime(ep.createdAt) }}
                   </td>
-                  <td class="whitespace-nowrap px-4 py-2.5 text-right sm:px-5">
-                    <button
-                      type="button"
-                      :disabled="savingEndpoints"
-                      class="text-xs font-medium text-rose-400 transition hover:text-rose-300 hover:underline disabled:opacity-50"
-                      @click="removeManualCidr(ep.id, ep.cidr)"
-                    >
-                      {{ t('siteAdmin.members.remove') }}
-                    </button>
+                  <td class="whitespace-nowrap px-4 py-2.5 text-right">
+                    <div class="wd-actions">
+                      <button
+                        type="button"
+                        :disabled="savingEndpoints"
+                        class="wd-act wd-act-danger"
+                        @click="removeManualCidr(ep.id, ep.cidr)"
+                      >
+                        {{ t('siteAdmin.members.remove') }}
+                      </button>
+                    </div>
                   </td>
                 </tr>
               </tbody>

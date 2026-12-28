@@ -6,7 +6,6 @@ const { t, te } = useI18n()
 
 const props = defineProps<{
   status: string
-  size?: 'sm' | 'md'
 }>()
 
 const label = computed(() => {
@@ -14,43 +13,25 @@ const label = computed(() => {
   return te(key) ? t(key) : props.status
 })
 
-const style = computed(() => {
+const tone = computed(() => {
   switch (props.status) {
     case 'ONLINE':
     case 'ACTIVE':
     case 'RUNNING':
-      return {
-        bg: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-        dot: 'bg-emerald-400',
-      }
+      return 'text-emerald-300'
     case 'DEGRADED':
     case 'INVITED':
-      return {
-        bg: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-        dot: 'bg-amber-400',
-      }
+      return 'text-amber-300'
     case 'OFFLINE':
     case 'DISABLED':
     case 'STOPPED':
-      return {
-        bg: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
-        dot: 'bg-rose-400',
-      }
+      return 'text-rose-300'
     default:
-      return {
-        bg: 'bg-slate-700/40 text-slate-300 border-slate-600/40',
-        dot: 'bg-slate-400',
-      }
+      return 'text-slate-300'
   }
 })
 </script>
 
 <template>
-  <span
-    class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border font-medium tracking-wide uppercase"
-    :class="[style.bg, size === 'sm' ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-0.5 text-xs']"
-  >
-    <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="style.dot" aria-hidden="true" />
-    {{ label }}
-  </span>
+  <span class="wd-state" :class="tone">{{ label }}</span>
 </template>

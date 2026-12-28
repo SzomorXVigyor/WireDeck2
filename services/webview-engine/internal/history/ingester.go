@@ -78,14 +78,6 @@ func (i *Ingester) SetStore(store Store) {
 	}
 }
 
-// DroppedRows returns the cumulative count of history samples dropped due to retry-buffer overflow.
-func (i *Ingester) DroppedRows() int64 {
-	if i == nil {
-		return 0
-	}
-	return i.droppedRows.Load()
-}
-
 // Record enqueues a good telemetry sample if its configured archival pollIntervalSeconds has elapsed.
 // This prevents a 1s interactive dashboard from writing 60x extra rows into a 60s history entry.
 func (i *Ingester) Record(siteID, mappingID uuid.UUID, ts time.Time, value float64, pollIntervalSeconds int) {

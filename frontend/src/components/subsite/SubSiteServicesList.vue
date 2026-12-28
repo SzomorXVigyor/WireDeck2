@@ -13,16 +13,8 @@ import { apiRequest } from '../../services/api'
 import { useSiteStore } from '../../stores/sites'
 import { useToastStore } from '../../stores/toast'
 import type { PortalDetail } from '../../types/iam'
+import { SITE_SERVICES, type SiteService } from '../../utils/siteServices'
 import ConfirmActionModal from '../ConfirmActionModal.vue'
-
-type ServiceKey = 'vncEnabled' | 'webviewEnabled'
-
-interface ServiceDef {
-  key: ServiceKey
-  parentKey: 'parentVncEnabled' | 'parentWebviewEnabled'
-  name: string
-  description: string
-}
 
 const props = defineProps<{
   portal: PortalDetail
@@ -37,22 +29,7 @@ const siteStore = useSiteStore()
 const toast = useToastStore()
 
 const saving = computed(() => savingServicePortals.has(props.portal.id))
-const pendingService = ref<ServiceDef | null>(null)
-
-const services = computed<ServiceDef[]>(() => [
-  {
-    key: 'vncEnabled',
-    parentKey: 'parentVncEnabled',
-    name: 'WebVNC',
-    description: t('siteAdmin.settings.subSite.services.vncDesc'),
-  },
-  {
-    key: 'webviewEnabled',
-    parentKey: 'parentWebviewEnabled',
-    name: 'WebView',
-    description: t('siteAdmin.settings.subSite.services.webviewDesc'),
-  },
-])
+const pendingService = ref<SiteService | null>(null)
 
 const pendingEnabling = computed(() =>
   pendingService.value ? !props.portal[pendingService.value.key] : false,
@@ -64,7 +41,7 @@ const apiUrl = computed(() =>
     : `/api/v1/iam/sites/${props.parentSiteId}/operator/portals/${props.portal.id}`,
 )
 
-function requestToggle(svc: ServiceDef) {
+function requestToggle(svc: SiteService) {
   if (saving.value) return
   if (!props.portal[svc.parentKey] && !props.portal[svc.key]) return
   pendingService.value = svc
@@ -95,37 +72,39 @@ async function confirmToggle() {
 </script>
 
 <template>
-  <section class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-    <div class="border-b border-slate-800 px-4 py-3.5 sm:px-5">
-      <h2 class="text-sm font-semibold text-white">{{ t('siteAdmin.settings.subSite.services.title') }}</h2>
-      <p class="mt-0.5 text-xs text-slate-400">
-        {{ t('siteAdmin.settings.subSite.services.subtitle') }}
-      </p>
+  <section class="wd-list">
+    <div class="wd-toolbar">
+      <div>
+        <h2 class="text-sm font-semibold text-white">{{ t('siteAdmin.settings.subSite.services.title') }}</h2>
+        <p class="mt-0.5 text-xs text-slate-400">
+          {{ t('siteAdmin.settings.subSite.services.subtitle') }}
+        </p>
+      </div>
     </div>
 
-    <div class="divide-y divide-slate-800/70">
+    <div class="wd-rows">
       <div
-        v-for="svc in services"
+        v-for="svc in SITE_SERVICES"
         :key="svc.key"
-        class="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+        class="flex items-center justify-between gap-4 px-4 py-3.5"
       >
         <div class="min-w-0">
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <p class="text-sm font-medium text-white">{{ svc.name }}</p>
             <span
-              class="rounded-full px-2 py-0.5 font-mono text-[10px] font-medium uppercase"
-              :class="portal[svc.key] ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-400'"
+              class="wd-state"
+              :class="portal[svc.key] ? 'text-emerald-300' : 'text-slate-400'"
             >
               {{ portal[svc.key] ? t('siteAdmin.settings.subSite.services.enabled') : t('siteAdmin.settings.subSite.services.disabled') }}
             </span>
             <span
               v-if="!portal[svc.parentKey]"
-              class="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-medium text-amber-300"
+              class="font-mono text-xs text-amber-300"
             >
               {{ t('siteAdmin.settings.subSite.services.disabledOnParent') }}
             </span>
           </div>
-          <p class="mt-1 text-xs text-slate-400">{{ svc.description }}</p>
+          <p class="mt-1 text-xs text-slate-400">{{ t(svc.subSiteDescKey) }}</p>
         </div>
         <button
           type="button"

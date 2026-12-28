@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Bell, Cpu, Database, Download, LayoutGrid, Sliders, Upload } from 'lucide-vue-next'
+import { Download, Upload } from 'lucide-vue-next'
 import { apiRequest } from '../../../services/api'
 import { useSiteStore } from '../../../stores/sites'
 import { useToastStore } from '../../../stores/toast'
@@ -16,6 +16,7 @@ import type {
   WebviewWidget,
 } from '../../../types/webview'
 import { subnetPlaceholderIp } from '../../../utils/format'
+import PageActions from '../../../components/PageActions.vue'
 import DeleteConfirmModal from '../../../components/DeleteConfirmModal.vue'
 import SubSiteImportModal, { type ImportEntityType } from '../../../components/webview/SubSiteImportModal.vue'
 import SiteVConfExportModal from '../../../components/webview/SiteVConfExportModal.vue'
@@ -65,6 +66,13 @@ const mappings = ref<RegisterMapping[]>([])
 const dashboards = ref<WebviewDashboard[]>([])
 const historyEntries = ref<HistoryEntry[]>([])
 const alarmRules = ref<AlarmRule[]>([])
+const tabs = computed<{ id: TabKey; label: string; count: number }[]>(() => [
+  { id: 'devices', label: t('siteAdmin.webviewManage.tabs.devices'), count: devices.value.length },
+  { id: 'mappings', label: t('siteAdmin.webviewManage.tabs.mappings'), count: mappings.value.length },
+  { id: 'dashboards', label: t('siteAdmin.webviewManage.tabs.dashboards'), count: dashboards.value.length },
+  { id: 'history', label: t('siteAdmin.webviewManage.tabs.history'), count: historyEntries.value.length },
+  { id: 'alarms', label: t('siteAdmin.webviewManage.tabs.alarms'), count: alarmRules.value.length },
+])
 const testResults = ref<Record<string, TelemetrySample>>({})
 
 function handleTestResult(mappingId: string, sample: TelemetrySample) {
@@ -189,100 +197,46 @@ watch(
 
 <template>
   <div class="w-full space-y-5 sm:space-y-6">
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div class="wd-page-head">
       <div class="min-w-0">
         <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('siteAdmin.webviewManage.title') }}</h1>
         <p class="mt-0.5 text-xs text-slate-400">
           {{ isSubSite ? t('siteAdmin.webviewManage.subtitleSubSite') : t('siteAdmin.webviewManage.subtitle') }}
         </p>
       </div>
-      <button
-        v-if="isSubSite"
-        type="button"
-        class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 sm:h-9 sm:self-auto"
-        @click="openImportModal(activeTab)"
-      >
-        <Download class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.importFromParent') }}
-      </button>
-      <div v-else class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+      <PageActions>
         <button
+          v-if="isSubSite"
           type="button"
-          class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-700 hover:text-white sm:h-9"
-          @click="vconfImportModalOpen = true"
+          class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 sm:h-9"
+          @click="openImportModal(activeTab)"
         >
-          <Upload class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.importConfig') }}
+          <Download class="h-3.5 w-3.5" aria-hidden="true" /> <span>{{ t('siteAdmin.webviewManage.importFromParent') }}</span>
         </button>
-        <button
-          type="button"
-          class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-700 hover:text-white sm:h-9"
-          @click="vconfExportModalOpen = true"
-        >
-          <Download class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.exportConfig') }}
-        </button>
-      </div>
+        <template v-else>
+          <button type="button" class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700/90 bg-slate-900/60 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 hover:text-white sm:h-9" @click="vconfImportModalOpen = true">
+            <Upload class="h-3.5 w-3.5" aria-hidden="true" /> <span>{{ t('siteAdmin.webviewManage.importConfig') }}</span>
+          </button>
+          <button type="button" class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700/90 bg-slate-900/60 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 hover:text-white sm:h-9" @click="vconfExportModalOpen = true">
+            <Download class="h-3.5 w-3.5" aria-hidden="true" /> <span>{{ t('siteAdmin.webviewManage.exportConfig') }}</span>
+          </button>
+        </template>
+      </PageActions>
     </div>
 
-    <!-- Tabs (horizontally scrollable strip with fade on mobile, wrapped on sm+) -->
-    <div class="relative border-b border-slate-800">
-      <div
-        role="tablist"
-        class="no-scrollbar -mx-4 flex items-center gap-1.5 overflow-x-auto px-4 pb-3 pr-8 sm:mx-0 sm:flex-wrap sm:gap-2 sm:px-0 sm:pr-0"
+    <div role="tablist" v-active-tab class="wd-tabs wd-page-tabs">
+      <button
+        v-for="tab in tabs"
+        :key="tab.id"
+        type="button"
+        role="tab"
+        :aria-selected="activeTab === tab.id"
+        class="wd-tab"
+        @click="selectTab(tab.id)"
       >
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="activeTab === 'devices'"
-          class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition sm:h-8"
-          :class="activeTab === 'devices' ? 'bg-amber-500/20 text-amber-200' : 'text-slate-400 hover:bg-slate-800 hover:text-white'"
-          @click="selectTab('devices')"
-        >
-          <Cpu class="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.tabs.devices', { count: devices.length }) }}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="activeTab === 'mappings'"
-          class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition sm:h-8"
-          :class="activeTab === 'mappings' ? 'bg-amber-500/20 text-amber-200' : 'text-slate-400 hover:bg-slate-800 hover:text-white'"
-          @click="selectTab('mappings')"
-        >
-          <Sliders class="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.tabs.mappings', { count: mappings.length }) }}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="activeTab === 'dashboards'"
-          class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition sm:h-8"
-          :class="activeTab === 'dashboards' ? 'bg-amber-500/20 text-amber-200' : 'text-slate-400 hover:bg-slate-800 hover:text-white'"
-          @click="selectTab('dashboards')"
-        >
-          <LayoutGrid class="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.tabs.dashboards', { count: dashboards.length }) }}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="activeTab === 'history'"
-          class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition sm:h-8"
-          :class="activeTab === 'history' ? 'bg-amber-500/20 text-amber-200' : 'text-slate-400 hover:bg-slate-800 hover:text-white'"
-          @click="selectTab('history')"
-        >
-          <Database class="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.tabs.history', { count: historyEntries.length }) }}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="activeTab === 'alarms'"
-          class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition sm:h-8"
-          :class="activeTab === 'alarms' ? 'bg-amber-500/20 text-amber-200' : 'text-slate-400 hover:bg-slate-800 hover:text-white'"
-          @click="selectTab('alarms')"
-        >
-          <Bell class="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.tabs.alarms', { count: alarmRules.length }) }}
-        </button>
-      </div>
-      <div
-        aria-hidden="true"
-        class="pointer-events-none absolute inset-y-0 -right-4 bottom-3 w-8 bg-gradient-to-l from-slate-950 to-transparent sm:hidden"
-      />
+        {{ tab.label }}
+        <span class="font-mono text-[11px] tabular-nums text-slate-500">{{ tab.count }}</span>
+      </button>
     </div>
 
     <!-- Initial Loading Skeleton -->
@@ -299,7 +253,7 @@ watch(
         </div>
         <div class="h-9 w-28 animate-pulse rounded-lg bg-slate-800" />
       </div>
-      <div class="divide-y divide-slate-800/70 overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
+      <div class="divide-y divide-slate-800/70 wd-list">
         <div v-for="idx in 4" :key="idx" class="flex animate-pulse items-center justify-between gap-4 p-4">
           <div class="min-w-0 flex-1 space-y-2">
             <div class="h-4 w-40 rounded bg-slate-800" />

@@ -11,7 +11,7 @@ import {
   Star,
   Trash2,
 } from 'lucide-vue-next'
-import { apiRequest } from '../../../services/api'
+import { apiRequest, mayHaveBeenSaved } from '../../../services/api'
 import { useToastStore } from '../../../stores/toast'
 import type {
   RegisterMapping,
@@ -51,6 +51,7 @@ const dashModalOpen = ref(false)
 const editingDash = ref<WebviewDashboard | null>(null)
 const widgetModalOpen = ref(false)
 const editingWidget = ref<WebviewWidget | null>(null)
+const savingWidget = ref(false)
 
 // Drag-to-reorder dashboard tabs
 const draggedDashId = ref<string | null>(null)
@@ -73,6 +74,11 @@ function openEditDashboard(d: WebviewDashboard) {
 }
 
 function openCreateWidget() {
+  // Show what the last try really did before another tile is added.
+  if (unconfirmedTile) {
+    unconfirmedTile = null
+    void props.onReload?.()
+  }
   editingWidget.value = null
   widgetModalOpen.value = true
 }
@@ -193,11 +199,29 @@ function confirmDeleteDashboard(d: WebviewDashboard) {
   })
 }
 
+/** The tile that was sent without a clear answer: the server may or may not have added it. */
+let unconfirmedTile: { dashId: string; name: string; widgetType: string; known: Set<string> } | null = null
+
+async function findUnconfirmedTile(): Promise<WebviewWidget | undefined> {
+  const sent = unconfirmedTile
+  if (!sent) return undefined
+  const { dashboards } = await apiRequest<{ dashboards: WebviewDashboard[] }>(
+    `/api/v1/webview/sites/${props.siteId}/operator/dashboards`,
+  )
+  return dashboards
+    .find((d) => d.id === sent.dashId)
+    ?.widgets?.find((w) => !sent.known.has(w.id) && w.name === sent.name && w.widgetType === sent.widgetType)
+}
+
 async function saveWidget(payload: WidgetDraftPayload) {
-  if (!selectedDash.value) return
+  const dash = selectedDash.value
+  if (!dash || savingWidget.value) return
+  savingWidget.value = true
   try {
-    if (payload.id) {
-      await apiRequest(`/api/v1/webview/sites/${props.siteId}/operator/widgets/${payload.id}`, {
+    // If an earlier try did add the tile, this save changes that one instead of adding a second.
+    const existingId = payload.id || (await findUnconfirmedTile())?.id
+    if (existingId) {
+      await apiRequest(`/api/v1/webview/sites/${props.siteId}/operator/widgets/${existingId}`, {
         method: 'PATCH',
         body: JSON.stringify({
           name: payload.name,
@@ -207,9 +231,14 @@ async function saveWidget(payload: WidgetDraftPayload) {
           extra: payload.extra,
         }),
       })
-      toast.success(t('siteAdmin.webviewManage.dashboards.toasts.tileUpdated', { name: payload.name }))
     } else {
-      await apiRequest(`/api/v1/webview/sites/${props.siteId}/operator/dashboards/${selectedDash.value.id}/widgets`, {
+      unconfirmedTile = {
+        dashId: dash.id,
+        name: payload.name,
+        widgetType: payload.widgetType,
+        known: new Set(renderedWidgets.value.map((w) => w.id)),
+      }
+      await apiRequest(`/api/v1/webview/sites/${props.siteId}/operator/dashboards/${dash.id}/widgets`, {
         method: 'POST',
         body: JSON.stringify({
           name: payload.name,
@@ -219,14 +248,25 @@ async function saveWidget(payload: WidgetDraftPayload) {
           style: payload.style,
           extra: payload.extra,
         }),
+      }).catch(async (err: unknown) => {
+        if (!mayHaveBeenSaved(err)) unconfirmedTile = null
+        else if (await findUnconfirmedTile().catch(() => undefined)) return
+        throw err
       })
-      toast.success(t('siteAdmin.webviewManage.dashboards.toasts.tileAdded', { name: payload.name }))
     }
+    toast.success(
+      payload.id
+        ? t('siteAdmin.webviewManage.dashboards.toasts.tileUpdated', { name: payload.name })
+        : t('siteAdmin.webviewManage.dashboards.toasts.tileAdded', { name: payload.name }),
+    )
+    unconfirmedTile = null
     widgetModalOpen.value = false
     editingWidget.value = null
     void props.onReload?.()
   } catch (err) {
     toast.error(err, t('siteAdmin.webviewManage.dashboards.toasts.tileSaveFailed'))
+  } finally {
+    savingWidget.value = false
   }
 }
 
@@ -287,25 +327,24 @@ function confirmDeleteWidget(w: WebviewWidget) {
 <template>
   <div class="space-y-4">
     <!-- Dashboard Selector Bar (Full-width strip, drag-to-reorder pages) -->
-    <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-      <div class="relative min-w-0 flex-1">
+    <div class="wd-list">
+      <div class="flex items-end gap-2 pr-4">
         <div
-          class="no-scrollbar flex items-center gap-1.5 overflow-x-auto pr-5"
+          v-active-tab
+          class="wd-tabs min-w-0 flex-1 pr-5 pl-1 [mask-image:linear-gradient(to_left,transparent,black_1.25rem)]"
+          role="tablist"
           :class="draggedDashId ? 'select-none' : ''"
         >
           <button
             v-for="d in orderedDashboards"
             :key="d.id"
             type="button"
+            role="tab"
+            :aria-selected="selectedDash?.id === d.id"
             draggable="true"
             :title="`${d.name} - ${t('siteAdmin.webviewManage.dashboards.dragTitle')}`"
-            class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition sm:h-9"
-            :class="[
-              selectedDash?.id === d.id
-                ? 'border-amber-500/60 bg-amber-500/15 text-amber-200'
-                : 'border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-700 hover:text-white',
-              draggedDashId === d.id ? 'opacity-40 cursor-grabbing' : 'cursor-grab',
-            ]"
+            class="wd-tab"
+            :class="draggedDashId === d.id ? 'cursor-grabbing opacity-40' : 'cursor-grab'"
             @dragstart="onDashDragStart($event, d.id)"
             @dragover.prevent="onDashDragOver(d.id)"
             @drop.prevent="finishDashDrag"
@@ -314,31 +353,66 @@ function confirmDeleteWidget(w: WebviewWidget) {
           >
             <GripVertical class="h-3.5 w-3.5 shrink-0 opacity-45" aria-hidden="true" />
             <Star v-if="d.isDefault" class="h-3 w-3 shrink-0 text-amber-400" :title="t('siteAdmin.webviewManage.dashboards.defaultTooltip')" />
-            <LayoutGrid v-else class="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
             <span class="max-w-[160px] truncate sm:max-w-[220px]">{{ d.name }}</span>
-            <span class="rounded bg-slate-900/80 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+            <span class="font-mono text-[11px] tabular-nums text-slate-500">
               {{ d.widgets.length }}
             </span>
           </button>
 
-          <p v-if="dashboards.length === 0" class="px-2 text-xs text-slate-500">
+          <p v-if="dashboards.length === 0" class="px-3 py-3 text-xs text-slate-500">
             {{ t('siteAdmin.webviewManage.dashboards.emptyStrip') }}
           </p>
         </div>
-        <div
-          aria-hidden="true"
-          class="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-slate-900 to-transparent"
-        />
+
+        <button
+          v-if="!isSubSite"
+          type="button"
+          class="my-2 inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 sm:h-9"
+          @click="openCreateDashboard"
+        >
+          <Plus class="h-3.5 w-3.5" aria-hidden="true" />
+          <span class="max-sm:sr-only">{{ t('siteAdmin.webviewManage.dashboards.newButton') }}</span>
+        </button>
       </div>
 
-      <button
-        v-if="!isSubSite"
-        type="button"
-        class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-amber-500/45 bg-amber-500/15 px-3 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 sm:h-9"
-        @click="openCreateDashboard"
-      >
-        <Plus class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.dashboards.newButton') }}
-      </button>
+      <div v-if="selectedDash" class="wd-toolbar border-t border-b-0">
+        <h2 class="min-w-0 truncate text-sm font-semibold text-white" :title="selectedDash.name">
+          {{ selectedDash.name }}
+        </h2>
+
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            v-if="!isSubSite"
+            type="button"
+            class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 sm:h-9"
+            @click="openCreateWidget"
+          >
+            <Plus class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.dashboards.addTileButton') }}
+          </button>
+          <button
+            type="button"
+            class="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 sm:h-9"
+            @click="openEditDashboard(selectedDash)"
+          >
+            <SlidersHorizontal class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.dashboards.settingsButton') }}
+          </button>
+          <RouterLink
+            :to="`/sites/${siteId}/webview/${selectedDash.id}`"
+            class="inline-flex h-10 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 text-xs font-medium text-sky-200 transition hover:bg-sky-500/25 sm:h-9"
+          >
+            <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.dashboards.liveViewButton') }}
+          </RouterLink>
+          <button
+            type="button"
+            :title="t('siteAdmin.webviewManage.dashboards.deleteAria')"
+            :aria-label="t('siteAdmin.webviewManage.dashboards.deleteAria')"
+            class="flex h-10 w-10 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20 sm:h-9 sm:w-9"
+            @click="confirmDeleteDashboard(selectedDash)"
+          >
+            <Trash2 class="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
     </div>
 
     <!-- Empty Dashboards State -->
@@ -374,53 +448,6 @@ function confirmDeleteWidget(w: WebviewWidget) {
 
     <!-- Selected Dashboard WYSIWYG Studio -->
     <div v-else class="space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 sm:p-4">
-        <div class="flex min-w-0 flex-wrap items-center gap-2">
-          <h2 class="truncate text-base font-semibold tracking-tight text-white" :title="selectedDash.name">
-            {{ selectedDash.name }}
-          </h2>
-          <span
-            v-if="selectedDash.isDefault"
-            class="rounded-full border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-amber-200"
-          >
-            {{ t('siteAdmin.webviewManage.dashboards.defaultBadge') }}
-          </span>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-1.5">
-          <button
-            v-if="!isSubSite"
-            type="button"
-            class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 sm:h-9"
-            @click="openCreateWidget"
-          >
-            <Plus class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.dashboards.addTileButton') }}
-          </button>
-          <button
-            type="button"
-            class="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 sm:h-9"
-            @click="openEditDashboard(selectedDash)"
-          >
-            <SlidersHorizontal class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.dashboards.settingsButton') }}
-          </button>
-          <RouterLink
-            :to="`/sites/${siteId}/webview/${selectedDash.id}`"
-            class="inline-flex h-10 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 text-xs font-medium text-sky-200 transition hover:bg-sky-500/25 sm:h-9"
-          >
-            <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.dashboards.liveViewButton') }}
-          </RouterLink>
-          <button
-            type="button"
-            :title="t('siteAdmin.webviewManage.dashboards.deleteAria')"
-            :aria-label="t('siteAdmin.webviewManage.dashboards.deleteAria')"
-            class="flex h-10 w-10 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20 sm:h-9 sm:w-9"
-            @click="confirmDeleteDashboard(selectedDash)"
-          >
-            <Trash2 class="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
-
       <DashboardTileGrid
         :widgets="renderedWidgets"
         :site-id="siteId"
@@ -448,6 +475,7 @@ function confirmDeleteWidget(w: WebviewWidget) {
     <WidgetEditModal
       :open="widgetModalOpen"
       :widget="editingWidget"
+      :saving="savingWidget"
       :devices="devices"
       :mappings="mappings"
       @close="widgetModalOpen = false"

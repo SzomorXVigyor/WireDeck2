@@ -8,6 +8,14 @@
     "themeSystem": "Rendszer ({resolved})",
     "themeLight": "Világos",
     "themeDark": "Sötét",
+    "layoutTitle": "Oldalelrendezés",
+    "layoutDesc": "A Telephelyek oldal, valamint a telephely Áttekintés és VNC oldalának megjelenítése listaként vagy kártyákként ezen az eszközön.",
+    "layoutList": "Lista",
+    "layoutCards": "Kártyák",
+    "subSitesTitle": "Altelephelyek",
+    "subSitesDesc": "Válassza ki, hogy a Telephelyek oldalon és az oldalsávban ezen az eszközön megjelenjenek-e azok az altelephelyek, amelyek szülő telephelyét is meg tudja nyitni.",
+    "subSitesShow": "Megjelenítés",
+    "subSitesHide": "Elrejtés",
     "languageTitle": "Nyelv",
     "languageDesc": "Válassza ki a felület nyelvét ezen az eszközön. Jelenlegi:",
     "legalTitle": "Jogi dokumentumok",
@@ -16,7 +24,6 @@
     "privacyPolicy": "Adatvédelmi tájékoztató"
   },
   "operatorShell": {
-    "operations": "Üzemeltetés",
     "skipToMain": "Ugrás a fő tartalomhoz",
     "allSites": "Összes telephely",
     "expandSidebar": "Oldalsáv kinyitása",
@@ -30,10 +37,7 @@
     "preferences": "Beállítások",
     "platformAdminConsole": "Platform Admin konzol",
     "navigationMenu": "Navigációs menü",
-    "openNavigationMenu": "Navigációs menü megnyitása",
-    "closeNavigationMenu": "Navigációs menü bezárása",
     "manageSite": "Telephely kezelése",
-    "manageShort": "Kezelés",
     "activeAlarmsAria": "Aktív riasztások",
     "siteSectionsAria": "Telephely nézetek",
     "sections": {
@@ -45,14 +49,8 @@
     }
   },
   "siteAdminShell": {
-    "workspace": "Telephely-operátor felület",
-    "subtitle": "Telephely-operátor",
     "menuAria": "Telephely-operátor menü",
-    "openMenu": "Telephely-operátor menü megnyitása",
-    "closeMenu": "Navigációs menü bezárása",
     "backToLiveView": "Vissza az élő nézethez",
-    "liveShort": "Élő",
-    "sectionConnectivity": "Kapcsolat",
     "sectionMetrics": "Metrikák és audit",
     "siteSettings": "Telephely beállítások",
     "members": "Telephely tagjai és meghívók",
@@ -61,22 +59,30 @@
     "webviewAndHistory": "WebView és előzmények",
     "siteMetrics": "Metrikák és korlátok",
     "auditLogs": "Audit naplók",
-    "vpnEndpoints": "VPN végpontok",
-    "tunnelDetails": "Kapcsolat részletei"
+    "vpnEndpoints": "VPN végpontok"
   },
   "platformAdminShell": {
     "title": "Platform Admin",
     "menuAria": "Platform Admin menü",
-    "openMenu": "Admin menü megnyitása",
-    "closeMenu": "Navigációs menü bezárása",
     "sitesAndOnboarding": "Telephelyek és felvétel",
     "usersAndInvites": "Felhasználók és meghívók",
     "infrastructure": "Infrastruktúra",
     "orchestrators": "Orkesztrátorok",
     "wireguardServers": "WireGuard szerverek",
     "tunnelRunners": "Tunnel Runner példányok",
-    "exitToOperatorView": "Vissza az operátor nézethez",
-    "exitShort": "Kilépés"
+    "exitToOperatorView": "Vissza az operátor nézethez"
+  },
+  "tabs": {
+    "more": "Továbbiak",
+    "back": "Vissza",
+    "sites": "Telephelyek",
+    "users": "Felhasználók",
+    "nodes": "Csomópontok",
+    "vpn": "VPN",
+    "vnc": "VNC",
+    "webview": "WebView",
+    "members": "Tagok",
+    "profile": "Profil"
   },
   "profile": {
     "title": "Profil és jelszó",

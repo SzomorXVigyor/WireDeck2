@@ -6,6 +6,8 @@ import { apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
 import type { SiteVpnServer } from '../../types/iam'
 import { formatBytes, formatDurationSeconds } from '../../utils/format'
+import LoadErrorBanner from '../../components/LoadErrorBanner.vue'
+import ListRow from '../../components/ListRow.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
 import ConfirmActionModal from '../../components/ConfirmActionModal.vue'
 import TablePagination from '../../components/TablePagination.vue'
@@ -76,7 +78,7 @@ onUnmounted(() => {
 
 <template>
   <div class="w-full space-y-5 sm:space-y-6">
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div class="wd-page-head">
       <div>
         <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">
           {{ t('platformAdmin.vpnServers.title') }}
@@ -85,7 +87,7 @@ onUnmounted(() => {
       </div>
       <button
         type="button"
-        class="hidden h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-slate-700 bg-slate-900 px-3.5 text-xs font-medium leading-none text-slate-200 transition hover:bg-slate-800 md:inline-flex sm:self-auto"
+        class="hidden h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-slate-700 bg-slate-900 px-3.5 text-xs font-medium leading-none text-slate-200 transition hover:bg-slate-800 lg:inline-flex"
         @click="loadServers(false)"
       >
         <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
@@ -93,22 +95,9 @@ onUnmounted(() => {
       </button>
     </div>
 
-    <div
-      v-if="loadError && servers.length === 0"
-      role="alert"
-      class="flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center"
-    >
-      <span>{{ loadError }}</span>
-      <button
-        type="button"
-        class="inline-flex h-10 shrink-0 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3.5 text-xs font-medium text-rose-100 transition hover:bg-rose-500/30 sm:h-8"
-        @click="loadServers(false)"
-      >
-        {{ t('common.actions.retry') }}
-      </button>
-    </div>
+    <LoadErrorBanner v-if="loadError && servers.length === 0" :message="loadError" @retry="loadServers(false)" />
 
-    <div class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
+    <div class="wd-list">
       <!-- Loading Skeleton -->
       <div v-if="loading && servers.length === 0" aria-busy="true" class="divide-y divide-slate-800/70">
         <div v-for="idx in 3" :key="idx" class="flex animate-pulse items-center justify-between gap-4 px-4 py-4">
@@ -122,68 +111,70 @@ onUnmounted(() => {
 
       <template v-else>
         <!-- Mobile & Tablet Cards (< xl so 7-col table stays spacious) -->
-        <div class="divide-y divide-slate-800/70 xl:hidden">
-          <div v-for="srv in serversPag.paginatedItems.value" :key="srv.id" class="space-y-3 p-4 text-xs">
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0">
-                <RouterLink
-                  :to="`/admin/sites/${srv.siteId}?tab=wireguard`"
-                  class="block truncate text-sm font-semibold text-white transition hover:text-indigo-300"
-                >
-                  {{ srv.siteName || srv.siteId.slice(0, 8) }}
-                </RouterLink>
-                <p class="mt-0.5 truncate font-mono text-[11px] text-slate-400">{{ srv.publicHost }}:{{ srv.listenPort }}</p>
-              </div>
-              <StatusBadge :status="(srv.status as any) || 'UNKNOWN'" size="sm" class="shrink-0" />
-            </div>
-            <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/70 pt-2.5 font-mono text-[11px]">
-              <span class="truncate text-slate-400">{{ srv.nodeName }}</span>
-              <span class="shrink-0 tabular-nums text-slate-200">
-                <span class="text-emerald-300">{{ srv.connectedPeers }}</span>
-                <span class="text-slate-500"> {{ t('platformAdmin.vpnServers.onlineSuffix', { total: srv.totalPeers }) }}</span>
+        <div class="wd-rows xl:hidden">
+          <ListRow v-for="srv in serversPag.paginatedItems.value" :key="srv.id" :title="srv.siteName || srv.siteId.slice(0, 8)">
+            <template #meta>
+              <span class="truncate font-mono">{{ srv.publicHost }}:{{ srv.listenPort }}</span>
+              <span class="shrink-0 tabular-nums">
+                <span class="text-emerald-300">{{ srv.connectedPeers }}</span> {{ t('platformAdmin.vpnServers.onlineSuffix', { total: srv.totalPeers }) }}
               </span>
-            </div>
-            <p v-if="srv.lastError" role="alert" class="break-words rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-300">
-              {{ srv.lastError }}
-            </p>
-            <div class="flex items-center gap-2 pt-0.5">
-              <RouterLink
-                :to="`/admin/sites/${srv.siteId}?tab=wireguard`"
-                class="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25 sm:h-9"
-              >
-                <ShieldCheck class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('platformAdmin.vpnServers.endpointsButton') }}
+            </template>
+            <template #aside>
+              <StatusBadge :status="srv.status || 'UNKNOWN'" class="shrink-0" />
+            </template>
+            <dl class="wd-facts">
+              <div>
+                <dt>{{ t('platformAdmin.vpnServers.table.siteEndpoint') }}</dt>
+                <dd class="break-all font-mono text-xs">{{ srv.publicHost }}:{{ srv.listenPort }}<br /><span class="text-slate-400">{{ srv.subnetCidr }} | MTU {{ srv.mtu }}</span></dd>
+              </div>
+              <div>
+                <dt>{{ t('platformAdmin.vpnServers.table.orchestrator') }}</dt>
+                <dd>{{ srv.nodeName }}<template v-if="srv.nodeLabel"> ({{ srv.nodeLabel }})</template></dd>
+              </div>
+              <div>
+                <dt>{{ t('platformAdmin.vpnServers.table.peers') }}</dt>
+                <dd class="font-mono tabular-nums">{{ srv.connectedPeers }} / {{ srv.totalPeers }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('platformAdmin.vpnServers.table.rxTx') }}</dt>
+                <dd class="font-mono text-xs tabular-nums">{{ formatBytes(srv.rxBytes) }} / {{ formatBytes(srv.txBytes) }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('platformAdmin.vpnServers.table.uptime') }}</dt>
+                <dd class="tabular-nums">{{ srv.uptimeSeconds > 0 ? formatDurationSeconds(srv.uptimeSeconds) : '-' }}</dd>
+              </div>
+              <p v-if="srv.lastError" role="alert" class="break-words py-2.5 text-xs text-rose-300">{{ srv.lastError }}</p>
+            </dl>
+            <template #actions>
+              <RouterLink class="wd-sheet-btn" :to="`/admin/sites/${srv.siteId}?tab=wireguard`">
+                <ShieldCheck class="h-4 w-4" aria-hidden="true" /> {{ t('platformAdmin.vpnServers.endpointsButton') }}
               </RouterLink>
-              <button
-                type="button"
-                :disabled="!srv.isActive"
-                class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50 sm:h-9"
-                @click="serverToRestart = srv"
-              >
-                <RotateCw class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('platformAdmin.vpnServers.restartButton') }}
+              <button type="button" class="wd-sheet-btn" :disabled="!srv.isActive" @click="serverToRestart = srv">
+                <RotateCw class="h-4 w-4" aria-hidden="true" /> {{ t('platformAdmin.vpnServers.restartButton') }}
               </button>
-            </div>
-          </div>
-          <div v-if="servers.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
+            </template>
+          </ListRow>
+          <p v-if="servers.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
             {{ t('platformAdmin.vpnServers.empty') }}
-          </div>
+          </p>
         </div>
 
         <!-- Desktop Table (xl+) -->
         <div class="hidden overflow-x-auto xl:block">
           <table class="w-full text-left text-xs">
-            <thead class="border-b border-slate-800 text-slate-400">
+            <thead class="wd-band">
               <tr>
-                <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('platformAdmin.vpnServers.table.siteEndpoint') }}</th>
-                <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('platformAdmin.vpnServers.table.orchestrator') }}</th>
-                <th class="whitespace-nowrap px-4 py-3 font-medium">{{ t('platformAdmin.vpnServers.table.status') }}</th>
-                <th class="whitespace-nowrap px-4 py-3 text-right font-medium">{{ t('platformAdmin.vpnServers.table.peers') }}</th>
-                <th class="whitespace-nowrap px-4 py-3 text-right font-medium">{{ t('platformAdmin.vpnServers.table.rxTx') }}</th>
-                <th class="whitespace-nowrap px-4 py-3 text-right font-medium">{{ t('platformAdmin.vpnServers.table.uptime') }}</th>
-                <th class="whitespace-nowrap px-4 py-3 text-right font-medium">{{ t('platformAdmin.vpnServers.table.actions') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.vpnServers.table.siteEndpoint') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.vpnServers.table.orchestrator') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('platformAdmin.vpnServers.table.status') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.vpnServers.table.peers') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.vpnServers.table.rxTx') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.vpnServers.table.uptime') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('platformAdmin.vpnServers.table.actions') }}</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-slate-800/70">
-              <tr v-for="srv in serversPag.paginatedItems.value" :key="srv.id" class="hover:bg-slate-800/30">
+            <tbody class="wd-rows">
+              <tr v-for="srv in serversPag.paginatedItems.value" :key="srv.id">
                 <td class="max-w-[240px] px-4 py-3">
                   <RouterLink
                     :to="`/admin/sites/${srv.siteId}?tab=wireguard`"
@@ -200,8 +191,8 @@ onUnmounted(() => {
                   <p v-if="srv.nodeLabel" class="truncate text-[10px] text-slate-500">{{ srv.nodeLabel }}</p>
                 </td>
                 <td class="space-y-1 px-4 py-3">
-                  <StatusBadge :status="(srv.status as any) || 'UNKNOWN'" size="sm" />
-                  <p class="font-mono text-[10px] text-slate-500">
+                  <StatusBadge :status="srv.status || 'UNKNOWN'" />
+                  <p class="text-[11px] text-slate-500">
                     {{ srv.isActive ? t('common.status.ACTIVE') : t('common.status.STOPPED') }}
                   </p>
                   <p v-if="srv.lastError" class="max-w-xs truncate text-[10px] text-rose-400" :title="srv.lastError">{{ srv.lastError }}</p>
@@ -218,10 +209,10 @@ onUnmounted(() => {
                   {{ srv.uptimeSeconds > 0 ? formatDurationSeconds(srv.uptimeSeconds) : '-' }}
                 </td>
                 <td class="whitespace-nowrap px-4 py-3 text-right">
-                  <div class="inline-flex items-center justify-end gap-1.5">
+                  <div class="wd-actions">
                     <RouterLink
                       :to="`/admin/sites/${srv.siteId}?tab=wireguard`"
-                      class="inline-flex h-8 items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2.5 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/25"
+                      class="wd-act"
                     >
                       <ShieldCheck class="h-3.5 w-3.5" aria-hidden="true" />
                       {{ t('platformAdmin.vpnServers.endpointsButton') }}
@@ -229,7 +220,7 @@ onUnmounted(() => {
                     <button
                       type="button"
                       :disabled="!srv.isActive"
-                      class="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 text-[11px] font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50"
+                      class="wd-act"
                       @click="serverToRestart = srv"
                     >
                       <RotateCw class="h-3.5 w-3.5" aria-hidden="true" />

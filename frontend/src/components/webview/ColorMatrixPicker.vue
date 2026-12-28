@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { Check, Link2, Palette, X } from 'lucide-vue-next'
 import type { ColorOption, TileAccent } from '../../types/webview'
 import {
+  hexToRgb,
   isCustomHexColor,
   normalizeHexColor,
   resolveStateVisual,
@@ -107,15 +108,6 @@ function pushColorToCache(hex: string) {
 }
 
 // Color conversion helpers (HEX / RGB / HSV)
-function hexToRgbLocal(hex: string): { r: number; g: number; b: number } {
-  const clean = hex.replace('#', '')
-  return {
-    r: parseInt(clean.slice(0, 2), 16) || 0,
-    g: parseInt(clean.slice(2, 4), 16) || 0,
-    b: parseInt(clean.slice(4, 6), 16) || 0,
-  }
-}
-
 function rgbToHex(r: number, g: number, b: number): string {
   const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)))
   return (
@@ -208,7 +200,7 @@ const pureHueHex = computed(() => {
 
 function syncInternalFromHex(hex: string) {
   const norm = isCustomHexColor(hex) ? normalizeHexColor(hex) : '#0ea5e9'
-  const { r, g, b } = hexToRgbLocal(norm)
+  const { r, g, b } = hexToRgb(norm)
   const hsv = rgbToHsv(r, g, b)
   if (hsv.s > 0.001) {
     hue.value = hsv.h
@@ -263,7 +255,7 @@ function onHexFieldInput(e: Event) {
   const candidate = raw.startsWith('#') ? raw : `#${raw}`
   if (isCustomHexColor(candidate)) {
     const norm = normalizeHexColor(candidate)
-    const { r, g, b } = hexToRgbLocal(norm)
+    const { r, g, b } = hexToRgb(norm)
     const hsv = rgbToHsv(r, g, b)
     if (hsv.s > 0.001) hue.value = hsv.h
     sat.value = hsv.s
@@ -298,7 +290,7 @@ function onRgbFieldInput(channel: 'r' | 'g' | 'b', e: Event) {
 }
 
 function onRgbFieldBlur() {
-  const { r, g, b } = hexToRgbLocal(activeHex.value)
+  const { r, g, b } = hexToRgb(activeHex.value)
   rInput.value = String(r)
   gInput.value = String(g)
   bInput.value = String(b)
@@ -428,6 +420,7 @@ function onGlobalKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape' && popoverOpen.value) {
     e.stopPropagation()
     closePopover()
+    triggerRef.value?.focus()
   }
 }
 
@@ -527,6 +520,7 @@ onUnmounted(() => {
       <div
         v-if="popoverOpen"
         ref="popoverRef"
+        data-popup
         :style="popoverStyle"
         class="fixed z-[75] w-[320px] max-w-[calc(100vw-24px)] rounded-xl border border-slate-700 bg-slate-900 p-3.5 shadow-2xl space-y-3"
       >
@@ -580,7 +574,7 @@ onUnmounted(() => {
 
           <!-- Extra Row: Last Used Colors -->
           <div class="pt-1.5">
-            <p class="mb-1 text-[10px] font-medium uppercase tracking-wider text-slate-500">
+            <p class="mb-1 text-[11px] text-slate-400">
               {{ t('siteAdmin.colorPicker.lastUsed') }}
             </p>
             <div class="grid grid-cols-9 gap-1">

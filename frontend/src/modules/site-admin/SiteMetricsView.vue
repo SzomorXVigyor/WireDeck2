@@ -9,7 +9,8 @@ import { useLocaleStore } from '../../stores/locale'
 import { useSiteStore } from '../../stores/sites'
 import type { PortalSummary, SiteVpnDetails } from '../../types/iam'
 import type { SiteStorageMetrics } from '../../types/webview'
-import { formatBytes } from '../../utils/format'
+import LoadErrorBanner from '../../components/LoadErrorBanner.vue'
+import { formatBytes, formatPollInterval, formatRetention } from '../../utils/format'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -164,46 +165,6 @@ const capacityRows = computed<CapacityRow[]>(() => {
   return rows
 })
 
-function formatPollInterval(sec: number): string {
-  switch (sec) {
-    case 5:
-      return t('siteAdmin.webviewManage.options.poll5s')
-    case 10:
-      return t('siteAdmin.webviewManage.options.poll10s')
-    case 15:
-      return t('siteAdmin.webviewManage.options.poll15s')
-    case 30:
-      return t('siteAdmin.webviewManage.options.poll30s')
-    case 60:
-      return t('siteAdmin.webviewManage.options.poll1m')
-    case 300:
-      return t('siteAdmin.webviewManage.options.poll5m')
-    case 900:
-      return t('siteAdmin.webviewManage.options.poll15m')
-    case 3600:
-      return t('siteAdmin.webviewManage.options.poll1h')
-    default:
-      return t('siteAdmin.webviewManage.options.pollSecFallback', { sec })
-  }
-}
-
-function formatRetention(days: number): string {
-  switch (days) {
-    case 1:
-      return t('siteAdmin.webviewManage.options.retention1d')
-    case 7:
-      return t('siteAdmin.webviewManage.options.retention7d')
-    case 30:
-      return t('siteAdmin.webviewManage.options.retention30d')
-    case 90:
-      return t('siteAdmin.webviewManage.options.retention90d')
-    case 365:
-      return t('siteAdmin.webviewManage.options.retention365d')
-    default:
-      return t('siteAdmin.webviewManage.options.retentionDaysFallback', { days })
-  }
-}
-
 function formatNumber(n: number): string {
   return n.toLocaleString(localeStore.intlLocale)
 }
@@ -297,7 +258,7 @@ watch(siteId, () => {
 <template>
   <div class="w-full space-y-5 sm:space-y-6">
     <!-- Header -->
-    <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="wd-page-head">
       <div>
         <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('siteAdmin.metrics.title') }}</h1>
         <p class="mt-0.5 text-xs text-slate-400">{{ t('siteAdmin.metrics.subtitle') }}</p>
@@ -305,7 +266,7 @@ watch(siteId, () => {
       <button
         type="button"
         :disabled="loading || refreshing"
-        class="hidden h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-50 sm:inline-flex"
+        class="hidden h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-50 lg:inline-flex"
         @click="loadMetrics(true)"
       >
         <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshing }" aria-hidden="true" />
@@ -318,35 +279,24 @@ watch(siteId, () => {
       aria-busy="true"
       class="space-y-4"
     >
-      <div class="h-36 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60" />
+      <div class="h-36 animate-pulse wd-panel" />
       <div class="grid gap-3.5 sm:grid-cols-2">
-        <div v-for="idx in 4" :key="idx" class="h-20 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60" />
+        <div v-for="idx in 4" :key="idx" class="h-20 animate-pulse wd-panel" />
       </div>
     </div>
 
-    <div
+    <LoadErrorBanner
       v-else-if="loadError && !storageMetrics && capacityRows.length === 0"
-      role="alert"
-      class="flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200 sm:flex-row sm:items-center sm:p-5"
-    >
-      <div>
-        <p class="font-semibold">{{ t('siteAdmin.metrics.loadErrorTitle') }}</p>
-        <p class="mt-1 text-xs text-rose-200/80">{{ loadError }}</p>
-      </div>
-      <button
-        type="button"
-        class="inline-flex h-10 shrink-0 items-center rounded-lg border border-rose-500/40 bg-rose-500/20 px-3.5 text-xs font-medium text-rose-100 transition hover:bg-rose-500/30 sm:h-8"
-        @click="loadMetrics(false)"
-      >
-        {{ t('common.actions.retry') }}
-      </button>
-    </div>
+      :title="t('siteAdmin.metrics.loadErrorTitle')"
+      :message="loadError"
+      @retry="loadMetrics(false)"
+    />
 
     <template v-else>
       <!-- History Storage Wide Slide Chart -->
       <section
         v-if="site?.webviewEnabled && storageMetrics"
-        class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5 space-y-3.5"
+        class="wd-panel p-4 sm:p-5 space-y-3.5"
       >
         <div
           v-if="!storageMetrics.historyAvailable"
@@ -464,22 +414,22 @@ watch(siteId, () => {
       </section>
 
       <!-- Site Resource & Capacity Metrics -->
-      <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5 space-y-4">
-        <div>
-          <h2 class="text-sm font-semibold text-white">{{ t('siteAdmin.metrics.resources.title') }}</h2>
-          <p class="mt-0.5 text-xs text-slate-400">{{ t('siteAdmin.metrics.resources.subtitle') }}</p>
+      <section class="wd-list">
+        <div class="wd-toolbar">
+          <div>
+            <h2 class="text-sm font-semibold text-white">{{ t('siteAdmin.metrics.resources.title') }}</h2>
+            <p class="mt-0.5 text-xs text-slate-400">{{ t('siteAdmin.metrics.resources.subtitle') }}</p>
+          </div>
         </div>
 
-        <div class="grid gap-3.5 sm:grid-cols-2">
+        <div class="wd-rows">
           <div
             v-for="row in capacityRows"
             :key="row.key"
-            class="rounded-lg border border-slate-800/80 bg-slate-950/50 p-3.5 space-y-2"
+            class="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:flex-nowrap"
           >
-            <div class="flex items-baseline justify-between gap-2">
-              <span class="text-xs font-medium text-slate-200">{{ row.label }}</span>
-              <span class="font-mono text-xs font-semibold tabular-nums text-white">{{ row.valueLabel }}</span>
-            </div>
+            <span class="flex-1 text-xs font-medium text-slate-200 sm:w-56 sm:flex-none">{{ row.label }}</span>
+            <span class="font-mono text-xs tabular-nums text-white sm:order-last sm:ml-auto sm:w-36 sm:text-right">{{ row.valueLabel }}</span>
             <div
               v-if="row.pct !== null"
               role="progressbar"
@@ -487,7 +437,7 @@ watch(siteId, () => {
               :aria-valuenow="Math.round(row.pct)"
               aria-valuemin="0"
               aria-valuemax="100"
-              class="h-2 w-full overflow-hidden rounded-full bg-slate-900 ring-1 ring-slate-800"
+              class="h-1.5 w-full overflow-hidden rounded-full bg-slate-800"
             >
               <div
                 class="h-full rounded-full transition-all duration-300"

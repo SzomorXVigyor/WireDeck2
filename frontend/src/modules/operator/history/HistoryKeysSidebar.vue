@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown, Search, X } from 'lucide-vue-next'
+import { Check, ChevronDown, Search, X } from 'lucide-vue-next'
 import type { HistoryKeyInfo } from '../../../types/webview'
 
 const props = defineProps<{
@@ -42,14 +42,14 @@ function handleSelectAllVisible() {
 
 <template>
   <aside
-    class="flex min-w-0 flex-col rounded-xl border border-slate-800 bg-slate-900/60 lg:self-start"
+    class="wd-list flex min-w-0 flex-col lg:self-start"
     :class="open ? '' : 'lg:hidden'"
   >
-    <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 lg:px-4 lg:py-3">
+    <div class="flex items-center justify-between gap-2 px-4 py-2.5">
       <!-- Mobile/Tablet Accordion Trigger (< lg) -->
       <button
         type="button"
-        class="flex min-h-[36px] min-w-0 flex-1 items-center gap-2 text-left text-xs font-semibold uppercase tracking-wider text-slate-300 transition hover:text-white lg:hidden"
+        class="flex min-h-[36px] min-w-0 flex-1 items-center gap-2 text-left text-sm font-medium text-slate-100 transition hover:text-white lg:hidden"
         :aria-expanded="open"
         @click="emit('update:open', !open)"
       >
@@ -62,21 +62,21 @@ function handleSelectAllVisible() {
       </button>
 
       <!-- Desktop Static Panel Heading (lg+) -->
-      <span class="hidden min-w-0 flex-1 truncate text-xs font-semibold uppercase tracking-wider text-slate-300 lg:block">
+      <span class="hidden min-w-0 flex-1 truncate text-sm font-medium text-slate-100 lg:block">
         {{ t('operator.history.keysHeading', { selected: selectedIds.length, total: keys.length }) }}
       </span>
 
       <div class="flex shrink-0 items-center gap-1 text-[11px]">
         <button
           type="button"
-          class="inline-flex h-7 items-center rounded-md px-1.5 font-medium text-sky-300 transition hover:bg-slate-800/80"
+          class="inline-flex h-7 items-center rounded-md px-1.5 pointer-coarse:h-10 pointer-coarse:px-2.5 font-medium text-sky-300 transition hover:bg-slate-800/80"
           @click="handleSelectAllVisible"
         >
           {{ t('operator.history.selectAll') }}
         </button>
         <button
           type="button"
-          class="inline-flex h-7 items-center rounded-md px-1.5 font-medium text-slate-400 transition hover:bg-slate-800/80 hover:text-slate-200"
+          class="inline-flex h-7 items-center rounded-md px-1.5 pointer-coarse:h-10 pointer-coarse:px-2.5 font-medium text-slate-400 transition hover:bg-slate-800/80 hover:text-slate-200"
           @click="emit('clear')"
         >
           {{ t('operator.history.clearSelection') }}
@@ -84,9 +84,9 @@ function handleSelectAllVisible() {
       </div>
     </div>
 
-    <div v-if="open" class="space-y-2.5 border-t border-slate-800/80 p-3 sm:p-3.5">
-      <div class="relative min-w-0">
-        <Search class="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" aria-hidden="true" />
+    <div v-if="open" class="border-t border-slate-800/80">
+      <div class="relative min-w-0 border-b border-slate-800/80 px-4 py-2.5">
+        <Search class="pointer-events-none absolute left-7 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" aria-hidden="true" />
         <input
           v-model="keySearch"
           type="text"
@@ -98,33 +98,29 @@ function handleSelectAllVisible() {
           v-if="keySearch"
           type="button"
           :aria-label="t('common.actions.clearSearch')"
-          class="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:text-white sm:h-6 sm:w-6"
+          class="absolute right-5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:text-white sm:h-6 sm:w-6"
           @click="keySearch = ''"
         >
           <X class="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </div>
 
-      <div class="max-h-[260px] space-y-1.5 overflow-y-auto pr-1 lg:max-h-[420px]">
+      <div class="wd-rows max-h-[300px] overflow-y-auto lg:max-h-[420px]">
         <button
           v-for="k in filteredKeys"
           :key="k.registerMappingId"
           type="button"
           :aria-pressed="selectedIds.includes(k.registerMappingId)"
-          class="flex min-h-[44px] w-full items-start gap-2.5 rounded-lg border px-2.5 py-2 text-left text-xs transition sm:min-h-0"
-          :class="
-            selectedIds.includes(k.registerMappingId)
-              ? 'border-sky-500/50 bg-sky-500/15'
-              : 'border-slate-800/80 bg-slate-950/50 hover:border-slate-700 hover:bg-slate-800/40'
-          "
+          class="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left text-xs transition hover:bg-slate-800/55"
           @click="emit('toggle', k.registerMappingId)"
         >
           <span
-            class="mt-1 h-2.5 w-2.5 shrink-0 rounded-full"
-            :style="{
-              backgroundColor: selectedIds.includes(k.registerMappingId) ? colorForMapping(k.registerMappingId) : '#475569',
-            }"
-          />
+            class="flex h-4 w-4 shrink-0 items-center justify-center rounded border"
+            :class="selectedIds.includes(k.registerMappingId) ? 'border-transparent' : 'border-slate-600'"
+            :style="selectedIds.includes(k.registerMappingId) ? { backgroundColor: colorForMapping(k.registerMappingId) } : undefined"
+          >
+            <Check v-if="selectedIds.includes(k.registerMappingId)" class="h-3 w-3 text-slate-950" aria-hidden="true" />
+          </span>
           <div class="min-w-0 flex-1">
             <p class="truncate font-medium text-white" :title="k.registerName">
               {{ k.registerName }}
