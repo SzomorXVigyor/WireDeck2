@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Pencil } from 'lucide-vue-next'
+import { Pencil } from '@lucide/vue'
 import BaseModal from '../BaseModal.vue'
 
 const { t } = useI18n()

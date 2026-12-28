@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Database, Edit3, Plus, Trash2 } from 'lucide-vue-next'
+import { Database, Edit3, Plus, Trash2 } from '@lucide/vue'
 import { apiRequest } from '../../../services/api'
 import { useToastStore } from '../../../stores/toast'
 import type { HistoryEntry, RegisterMapping, WebviewDevice } from '../../../types/webview'

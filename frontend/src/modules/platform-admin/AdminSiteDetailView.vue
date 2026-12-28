@@ -13,7 +13,7 @@ import {
   Share2,
   ShieldCheck,
   Users,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
 import type { Site, SiteRuntimeMetricsResponse } from '../../types/iam'

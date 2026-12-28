@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Mail, Save, X } from 'lucide-vue-next'
+import { Mail, Save, X } from '@lucide/vue'
 import CustomSelect, { type SelectOption } from '../../../components/CustomSelect.vue'
 import NumericTextInput from '../../../components/NumericTextInput.vue'
 import RegisterPicker from '../../../components/RegisterPicker.vue'

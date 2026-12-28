@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Bell, ChevronRight, Eye, EyeOff, Search, Server, Shield, X } from 'lucide-vue-next'
+import { Bell, ChevronRight, Eye, EyeOff, Search, Server, Shield, X } from '@lucide/vue'
 import LoadErrorBanner from '../../components/LoadErrorBanner.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
 import ViewLayoutSwitch from '../../components/ViewLayoutSwitch.vue'

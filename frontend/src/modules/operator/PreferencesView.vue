@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ExternalLink, FileText } from 'lucide-vue-next'
+import { ExternalLink, FileText } from '@lucide/vue'
 import CustomSelect, { type SelectOption } from '../../components/CustomSelect.vue'
 import LanguageSwitcher from '../../components/LanguageSwitcher.vue'
 import WireDeckLogo from '../../components/WireDeckLogo.vue'

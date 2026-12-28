@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Mail, Plus, Share2, ShieldCheck, Trash2, X } from 'lucide-vue-next'
+import { Mail, Plus, Share2, ShieldCheck, Trash2, X } from '@lucide/vue'
 import { ApiError, apiRequest } from '../../services/api'
 import { useAuthStore } from '../../stores/auth'
 import { useToastStore } from '../../stores/toast'

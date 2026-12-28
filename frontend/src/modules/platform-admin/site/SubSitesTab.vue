@@ -2,7 +2,7 @@
 import { onActivated, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { ChevronRight, Plus } from 'lucide-vue-next'
+import { ChevronRight, Plus } from '@lucide/vue'
 import { apiRequest } from '../../../services/api'
 import { useToastStore } from '../../../stores/toast'
 import type { PortalDetail, PortalSummary, Site } from '../../../types/iam'

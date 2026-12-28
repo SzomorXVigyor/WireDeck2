@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { Minus, Plus } from 'lucide-vue-next'
+import { Minus, Plus } from '@lucide/vue'
 import { apiRequest } from '../../../services/api'
 import { useToastStore } from '../../../stores/toast'
 import type { Site } from '../../../types/iam'

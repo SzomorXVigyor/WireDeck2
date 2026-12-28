@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { Download, LineChart, PanelLeftClose, PanelLeftOpen, Pause, Play } from 'lucide-vue-next'
+import { Download, LineChart, PanelLeftClose, PanelLeftOpen, Pause, Play } from '@lucide/vue'
 import { apiRequest } from '../../../services/api'
 import { useAuthStore } from '../../../stores/auth'
 import { useSiteStore } from '../../../stores/sites'

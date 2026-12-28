@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { LayoutGrid, Pencil } from 'lucide-vue-next'
+import { LayoutGrid, Pencil } from '@lucide/vue'
 import { apiRequest } from '../../services/api'
 import { useSiteStore } from '../../stores/sites'
 import { useToastStore } from '../../stores/toast'

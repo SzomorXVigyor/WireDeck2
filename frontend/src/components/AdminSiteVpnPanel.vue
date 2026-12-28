@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Check, Copy, Power, RefreshCw, RotateCw } from 'lucide-vue-next'
+import { Check, Copy, Power, RefreshCw, RotateCw } from '@lucide/vue'
 import { apiRequest, mayHaveBeenSaved } from '../services/api'
 import { useToastStore } from '../stores/toast'
 import { copyToClipboard } from '../utils/clipboard'

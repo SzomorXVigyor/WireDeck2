@@ -18,7 +18,7 @@ import {
   SlidersHorizontal,
   Terminal,
   Timer,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { apiRequest } from '../../services/api'
 import type { VncTarget } from '../../types/vnc'
 import CustomSelect, { type SelectOption } from '../../components/CustomSelect.vue'

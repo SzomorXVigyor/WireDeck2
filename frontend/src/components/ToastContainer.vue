@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from 'lucide-vue-next'
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from '@lucide/vue'
 import { useToastStore, type ToastKind } from '../stores/toast'
 
 const { t } = useI18n()

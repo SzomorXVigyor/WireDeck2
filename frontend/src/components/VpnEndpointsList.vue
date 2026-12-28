@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { CornerDownRight, Download, KeyRound, Pencil, Plus, Router, Search, Trash2 } from 'lucide-vue-next'
+import { CornerDownRight, Download, KeyRound, Pencil, Plus, Router, Search, Trash2 } from '@lucide/vue'
 import type { SiteLimits, VpnPeer, VpnPeerType } from '../types/iam'
 import { formatBytes, formatDurationSeconds } from '../utils/format'
 import { usePagination } from '../composables/usePagination'

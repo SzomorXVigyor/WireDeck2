@@ -2,7 +2,7 @@
 import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowRight, Bell, ChevronRight, LineChart, Monitor, Sliders } from 'lucide-vue-next'
+import { ArrowRight, Bell, ChevronRight, LineChart, Monitor, Sliders } from '@lucide/vue'
 import { useAlarmStore } from '../../stores/alarms'
 import { useSiteStore } from '../../stores/sites'
 import SiteStatusBanner from '../../components/SiteStatusBanner.vue'

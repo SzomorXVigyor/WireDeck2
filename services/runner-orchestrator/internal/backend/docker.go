@@ -3,20 +3,16 @@ package backend
 import (
 	"context"
 	"fmt"
-	"io"
 	"log/slog"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/containerd/errdefs"
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/filters"
-	"github.com/docker/docker/api/types/image"
-	"github.com/docker/docker/api/types/network"
-	"github.com/docker/docker/client"
-	"github.com/docker/docker/pkg/jsonmessage"
-	"github.com/docker/go-connections/nat"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/client"
 )
 
 const (
@@ -43,7 +39,7 @@ type DockerBackend struct {
 }
 
 func NewDockerBackend(cfg DockerConfig) (*DockerBackend, error) {
-	cli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+	cli, err := client.New(client.FromEnv)
 	if err != nil {
 		return nil, fmt.Errorf("init docker client: %w", err)
 	}
@@ -78,15 +74,15 @@ func (d *DockerBackend) EnsureImage(ctx context.Context, imageRef string) error 
 	}
 
 	slog.Info("pulling_runner_image", "image", ref)
-	rc, err := d.cli.ImagePull(ctx, ref, image.PullOptions{})
+	rc, err := d.cli.ImagePull(ctx, ref, client.ImagePullOptions{})
 	if err != nil {
 		return fmt.Errorf("pull runner image %s: %w", ref, err)
 	}
 	defer rc.Close()
 
 	// The pull API answers 200 and reports failures (auth, manifest unknown, disk full) inside the JSON
-	// stream; jsonmessage surfaces those as errors instead of silently draining them.
-	if err := jsonmessage.DisplayJSONMessagesStream(rc, io.Discard, 0, false, nil); err != nil {
+	// stream; Wait drains the stream and surfaces any errorDetail entries as errors.
+	if err := rc.Wait(ctx); err != nil {
 		return fmt.Errorf("pull runner image %s: %w", ref, err)
 	}
 	slog.Info("runner_image_pulled", "image", ref)
@@ -113,7 +109,7 @@ func (d *DockerBackend) Ensure(ctx context.Context, spec RunnerSpec) (RunnerStat
 
 	if !needsRecreate {
 		if existing.ObservedState != "running" {
-			if err := d.cli.ContainerStart(ctx, existing.RuntimeID, container.StartOptions{}); err != nil {
+			if _, err := d.cli.ContainerStart(ctx, existing.RuntimeID, client.ContainerStartOptions{}); err != nil {
 				return RunnerState{}, fmt.Errorf("start existing runner: %w", err)
 			}
 		}
@@ -129,12 +125,12 @@ func (d *DockerBackend) Ensure(ctx context.Context, spec RunnerSpec) (RunnerStat
 	if existing.ObservedState != "missing" {
 		timeoutSec := 10
 		// Graceful stop is best-effort; the forced remove below is what must succeed.
-		if err := d.cli.ContainerStop(ctx, existing.RuntimeID, container.StopOptions{Timeout: &timeoutSec}); err != nil && !errdefs.IsNotFound(err) {
+		if _, err := d.cli.ContainerStop(ctx, existing.RuntimeID, client.ContainerStopOptions{Timeout: &timeoutSec}); err != nil && !errdefs.IsNotFound(err) {
 			slog.Warn("stop_before_recreate_failed", "site_id", spec.SiteID, "error", err)
 		}
-		if err := d.cli.ContainerRemove(ctx, existing.RuntimeID, container.RemoveOptions{Force: true}); err != nil && !errdefs.IsNotFound(err) {
+		if _, err := d.cli.ContainerRemove(ctx, existing.RuntimeID, client.ContainerRemoveOptions{Force: true}); err != nil && !errdefs.IsNotFound(err) {
 			// Create would fail on the name conflict anyway; put the old container back rather than leave the site down.
-			if startErr := d.cli.ContainerStart(ctx, existing.RuntimeID, container.StartOptions{}); startErr != nil {
+			if _, startErr := d.cli.ContainerStart(ctx, existing.RuntimeID, client.ContainerStartOptions{}); startErr != nil {
 				slog.Warn("restart_after_failed_remove_failed", "site_id", spec.SiteID, "error", startErr)
 			}
 			return RunnerState{}, fmt.Errorf("remove old runner container: %w", err)
@@ -166,34 +162,37 @@ func (d *DockerBackend) Ensure(ctx context.Context, spec RunnerSpec) (RunnerStat
 	if spec.TokenFingerprint != "" {
 		labels[labelTokenFP] = spec.TokenFingerprint
 	}
-	var exposed nat.PortSet
-	var portBindings nat.PortMap
+	var exposed network.PortSet
+	var portBindings network.PortMap
 	if wantPort > 0 {
-		grpcPort := nat.Port("9000/tcp")
-		bindIP := strings.TrimSpace(d.cfg.BindIP)
-		if bindIP == "" {
-			bindIP = "0.0.0.0"
+		grpcPort := network.MustParsePort("9000/tcp")
+		bindAddr := netip.IPv4Unspecified()
+		if raw := strings.TrimSpace(d.cfg.BindIP); raw != "" {
+			parsed, err := netip.ParseAddr(raw)
+			if err != nil {
+				return RunnerState{}, fmt.Errorf("invalid runner bind IP %q: %w", raw, err)
+			}
+			bindAddr = parsed
 		}
-		exposed = nat.PortSet{grpcPort: struct{}{}}
-		portBindings = nat.PortMap{
-			grpcPort: []nat.PortBinding{
+		exposed = network.PortSet{grpcPort: struct{}{}}
+		portBindings = network.PortMap{
+			grpcPort: []network.PortBinding{
 				{
-					HostIP:   bindIP,
+					HostIP:   bindAddr,
 					HostPort: strconv.Itoa(wantPort),
 				},
 			},
 		}
 		labels[labelGRPCPort] = strconv.Itoa(wantPort)
 	}
-	resp, err := d.cli.ContainerCreate(
-		ctx,
-		&container.Config{
+	resp, err := d.cli.ContainerCreate(ctx, client.ContainerCreateOptions{
+		Config: &container.Config{
 			Image:        spec.Image,
 			Env:          env,
 			ExposedPorts: exposed,
 			Labels:       labels,
 		},
-		&container.HostConfig{
+		HostConfig: &container.HostConfig{
 			CapDrop:       []string{"ALL"},
 			CapAdd:        []string{"NET_ADMIN"},
 			SecurityOpt:   []string{"no-new-privileges:true"},
@@ -217,21 +216,20 @@ func (d *DockerBackend) Ensure(ctx context.Context, spec RunnerSpec) (RunnerStat
 				"/run/wireguard": "rw,noexec,nosuid,size=1m,mode=0700",
 			},
 		},
-		&network.NetworkingConfig{
+		NetworkingConfig: &network.NetworkingConfig{
 			EndpointsConfig: map[string]*network.EndpointSettings{
 				d.cfg.NetworkName: {
 					Aliases: []string{name},
 				},
 			},
 		},
-		nil,
-		name,
-	)
+		Name: name,
+	})
 	if err != nil {
 		return RunnerState{}, fmt.Errorf("create runner container: %w", err)
 	}
 
-	if err := d.cli.ContainerStart(ctx, resp.ID, container.StartOptions{}); err != nil {
+	if _, err := d.cli.ContainerStart(ctx, resp.ID, client.ContainerStartOptions{}); err != nil {
 		return RunnerState{}, fmt.Errorf("start runner container: %w", err)
 	}
 
@@ -241,7 +239,7 @@ func (d *DockerBackend) Ensure(ctx context.Context, spec RunnerSpec) (RunnerStat
 func (d *DockerBackend) Stop(ctx context.Context, siteID string) error {
 	name := ContainerName(siteID)
 	timeoutSec := 10
-	err := d.cli.ContainerStop(ctx, name, container.StopOptions{Timeout: &timeoutSec})
+	_, err := d.cli.ContainerStop(ctx, name, client.ContainerStopOptions{Timeout: &timeoutSec})
 	if err != nil && !errdefs.IsNotFound(err) {
 		return err
 	}
@@ -250,7 +248,7 @@ func (d *DockerBackend) Stop(ctx context.Context, siteID string) error {
 
 func (d *DockerBackend) Remove(ctx context.Context, siteID string) error {
 	name := ContainerName(siteID)
-	err := d.cli.ContainerRemove(ctx, name, container.RemoveOptions{Force: true})
+	_, err := d.cli.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true})
 	if err != nil && !errdefs.IsNotFound(err) {
 		return err
 	}
@@ -259,7 +257,7 @@ func (d *DockerBackend) Remove(ctx context.Context, siteID string) error {
 
 func (d *DockerBackend) Get(ctx context.Context, siteID string) (RunnerState, error) {
 	name := ContainerName(siteID)
-	insp, err := d.cli.ContainerInspect(ctx, name)
+	res, err := d.cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
 	if err != nil {
 		if errdefs.IsNotFound(err) {
 			return RunnerState{
@@ -270,9 +268,10 @@ func (d *DockerBackend) Get(ctx context.Context, siteID string) (RunnerState, er
 		}
 		return RunnerState{}, err
 	}
+	insp := res.Container
 	obs := "unknown"
 	if insp.State != nil {
-		obs = insp.State.Status
+		obs = string(insp.State.Status)
 	}
 	grpcPort, _ := strconv.Atoi(insp.Config.Labels[labelGRPCPort])
 	return RunnerState{
@@ -289,13 +288,13 @@ func (d *DockerBackend) Get(ctx context.Context, siteID string) (RunnerState, er
 }
 
 func (d *DockerBackend) List(ctx context.Context) ([]RunnerState, error) {
-	f := filters.NewArgs(filters.Arg("label", labelManaged+"=true"))
-	items, err := d.cli.ContainerList(ctx, container.ListOptions{All: true, Filters: f})
+	f := make(client.Filters).Add("label", labelManaged+"=true")
+	res, err := d.cli.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: f})
 	if err != nil {
 		return nil, err
 	}
-	out := make([]RunnerState, 0, len(items))
-	for _, c := range items {
+	out := make([]RunnerState, 0, len(res.Items))
+	for _, c := range res.Items {
 		// Scope orphan GC to containers owned by this orchestrator node.
 		if c.Labels[labelNodeName] != d.cfg.NodeName {
 			continue
@@ -311,7 +310,7 @@ func (d *DockerBackend) List(ctx context.Context) ([]RunnerState, error) {
 			TokenFingerprint: c.Labels[labelTokenFP],
 			ConfigMode:       c.Labels[labelConfigMode],
 			GRPCPort:         grpcPort,
-			ObservedState:    c.State,
+			ObservedState:    string(c.State),
 		})
 	}
 	return out, nil

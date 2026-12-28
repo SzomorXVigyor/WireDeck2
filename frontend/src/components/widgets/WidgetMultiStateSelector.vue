@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Lock, Pencil } from 'lucide-vue-next'
+import { Lock, Pencil } from '@lucide/vue'
 import type { RegisterMapping, TelemetrySample, WebviewWidget } from '../../types/webview'
 import {
   resolveTileEditButtonClass,

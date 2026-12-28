@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { AlertTriangle, ArrowLeft, Download, ExternalLink, FileText, Loader2 } from 'lucide-vue-next'
+import { AlertTriangle, ArrowLeft, Download, ExternalLink, FileText, Loader2 } from '@lucide/vue'
 import LanguageSwitcher from '../../components/LanguageSwitcher.vue'
 import ThemeToggle from '../../components/ThemeToggle.vue'
 import WireDeckLogo from '../../components/WireDeckLogo.vue'

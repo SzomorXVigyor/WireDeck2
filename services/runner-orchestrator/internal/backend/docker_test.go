@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/docker/docker/client"
+	"github.com/moby/moby/client"
 )
 
 // Docker answers a failed pull with HTTP 200 and an errorDetail inside the JSON stream. EnsureImage must
@@ -30,7 +30,7 @@ func TestEnsureImageReportsInStreamPullError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	cli, err := client.NewClientWithOpts(client.WithHost("tcp://"+strings.TrimPrefix(srv.URL, "http://")), client.WithVersion("1.47"))
+	cli, err := client.New(client.WithHost("tcp://"+strings.TrimPrefix(srv.URL, "http://")), client.WithAPIVersion("1.47"))
 	if err != nil {
 		t.Fatal(err)
 	}

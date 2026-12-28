@@ -108,7 +108,7 @@ services:
 
   # Local SMTP sink + Web UI (http://localhost:18025)
   mailpit:
-    image: axllent/mailpit:v1.24
+    image: axllent/mailpit:v1.35.1
     container_name: wiredeck-local-mailpit
     networks: [wiredeck-control, wiredeck-ingress]
     ports:

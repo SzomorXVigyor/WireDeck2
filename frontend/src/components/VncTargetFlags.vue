@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { Eye, KeyRound, Lock } from 'lucide-vue-next'
+import { Eye, KeyRound, Lock } from '@lucide/vue'
 import type { VncTarget } from '../types/vnc'
 
 /** How a VNC endpoint signs in and whether it is read-only. */

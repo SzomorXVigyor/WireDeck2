@@ -11,7 +11,7 @@ import {
   Monitor,
   ShieldCheck,
   Sliders,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import LanguageSwitcher from '../../components/LanguageSwitcher.vue'
 import ThemeToggle from '../../components/ThemeToggle.vue'
 import WireDeckLogo from '../../components/WireDeckLogo.vue'

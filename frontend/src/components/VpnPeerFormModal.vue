@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Eye, EyeOff, Plus, Sparkles, Trash2 } from 'lucide-vue-next'
+import { Eye, EyeOff, Plus, Sparkles, Trash2 } from '@lucide/vue'
 import { ApiError, apiRequest, mayHaveBeenSaved } from '../services/api'
 import { useToastStore } from '../stores/toast'
 import type {

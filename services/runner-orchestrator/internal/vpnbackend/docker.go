@@ -3,7 +3,6 @@ package vpnbackend
 import (
 	"context"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/netip"
 	"strconv"
@@ -11,13 +10,9 @@ import (
 	"sync"
 
 	"github.com/containerd/errdefs"
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/filters"
-	"github.com/docker/docker/api/types/image"
-	"github.com/docker/docker/api/types/network"
-	"github.com/docker/docker/client"
-	"github.com/docker/docker/pkg/jsonmessage"
-	"github.com/docker/go-connections/nat"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/client"
 
 	"wiredeck/pkg/api"
 )
@@ -44,7 +39,7 @@ type DockerVPNBackend struct {
 }
 
 func NewDockerVPNBackend(cfg DockerConfig) (*DockerVPNBackend, error) {
-	cli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+	cli, err := client.New(client.FromEnv)
 	if err != nil {
 		return nil, fmt.Errorf("init docker client for vpn backend: %w", err)
 	}
@@ -76,15 +71,15 @@ func (d *DockerVPNBackend) EnsureImage(ctx context.Context, imageRef string) err
 	}
 
 	slog.Info("pulling_wiregate_image", "image", ref)
-	rc, err := d.cli.ImagePull(ctx, ref, image.PullOptions{})
+	rc, err := d.cli.ImagePull(ctx, ref, client.ImagePullOptions{})
 	if err != nil {
 		return fmt.Errorf("pull WireGate image %s: %w", ref, err)
 	}
 	defer rc.Close()
 
 	// The pull API answers 200 and reports failures (auth, manifest unknown, disk full) inside the JSON
-	// stream; jsonmessage surfaces those as errors instead of silently draining them.
-	if err := jsonmessage.DisplayJSONMessagesStream(rc, io.Discard, 0, false, nil); err != nil {
+	// stream; Wait drains the stream and surfaces any errorDetail entries as errors.
+	if err := rc.Wait(ctx); err != nil {
 		return fmt.Errorf("pull WireGate image %s: %w", ref, err)
 	}
 	slog.Info("wiregate_image_pulled", "image", ref)
@@ -92,18 +87,15 @@ func (d *DockerVPNBackend) EnsureImage(ctx context.Context, imageRef string) err
 }
 
 func (d *DockerVPNBackend) resolveOrchestratorIP(ctx context.Context) string {
-	netRes, err := d.cli.NetworkInspect(ctx, d.cfg.NetworkName, network.InspectOptions{})
+	netRes, err := d.cli.NetworkInspect(ctx, d.cfg.NetworkName, client.NetworkInspectOptions{})
 	if err != nil {
 		return ""
 	}
-	for _, cfg := range netRes.IPAM.Config {
-		if cfg.Subnet == "" {
+	for _, cfg := range netRes.Network.IPAM.Config {
+		if !cfg.Subnet.IsValid() || !cfg.Subnet.Addr().Is4() {
 			continue
 		}
-		if pfx, err := netip.ParsePrefix(strings.TrimSpace(cfg.Subnet)); err != nil || !pfx.Addr().Is4() {
-			continue
-		}
-		if ip, err := api.ResolveSubnetIP(cfg.Subnet); err == nil && ip != "" {
+		if ip, err := api.ResolveSubnetIP(cfg.Subnet.String()); err == nil && ip != "" {
 			if addr, err := netip.ParseAddr(ip); err == nil && addr.Is4() && !addr.IsUnspecified() {
 				return addr.String()
 			}
@@ -130,7 +122,7 @@ func (d *DockerVPNBackend) Ensure(ctx context.Context, spec VPNServerSpec) (VPNS
 
 	if !needsRecreate {
 		if existing.ObservedState != "running" {
-			if err := d.cli.ContainerStart(ctx, existing.RuntimeID, container.StartOptions{}); err != nil {
+			if _, err := d.cli.ContainerStart(ctx, existing.RuntimeID, client.ContainerStartOptions{}); err != nil {
 				return VPNServerState{}, fmt.Errorf("start existing vpn server: %w", err)
 			}
 		}
@@ -144,22 +136,26 @@ func (d *DockerVPNBackend) Ensure(ctx context.Context, spec VPNServerSpec) (VPNS
 	if existing.ObservedState != "missing" {
 		timeoutSec := 10
 		// Graceful stop is best-effort; the forced remove below is what must succeed.
-		if err := d.cli.ContainerStop(ctx, existing.RuntimeID, container.StopOptions{Timeout: &timeoutSec}); err != nil && !errdefs.IsNotFound(err) {
+		if _, err := d.cli.ContainerStop(ctx, existing.RuntimeID, client.ContainerStopOptions{Timeout: &timeoutSec}); err != nil && !errdefs.IsNotFound(err) {
 			slog.Warn("stop_before_recreate_failed", "site_id", spec.SiteID, "error", err)
 		}
-		if err := d.cli.ContainerRemove(ctx, existing.RuntimeID, container.RemoveOptions{Force: true}); err != nil && !errdefs.IsNotFound(err) {
+		if _, err := d.cli.ContainerRemove(ctx, existing.RuntimeID, client.ContainerRemoveOptions{Force: true}); err != nil && !errdefs.IsNotFound(err) {
 			// Create would fail on the name conflict anyway; put the old container back rather than leave the site down.
-			if startErr := d.cli.ContainerStart(ctx, existing.RuntimeID, container.StartOptions{}); startErr != nil {
+			if _, startErr := d.cli.ContainerStart(ctx, existing.RuntimeID, client.ContainerStartOptions{}); startErr != nil {
 				slog.Warn("restart_after_failed_remove_failed", "site_id", spec.SiteID, "error", startErr)
 			}
 			return VPNServerState{}, fmt.Errorf("remove old vpn server container: %w", err)
 		}
 	}
 
-	wgPort := nat.Port("51820/udp")
-	vpnBindIP := strings.TrimSpace(d.cfg.BindIP)
-	if vpnBindIP == "" {
-		vpnBindIP = "0.0.0.0"
+	wgPort := network.MustParsePort("51820/udp")
+	vpnBindAddr := netip.IPv4Unspecified()
+	if raw := strings.TrimSpace(d.cfg.BindIP); raw != "" {
+		parsed, err := netip.ParseAddr(raw)
+		if err != nil {
+			return VPNServerState{}, fmt.Errorf("invalid vpn bind IP %q: %w", raw, err)
+		}
+		vpnBindAddr = parsed
 	}
 	env := []string{
 		"WIREGATE_PORT=9100",
@@ -183,26 +179,25 @@ func (d *DockerVPNBackend) Ensure(ctx context.Context, spec VPNServerSpec) (VPNS
 		labels[labelVPNOrchIP] = orchIP
 	}
 	pidsLimit := int64(64)
-	resp, err := d.cli.ContainerCreate(
-		ctx,
-		&container.Config{
+	resp, err := d.cli.ContainerCreate(ctx, client.ContainerCreateOptions{
+		Config: &container.Config{
 			Image: spec.Image,
 			Env:   env,
-			ExposedPorts: nat.PortSet{
+			ExposedPorts: network.PortSet{
 				wgPort: struct{}{},
 			},
 			Labels: labels,
 		},
-		&container.HostConfig{
+		HostConfig: &container.HostConfig{
 			CapDrop:        []string{"ALL"},
 			CapAdd:         []string{"NET_ADMIN"},
 			ReadonlyRootfs: true,
 			SecurityOpt:    []string{"no-new-privileges:true"},
 			RestartPolicy:  container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
-			PortBindings: nat.PortMap{
-				wgPort: []nat.PortBinding{
+			PortBindings: network.PortMap{
+				wgPort: []network.PortBinding{
 					{
-						HostIP:   vpnBindIP,
+						HostIP:   vpnBindAddr,
 						HostPort: strconv.Itoa(spec.ListenPort),
 					},
 				},
@@ -224,21 +219,20 @@ func (d *DockerVPNBackend) Ensure(ctx context.Context, spec VPNServerSpec) (VPNS
 				PidsLimit: &pidsLimit,
 			},
 		},
-		&network.NetworkingConfig{
+		NetworkingConfig: &network.NetworkingConfig{
 			EndpointsConfig: map[string]*network.EndpointSettings{
 				d.cfg.NetworkName: {
 					Aliases: []string{name},
 				},
 			},
 		},
-		nil,
-		name,
-	)
+		Name: name,
+	})
 	if err != nil {
 		return VPNServerState{}, fmt.Errorf("create vpn server container: %w", err)
 	}
 
-	if err := d.cli.ContainerStart(ctx, resp.ID, container.StartOptions{}); err != nil {
+	if _, err := d.cli.ContainerStart(ctx, resp.ID, client.ContainerStartOptions{}); err != nil {
 		return VPNServerState{}, fmt.Errorf("start vpn server container: %w", err)
 	}
 
@@ -248,7 +242,7 @@ func (d *DockerVPNBackend) Ensure(ctx context.Context, spec VPNServerSpec) (VPNS
 func (d *DockerVPNBackend) Stop(ctx context.Context, siteID string) error {
 	name := ContainerName(siteID)
 	timeoutSec := 10
-	err := d.cli.ContainerStop(ctx, name, container.StopOptions{Timeout: &timeoutSec})
+	_, err := d.cli.ContainerStop(ctx, name, client.ContainerStopOptions{Timeout: &timeoutSec})
 	if err != nil && !errdefs.IsNotFound(err) {
 		return err
 	}
@@ -257,7 +251,7 @@ func (d *DockerVPNBackend) Stop(ctx context.Context, siteID string) error {
 
 func (d *DockerVPNBackend) Remove(ctx context.Context, siteID string) error {
 	name := ContainerName(siteID)
-	err := d.cli.ContainerRemove(ctx, name, container.RemoveOptions{Force: true})
+	_, err := d.cli.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true})
 	if err != nil && !errdefs.IsNotFound(err) {
 		return err
 	}
@@ -266,7 +260,7 @@ func (d *DockerVPNBackend) Remove(ctx context.Context, siteID string) error {
 
 func (d *DockerVPNBackend) Get(ctx context.Context, siteID string) (VPNServerState, error) {
 	name := ContainerName(siteID)
-	insp, err := d.cli.ContainerInspect(ctx, name)
+	res, err := d.cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
 	if err != nil {
 		if errdefs.IsNotFound(err) {
 			return VPNServerState{
@@ -277,9 +271,10 @@ func (d *DockerVPNBackend) Get(ctx context.Context, siteID string) (VPNServerSta
 		}
 		return VPNServerState{}, err
 	}
+	insp := res.Container
 	obs := "unknown"
 	if insp.State != nil {
-		obs = insp.State.Status
+		obs = string(insp.State.Status)
 	}
 	port, _ := strconv.Atoi(insp.Config.Labels[labelVPNPort])
 	return VPNServerState{
@@ -295,13 +290,13 @@ func (d *DockerVPNBackend) Get(ctx context.Context, siteID string) (VPNServerSta
 }
 
 func (d *DockerVPNBackend) List(ctx context.Context) ([]VPNServerState, error) {
-	f := filters.NewArgs(filters.Arg("label", labelVPNManaged+"=true"))
-	items, err := d.cli.ContainerList(ctx, container.ListOptions{All: true, Filters: f})
+	f := make(client.Filters).Add("label", labelVPNManaged+"=true")
+	res, err := d.cli.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: f})
 	if err != nil {
 		return nil, err
 	}
-	out := make([]VPNServerState, 0, len(items))
-	for _, c := range items {
+	out := make([]VPNServerState, 0, len(res.Items))
+	for _, c := range res.Items {
 		// Scope orphan GC to containers owned by this orchestrator node.
 		if c.Labels[labelVPNNode] != d.cfg.NodeName {
 			continue
@@ -316,7 +311,7 @@ func (d *DockerVPNBackend) List(ctx context.Context) ([]VPNServerState, error) {
 			ListenPort:       port,
 			TokenFingerprint: c.Labels[labelVPNTokenFP],
 			OrchestratorIP:   c.Labels[labelVPNOrchIP],
-			ObservedState:    c.State,
+			ObservedState:    string(c.State),
 		})
 	}
 	return out, nil

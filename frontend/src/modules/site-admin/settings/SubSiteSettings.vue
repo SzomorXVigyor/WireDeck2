@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { ArrowLeft, Layers, Settings, ShieldCheck } from 'lucide-vue-next'
+import { ArrowLeft, Layers, Settings, ShieldCheck } from '@lucide/vue'
 import { apiRequest } from '../../../services/api'
 import { useLocaleStore } from '../../../stores/locale'
 import { useSiteStore } from '../../../stores/sites'

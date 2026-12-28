@@ -206,7 +206,7 @@ docker compose -f docker-compose.prod.yml --env-file .env up -d
 docker compose -f docker-compose.staging.yml --env-file .env pull
 docker compose -f docker-compose.staging.yml --env-file .env up -d
 ```
-Staging includes **Watchtower** (`nickfedor/watchtower:1.24.1`, opt-in scoped to `wiredeck-staging` with `INCLUDE_STOPPED` + `REVIVE_STOPPED`). With `WIREDECK_VERSION=latest`, Watchtower polls GHCR every `WATCHTOWER_POLL_INTERVAL` seconds (default `300s`) and automatically pulls, runs/restarts in dependency order, and cleans up old images for all 7 WireDeck containers (`oltp-migrator`, `tsdb-migrator`, `frontend`, `core-iam`, `runner-orchestrator`, `webview-engine`, and `webvnc-proxy`) whenever GitHub Actions publishes new images — without touching Postgres, TimescaleDB, Traefik, or site runners. Set `DOCKER_CONFIG_DIR` in `.env` to the host `.docker` folder where you ran `docker login ghcr.io` if your GHCR packages are private.
+Staging includes **Watchtower** (`nickfedor/watchtower:1.26.0`, opt-in scoped to `wiredeck-staging` with `INCLUDE_STOPPED` + `REVIVE_STOPPED`). With `WIREDECK_VERSION=latest`, Watchtower polls GHCR every `WATCHTOWER_POLL_INTERVAL` seconds (default `300s`) and automatically pulls, runs/restarts in dependency order, and cleans up old images for all 7 WireDeck containers (`oltp-migrator`, `tsdb-migrator`, `frontend`, `core-iam`, `runner-orchestrator`, `webview-engine`, and `webvnc-proxy`) whenever GitHub Actions publishes new images — without touching Postgres, TimescaleDB, Traefik, or site runners. Set `DOCKER_CONFIG_DIR` in `.env` to the host `.docker` folder where you ran `docker login ghcr.io` if your GHCR packages are private.
 
 **Local (builds from local source):**
 ```bash

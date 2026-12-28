@@ -467,7 +467,7 @@ services:
   # Runs on wiredeck-ingress so it has outbound HTTPS access to ghcr.io.
   # ---------------------------------------------------------------------------
   watchtower:
-    image: nickfedor/watchtower:1.24.1
+    image: nickfedor/watchtower:1.26.0
     container_name: wiredeck-staging-watchtower
     networks: [wiredeck-ingress]
     logging: *default-logging

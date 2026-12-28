@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { CheckCircle2, Mail, MailWarning, WifiOff } from 'lucide-vue-next'
+import { CheckCircle2, Mail, MailWarning, WifiOff } from '@lucide/vue'
 import { useLocaleStore } from '../../../stores/locale'
 import type { AlarmEvent } from '../../../types/webview'
 import { formatUserActor } from '../../../utils/userDisplay'

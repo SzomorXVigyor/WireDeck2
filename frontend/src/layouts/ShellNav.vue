@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { LogOut } from 'lucide-vue-next'
+import { LogOut } from '@lucide/vue'
 import { useShellNav, type ShellNavItem } from '../composables/useShellNav'
 import { useAuthStore } from '../stores/auth'
 

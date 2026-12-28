@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RefreshCw, Server, Snowflake, Trash2 } from 'lucide-vue-next'
+import { RefreshCw, Server, Snowflake, Trash2 } from '@lucide/vue'
 import { apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
 import type { VpnNode } from '../../types/iam'

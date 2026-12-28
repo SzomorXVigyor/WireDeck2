@@ -15,7 +15,7 @@ import {
   Shield,
   Sliders,
   Users,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import BottomSheet from '../components/BottomSheet.vue'
 import WireDeckLogo from '../components/WireDeckLogo.vue'
 import MobileTabBar from './MobileTabBar.vue'

@@ -9,7 +9,7 @@ import {
   Shield,
   SlidersHorizontal,
   User as UserIcon,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { useAlarmStore } from '../stores/alarms'
 import { useAuthStore } from '../stores/auth'
 import { useSiteStore } from '../stores/sites'

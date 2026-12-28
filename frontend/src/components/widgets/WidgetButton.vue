@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Lock } from 'lucide-vue-next'
+import { Lock } from '@lucide/vue'
 import type { ColorOption, RegisterMapping, WebviewWidget } from '../../types/webview'
 import {
   getTileAccentVisual,

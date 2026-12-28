@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { AlertTriangle, KeyRound, LogOut, Trash2 } from 'lucide-vue-next'
+import { AlertTriangle, KeyRound, LogOut, Trash2 } from '@lucide/vue'
 import { useAuthStore } from '../../stores/auth'
 import { useSiteStore } from '../../stores/sites'
 import { useToastStore } from '../../stores/toast'

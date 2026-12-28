@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2, X } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2, X } from '@lucide/vue'
 import type {
   ColorOption,
   FontSizeOption,

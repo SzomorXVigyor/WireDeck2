@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { GripVertical, Maximize2, Pencil, Plus, Trash2 } from 'lucide-vue-next'
+import { GripVertical, Maximize2, Pencil, Plus, Trash2 } from '@lucide/vue'
 
 const { t } = useI18n()
 import type { RegisterMapping, TelemetrySample, TileSize, WebviewWidget } from '../../types/webview'

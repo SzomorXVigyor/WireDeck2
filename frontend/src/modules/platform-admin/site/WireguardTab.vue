@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Check, Copy, Cpu } from 'lucide-vue-next'
+import { Check, Copy, Cpu } from '@lucide/vue'
 import { ApiError, apiRequest } from '../../../services/api'
 import { useToastStore } from '../../../stores/toast'
 import type { Site } from '../../../types/iam'

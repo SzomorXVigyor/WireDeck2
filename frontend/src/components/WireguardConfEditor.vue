@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Upload, AlertTriangle } from 'lucide-vue-next'
+import { Upload, AlertTriangle } from '@lucide/vue'
 
 const { t } = useI18n()
 const confId = `wg-conf-textarea-${useId()}`
