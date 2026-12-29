@@ -328,7 +328,7 @@ function confirmDeleteWidget(w: WebviewWidget) {
   <div class="space-y-4">
     <!-- Dashboard Selector Bar (Full-width strip, drag-to-reorder pages) -->
     <div class="wd-list">
-      <div class="flex items-end gap-2 pr-4">
+      <div class="flex items-stretch gap-2 pr-4">
         <div
           v-active-tab
           class="wd-tabs min-w-0 flex-1 pr-5 pl-1 [mask-image:linear-gradient(to_left,transparent,black_1.25rem)]"
@@ -343,7 +343,7 @@ function confirmDeleteWidget(w: WebviewWidget) {
             :aria-selected="selectedDash?.id === d.id"
             draggable="true"
             :title="`${d.name} - ${t('siteAdmin.webviewManage.dashboards.dragTitle')}`"
-            class="wd-tab"
+            class="wd-tab h-auto min-h-11 self-stretch sm:min-h-10"
             :class="draggedDashId === d.id ? 'cursor-grabbing opacity-40' : 'cursor-grab'"
             @dragstart="onDashDragStart($event, d.id)"
             @dragover.prevent="onDashDragOver(d.id)"
@@ -367,7 +367,7 @@ function confirmDeleteWidget(w: WebviewWidget) {
         <button
           v-if="!isSubSite"
           type="button"
-          class="my-2 inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 sm:h-9"
+          class="my-2 inline-flex h-10 shrink-0 items-center gap-1.5 self-center rounded-lg bg-amber-500 px-3 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 sm:h-9"
           @click="openCreateDashboard"
         >
           <Plus class="h-3.5 w-3.5" aria-hidden="true" />

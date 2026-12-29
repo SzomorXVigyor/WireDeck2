@@ -747,7 +747,7 @@
       "condNEQ": "Not equal to (!=)"
     },
     "devices": {
-      "subtitle": "Configure PLC and controller endpoints on the site LAN that supply live register readings and control commands.",
+      "subtitle": "Configure PLC and controller endpoints on the site LAN.",
       "addButton": "Add Device",
       "deleteAria": "Delete device",
       "empty": "No devices configured yet.",

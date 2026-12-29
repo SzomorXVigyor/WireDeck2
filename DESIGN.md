@@ -100,10 +100,10 @@ Every page uses the same flat parts as the site import dialog. They are `wd-*` c
 | Page actions | `PageActions` | Buttons that belong to the whole page (add, import, export, save). |
 | Tabs | `wd-tabs` + `wd-tab` (`wd-page-tabs` for the page strip) | Underline tabs, 13px, mono count after the label. Section tabs of a page (`wd-page-tabs`) get a hairline between each other; site sections and dashboard tabs do not, and no strip has one before its buttons. Add `v-active-tab` so the selected tab stays in view. |
 | Toolbar | `wd-toolbar` | Section title or filters left, section actions right. |
-| Filter choice | `wd-seg` | Short, exclusive choices. More than about seven options: `CustomSelect`. |
+| Filter choice | `wd-seg` | Short, exclusive choices separated by a vertical hairline. More than about seven options: `CustomSelect`. |
 | Column header | `wd-band` on `thead` | `px-4 py-2 font-medium whitespace-nowrap` on each `th`. |
 | Rows | `wd-rows` | Hairline dividers and alternating surface. Cells use `px-4 py-2.5`, or `py-3` when a cell has two lines. |
-| Row actions | `wd-actions` around `wd-act` / `wd-act-danger` | One framed group at the right end; icon-only buttons need `title` and `aria-label`. |
+| Row actions | `wd-actions` around `wd-act` / `wd-act-danger` | One framed group at the right end with a vertical hairline between actions; icon-only buttons need `title` and `aria-label`. |
 | State | `wd-state`, `StatusBadge` | Dot plus text, shown once per row. Put text beside it in an `items-baseline` row, in the same font; a `<p>` under it in a table cell is indented to its text. |
 | Phone row | `ListRow` | See section 6. |
 

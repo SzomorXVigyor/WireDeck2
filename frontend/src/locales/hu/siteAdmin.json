@@ -499,13 +499,13 @@
     "editTitle": "Csempe szerkesztése",
     "addTitle": "Csempe hozzáadása",
     "subtitle": "Állítsa be a paramétereket bal oldalon, és kövesse élőben a végeredményt jobb oldalon.",
-    "tileTitleLabel": "Csempe címe",
-    "tileTitleField": "Csempe címe",
+    "tileTitleLabel": "Csempe neve",
+    "tileTitleField": "Csempe neve",
     "tileTypeLabel": "Csempe típusa",
     "tileTypeAria": "Csempe típusa",
     "types": {
       "display": "Kijelző",
-      "lamp": "Jelzőlámpa",
+      "lamp": "Lámpa",
       "switch": "Kapcsoló",
       "button": "Gomb",
       "number_input": "Értékbevitel",
@@ -747,7 +747,7 @@
       "condNEQ": "Nem egyenlő (!=)"
     },
     "devices": {
-      "subtitle": "Adja meg a telephelyi LAN hálózaton elérhető PLC és vezérlő végpontokat, amelyek az élő regiszteradatokat és vezérlési parancsokat biztosítják.",
+      "subtitle": "Adja meg a telephelyi LAN hálózaton elérhető PLC és vezérlő végpontokat.",
       "addButton": "Eszköz hozzáadása",
       "deleteAria": "Eszköz törlése",
       "empty": "Még nincsenek beállított eszközök.",

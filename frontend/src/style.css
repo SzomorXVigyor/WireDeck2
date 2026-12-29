@@ -174,7 +174,12 @@
   }
 
   .wd-seg > button {
-    @apply inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 font-medium text-slate-400 transition hover:text-slate-200 sm:min-h-7;
+    @apply relative inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 font-medium text-slate-400 transition hover:text-slate-200 sm:min-h-7;
+  }
+
+  .wd-seg > button + button::before {
+    @apply pointer-events-none absolute top-1/2 -left-0.5 h-3.5 w-px -translate-x-1/2 -translate-y-1/2 bg-slate-700;
+    content: "";
   }
 
   .wd-seg > button:is([aria-pressed="true"], [aria-selected="true"]) {
@@ -182,11 +187,16 @@
   }
 
   .wd-actions {
-    @apply inline-flex items-center overflow-hidden rounded-md border border-slate-700/80 bg-slate-950 p-0.5;
+    @apply inline-flex items-center gap-1 overflow-hidden rounded-md border border-slate-700/80 bg-slate-950 p-0.5;
   }
 
   .wd-act {
-    @apply inline-flex h-7 min-w-7 items-center justify-center gap-1 whitespace-nowrap rounded px-2 text-[11px] font-medium text-slate-300 transition hover:bg-slate-800 hover:text-slate-50 disabled:opacity-40 pointer-coarse:h-10 pointer-coarse:min-w-10;
+    @apply relative inline-flex h-7 min-w-7 items-center justify-center gap-1 whitespace-nowrap rounded px-2 text-[11px] font-medium text-slate-300 transition hover:bg-slate-800 hover:text-slate-50 disabled:opacity-40 pointer-coarse:h-10 pointer-coarse:min-w-10;
+  }
+
+  .wd-actions > .wd-act + .wd-act::before {
+    @apply pointer-events-none absolute top-1/2 -left-0.5 h-3.5 w-px -translate-x-1/2 -translate-y-1/2 bg-slate-700;
+    content: "";
   }
 
   .wd-act-danger {
