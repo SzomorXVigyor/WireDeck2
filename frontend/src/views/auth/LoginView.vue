@@ -15,16 +15,16 @@ import {
 import LanguageSwitcher from '../../components/LanguageSwitcher.vue'
 import ThemeToggle from '../../components/ThemeToggle.vue'
 import WireDeckLogo from '../../components/WireDeckLogo.vue'
-import { apiRequest } from '../../services/api'
 import { useAuthStore } from '../../stores/auth'
 import { useLegalStore } from '../../stores/legal'
-import type { PublicConfig } from '../../types/iam'
+import { usePublicConfigStore } from '../../stores/publicConfig'
 
 const appVersion = __APP_VERSION__
 
 const { t } = useI18n()
 const auth = useAuthStore()
 const legal = useLegalStore()
+const publicConfig = usePublicConfigStore()
 const route = useRoute()
 const router = useRouter()
 
@@ -32,7 +32,7 @@ const email = ref('')
 const password = ref('')
 const error = ref<string | null>(null)
 const submitting = ref(false)
-const supportEmail = ref('')
+const supportEmail = computed(() => publicConfig.supportEmail)
 
 const capabilities = computed(() => [
   {
@@ -71,20 +71,9 @@ const highlights = computed(() => [
   { key: 'health', label: t('auth.login.highlights.healthChecks'), icon: Activity },
 ])
 
-async function loadPublicConfig() {
-  try {
-    const res = await apiRequest<PublicConfig>('/api/v1/iam/public-config', {
-      skipAuth: true,
-    })
-    supportEmail.value = (res?.supportEmail || '').trim()
-  } catch {
-    supportEmail.value = ''
-  }
-}
-
 onMounted(() => {
   void legal.load()
-  void loadPublicConfig()
+  void publicConfig.load()
 })
 
 function safeRedirectTarget(): string {

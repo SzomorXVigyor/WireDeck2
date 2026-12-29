@@ -297,6 +297,22 @@
       @apply sr-only;
     }
   }
+
+  /* Non-production sandbox indicator: docked unobtrusively above the phone tab bar on <lg, floating bottom-center on lg+. */
+  .wd-sandbox-banner {
+    bottom: var(--wd-safe-bottom);
+  }
+
+  body:has(.wd-mobile-tabbar) .wd-sandbox-banner {
+    bottom: calc(3.75rem + var(--wd-safe-bottom));
+  }
+
+  @media (width >= 64rem) {
+    .wd-sandbox-banner,
+    body:has(.wd-mobile-tabbar) .wd-sandbox-banner {
+      bottom: 0.75rem;
+    }
+  }
 }
 
 @layer base {

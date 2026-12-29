@@ -202,12 +202,30 @@ func TestOpenAPISchemaAndAdminSeparation(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &pubCfg); err != nil {
 		t.Fatalf("invalid JSON from /public-config: %v", err)
 	}
-	if pubCfg.SupportEmail != "support@example.com" {
+	if pubCfg.SupportEmail != "support@example.com" || pubCfg.Environment != "production" {
 		t.Fatalf("unexpected public config: %+v", pubCfg)
+	}
+
+	stagingSvc := service.NewIAMService(nil, service.Config{
+		AppEnv: "  Staging  ",
+	}, signer, nil, nil, nil, nil)
+	stagingHandler := NewPublicRouter(stagingSvc, verifier, PublicRouterOptions{EnableDocs: false, CookieSecure: false})
+	rec = httptest.NewRecorder()
+	stagingHandler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/iam/public-config", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 from /public-config for staging, got %d", rec.Code)
+	}
+	pubCfg = service.PublicConfig{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &pubCfg); err != nil {
+		t.Fatalf("invalid JSON from /public-config: %v", err)
+	}
+	if pubCfg.Environment != "staging" {
+		t.Fatalf("expected staging environment, got %q", pubCfg.Environment)
 	}
 
 	badSupportSvc := service.NewIAMService(nil, service.Config{
 		SupportEmail: "Display <bad@example.com>\r\nBcc: evil@example.com",
+		AppEnv:       "bad env/value!",
 	}, signer, nil, nil, nil, nil)
 	badSupportHandler := NewPublicRouter(badSupportSvc, verifier, PublicRouterOptions{EnableDocs: false, CookieSecure: false})
 	rec = httptest.NewRecorder()
@@ -219,8 +237,8 @@ func TestOpenAPISchemaAndAdminSeparation(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &pubCfg); err != nil {
 		t.Fatalf("invalid JSON from /public-config: %v", err)
 	}
-	if pubCfg.SupportEmail != "" {
-		t.Fatalf("expected invalid support email to be sanitized to empty, got %q", pubCfg.SupportEmail)
+	if pubCfg.SupportEmail != "" || pubCfg.Environment != "production" {
+		t.Fatalf("expected invalid support email empty and invalid app env fallback to production, got %+v", pubCfg)
 	}
 
 	rec = httptest.NewRecorder()

@@ -1,12 +1,19 @@
 <script setup lang="ts">
-import { watch } from 'vue'
+import { onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import SandboxBanner from './components/SandboxBanner.vue'
 import ToastContainer from './components/ToastContainer.vue'
 import { useAuthStore } from './stores/auth'
+import { usePublicConfigStore } from './stores/publicConfig'
 
 const auth = useAuthStore()
+const publicConfig = usePublicConfigStore()
 const route = useRoute()
 const router = useRouter()
+
+onMounted(() => {
+  void publicConfig.load()
+})
 
 watch(
   [() => auth.initialized, () => auth.isAuthenticated],
@@ -22,5 +29,6 @@ watch(
 
 <template>
   <RouterView />
+  <SandboxBanner />
   <ToastContainer />
 </template>

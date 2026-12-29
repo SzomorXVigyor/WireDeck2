@@ -28,7 +28,7 @@ const moreActive = computed(() => props.more && !props.items.some((item) => isAc
 </script>
 
 <template>
-  <nav class="safe-bottom safe-x shrink-0 border-t border-slate-800 bg-slate-900 lg:hidden">
+  <nav class="wd-mobile-tabbar safe-bottom safe-x shrink-0 border-t border-slate-800 bg-slate-900 lg:hidden">
     <div class="mx-auto flex h-15 max-w-2xl">
       <RouterLink
         v-for="item in items"

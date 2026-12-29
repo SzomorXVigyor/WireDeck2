@@ -105,6 +105,7 @@ func main() {
 			TermsOfServiceURL:   os.Getenv("TERMS_OF_SERVICE_URL"),
 			LegalDocsInlineView: env.Bool("LEGAL_DOCS_INLINE_VIEW", false),
 			SupportEmail:        os.Getenv("SUPPORT_EMAIL"),
+			AppEnv:              env.Get("APP_ENV", "production"),
 			InternalAPIToken:    internalToken,
 		},
 		signer,

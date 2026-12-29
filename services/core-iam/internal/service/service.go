@@ -46,11 +46,13 @@ type Config struct {
 	TermsOfServiceURL   string
 	LegalDocsInlineView bool
 	SupportEmail        string
+	AppEnv              string
 	InternalAPIToken    string
 }
 
 type PublicConfig struct {
 	SupportEmail string `json:"supportEmail,omitempty"`
+	Environment  string `json:"environment"`
 }
 
 type IAMService struct {
@@ -91,6 +93,7 @@ func NewIAMService(
 	cfg.PrivacyPolicyURL = sanitizeExternalURL(cfg.PrivacyPolicyURL)
 	cfg.TermsOfServiceURL = sanitizeExternalURL(cfg.TermsOfServiceURL)
 	cfg.SupportEmail = sanitizeSupportEmail(cfg.SupportEmail)
+	cfg.AppEnv = sanitizeAppEnv(cfg.AppEnv)
 	return &IAMService{
 		db:       db,
 		cfg:      cfg,
@@ -104,11 +107,26 @@ func NewIAMService(
 
 func (s *IAMService) Signer() *auth.Signer { return s.signer }
 
-// PublicConfig returns public UI configuration such as the configured support email address.
+// PublicConfig returns public UI configuration such as support email and runtime environment.
 func (s *IAMService) PublicConfig() PublicConfig {
 	return PublicConfig{
 		SupportEmail: s.cfg.SupportEmail,
+		Environment:  sanitizeAppEnv(s.cfg.AppEnv),
 	}
+}
+
+func sanitizeAppEnv(raw string) string {
+	trimmed := strings.ToLower(strings.TrimSpace(raw))
+	if trimmed == "" || len(trimmed) > 32 {
+		return "production"
+	}
+	for i := 0; i < len(trimmed); i++ {
+		c := trimmed[i]
+		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
+			return "production"
+		}
+	}
+	return trimmed
 }
 
 func sanitizeSupportEmail(raw string) string {

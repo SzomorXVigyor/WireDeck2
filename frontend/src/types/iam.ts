@@ -411,4 +411,5 @@ export interface AuthResponse {
 
 export interface PublicConfig {
   supportEmail?: string
+  environment?: string
 }
