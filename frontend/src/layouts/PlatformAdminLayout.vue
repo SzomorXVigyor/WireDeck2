@@ -81,13 +81,6 @@ async function handleLogout() {
 
 <template>
   <div class="flex h-dvh w-full overflow-hidden bg-slate-950 text-slate-100 [--wd-accent:var(--color-indigo-400)]">
-    <a
-      href="#platform-admin-main"
-      class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[80] focus:rounded-lg focus:bg-indigo-500 focus:px-3.5 focus:py-2 focus:text-xs focus:font-semibold focus:text-white focus:shadow-lg"
-    >
-      {{ t('nav.operatorShell.skipToMain') }}
-    </a>
-
     <aside
       class="hidden shrink-0 flex-col border-r border-indigo-500/25 bg-slate-900/90 transition-[width] duration-200 lg:flex"
       :class="desktopCollapsed ? 'w-[68px]' : 'w-64'"

@@ -166,13 +166,6 @@ function dotColor(status: string) {
 
 <template>
   <div class="flex h-dvh w-full overflow-hidden bg-slate-950 text-slate-100">
-    <a
-      href="#operator-main"
-      class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[80] focus:rounded-lg focus:bg-sky-500 focus:px-3.5 focus:py-2 focus:text-xs focus:font-semibold focus:text-slate-950 focus:shadow-lg"
-    >
-      {{ t('nav.operatorShell.skipToMain') }}
-    </a>
-
     <!-- Desktop Collapsible Sidebar -->
     <aside
       class="hidden shrink-0 flex-col border-r border-slate-800/80 bg-slate-900/75 transition-[width] duration-200 lg:flex"
