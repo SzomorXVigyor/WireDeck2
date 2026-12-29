@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Edit3, Play, Plus, Trash2, Upload } from '@lucide/vue'
 import { apiRequest } from '../../../services/api'
@@ -78,7 +78,36 @@ const deviceSelectOptions = computed<SelectOption<string>[]>(() =>
   props.devices.map((d) => ({ value: d.id, label: `${d.name} (${d.protocol})` })),
 )
 
-const mappingsPag = usePagination(() => props.mappings)
+const deviceFilter = ref('')
+const deviceFilterOptions = computed<SelectOption<string>[]>(() => [
+  { value: '', label: t('siteAdmin.webviewManage.deviceFilter.all') },
+  ...props.devices.map((d) => ({ value: d.id, label: d.name })),
+])
+
+const filteredMappings = computed(() => {
+  if (!deviceFilter.value) return props.mappings
+  return props.mappings.filter((m) => m.deviceId === deviceFilter.value)
+})
+
+const mappingsPag = usePagination(() => filteredMappings.value)
+
+watch(deviceFilter, () => {
+  mappingsPag.resetPage()
+})
+watch(
+  () => props.siteId,
+  () => {
+    deviceFilter.value = ''
+  },
+)
+watch(
+  () => props.devices,
+  (list) => {
+    if (deviceFilter.value && !list.some((d) => d.id === deviceFilter.value)) {
+      deviceFilter.value = ''
+    }
+  },
+)
 const testingId = ref<string | null>(null)
 const fileImportOpen = ref(false)
 
@@ -115,7 +144,7 @@ function showRegErr(field: 'deviceId' | 'name' | 'slave' | 'addr' | 'unit' | 'pr
 
 function openCreateRegister() {
   editingRegId.value = null
-  regDeviceId.value = props.devices[0]?.id || ''
+  regDeviceId.value = deviceFilter.value || props.devices[0]?.id || ''
   regName.value = ''
   regActive.value = true
   regSlave.value = '1'
@@ -255,41 +284,45 @@ async function testRead(m: RegisterMapping) {
 <template>
   <div class="space-y-4">
     <div class="wd-list">
-      <div v-if="!isSubSite" class="wd-toolbar">
-        <p class="min-w-0 text-xs text-slate-400 lg:flex-1">
-          <span class="hidden lg:inline">{{ t('siteAdmin.webviewManage.registers.subtitle') }}</span>
+      <div v-if="!isSubSite || devices.length > 0" class="wd-toolbar">
+        <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+          <CustomSelect
+            v-if="devices.length > 0"
+            v-model="deviceFilter"
+            :options="deviceFilterOptions"
+            :aria-label="t('siteAdmin.webviewManage.deviceFilter.aria')"
+            class="w-full sm:w-56"
+          />
+          <p v-if="!isSubSite" class="hidden min-w-0 flex-1 text-xs text-slate-400 xl:block">
+            {{ t('siteAdmin.webviewManage.registers.subtitle') }}
+          </p>
+        </div>
+        <div v-if="!isSubSite" class="flex w-full shrink-0 flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
           <span
             v-if="maxRegisters !== undefined"
-            class="font-mono tabular-nums lg:hidden"
-            :class="{ 'text-amber-200': mappings.length >= maxRegisters }"
+            class="font-mono text-xs tabular-nums"
+            :class="mappings.length >= maxRegisters ? 'text-amber-200' : 'text-slate-400'"
           >
             {{ t('siteAdmin.webviewManage.registers.limitBadge', { used: mappings.length, max: maxRegisters }) }}
           </span>
-        </p>
-        <span
-          v-if="maxRegisters !== undefined"
-          class="hidden font-mono text-xs tabular-nums lg:inline"
-          :class="mappings.length >= maxRegisters ? 'text-amber-200' : 'text-slate-400'"
-        >
-          {{ t('siteAdmin.webviewManage.registers.limitBadge', { used: mappings.length, max: maxRegisters }) }}
-        </span>
-        <div class="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            :disabled="devices.length === 0 || (maxRegisters !== undefined && mappings.length >= maxRegisters)"
-            class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 disabled:opacity-40 sm:h-9"
-            @click="fileImportOpen = true"
-          >
-            <Upload class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.registers.importFileButton') }}
-          </button>
-          <button
-            type="button"
-            :disabled="devices.length === 0 || (maxRegisters !== undefined && mappings.length >= maxRegisters)"
-            class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:h-9"
-            @click="openCreateRegister"
-          >
-            <Plus class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.registers.addButton') }}
-          </button>
+          <div class="ml-auto flex shrink-0 items-center gap-2 sm:ml-0">
+            <button
+              type="button"
+              :disabled="devices.length === 0 || (maxRegisters !== undefined && mappings.length >= maxRegisters)"
+              class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 disabled:opacity-40 sm:h-9"
+              @click="fileImportOpen = true"
+            >
+              <Upload class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.registers.importFileButton') }}
+            </button>
+            <button
+              type="button"
+              :disabled="devices.length === 0 || (maxRegisters !== undefined && mappings.length >= maxRegisters)"
+              class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:h-9"
+              @click="openCreateRegister"
+            >
+              <Plus class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.registers.addButton') }}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -354,8 +387,8 @@ async function testRead(m: RegisterMapping) {
             </button>
           </template>
         </ListRow>
-        <p v-if="mappings.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
-          {{ t('siteAdmin.webviewManage.registers.empty') }}
+        <p v-if="filteredMappings.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
+          {{ deviceFilter ? t('siteAdmin.webviewManage.registers.emptyFiltered') : t('siteAdmin.webviewManage.registers.empty') }}
         </p>
       </div>
 
@@ -435,8 +468,10 @@ async function testRead(m: RegisterMapping) {
                 </div>
               </td>
             </tr>
-            <tr v-if="mappings.length === 0">
-              <td colspan="6" class="px-4 py-8 text-center text-slate-500">{{ t('siteAdmin.webviewManage.registers.empty') }}</td>
+            <tr v-if="filteredMappings.length === 0">
+              <td colspan="6" class="px-4 py-8 text-center text-slate-500">
+                {{ deviceFilter ? t('siteAdmin.webviewManage.registers.emptyFiltered') : t('siteAdmin.webviewManage.registers.empty') }}
+              </td>
             </tr>
           </tbody>
         </table>

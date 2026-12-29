@@ -324,6 +324,8 @@ watch(
       v-else-if="activeTab === 'alarms'"
       :site-id="siteId"
       :is-sub-site="isSubSite"
+      :devices="devices"
+      :mapping-map="mappingMap"
       :alarm-rules="alarmRules"
       :has-mappings="mappings.length > 0"
       :on-reload="loadAll"

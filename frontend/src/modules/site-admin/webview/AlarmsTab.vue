@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Edit3, Mail, Plus, Trash2 } from '@lucide/vue'
 import { apiRequest } from '../../../services/api'
 import { useToastStore } from '../../../stores/toast'
-import type { AlarmRule, AlarmSeverity } from '../../../types/webview'
+import type { AlarmRule, AlarmSeverity, RegisterMapping, WebviewDevice } from '../../../types/webview'
 import { conditionSymbol } from '../../../components/webview/pickerTypes'
+import CustomSelect, { type SelectOption } from '../../../components/CustomSelect.vue'
 import ListRow from '../../../components/ListRow.vue'
 import TablePagination from '../../../components/TablePagination.vue'
 import { usePagination } from '../../../composables/usePagination'
@@ -13,6 +15,8 @@ import type { WebviewDeleteRequest } from './types'
 const props = defineProps<{
   siteId: string
   isSubSite: boolean
+  devices: WebviewDevice[]
+  mappingMap: Record<string, RegisterMapping>
   alarmRules: AlarmRule[]
   hasMappings: boolean
   onReload?: () => void | Promise<void>
@@ -25,7 +29,36 @@ const emit = defineEmits<{
 const toast = useToastStore()
 const { t } = useI18n()
 
-const alarmsPag = usePagination(() => props.alarmRules)
+const deviceFilter = ref('')
+const deviceFilterOptions = computed<SelectOption<string>[]>(() => [
+  { value: '', label: t('siteAdmin.webviewManage.deviceFilter.all') },
+  ...props.devices.map((d) => ({ value: d.id, label: d.name })),
+])
+
+const filteredAlarmRules = computed(() => {
+  if (!deviceFilter.value) return props.alarmRules
+  return props.alarmRules.filter((r) => props.mappingMap[r.registerMappingId]?.deviceId === deviceFilter.value)
+})
+
+const alarmsPag = usePagination(() => filteredAlarmRules.value)
+
+watch(deviceFilter, () => {
+  alarmsPag.resetPage()
+})
+watch(
+  () => props.siteId,
+  () => {
+    deviceFilter.value = ''
+  },
+)
+watch(
+  () => props.devices,
+  (list) => {
+    if (deviceFilter.value && !list.some((d) => d.id === deviceFilter.value)) {
+      deviceFilter.value = ''
+    }
+  },
+)
 
 function alarmSeverityBadgeClass(sev: AlarmSeverity): string {
   switch (sev) {
@@ -98,23 +131,36 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
 <template>
   <div class="space-y-4">
     <div class="wd-list">
-      <div v-if="!isSubSite" class="wd-toolbar">
-        <p class="hidden min-w-0 flex-1 text-xs text-slate-400 lg:block">{{ t('siteAdmin.webviewManage.alarms.subtitle') }}</p>
-        <RouterLink
-          v-if="hasMappings"
-          :to="`/sites/${siteId}/manage/webview/alarms/new`"
-          class="ml-auto inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 sm:h-9"
-        >
-          <Plus class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.alarms.addButton') }}
-        </RouterLink>
-        <button
-          v-else
-          type="button"
-          disabled
-          class="ml-auto inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 opacity-40 sm:h-9"
-        >
-          <Plus class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.alarms.addButton') }}
-        </button>
+      <div v-if="!isSubSite || devices.length > 0" class="wd-toolbar">
+        <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+          <CustomSelect
+            v-if="devices.length > 0"
+            v-model="deviceFilter"
+            :options="deviceFilterOptions"
+            :aria-label="t('siteAdmin.webviewManage.deviceFilter.aria')"
+            class="w-full sm:w-56"
+          />
+          <p v-if="!isSubSite" class="hidden min-w-0 flex-1 text-xs text-slate-400 xl:block">
+            {{ t('siteAdmin.webviewManage.alarms.subtitle') }}
+          </p>
+        </div>
+        <template v-if="!isSubSite">
+          <RouterLink
+            v-if="hasMappings"
+            :to="`/sites/${siteId}/manage/webview/alarms/new`"
+            class="ml-auto inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 sm:h-9"
+          >
+            <Plus class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.alarms.addButton') }}
+          </RouterLink>
+          <button
+            v-else
+            type="button"
+            disabled
+            class="ml-auto inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 opacity-40 sm:h-9"
+          >
+            <Plus class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.alarms.addButton') }}
+          </button>
+        </template>
       </div>
 
       <!-- Phone / tablet rows (< xl) -->
@@ -163,8 +209,8 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
             </button>
           </template>
         </ListRow>
-        <p v-if="alarmRules.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
-          {{ t('siteAdmin.webviewManage.alarms.empty') }}
+        <p v-if="filteredAlarmRules.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
+          {{ deviceFilter ? t('siteAdmin.webviewManage.alarms.emptyFiltered') : t('siteAdmin.webviewManage.alarms.empty') }}
         </p>
       </div>
 
@@ -252,9 +298,9 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
                 </div>
               </td>
             </tr>
-            <tr v-if="alarmRules.length === 0">
+            <tr v-if="filteredAlarmRules.length === 0">
               <td colspan="8" class="px-4 py-8 text-center text-slate-500">
-                {{ t('siteAdmin.webviewManage.alarms.empty') }}
+                {{ deviceFilter ? t('siteAdmin.webviewManage.alarms.emptyFiltered') : t('siteAdmin.webviewManage.alarms.empty') }}
               </td>
             </tr>
           </tbody>

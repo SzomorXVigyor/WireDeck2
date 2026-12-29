@@ -721,6 +721,10 @@
       "history": "History",
       "alarms": "Alarms"
     },
+    "deviceFilter": {
+      "all": "All devices",
+      "aria": "Filter by device"
+    },
     "options": {
       "accessRead": "Read only (R)",
       "accessReadWrite": "Read / Write (R/W)",
@@ -825,6 +829,7 @@
       },
       "deleteAria": "Delete register",
       "empty": "No registers configured yet.",
+      "emptyFiltered": "No registers match the selected device.",
       "badPrefix": "BAD: {error}",
       "reading": "Reading...",
       "test": "Test",
@@ -932,6 +937,7 @@
       "keepPrefix": "Keep: {value}",
       "removeAria": "Remove history entry",
       "empty": "No registers scheduled for history storage yet.",
+      "emptyFiltered": "No history entries match the selected device.",
       "table": {
         "registerKey": "Register Key",
         "pollInterval": "Poll Interval",
@@ -976,6 +982,7 @@
       "holdPollDesktop": "{hold}s / {poll}s",
       "deleteAria": "Delete alarm rule",
       "empty": "No alarm rules configured for this site yet.",
+      "emptyFiltered": "No alarm rules match the selected device.",
       "runtime": {
         "ACTIVE": "Active",
         "PENDING": "Pending",

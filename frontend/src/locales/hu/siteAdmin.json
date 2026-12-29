@@ -721,6 +721,10 @@
       "history": "Előzmények",
       "alarms": "Riasztások"
     },
+    "deviceFilter": {
+      "all": "Összes eszköz",
+      "aria": "Szűrés eszköz szerint"
+    },
     "options": {
       "accessRead": "Csak olvasható (R)",
       "accessReadWrite": "Olvasható / írható (R/W)",
@@ -825,6 +829,7 @@
       },
       "deleteAria": "Regiszter törlése",
       "empty": "Még nincsenek beállított regiszterek.",
+      "emptyFiltered": "A kiválasztott eszközhöz nem tartoznak regiszterek.",
       "badPrefix": "HIBÁS: {error}",
       "reading": "Olvasás...",
       "test": "Teszt",
@@ -932,6 +937,7 @@
       "keepPrefix": "Megőrzés: {value}",
       "removeAria": "Előzménybejegyzés eltávolítása",
       "empty": "Még nincs előzmény-tárolásra ütemezett regiszter.",
+      "emptyFiltered": "A kiválasztott eszközhöz nem tartoznak előzménybejegyzések.",
       "table": {
         "registerKey": "Regiszterkulcs",
         "pollInterval": "Lekérdezési időköz",
@@ -976,6 +982,7 @@
       "holdPollDesktop": "{hold} mp / {poll} mp",
       "deleteAria": "Riasztási szabály törlése",
       "empty": "Ehhez a telephelyhez még nincsenek beállított riasztási szabályok.",
+      "emptyFiltered": "A kiválasztott eszközhöz nem tartoznak riasztási szabályok.",
       "runtime": {
         "ACTIVE": "Aktív",
         "PENDING": "Függőben",

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Database, Edit3, Plus, Trash2 } from '@lucide/vue'
 import { apiRequest } from '../../../services/api'
@@ -35,7 +35,36 @@ const emit = defineEmits<{
 const toast = useToastStore()
 const { t } = useI18n()
 
-const historyPag = usePagination(() => props.historyEntries)
+const deviceFilter = ref('')
+const deviceFilterOptions = computed<SelectOption<string>[]>(() => [
+  { value: '', label: t('siteAdmin.webviewManage.deviceFilter.all') },
+  ...props.devices.map((d) => ({ value: d.id, label: d.name })),
+])
+
+const filteredHistoryEntries = computed(() => {
+  if (!deviceFilter.value) return props.historyEntries
+  return props.historyEntries.filter((he) => props.mappingMap[he.registerMappingId]?.deviceId === deviceFilter.value)
+})
+
+const historyPag = usePagination(() => filteredHistoryEntries.value)
+
+watch(deviceFilter, () => {
+  historyPag.resetPage()
+})
+watch(
+  () => props.siteId,
+  () => {
+    deviceFilter.value = ''
+  },
+)
+watch(
+  () => props.devices,
+  (list) => {
+    if (deviceFilter.value && !list.some((d) => d.id === deviceFilter.value)) {
+      deviceFilter.value = ''
+    }
+  },
+)
 
 const availableHistoryMappings = computed(() => {
   const used = new Set(props.historyEntries.map((e) => e.registerMappingId))
@@ -107,7 +136,10 @@ const histStorageEstimate = computed(() => {
 
 function openCreateHistoryEntry() {
   editingHistId.value = null
-  histMappingId.value = availableHistoryMappings.value[0]?.id || ''
+  const preferredMapping = deviceFilter.value
+    ? availableHistoryMappings.value.find((m) => m.deviceId === deviceFilter.value)
+    : undefined
+  histMappingId.value = preferredMapping?.id || availableHistoryMappings.value[0]?.id || ''
   const minPoll = props.minHistoryPollSeconds ?? 1
   const maxDays = props.maxHistoryRetentionDays ?? 365
   const pollOpts = HIST_POLL_OPTIONS.value
@@ -201,9 +233,21 @@ function confirmDeleteHistoryEntry(he: HistoryEntry) {
 <template>
   <div class="space-y-4">
     <div class="wd-list">
-      <div v-if="!isSubSite" class="wd-toolbar">
-        <p class="hidden min-w-0 flex-1 text-xs text-slate-400 lg:block">{{ t('siteAdmin.webviewManage.history.subtitle') }}</p>
+      <div v-if="!isSubSite || devices.length > 0" class="wd-toolbar">
+        <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+          <CustomSelect
+            v-if="devices.length > 0"
+            v-model="deviceFilter"
+            :options="deviceFilterOptions"
+            :aria-label="t('siteAdmin.webviewManage.deviceFilter.aria')"
+            class="w-full sm:w-56"
+          />
+          <p v-if="!isSubSite" class="hidden min-w-0 flex-1 text-xs text-slate-400 xl:block">
+            {{ t('siteAdmin.webviewManage.history.subtitle') }}
+          </p>
+        </div>
         <button
+          v-if="!isSubSite"
           type="button"
           :disabled="availableHistoryMappings.length === 0"
           class="ml-auto inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:h-9"
@@ -250,8 +294,8 @@ function confirmDeleteHistoryEntry(he: HistoryEntry) {
             </button>
           </template>
         </ListRow>
-        <p v-if="historyEntries.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
-          {{ t('siteAdmin.webviewManage.history.empty') }}
+        <p v-if="filteredHistoryEntries.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
+          {{ deviceFilter ? t('siteAdmin.webviewManage.history.emptyFiltered') : t('siteAdmin.webviewManage.history.empty') }}
         </p>
       </div>
 
@@ -311,8 +355,10 @@ function confirmDeleteHistoryEntry(he: HistoryEntry) {
                 </div>
               </td>
             </tr>
-            <tr v-if="historyEntries.length === 0">
-              <td colspan="5" class="px-4 py-8 text-center text-slate-500">{{ t('siteAdmin.webviewManage.history.empty') }}</td>
+            <tr v-if="filteredHistoryEntries.length === 0">
+              <td colspan="5" class="px-4 py-8 text-center text-slate-500">
+                {{ deviceFilter ? t('siteAdmin.webviewManage.history.emptyFiltered') : t('siteAdmin.webviewManage.history.empty') }}
+              </td>
             </tr>
           </tbody>
         </table>
