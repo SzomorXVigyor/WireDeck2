@@ -14,7 +14,7 @@ import (
 const FormatIDControlCoreTxt = "controlcore_txt"
 
 var (
-	reControlCoreSection = regexp.MustCompile(`(?i)comm\.io\(\s*(\d+)\s*\)`)
+	reControlCoreSection = regexp.MustCompile(`(?i)\.io\(\s*(\d+)\s*\)`)
 	reControlCoreScale   = regexp.MustCompile(`(?i)^x(10+)$`)
 	reSeparatorLine      = regexp.MustCompile(`^[\s,\-=]+$`)
 )
@@ -22,8 +22,8 @@ var (
 // ControlCoreProcessor parses ControlCore Modbus register table exports (.txt).
 //
 // Format conventions:
-//   - Exactly one section header "Modbus Addresses for Device: comm.IO(x)" sets the slave address x.
-//     Files containing multiple comm.IO(x) sections are rejected as a parse error.
+//   - Exactly one section header containing ".IO(x)" (e.g. "Modbus Addresses for Device: XYZ.IO(x)") sets the slave address x.
+//     Files containing multiple .IO(x) sections are rejected as a parse error.
 //   - Columns: MB Reg, Block Name, Units, Format, Description.
 //   - Empty / continuation rows (e.g. second word of a Float32 like "00024") are ignored.
 //   - MB Reg is 1-based and converted to 0-based Modbus PDU address (MB Reg - 1).
@@ -40,7 +40,7 @@ func (p *ControlCoreProcessor) Metadata() FormatMetadata {
 	return FormatMetadata{
 		ID:          FormatIDControlCoreTxt,
 		Name:        "ControlCore",
-		Description: "ControlCore Modbus address export table with a single comm.IO(slave) section",
+		Description: "ControlCore Modbus address export table with a single .IO(slave) section",
 		Extensions:  []string{".txt"},
 		Protocol:    provider.ProtocolModbusTCP,
 	}
@@ -67,16 +67,16 @@ func (p *ControlCoreProcessor) Parse(content []byte) (*ParseResult, error) {
 			continue
 		}
 
-		// A register's name or description may itself mention comm.IO(n).
+		// A register's name or description may itself mention .IO(n).
 		firstCol, _, _ := strings.Cut(trimmed, ",")
 		isRegisterRow := isASCIIUnsignedInt(strings.TrimSpace(firstCol))
 		if m := reControlCoreSection.FindStringSubmatch(trimmed); m != nil && !isRegisterRow {
 			if hasSection {
-				return nil, api.ValidationErrorf("line %d: multiple comm.IO(slave) sections are not allowed", lineNo)
+				return nil, api.ValidationErrorf("line %d: multiple .IO(slave) sections are not allowed", lineNo)
 			}
 			slave, err := strconv.Atoi(m[1])
 			if err != nil || slave < 0 || slave > 255 {
-				return nil, api.ValidationErrorf("line %d: invalid comm.IO slave address %q (must be 0..255)", lineNo, m[1])
+				return nil, api.ValidationErrorf("line %d: invalid .IO slave address %q (must be 0..255)", lineNo, m[1])
 			}
 			currentSlave = slave
 			hasSection = true
@@ -97,7 +97,7 @@ func (p *ControlCoreProcessor) Parse(content []byte) (*ParseResult, error) {
 		}
 
 		if !hasSection {
-			return nil, api.ValidationErrorf("line %d: register row appeared before any comm.IO(slave) header", lineNo)
+			return nil, api.ValidationErrorf("line %d: register row appeared before any .IO(slave) header", lineNo)
 		}
 
 		// Empty / continuation rows (e.g. "00024" second word of Float32, or blank Block Name) are ignored.
@@ -174,7 +174,7 @@ func (p *ControlCoreProcessor) Parse(content []byte) (*ParseResult, error) {
 	}
 
 	if !hasSection {
-		return nil, api.NewValidationError("no comm.IO(slave) section header found in ControlCore file")
+		return nil, api.NewValidationError("no .IO(slave) section header found in ControlCore file")
 	}
 	if len(res.Registers) == 0 {
 		return nil, api.NewValidationError("no importable registers found in file")

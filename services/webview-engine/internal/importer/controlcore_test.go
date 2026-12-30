@@ -143,12 +143,12 @@ func TestControlCoreProcessor_ValidationErrors(t *testing.T) {
 		input string
 	}{
 		{
-			name:  "missing comm.IO header",
+			name:  "missing .IO header",
 			input: "00001, AV1, C, X10,",
 		},
 		{
-			name:  "multiple comm.IO sections",
-			input: "Modbus Addresses for Device: comm.IO(10)\n00001, AV1, C, X10,\nModbus Addresses for Device: comm.IO(11)\n00002, AV2, C, X10,",
+			name:  "multiple .IO sections",
+			input: "Modbus Addresses for Device: comm.IO(10)\n00001, AV1, C, X10,\nModbus Addresses for Device: PLC2.IO(11)\n00002, AV2, C, X10,",
 		},
 		{
 			name:  "slave out of range",
@@ -211,12 +211,41 @@ func TestResolveUniqueName(t *testing.T) {
 }
 
 func TestControlCoreProcessor_RegisterTextMentioningSection(t *testing.T) {
-	res, err := NewControlCoreProcessor().Parse([]byte("Modbus Addresses for Device: comm.IO(5)\n00012, PumpStatus, , , Status from comm.IO(7)"))
+	res, err := NewControlCoreProcessor().Parse([]byte("Modbus Addresses for Device: XYZ.IO(5)\n00012, PumpStatus, , , Status from other.IO(7)"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(res.Registers) != 1 || res.Registers[0].SlaveHint != "5" {
 		t.Fatalf("expected 1 register on slave 5, got %+v", res.Registers)
+	}
+}
+
+func TestControlCoreProcessor_ArbitraryPrefixBeforeIO(t *testing.T) {
+	proc := NewControlCoreProcessor()
+	cases := []struct {
+		name      string
+		header    string
+		wantSlave int
+	}{
+		{name: "custom prefix", header: "Modbus Addresses for Device: XYZ.IO(14)", wantSlave: 14},
+		{name: "lowercase io", header: "Modbus Addresses for Device: plc_main.io(3)", wantSlave: 3},
+		{name: "hyphenated prefix", header: "Modbus Addresses for Device: AHU-01.IO( 22 )", wantSlave: 22},
+		{name: "bare .IO", header: "Modbus Addresses for Device: .IO(8)", wantSlave: 8},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := proc.Parse([]byte(tc.header + "\n00001, AV1, °C, X10, Temp"))
+			if err != nil {
+				t.Fatalf("unexpected parse error: %v", err)
+			}
+			if len(res.Registers) != 1 {
+				t.Fatalf("expected 1 register, got %d", len(res.Registers))
+			}
+			if got := res.Registers[0].ProtocolAttributes["slaveAddress"]; got != tc.wantSlave {
+				t.Fatalf("slaveAddress = %v, want %d", got, tc.wantSlave)
+			}
+		})
 	}
 }
 
