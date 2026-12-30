@@ -954,7 +954,6 @@
         "pollIntervalAria": "Előzmény lekérdezési időköze",
         "retentionLabel": "Megőrzés",
         "retentionAria": "Előzmény megőrzési ideje",
-        "estimatedStorage": "Becsült tárhelyigény",
         "resolutionReduced": "A teljes ({poll}) felbontást 30 napig őrizzük meg; az ennél régebbi adatok {retention} időtartamig 1 perces felbontásra sűrítődnek.",
         "resolutionFull": "A teljes ({poll}) felbontást a teljes {retention} megőrzési időszak alatt tároljuk.",
         "selectRegisterError": "Kérjük, válasszon egy regiszterkulcsot."
