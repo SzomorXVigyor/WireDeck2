@@ -73,10 +73,7 @@ func (s *Service) CreateMapping(ctx context.Context, siteID, deviceID uuid.UUID,
 	if err != nil {
 		return nil, err
 	}
-	maxRegs := maxMappingsPerSite
-	if lim.MaxRegisters != nil {
-		maxRegs = *lim.MaxRegisters
-	}
+	maxRegs := effectiveMaxMappingsPerDevice(lim)
 
 	now := time.Now().UTC()
 	m := &models.RegisterMapping{
@@ -93,12 +90,13 @@ func (s *Service) CreateMapping(ctx context.Context, siteID, deviceID uuid.UUID,
 		if err := wdb.LockSiteQuota(ctx, tx, siteID, "mappings"); err != nil {
 			return err
 		}
-		mapCount, err := tx.NewSelect().Model((*models.RegisterMapping)(nil)).Where("site_id = ?", siteID).Count(ctx)
+		mapCount, err := tx.NewSelect().Model((*models.RegisterMapping)(nil)).
+			Where("site_id = ? AND device_id = ?", siteID, deviceID).Count(ctx)
 		if err != nil {
 			return err
 		}
 		if int(mapCount) >= maxRegs {
-			return fmt.Errorf("%w: register limit reached (%d/%d)", ErrQuotaExceeded, mapCount, maxRegs)
+			return fmt.Errorf("%w: device register limit reached (%d/%d)", ErrQuotaExceeded, mapCount, maxRegs)
 		}
 		if _, err := tx.NewInsert().Model(m).Exec(ctx); err != nil {
 			if strings.Contains(err.Error(), "duplicate key") {
@@ -129,9 +127,11 @@ func (s *Service) UpdateMapping(ctx context.Context, siteID, mappingID uuid.UUID
 		}
 		return nil, err
 	}
+	origDeviceID := m.DeviceID
 	if in.DeviceID != nil {
 		m.DeviceID = *in.DeviceID
 	}
+	deviceChanged := m.DeviceID != origDeviceID
 	dev := new(models.Device)
 	if err := s.db.NewSelect().Model(dev).Where("id = ? AND site_id = ?", m.DeviceID, siteID).Scan(ctx); err != nil {
 		return nil, ErrNotFound
@@ -159,13 +159,66 @@ func (s *Service) UpdateMapping(ctx context.Context, siteID, mappingID uuid.UUID
 	}
 	m.UpdatedAt = time.Now().UTC()
 
-	if _, err := s.db.NewUpdate().Model(m).
-		Column("device_id", "name", "protocol_attributes", "is_active", "updated_at").
-		WherePK().Exec(ctx); err != nil {
-		if strings.Contains(err.Error(), "duplicate key") {
-			return nil, ErrConflict
+	if deviceChanged {
+		lim, err := s.requireSiteLimits(siteID)
+		if err != nil {
+			return nil, err
 		}
-		return nil, err
+		maxRegs := effectiveMaxMappingsPerDevice(lim)
+		maxHists := effectiveMaxHistoryPerDevice(lim)
+		if err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+			if err := wdb.LockSiteQuota(ctx, tx, siteID, "mappings"); err != nil {
+				return err
+			}
+			if err := wdb.LockSiteQuota(ctx, tx, siteID, "history_entries"); err != nil {
+				return err
+			}
+			mapCount, err := tx.NewSelect().Model((*models.RegisterMapping)(nil)).
+				Where("site_id = ? AND device_id = ?", siteID, m.DeviceID).Count(ctx)
+			if err != nil {
+				return err
+			}
+			if int(mapCount) >= maxRegs {
+				return fmt.Errorf("%w: device register limit reached (%d/%d)", ErrQuotaExceeded, mapCount, maxRegs)
+			}
+			hasHistory, err := tx.NewSelect().Model((*models.HistoryEntry)(nil)).
+				Where("site_id = ? AND register_mapping_id = ?", siteID, m.ID).Exists(ctx)
+			if err != nil {
+				return err
+			}
+			if hasHistory {
+				histCount, err := tx.NewSelect().Model((*models.HistoryEntry)(nil)).
+					Join("JOIN register_mappings AS rm ON rm.id = he.register_mapping_id").
+					Where("he.site_id = ? AND rm.device_id = ?", siteID, m.DeviceID).
+					Count(ctx)
+				if err != nil {
+					return err
+				}
+				if int(histCount) >= maxHists {
+					return fmt.Errorf("%w: device history limit reached (%d/%d)", ErrQuotaExceeded, histCount, maxHists)
+				}
+			}
+			if _, err := tx.NewUpdate().Model(m).
+				Column("device_id", "name", "protocol_attributes", "is_active", "updated_at").
+				WherePK().Exec(ctx); err != nil {
+				if strings.Contains(err.Error(), "duplicate key") {
+					return ErrConflict
+				}
+				return err
+			}
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+	} else {
+		if _, err := s.db.NewUpdate().Model(m).
+			Column("device_id", "name", "protocol_attributes", "is_active", "updated_at").
+			WherePK().Exec(ctx); err != nil {
+			if strings.Contains(err.Error(), "duplicate key") {
+				return nil, ErrConflict
+			}
+			return nil, err
+		}
 	}
 	s.reloadAsync()
 	return m, nil

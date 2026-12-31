@@ -29,17 +29,15 @@ type ImportedRegisterPreview struct {
 }
 
 type ImportMappingsFileResult struct {
-	DryRun         bool                      `json:"dryRun"`
-	Format         string                    `json:"format"`
-	DeviceID       uuid.UUID                 `json:"deviceId"`
-	TotalParsed    int                       `json:"totalParsed"`
-	ImportedCount  int                       `json:"importedCount"`
-	RenamedCount   int                       `json:"renamedCount"`
-	SkippedCount   int                       `json:"skippedCount"`
-	RemainingQuota int                       `json:"remainingQuota"`
-	ExceedsQuota   bool                      `json:"exceedsQuota"`
-	Warnings       []string                  `json:"warnings,omitempty"`
-	Items          []ImportedRegisterPreview `json:"items"`
+	DryRun        bool                      `json:"dryRun"`
+	Format        string                    `json:"format"`
+	DeviceID      uuid.UUID                 `json:"deviceId"`
+	TotalParsed   int                       `json:"totalParsed"`
+	ImportedCount int                       `json:"importedCount"`
+	RenamedCount  int                       `json:"renamedCount"`
+	SkippedCount  int                       `json:"skippedCount"`
+	Warnings      []string                  `json:"warnings,omitempty"`
+	Items         []ImportedRegisterPreview `json:"items"`
 }
 
 func (s *Service) ListRegisterImportFormats() []importer.FormatMetadata {
@@ -110,10 +108,7 @@ func (s *Service) ImportMappingsFromFile(
 	if err != nil {
 		return nil, err
 	}
-	maxRegs := maxMappingsPerSite
-	if lim.MaxRegisters != nil {
-		maxRegs = *lim.MaxRegisters
-	}
+	maxRegs := effectiveMaxMappingsPerDevice(lim)
 
 	result := &ImportMappingsFileResult{
 		DryRun:       dryRun,
@@ -133,6 +128,18 @@ func (s *Service) ImportMappingsFromFile(
 			}
 		}
 
+		deviceMapCount, err := tx.NewSelect().
+			Model((*models.RegisterMapping)(nil)).
+			Where("site_id = ? AND device_id = ?", siteID, deviceID).
+			Count(ctx)
+		if err != nil {
+			return err
+		}
+
+		if remaining, ok := checkRemainingBatchQuota(int(deviceMapCount), maxRegs, len(parsed.Registers)); !ok {
+			return fmt.Errorf("%w: importing %d registers exceeds remaining device register quota (%d remaining, %d/%d used)", ErrQuotaExceeded, len(parsed.Registers), remaining, deviceMapCount, maxRegs)
+		}
+
 		var existingNames []string
 		if err := tx.NewSelect().
 			Model((*models.RegisterMapping)(nil)).
@@ -142,22 +149,7 @@ func (s *Service) ImportMappingsFromFile(
 			return err
 		}
 
-		existingCount := len(existingNames)
-		remaining := maxRegs - existingCount
-		if remaining < 0 {
-			remaining = 0
-		}
-		result.RemainingQuota = remaining
-		result.ExceedsQuota = existingCount+len(parsed.Registers) > maxRegs
-
-		if result.ExceedsQuota {
-			if dryRun {
-				return nil // counts only; the dialog already blocks the import
-			}
-			return fmt.Errorf("%w: importing %d registers would exceed site register limit (%d/%d used)", ErrQuotaExceeded, len(parsed.Registers), existingCount, maxRegs)
-		}
-
-		taken := make(map[string]struct{}, existingCount+len(parsed.Registers))
+		taken := make(map[string]struct{}, len(existingNames)+len(parsed.Registers))
 		next := make(map[string]int)
 		for _, n := range existingNames {
 			taken[n] = struct{}{}
@@ -206,7 +198,6 @@ func (s *Service) ImportMappingsFromFile(
 			}
 		}
 		result.ImportedCount = len(toInsert)
-		result.RemainingQuota = max(0, maxRegs-(existingCount+len(toInsert)))
 		return nil
 	}); err != nil {
 		return nil, err

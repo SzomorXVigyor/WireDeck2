@@ -62,8 +62,6 @@ export interface RegisterFileImportResult {
   importedCount: number
   renamedCount: number
   skippedCount: number
-  remainingQuota: number
-  exceedsQuota: boolean
   warnings?: string[]
   items: ImportedRegisterPreviewItem[]
 }
@@ -350,8 +348,6 @@ export interface SiteStorageMetrics {
   allocatedBytes: number
   maxStorageBytes?: number
   totalRegisters: number
-  maxRegisters?: number
-  effectiveMaxRegisters: number
   totalDevices: number
   maxDevices: number
   totalDashboards: number
@@ -360,6 +356,8 @@ export interface SiteStorageMetrics {
   maxAlarmRules: number
   activeHistoryEntries: number
   totalHistoryEntries: number
+  maxHistoryPerDevice?: number
+  effectiveMaxHistoryPerDevice: number
   effectiveMaxHistory: number
   minHistoryPollSeconds?: number
   maxHistoryRetentionDays?: number

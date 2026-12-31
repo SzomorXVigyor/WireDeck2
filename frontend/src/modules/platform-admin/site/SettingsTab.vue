@@ -50,6 +50,7 @@ const limitMaxVpnUsers = ref('')
 const limitMaxSubSites = ref('')
 const limitMaxDevices = ref('')
 const limitMaxRegisters = ref('')
+const limitMaxHistoryPerDevice = ref('')
 const limitMinPollSec = ref('1')
 const limitMaxRetentionDays = ref('365')
 const limitMaxStorageMb = ref('')
@@ -96,6 +97,7 @@ function populateLimitsForm(lim?: SiteLimits) {
   limitMaxSubSites.value = lim?.maxSubSites !== undefined ? String(lim.maxSubSites) : ''
   limitMaxDevices.value = lim?.maxDevices !== undefined ? String(lim.maxDevices) : ''
   limitMaxRegisters.value = lim?.maxRegisters !== undefined ? String(lim.maxRegisters) : ''
+  limitMaxHistoryPerDevice.value = lim?.maxHistoryPerDevice !== undefined ? String(lim.maxHistoryPerDevice) : ''
   limitMinPollSec.value = lim?.minHistoryPollSeconds !== undefined ? String(lim.minHistoryPollSeconds) : '1'
   limitMaxRetentionDays.value = lim?.maxHistoryRetentionDays !== undefined ? String(lim.maxHistoryRetentionDays) : '365'
   limitMaxStorageMb.value = lim?.maxStorageMb !== undefined ? String(lim.maxStorageMb) : ''
@@ -165,6 +167,7 @@ async function saveSiteLimits() {
     { key: 'maxSubSites', raw: limitMaxSubSites.value, label: t('platformAdmin.siteDetail.settings.limitsMaxSubSites'), min: 0, max: 1000 },
     { key: 'maxDevices', raw: limitMaxDevices.value, label: t('platformAdmin.siteDetail.settings.limitsMaxDevices'), min: 0, max: 1000 },
     { key: 'maxRegisters', raw: limitMaxRegisters.value, label: t('platformAdmin.siteDetail.settings.limitsMaxRegisters'), min: 0, max: 100000 },
+    { key: 'maxHistoryPerDevice', raw: limitMaxHistoryPerDevice.value, label: t('platformAdmin.siteDetail.settings.limitsMaxHistoryPerDevice'), min: 0, max: 100000 },
     { key: 'minHistoryPollSeconds', raw: limitMinPollSec.value, label: t('platformAdmin.siteDetail.settings.limitsMinPollSec'), min: 1, max: 86400 },
     { key: 'maxHistoryRetentionDays', raw: limitMaxRetentionDays.value, label: t('platformAdmin.siteDetail.settings.limitsMaxRetentionDays'), min: 1, max: 365 },
     { key: 'maxStorageMb', raw: limitMaxStorageMb.value, label: t('platformAdmin.siteDetail.settings.limitsMaxStorageMb'), min: 1, max: 10485760 },
@@ -388,6 +391,19 @@ async function confirmDeleteSite() {
               type="text"
               inputmode="numeric"
               :placeholder="t('platformAdmin.siteDetail.settings.limitsDefaultRegistersPlaceholder')"
+              class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 font-mono text-sm text-white placeholder:font-sans placeholder:text-slate-600 focus:border-indigo-500"
+            />
+          </div>
+          <div>
+            <label for="site-limit-history-per-device" class="mb-1 block text-xs text-slate-400">
+              {{ t('platformAdmin.siteDetail.settings.limitsMaxHistoryPerDevice') }}
+            </label>
+            <input
+              id="site-limit-history-per-device"
+              v-model="limitMaxHistoryPerDevice"
+              type="text"
+              inputmode="numeric"
+              :placeholder="t('platformAdmin.siteDetail.settings.limitsDefaultHistoryPerDevicePlaceholder')"
               class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 font-mono text-sm text-white placeholder:font-sans placeholder:text-slate-600 focus:border-indigo-500"
             />
           </div>

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -231,4 +232,134 @@ func TestVConfSiteNetworkAllowedHostCIDRs(t *testing.T) {
 	if err := managed.HostValidationError("PLC-1", "172.22.2.99"); !api.IsValidationError(err) {
 		t.Fatalf("expected validation error, got %v", err)
 	}
+}
+
+func TestPrecheckVConfImportQuotas(t *testing.T) {
+	devA := models.Device{ID: uuid.New(), Name: "PLC-A"}
+	devB := models.Device{ID: uuid.New(), Name: "PLC-B"}
+	regA1 := models.RegisterMapping{ID: uuid.New(), DeviceID: devA.ID, Name: "A1"}
+	regB1 := models.RegisterMapping{ID: uuid.New(), DeviceID: devB.ID, Name: "B1"}
+	histA1 := models.HistoryEntry{ID: uuid.New(), RegisterMappingID: regA1.ID}
+
+	baseSnap := func() vconfQuotaSnapshot {
+		return vconfQuotaSnapshot{
+			existingDevByName: map[string]models.Device{"PLC-A": devA, "PLC-B": devB},
+			existingMapByName: map[string]models.RegisterMapping{"A1": regA1, "B1": regB1},
+			existingDashByName: map[string]models.Dashboard{
+				"Main": {ID: uuid.New(), Name: "Main"},
+			},
+			existingHistByMapID: map[uuid.UUID]models.HistoryEntry{regA1.ID: histA1},
+			existingAlarmByName: map[string]models.AlarmRule{
+				"HighTemp": {ID: uuid.New(), Name: "HighTemp"},
+			},
+			curDevCount:       2,
+			curDashCount:      1,
+			curAlarmCount:     1,
+			mapCountByDevice:  map[uuid.UUID]int{devA.ID: 198, devB.ID: 200},
+			histCountByDevice: map[uuid.UUID]int{devA.ID: 19, devB.ID: 20},
+		}
+	}
+	baseLim := vconfQuotaLimits{
+		maxDevices:        3,
+		maxRegsPerDevice:  200,
+		maxDashboards:     2,
+		maxHistsPerDevice: 20,
+		maxAlarms:         2,
+	}
+
+	t.Run("fits remaining quotas including overwrite and skip", func(t *testing.T) {
+		batch := &vconfSelectedBatch{
+			devices: []vconf.Device{
+				{Name: "PLC-A"},   // overwrite -> 0 new
+				{Name: "PLC-New"}, // +1 new (3/3)
+			},
+			mappings: []vconf.Mapping{
+				{Name: "A1", DeviceName: "PLC-A"}, // overwrite in place -> 0 new
+				{Name: "A2", DeviceName: "PLC-A"}, // +1 -> 199/200
+				{Name: "A3", DeviceName: "PLC-A"}, // +1 -> 200/200
+				{Name: "N1", DeviceName: "PLC-New"},
+			},
+			dashboards: []vconf.Dashboard{
+				{Name: "Main"}, // skip -> 0 new
+				{Name: "Sub"},  // +1 -> 2/2
+			},
+			histories: []vconf.HistoryEntry{
+				{RegisterName: "A1"}, // overwrite -> 0 new
+				{RegisterName: "A2"}, // +1 -> 20/20 on PLC-A
+				{RegisterName: "N1"}, // +1 -> 1/20 on PLC-New
+			},
+			alarms: []vconf.AlarmRule{
+				{Name: "HighTemp", RegisterName: "A1"}, // overwrite -> 0 new
+				{Name: "LowTemp", RegisterName: "A2"},  // +1 -> 2/2
+			},
+		}
+		actions := map[string]string{
+			"device:PLC-A":     "overwrite",
+			"mapping:A1":       "overwrite",
+			"dashboard:Main":   "skip",
+			"history:A1":       "overwrite",
+			"alarm:HighTemp":   "overwrite",
+		}
+		if err := precheckVConfImportQuotas(batch, actions, baseSnap(), baseLim); err != nil {
+			t.Fatalf("expected batch within remaining quotas to pass, got %v", err)
+		}
+	})
+
+	t.Run("rejects device register overflow up front", func(t *testing.T) {
+		batch := &vconfSelectedBatch{
+			mappings: []vconf.Mapping{
+				{Name: "A2", DeviceName: "PLC-A"},
+				{Name: "A3", DeviceName: "PLC-A"},
+				{Name: "A4", DeviceName: "PLC-A"}, // 198 + 3 > 200
+			},
+		}
+		err := precheckVConfImportQuotas(batch, nil, baseSnap(), baseLim)
+		if !errors.Is(err, ErrQuotaExceeded) {
+			t.Fatalf("expected ErrQuotaExceeded, got %v", err)
+		}
+	})
+
+	t.Run("rejects device history overflow up front", func(t *testing.T) {
+		batch := &vconfSelectedBatch{
+			mappings: []vconf.Mapping{
+				{Name: "A2", DeviceName: "PLC-A"},
+				{Name: "A3", DeviceName: "PLC-A"},
+			},
+			histories: []vconf.HistoryEntry{
+				{RegisterName: "A2"},
+				{RegisterName: "A3"}, // 19 + 2 > 20
+			},
+		}
+		err := precheckVConfImportQuotas(batch, nil, baseSnap(), baseLim)
+		if !errors.Is(err, ErrQuotaExceeded) {
+			t.Fatalf("expected ErrQuotaExceeded, got %v", err)
+		}
+	})
+
+	t.Run("rejects cross-device overwrite moving history onto full device", func(t *testing.T) {
+		snap := baseSnap()
+		snap.mapCountByDevice[devB.ID] = 199 // register room exists, but history on PLC-B is 20/20
+		batch := &vconfSelectedBatch{
+			mappings: []vconf.Mapping{
+				{Name: "A1", DeviceName: "PLC-B"}, // A1 has histA1
+			},
+		}
+		err := precheckVConfImportQuotas(batch, map[string]string{"mapping:A1": "overwrite"}, snap, baseLim)
+		if !errors.Is(err, ErrQuotaExceeded) {
+			t.Fatalf("expected ErrQuotaExceeded for history move to full device, got %v", err)
+		}
+	})
+
+	t.Run("rejects site device overflow up front", func(t *testing.T) {
+		batch := &vconfSelectedBatch{
+			devices: []vconf.Device{
+				{Name: "PLC-New-1"},
+				{Name: "PLC-New-2"}, // 2 + 2 > 3
+			},
+		}
+		err := precheckVConfImportQuotas(batch, nil, baseSnap(), baseLim)
+		if !errors.Is(err, ErrQuotaExceeded) {
+			t.Fatalf("expected ErrQuotaExceeded, got %v", err)
+		}
+	})
 }

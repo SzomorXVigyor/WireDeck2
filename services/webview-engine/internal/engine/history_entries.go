@@ -28,10 +28,7 @@ func (s *Service) CreateHistoryEntry(ctx context.Context, siteID, mappingID uuid
 	if err != nil {
 		return nil, err
 	}
-	maxEntries := maxHistoryEntriesPerSite
-	if lim.MaxRegisters != nil {
-		maxEntries = *lim.MaxRegisters
-	}
+	maxEntries := effectiveMaxHistoryPerDevice(lim)
 	if pollSec < 1 {
 		pollSec = 60
 		if lim.MinHistoryPollSeconds != nil && pollSec < *lim.MinHistoryPollSeconds {
@@ -65,20 +62,23 @@ func (s *Service) CreateHistoryEntry(ctx context.Context, siteID, mappingID uuid
 		if err := wdb.LockSiteQuota(ctx, tx, siteID, "history_entries"); err != nil {
 			return err
 		}
-		exists, err := tx.NewSelect().Model((*models.RegisterMapping)(nil)).
-			Where("id = ? AND site_id = ?", mappingID, siteID).Exists(ctx)
-		if err != nil {
+		var targetDeviceID uuid.UUID
+		if err := tx.NewSelect().Model((*models.RegisterMapping)(nil)).
+			Column("device_id").
+			Where("id = ? AND site_id = ?", mappingID, siteID).Scan(ctx, &targetDeviceID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
 			return err
 		}
-		if !exists {
-			return ErrNotFound
-		}
-		entryCount, err := tx.NewSelect().Model((*models.HistoryEntry)(nil)).Where("site_id = ?", siteID).Count(ctx)
+		entryCount, err := tx.NewSelect().Model((*models.HistoryEntry)(nil)).
+			Join("JOIN register_mappings AS rm ON rm.id = he.register_mapping_id").
+			Where("he.site_id = ? AND rm.device_id = ?", siteID, targetDeviceID).Count(ctx)
 		if err != nil {
 			return err
 		}
 		if int(entryCount) >= maxEntries {
-			return fmt.Errorf("%w: at most %d history entries per site", ErrQuotaExceeded, maxEntries)
+			return fmt.Errorf("%w: device history limit reached (%d/%d)", ErrQuotaExceeded, entryCount, maxEntries)
 		}
 		if _, err := tx.NewInsert().Model(he).Exec(ctx); err != nil {
 			if strings.Contains(err.Error(), "duplicate key") {

@@ -25,15 +25,34 @@ import (
 )
 
 const (
-	maxDevicesPerSite        = 100
-	maxMappingsPerSite       = 2000
-	maxDashboardsPerSite     = 50
-	maxWidgetsPerDashboard   = 100
-	maxAlarmRulesPerSite     = 200
-	maxHistoryEntriesPerSite = maxMappingsPerSite
-	MaxHistorySeries         = 20
-	maxJSONFieldBytes        = 16 * 1024 // 16 KiB per JSONB layout/style/extra field
+	maxDevicesPerSite          = 100
+	maxMappingsPerDevice       = 200
+	maxDashboardsPerSite       = 50
+	maxWidgetsPerDashboard     = 100
+	maxAlarmRulesPerSite       = 200
+	maxHistoryEntriesPerDevice = 20
+	MaxHistorySeries           = 20
+	maxJSONFieldBytes          = 16 * 1024 // 16 KiB per JSONB layout/style/extra field
 )
+
+func effectiveMaxMappingsPerDevice(lim internalclient.SiteLimits) int {
+	if lim.MaxRegisters != nil {
+		return *lim.MaxRegisters
+	}
+	return maxMappingsPerDevice
+}
+
+func effectiveMaxHistoryPerDevice(lim internalclient.SiteLimits) int {
+	if lim.MaxHistoryPerDevice != nil {
+		return *lim.MaxHistoryPerDevice
+	}
+	return maxHistoryEntriesPerDevice
+}
+
+func checkRemainingBatchQuota(used, limit, incoming int) (remaining int, ok bool) {
+	remaining = max(0, limit-used)
+	return remaining, incoming <= remaining
+}
 
 var (
 	ErrNotFound         = errors.New("not found")

@@ -796,7 +796,6 @@
       "subtitle": "Define protocol addresses, data types, units, and access modes for values used on dashboards, history, and alarms.",
       "addButton": "Add Register",
       "importFileButton": "Import File",
-      "limitBadge": "{used} / {max} registers",
       "fileImport": {
         "title": "Import Register Table",
         "subtitle": "Upload a register export file to bulk-add registers to an existing device.",
@@ -815,8 +814,6 @@
         "summaryRegisters": "{count} registers",
         "summaryRenamed": "{count} auto-renamed",
         "summarySkipped": "{count} empty rows ignored",
-        "summaryQuota": "{remaining} quota remaining",
-        "quotaExceeded": "This file contains {count} registers, but only {remaining} slots remain in this site's register quota.",
         "colAddress": "Address",
         "colType": "Type",
         "colUnitScale": "Unit / Scale",
@@ -933,6 +930,8 @@
     "history": {
       "subtitle": "Select specific register keys to archive on a schedule. Registers without a history entry are only polled while a dashboard is open.",
       "addKeyButton": "Add Key",
+      "limitBadgeDevice": "{used} / {max} keys",
+      "limitBadgeAll": "{used} / {max} keys ({perDevice}/device)",
       "pollPrefix": "Poll: {value}",
       "keepPrefix": "Keep: {value}",
       "removeAria": "Remove history entry",
@@ -1149,7 +1148,7 @@
     "resources": {
       "title": "Site Capacity & Resources",
       "subtitle": "Active resource counts against configured site limits.",
-      "registers": "Modbus Registers",
+      "historyPerDevice": "History Registers ({max}/device)",
       "devices": "Modbus Devices",
       "siteRouters": "Site Routers",
       "mgmtRouters": "Management Routers",

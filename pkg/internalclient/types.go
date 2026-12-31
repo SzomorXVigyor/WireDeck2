@@ -56,7 +56,8 @@ type SiteLimits struct {
 	MaxVpnUsers             *int   `json:"maxVpnUsers,omitempty"`             // USER VPN client configs (<=200; nil = platform ceiling, 0 = none)
 	MaxSubSites             *int   `json:"maxSubSites,omitempty"`             // Sub-site portals (nil = unlimited, 0 = disabled)
 	MaxDevices              *int   `json:"maxDevices,omitempty"`              // Modbus devices per site (nil = default 100, 0 = none)
-	MaxRegisters            *int   `json:"maxRegisters,omitempty"`            // Pooled register mappings & history entries (nil = default 2000, 0 = none)
+	MaxRegisters            *int   `json:"maxRegisters,omitempty"`            // Silent register mappings cap per device (nil = default 200, 0 = none)
+	MaxHistoryPerDevice     *int   `json:"maxHistoryPerDevice,omitempty"`     // History entries cap per device (nil = default 20, 0 = none)
 	MinHistoryPollSeconds   *int   `json:"minHistoryPollSeconds,omitempty"`   // Minimum history poll interval in seconds (nil = 1s)
 	MaxHistoryRetentionDays *int   `json:"maxHistoryRetentionDays,omitempty"` // Maximum history retention & lookback days (nil = 365d)
 	MaxStorageMB            *int64 `json:"maxStorageMb,omitempty"`            // Soft TSDB storage budget in MB (nil = unlimited)
@@ -81,6 +82,9 @@ func (l SiteLimits) Validate() error {
 	}
 	if l.MaxRegisters != nil && (*l.MaxRegisters < 0 || *l.MaxRegisters > 100000) {
 		return fmt.Errorf("maxRegisters must be between 0 and 100000")
+	}
+	if l.MaxHistoryPerDevice != nil && (*l.MaxHistoryPerDevice < 0 || *l.MaxHistoryPerDevice > 100000) {
+		return fmt.Errorf("maxHistoryPerDevice must be between 0 and 100000")
 	}
 	if l.MinHistoryPollSeconds != nil && (*l.MinHistoryPollSeconds < 1 || *l.MinHistoryPollSeconds > 86400) {
 		return fmt.Errorf("minHistoryPollSeconds must be between 1 and 86400")

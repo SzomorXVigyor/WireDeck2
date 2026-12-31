@@ -106,10 +106,13 @@ const capacityRows = computed<CapacityRow[]>(() => {
 
   if (s?.webviewEnabled && m) {
     rows.push({
-      key: 'registers',
-      label: t('siteAdmin.metrics.resources.registers'),
-      valueLabel: t('siteAdmin.metrics.resources.ratio', { used: m.totalRegisters, max: m.effectiveMaxRegisters }),
-      pct: pctOf(m.totalRegisters, m.effectiveMaxRegisters),
+      key: 'history',
+      label: t('siteAdmin.metrics.resources.historyPerDevice', { max: m.effectiveMaxHistoryPerDevice }),
+      valueLabel:
+        m.totalDevices > 0
+          ? t('siteAdmin.metrics.resources.ratio', { used: m.totalHistoryEntries, max: m.effectiveMaxHistory })
+          : String(m.totalHistoryEntries),
+      pct: m.totalDevices > 0 ? pctOf(m.totalHistoryEntries, m.effectiveMaxHistory) : null,
     })
     rows.push({
       key: 'devices',
