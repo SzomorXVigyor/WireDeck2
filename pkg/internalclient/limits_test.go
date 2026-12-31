@@ -159,3 +159,41 @@ func TestSiteLimitsHistoryDefaults(t *testing.T) {
 		t.Fatalf("custom EffectiveMaxHistoryRetentionDays = %d, want 90", got)
 	}
 }
+
+func TestSiteLimitsWithNewSiteDefaults(t *testing.T) {
+	got := (SiteLimits{}).WithNewSiteDefaults()
+	if err := got.Validate(); err != nil {
+		t.Fatalf("WithNewSiteDefaults() failed validation: %v", err)
+	}
+	checkInt := func(name string, p *int, want int) {
+		t.Helper()
+		if p == nil || *p != want {
+			t.Fatalf("%s = %v, want %d", name, p, want)
+		}
+	}
+	checkInt("MaxRouters", got.MaxRouters, 5)
+	checkInt("MaxChildPeersPerRouter", got.MaxChildPeersPerRouter, 3)
+	checkInt("MaxVpnUsers", got.MaxVpnUsers, 1)
+	checkInt("MaxSubSites", got.MaxSubSites, 1)
+	checkInt("MaxDevices", got.MaxDevices, 100)
+	checkInt("MaxRegisters", got.MaxRegisters, 2000)
+	checkInt("MaxHistoryEntries", got.MaxHistoryEntries, 100)
+	checkInt("MinHistoryPollSeconds", got.MinHistoryPollSeconds, 60)
+	checkInt("MaxHistoryRetentionDays", got.MaxHistoryRetentionDays, 30)
+	if got.MaxStorageMB == nil || *got.MaxStorageMB != 500 {
+		t.Fatalf("MaxStorageMB = %v, want 500", got.MaxStorageMB)
+	}
+
+	// Explicit overrides (including 0) are preserved
+	overridden := (SiteLimits{
+		MaxRouters:   intPtr(0),
+		MaxSubSites:  intPtr(4),
+		MaxStorageMB: int64Ptr(2048),
+	}).WithNewSiteDefaults()
+	checkInt("overridden MaxRouters", overridden.MaxRouters, 0)
+	checkInt("overridden MaxSubSites", overridden.MaxSubSites, 4)
+	checkInt("defaulted MaxVpnUsers", overridden.MaxVpnUsers, 1)
+	if overridden.MaxStorageMB == nil || *overridden.MaxStorageMB != 2048 {
+		t.Fatalf("overridden MaxStorageMB = %v, want 2048", overridden.MaxStorageMB)
+	}
+}
