@@ -29,23 +29,19 @@ func (s *Service) CreateHistoryEntry(ctx context.Context, siteID, mappingID uuid
 		return nil, err
 	}
 	maxEntries := effectiveMaxHistoryEntries(lim)
+	minPoll := lim.EffectiveMinHistoryPollSeconds()
+	maxRet := lim.EffectiveMaxHistoryRetentionDays()
 	if pollSec < 1 {
-		pollSec = 60
-		if lim.MinHistoryPollSeconds != nil && pollSec < *lim.MinHistoryPollSeconds {
-			pollSec = *lim.MinHistoryPollSeconds
-		}
+		pollSec = max(60, minPoll)
 	}
-	if lim.MinHistoryPollSeconds != nil && pollSec < *lim.MinHistoryPollSeconds {
-		return nil, fmt.Errorf("%w: minimum history poll interval for this site is %d seconds", ErrQuotaExceeded, *lim.MinHistoryPollSeconds)
+	if pollSec < minPoll {
+		return nil, fmt.Errorf("%w: minimum history poll interval for this site is %d seconds", ErrQuotaExceeded, minPoll)
 	}
 	if retentionDays < 1 {
-		retentionDays = 30
-		if lim.MaxHistoryRetentionDays != nil && retentionDays > *lim.MaxHistoryRetentionDays {
-			retentionDays = *lim.MaxHistoryRetentionDays
-		}
+		retentionDays = min(30, maxRet)
 	}
-	if lim.MaxHistoryRetentionDays != nil && retentionDays > *lim.MaxHistoryRetentionDays {
-		return nil, fmt.Errorf("%w: maximum history retention for this site is %d days", ErrQuotaExceeded, *lim.MaxHistoryRetentionDays)
+	if retentionDays > maxRet {
+		return nil, fmt.Errorf("%w: maximum history retention for this site is %d days", ErrQuotaExceeded, maxRet)
 	}
 	now := time.Now().UTC()
 	he := &models.HistoryEntry{
@@ -104,17 +100,19 @@ func (s *Service) UpdateHistoryEntry(ctx context.Context, siteID, entryID uuid.U
 	if err != nil {
 		return nil, err
 	}
+	minPoll := lim.EffectiveMinHistoryPollSeconds()
+	maxRet := lim.EffectiveMaxHistoryRetentionDays()
 	if pollSec != nil {
 		// Allow preserving an unchanged legacy interval (e.g. when pausing an older entry);
 		// runtime clamping in the scheduler/ingester still enforces MinHistoryPollSeconds.
-		if lim.MinHistoryPollSeconds != nil && *pollSec < *lim.MinHistoryPollSeconds && *pollSec != he.PollIntervalSeconds {
-			return nil, fmt.Errorf("%w: minimum history poll interval for this site is %d seconds", ErrQuotaExceeded, *lim.MinHistoryPollSeconds)
+		if *pollSec < minPoll && *pollSec != he.PollIntervalSeconds {
+			return nil, fmt.Errorf("%w: minimum history poll interval for this site is %d seconds", ErrQuotaExceeded, minPoll)
 		}
 		he.PollIntervalSeconds = *pollSec
 	}
 	if retentionDays != nil {
-		if lim.MaxHistoryRetentionDays != nil && *retentionDays > *lim.MaxHistoryRetentionDays && *retentionDays != he.RetentionDays {
-			return nil, fmt.Errorf("%w: maximum history retention for this site is %d days", ErrQuotaExceeded, *lim.MaxHistoryRetentionDays)
+		if *retentionDays > maxRet && *retentionDays != he.RetentionDays {
+			return nil, fmt.Errorf("%w: maximum history retention for this site is %d days", ErrQuotaExceeded, maxRet)
 		}
 		he.RetentionDays = *retentionDays
 	}

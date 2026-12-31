@@ -130,3 +130,21 @@ func TestSiteLimitsOmitZeroJSON(t *testing.T) {
 		t.Fatalf("expected populated limits in JSON, got %s", string(b2))
 	}
 }
+
+func TestSiteLimitsHistoryDefaults(t *testing.T) {
+	empty := SiteLimits{}
+	if got := empty.EffectiveMinHistoryPollSeconds(); got != 60 {
+		t.Fatalf("default EffectiveMinHistoryPollSeconds = %d, want 60", got)
+	}
+	if got := empty.EffectiveMaxHistoryRetentionDays(); got != 30 {
+		t.Fatalf("default EffectiveMaxHistoryRetentionDays = %d, want 30", got)
+	}
+
+	custom := SiteLimits{MinHistoryPollSeconds: intPtr(5), MaxHistoryRetentionDays: intPtr(90)}
+	if got := custom.EffectiveMinHistoryPollSeconds(); got != 5 {
+		t.Fatalf("custom EffectiveMinHistoryPollSeconds = %d, want 5", got)
+	}
+	if got := custom.EffectiveMaxHistoryRetentionDays(); got != 90 {
+		t.Fatalf("custom EffectiveMaxHistoryRetentionDays = %d, want 90", got)
+	}
+}

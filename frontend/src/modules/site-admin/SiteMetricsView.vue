@@ -5,17 +5,15 @@ import { useRoute } from 'vue-router'
 import { AlertTriangle, RefreshCw } from '@lucide/vue'
 import { apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
-import { useLocaleStore } from '../../stores/locale'
 import { useSiteStore } from '../../stores/sites'
 import type { PortalSummary, SiteVpnDetails } from '../../types/iam'
 import type { SiteStorageMetrics } from '../../types/webview'
 import LoadErrorBanner from '../../components/LoadErrorBanner.vue'
-import { formatBytes, formatPollInterval, formatRetention } from '../../utils/format'
+import { formatBytes } from '../../utils/format'
 
 const { t } = useI18n()
 const route = useRoute()
 const toast = useToastStore()
-const localeStore = useLocaleStore()
 const siteStore = useSiteStore()
 
 const siteId = computed(() => String(route.params.siteId || ''))
@@ -170,10 +168,6 @@ const capacityRows = computed<CapacityRow[]>(() => {
 
   return rows
 })
-
-function formatNumber(n: number): string {
-  return n.toLocaleString(localeStore.intlLocale)
-}
 
 async function loadMetrics(silent = false) {
   const targetSiteId = siteId.value
@@ -371,27 +365,6 @@ watch(siteId, () => {
             :class="usedExceeded ? 'bg-rose-500' : 'bg-sky-400'"
             :style="{ width: `${usedBarWidth}%` }"
           />
-        </div>
-
-        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-          <span class="font-mono tabular-nums">
-            {{
-              t('siteAdmin.metrics.storage.breakdown', {
-                raw: formatBytes(storageMetrics.usedRawBytes),
-                agg1m: formatBytes(storageMetrics.usedAgg1mBytes),
-                agg1h: formatBytes(storageMetrics.usedAgg1hBytes),
-                samples: formatNumber(storageMetrics.rawSamples),
-              })
-            }}
-          </span>
-          <span class="font-mono tabular-nums text-slate-400">
-            {{
-              t('siteAdmin.metrics.storage.policySummary', {
-                poll: formatPollInterval(storageMetrics.minHistoryPollSeconds ?? 1),
-                retention: formatRetention(storageMetrics.maxHistoryRetentionDays ?? 365),
-              })
-            }}
-          </span>
         </div>
 
         <div

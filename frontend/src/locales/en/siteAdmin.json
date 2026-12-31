@@ -1139,8 +1139,6 @@
       "allocatedLabel": "Allocated (projected)",
       "maxLabel": "Max",
       "unlimited": "Unlimited",
-      "breakdown": "Raw {raw} | 1m {agg1m} | 1h {agg1h} | {samples} raw samples",
-      "policySummary": "Min poll: {poll} | Max retention: {retention}",
       "warningUsedExceeded": "Current history storage has reached or exceeded the configured site storage budget.",
       "warningAllocatedExceeded": "Projected steady-state storage ({allocated}) exceeds the configured storage budget ({max}). Consider increasing poll intervals, shortening retention, or pausing unused entries."
     },

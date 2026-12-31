@@ -49,6 +49,11 @@ type AlarmsCapability struct {
 	HideOperatorIdentity bool `json:"hideOperatorIdentity"`
 }
 
+const (
+	DefaultMinHistoryPollSeconds   = 60
+	DefaultMaxHistoryRetentionDays = 30
+)
+
 // SiteLimits defines optional tier-agnostic per-site resource limits (nil = platform default/ceiling unless noted).
 type SiteLimits struct {
 	MaxRouters              *int   `json:"maxRouters,omitempty"`              // Per-type cap applied separately to primary SITE (<=500) and MANAGEMENT (<=250) routers (nil = platform ceiling, 0 = none)
@@ -58,9 +63,23 @@ type SiteLimits struct {
 	MaxDevices              *int   `json:"maxDevices,omitempty"`              // Modbus devices per site (nil = default 100, 0 = none)
 	MaxRegisters            *int   `json:"maxRegisters,omitempty"`            // Site-wide aggregated register mappings cap across all devices (nil = default 2000, 0 = none)
 	MaxHistoryEntries       *int   `json:"maxHistoryEntries,omitempty"`       // Site-wide aggregated history entries cap across all devices (nil = default 100, 0 = none)
-	MinHistoryPollSeconds   *int   `json:"minHistoryPollSeconds,omitempty"`   // Minimum history poll interval in seconds (nil = 1s)
-	MaxHistoryRetentionDays *int   `json:"maxHistoryRetentionDays,omitempty"` // Maximum history retention & lookback days (nil = 365d)
+	MinHistoryPollSeconds   *int   `json:"minHistoryPollSeconds,omitempty"`   // Minimum history poll interval in seconds (nil = default 60s / 1m)
+	MaxHistoryRetentionDays *int   `json:"maxHistoryRetentionDays,omitempty"` // Maximum history retention & lookback days (nil = default 30d)
 	MaxStorageMB            *int64 `json:"maxStorageMb,omitempty"`            // Soft TSDB storage budget in MB (nil = unlimited)
+}
+
+func (l SiteLimits) EffectiveMinHistoryPollSeconds() int {
+	if l.MinHistoryPollSeconds != nil && *l.MinHistoryPollSeconds > 0 {
+		return *l.MinHistoryPollSeconds
+	}
+	return DefaultMinHistoryPollSeconds
+}
+
+func (l SiteLimits) EffectiveMaxHistoryRetentionDays() int {
+	if l.MaxHistoryRetentionDays != nil && *l.MaxHistoryRetentionDays > 0 {
+		return *l.MaxHistoryRetentionDays
+	}
+	return DefaultMaxHistoryRetentionDays
 }
 
 // Validate checks that every configured limit falls within safe platform bounds.

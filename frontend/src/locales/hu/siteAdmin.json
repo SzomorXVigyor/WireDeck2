@@ -1139,8 +1139,6 @@
       "allocatedLabel": "Lefoglalt (várható)",
       "maxLabel": "Max.",
       "unlimited": "Korlátlan",
-      "breakdown": "Nyers {raw} | 1p {agg1m} | 1ó {agg1h} | {samples} nyers minta",
-      "policySummary": "Min. lekérdezés: {poll} | Max. megőrzés: {retention}",
       "warningUsedExceeded": "A jelenlegi előzmény-tárhely elérte vagy meghaladta a beállított telephelyi keretet.",
       "warningAllocatedExceeded": "A várható állandósult tárhelyigény ({allocated}) meghaladja a beállított keretet ({max}). Érdemes ritkítani a lekérdezést, rövidíteni a megőrzési időt vagy szüneteltetni a nem használt bejegyzéseket."
     },

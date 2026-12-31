@@ -99,13 +99,11 @@ type UpdatePortalInput struct {
 // capabilitiesFromFlags maps normal-site module flags (vncEnabled, webviewEnabled) to
 // standard portal capabilities bounded by the parent physical site's enabled modules.
 func capabilitiesFromFlags(vncEnabled, webviewEnabled bool, site *models.Site) internalclient.PortalCapabilities {
-	maxLookbackDays := 365
+	maxLookbackDays := internalclient.DefaultMaxHistoryRetentionDays
 	if site != nil {
 		vncEnabled = vncEnabled && site.VncEnabled
 		webviewEnabled = webviewEnabled && site.WebviewEnabled
-		if site.Limits.MaxHistoryRetentionDays != nil && *site.Limits.MaxHistoryRetentionDays < maxLookbackDays {
-			maxLookbackDays = *site.Limits.MaxHistoryRetentionDays
-		}
+		maxLookbackDays = site.Limits.EffectiveMaxHistoryRetentionDays()
 	}
 	return internalclient.PortalCapabilities{
 		Vnc: internalclient.VncCapability{
@@ -671,9 +669,7 @@ func (s *IAMService) UpdateSitePortal(ctx context.Context, siteID, portalID uuid
 				nextWebview = *in.WebviewEnabled && site.WebviewEnabled
 			}
 			caps := capabilitiesFromFlags(nextVnc, nextWebview, nil)
-			if site.Limits.MaxHistoryRetentionDays != nil && *site.Limits.MaxHistoryRetentionDays < caps.History.MaxLookbackDays {
-				caps.History.MaxLookbackDays = *site.Limits.MaxHistoryRetentionDays
-			}
+			caps.History.MaxLookbackDays = site.Limits.EffectiveMaxHistoryRetentionDays()
 			portal.Capabilities = caps
 			cols = append(cols, "capabilities")
 		}

@@ -1510,8 +1510,8 @@ func (s *Service) ImportVConf(ctx context.Context, siteID uuid.UUID, netCfg VCon
 			if pollSec < 1 {
 				pollSec = 60
 			}
-			if lim.MinHistoryPollSeconds != nil && pollSec < *lim.MinHistoryPollSeconds {
-				pollSec = *lim.MinHistoryPollSeconds
+			if minPoll := lim.EffectiveMinHistoryPollSeconds(); pollSec < minPoll {
+				pollSec = minPoll
 			}
 			if pollSec > 86400 {
 				pollSec = 86400
@@ -1520,8 +1520,8 @@ func (s *Service) ImportVConf(ctx context.Context, siteID uuid.UUID, netCfg VCon
 			if retDays < 1 {
 				retDays = 30
 			}
-			if lim.MaxHistoryRetentionDays != nil && retDays > *lim.MaxHistoryRetentionDays {
-				retDays = *lim.MaxHistoryRetentionDays
+			if maxRet := lim.EffectiveMaxHistoryRetentionDays(); retDays > maxRet {
+				retDays = maxRet
 			}
 			if retDays > 365 {
 				retDays = 365

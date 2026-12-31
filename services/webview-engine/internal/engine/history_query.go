@@ -119,8 +119,8 @@ func (s *Service) QueryHistory(ctx context.Context, siteID uuid.UUID, mappingIDs
 	}
 	from = from.UTC()
 	to = to.UTC()
-	if lim := s.siteLimits(siteID); lim.MaxHistoryRetentionDays != nil && *lim.MaxHistoryRetentionDays > 0 {
-		earliest := time.Now().UTC().Add(-time.Duration(*lim.MaxHistoryRetentionDays) * 24 * time.Hour)
+	if maxRet := s.siteLimits(siteID).EffectiveMaxHistoryRetentionDays(); maxRet > 0 {
+		earliest := time.Now().UTC().Add(-time.Duration(maxRet) * 24 * time.Hour)
 		if from.Before(earliest) {
 			from = earliest
 		}

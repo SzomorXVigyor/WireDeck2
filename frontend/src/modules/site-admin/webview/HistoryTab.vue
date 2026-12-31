@@ -68,6 +68,8 @@ watch(
 )
 
 const DEFAULT_MAX_HISTORY_ENTRIES = 100
+const DEFAULT_MIN_HISTORY_POLL_SECONDS = 60
+const DEFAULT_MAX_HISTORY_RETENTION_DAYS = 30
 
 const effectiveMaxHistoryEntries = computed(() =>
   props.maxHistoryEntries !== undefined ? props.maxHistoryEntries : DEFAULT_MAX_HISTORY_ENTRIES,
@@ -81,13 +83,13 @@ const availableHistoryMappings = computed(() => {
 })
 
 const HIST_POLL_OPTIONS = computed<SelectOption<number>[]>(() => {
-  const min = props.minHistoryPollSeconds || 0
+  const min = props.minHistoryPollSeconds ?? DEFAULT_MIN_HISTORY_POLL_SECONDS
   const allowed = POLL_INTERVALS.filter((sec) => sec >= min)
   return (allowed.length > 0 ? allowed : [min]).map((value) => ({ value, label: formatPollInterval(value) }))
 })
 
 const HIST_RETENTION_OPTIONS = computed<SelectOption<number>[]>(() => {
-  const max = props.maxHistoryRetentionDays || Infinity
+  const max = props.maxHistoryRetentionDays ?? DEFAULT_MAX_HISTORY_RETENTION_DAYS
   const allowed = RETENTION_DAYS.filter((days) => days <= max)
   return (allowed.length > 0 ? allowed : [max]).map((value) => ({ value, label: formatRetention(value) }))
 })
@@ -119,8 +121,8 @@ function openCreateHistoryEntry() {
     ? availableHistoryMappings.value.find((m) => m.deviceId === deviceFilter.value)
     : undefined
   histMappingId.value = preferredMapping?.id || availableHistoryMappings.value[0]?.id || ''
-  const minPoll = props.minHistoryPollSeconds ?? 1
-  const maxDays = props.maxHistoryRetentionDays ?? 365
+  const minPoll = props.minHistoryPollSeconds ?? DEFAULT_MIN_HISTORY_POLL_SECONDS
+  const maxDays = props.maxHistoryRetentionDays ?? DEFAULT_MAX_HISTORY_RETENTION_DAYS
   const pollOpts = HIST_POLL_OPTIONS.value
   const defaultPoll = pollOpts.find((o) => o.value >= Math.max(60, minPoll))?.value ?? pollOpts[0]?.value ?? Math.max(60, minPoll)
   const retOpts = HIST_RETENTION_OPTIONS.value

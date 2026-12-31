@@ -197,16 +197,16 @@ func (s *Service) GetSiteStorageMetrics(ctx context.Context, siteID uuid.UUID) (
 		if effPoll < 1 {
 			effPoll = 60
 		}
-		if lim.MinHistoryPollSeconds != nil && effPoll < *lim.MinHistoryPollSeconds {
-			effPoll = *lim.MinHistoryPollSeconds
+		if minPoll := lim.EffectiveMinHistoryPollSeconds(); effPoll < minPoll {
+			effPoll = minPoll
 		}
 
 		effRet := he.RetentionDays
 		if effRet < 1 {
 			effRet = 30
 		}
-		if lim.MaxHistoryRetentionDays != nil && effRet > *lim.MaxHistoryRetentionDays {
-			effRet = *lim.MaxHistoryRetentionDays
+		if maxRet := lim.EffectiveMaxHistoryRetentionDays(); effRet > maxRet {
+			effRet = maxRet
 		}
 
 		rawB, aggB, totB := EstimateHistoryEntryBytes(effPoll, effRet)
