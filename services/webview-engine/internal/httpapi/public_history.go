@@ -204,9 +204,15 @@ func registerHistoryRoutes(opGroup huma.API, svc *engine.Service, cache *sitecac
 				return nil, mapError(err)
 			}
 		}
+		lim, limitsKnown := cache.GetSiteLimitsChecked(physSiteID)
 		out := &ListHistoryEntriesOutput{}
 		out.Body.Entries = make([]HistoryEntryDTO, len(list))
 		for i, he := range list {
+			// Polling and cleanup clamp an entry that is older than its site limit: return what they really use.
+			if limitsKnown {
+				he.PollIntervalSeconds = max(he.PollIntervalSeconds, lim.EffectiveMinHistoryPollSeconds())
+				he.RetentionDays = min(he.RetentionDays, lim.EffectiveMaxHistoryRetentionDays())
+			}
 			out.Body.Entries[i] = toHistoryEntryDTO(he)
 		}
 		return out, nil

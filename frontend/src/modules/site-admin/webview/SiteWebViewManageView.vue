@@ -164,7 +164,9 @@ async function loadAll() {
       apiRequest<{ entries: HistoryEntry[] }>(`/api/v1/webview/sites/${siteId.value}/operator/history-entries`),
       apiRequest<{ rules: AlarmRule[] }>(`/api/v1/webview/sites/${siteId.value}/operator/alarm-rules`),
       // Without the limits the buttons stay enabled and the server decides. Sub-sites are read-only and have none.
-      apiRequest<WebviewLimits>(`/api/v1/webview/sites/${siteId.value}/operator/limits`).catch(() => null),
+      isSubSite.value
+        ? null
+        : apiRequest<WebviewLimits>(`/api/v1/webview/sites/${siteId.value}/operator/limits`).catch(() => null),
     ])
     devices.value = dRes.devices || []
     mappings.value = mRes.mappings || []

@@ -128,18 +128,6 @@ func (s *Service) ImportMappingsFromFile(
 			}
 		}
 
-		siteMapCount, err := tx.NewSelect().
-			Model((*models.RegisterMapping)(nil)).
-			Where("site_id = ?", siteID).
-			Count(ctx)
-		if err != nil {
-			return err
-		}
-
-		if remaining, ok := checkRemainingBatchQuota(int(siteMapCount), maxRegs, len(parsed.Registers)); !ok {
-			return fmt.Errorf("%w: importing %d registers exceeds remaining site register quota (%d remaining, %d/%d used)", ErrQuotaExceeded, len(parsed.Registers), remaining, siteMapCount, maxRegs)
-		}
-
 		var existingNames []string
 		if err := tx.NewSelect().
 			Model((*models.RegisterMapping)(nil)).
@@ -149,7 +137,12 @@ func (s *Service) ImportMappingsFromFile(
 			return err
 		}
 
-		taken := make(map[string]struct{}, len(existingNames)+len(parsed.Registers))
+		used := len(existingNames)
+		if remaining, ok := checkRemainingBatchQuota(used, maxRegs, len(parsed.Registers)); !ok {
+			return fmt.Errorf("%w: importing %d registers exceeds remaining site register quota (%d remaining, %d/%d used)", ErrQuotaExceeded, len(parsed.Registers), remaining, used, maxRegs)
+		}
+
+		taken := make(map[string]struct{}, used+len(parsed.Registers))
 		next := make(map[string]int)
 		for _, n := range existingNames {
 			taken[n] = struct{}{}

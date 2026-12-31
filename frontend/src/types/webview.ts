@@ -319,21 +319,6 @@ export interface PortalImportableResponse {
   alarmRules: ImportableAlarmRule[]
 }
 
-export interface HistoryEntryStorageEstimate {
-  entryId: string
-  registerMappingId: string
-  deviceName: string
-  registerName: string
-  pollIntervalSeconds: number
-  effectivePollSeconds: number
-  retentionDays: number
-  effectiveRetentionDays: number
-  isActive: boolean
-  estimatedRawBytes: number
-  estimatedAggBytes: number
-  estimatedTotalBytes: number
-}
-
 /** Limits in force on a site. Dashboards, tiles and alarm rules are fixed by the platform. */
 export interface WebviewLimits {
   maxDevices: number
@@ -349,10 +334,6 @@ export interface WebviewLimits {
 export interface SiteStorageMetrics {
   historyAvailable: boolean
   usedBytes: number
-  agg1mBuckets: number
-  agg1hBuckets: number
-  oldestSampleAt?: string
-  newestSampleAt?: string
   allocatedBytes: number
   maxStorageBytes?: number
   totalRegisters: number
@@ -363,11 +344,8 @@ export interface SiteStorageMetrics {
   maxDashboards: number
   totalAlarmRules: number
   maxAlarmRules: number
-  activeHistoryEntries: number
   totalHistoryEntries: number
   maxHistoryEntries: number
-  entries: HistoryEntryStorageEstimate[]
-  collectedAt: string
 }
 
 export interface PortalImportResult {
