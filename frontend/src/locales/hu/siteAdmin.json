@@ -930,8 +930,7 @@
     "history": {
       "subtitle": "Válassza ki az ütemezetten naplózandó regiszterkulcsokat. Az előzménybejegyzés nélküli regisztereket a rendszer csak nyitott adatpanel mellett kérdezi le.",
       "addKeyButton": "Kulcs hozzáadása",
-      "limitBadgeDevice": "{used} / {max} kulcs",
-      "limitBadgeAll": "{used} / {max} kulcs ({perDevice}/eszköz)",
+      "limitBadge": "{used} / {max} kulcs",
       "pollPrefix": "Lekérdezés: {value}",
       "keepPrefix": "Megőrzés: {value}",
       "removeAria": "Előzménybejegyzés eltávolítása",
@@ -1148,8 +1147,9 @@
     "resources": {
       "title": "Telephelyi kapacitás és erőforrások",
       "subtitle": "Aktív erőforrások a beállított telephelyi korlátokhoz viszonyítva.",
-      "historyPerDevice": "Előzmény regiszterek ({max}/eszköz)",
-      "devices": "Modbus eszközök",
+      "devices": "Eszközök",
+      "registers": "Regiszterek",
+      "historyEntries": "Előzménykulcsok",
       "siteRouters": "Telephelyi routerek",
       "mgmtRouters": "Menedzsment routerek",
       "vpnUsers": "VPN felhasználók",

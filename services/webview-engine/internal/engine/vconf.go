@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
-	"sort"
 	"strings"
 	"time"
 
@@ -915,49 +914,37 @@ type vconfQuotaSnapshot struct {
 	existingHistByMapID map[uuid.UUID]models.HistoryEntry
 	existingAlarmByName map[string]models.AlarmRule
 	curDevCount         int
+	curMapCount         int
 	curDashCount        int
+	curHistCount        int
 	curAlarmCount       int
-	mapCountByDevice    map[uuid.UUID]int
-	histCountByDevice   map[uuid.UUID]int
 }
 
 type vconfQuotaLimits struct {
-	maxDevices        int
-	maxRegsPerDevice  int
-	maxDashboards     int
-	maxHistsPerDevice int
-	maxAlarms         int
+	maxDevices    int
+	maxRegs       int
+	maxDashboards int
+	maxHists      int
+	maxAlarms     int
 }
 
-// precheckVConfImportQuotas simulates the full .vconf batch against remaining site and per-device
-// quotas before any database write occurs, failing fast when remaining capacity is insufficient.
+// precheckVConfImportQuotas simulates the full .vconf batch against remaining site quotas
+// before any database write occurs, failing fast when remaining capacity is insufficient.
 func precheckVConfImportQuotas(
 	batch *vconfSelectedBatch,
 	overlapActions map[string]string,
 	snap vconfQuotaSnapshot,
 	lim vconfQuotaLimits,
 ) error {
-	resolvedDevKeyByDocName := make(map[string]string, len(snap.existingDevByName)+len(batch.devices))
-	devDisplayNameByKey := make(map[string]string, len(snap.existingDevByName)+len(batch.devices))
-	regCountByDevKey := make(map[string]int, len(snap.mapCountByDevice)+len(batch.devices))
-	histCountByDevKey := make(map[string]int, len(snap.histCountByDevice)+len(batch.devices))
-
-	for name, d := range snap.existingDevByName {
-		key := d.ID.String()
-		resolvedDevKeyByDocName[name] = key
-		devDisplayNameByKey[key] = d.Name
-	}
-	for devID, cnt := range snap.mapCountByDevice {
-		regCountByDevKey[devID.String()] = cnt
-	}
-	for devID, cnt := range snap.histCountByDevice {
-		histCountByDevKey[devID.String()] = cnt
+	resolvedDevByDocName := make(map[string]bool, len(snap.existingDevByName)+len(batch.devices))
+	for name := range snap.existingDevByName {
+		resolvedDevByDocName[name] = true
 	}
 
 	// 1. Devices
 	newDevs := 0
-	for idx, d := range batch.devices {
-		existing, exists := snap.existingDevByName[d.Name]
+	for _, d := range batch.devices {
+		_, exists := snap.existingDevByName[d.Name]
 		act := ""
 		if exists {
 			var err error
@@ -965,41 +952,29 @@ func precheckVConfImportQuotas(
 			if err != nil {
 				return err
 			}
-			if act == "skip" {
+			if act == "skip" || act == "overwrite" {
+				resolvedDevByDocName[d.Name] = true
 				continue
 			}
 		}
-		if exists && act == "overwrite" {
-			resolvedDevKeyByDocName[d.Name] = existing.ID.String()
-			continue
-		}
 		newDevs++
-		key := fmt.Sprintf("new:%d:%s", idx, d.Name)
-		resolvedDevKeyByDocName[d.Name] = key
-		devDisplayNameByKey[key] = d.Name
+		resolvedDevByDocName[d.Name] = true
 	}
 	if rem, ok := checkRemainingBatchQuota(snap.curDevCount, lim.maxDevices, newDevs); !ok {
 		return fmt.Errorf("%w: importing %d devices exceeds remaining site device quota (%d remaining, %d/%d used)", ErrQuotaExceeded, newDevs, rem, snap.curDevCount, lim.maxDevices)
 	}
 
-	// 2. Register mappings (per device)
+	// 2. Register mappings (aggregated site limit across all devices)
 	resolvedMapKeyByDocName := make(map[string]string, len(snap.existingMapByName)+len(batch.mappings))
-	mapDevKeyByMapKey := make(map[string]string, len(snap.existingMapByName)+len(batch.mappings))
 	hasHistByMapKey := make(map[string]bool, len(snap.existingHistByMapID)+len(batch.histories))
 	for name, m := range snap.existingMapByName {
-		key := m.ID.String()
-		resolvedMapKeyByDocName[name] = key
-		mapDevKeyByMapKey[key] = m.DeviceID.String()
+		resolvedMapKeyByDocName[name] = m.ID.String()
 	}
 	for mid := range snap.existingHistByMapID {
 		hasHistByMapKey[mid.String()] = true
 	}
 
-	addedRegs := make(map[string]int)
-	removedRegs := make(map[string]int)
-	addedHists := make(map[string]int)
-	removedHists := make(map[string]int)
-
+	newMaps := 0
 	for idx, m := range batch.mappings {
 		existing, exists := snap.existingMapByName[m.Name]
 		act := ""
@@ -1013,49 +988,18 @@ func precheckVConfImportQuotas(
 				continue
 			}
 		}
-		devKey, ok := resolvedDevKeyByDocName[m.DeviceName]
-		if !ok {
+		if !resolvedDevByDocName[m.DeviceName] {
 			return api.ValidationErrorf("register %q references device %q which does not exist on target site", m.Name, m.DeviceName)
 		}
 		if exists && act == "overwrite" {
-			mapKey := existing.ID.String()
-			resolvedMapKeyByDocName[m.Name] = mapKey
-			oldDevKey := mapDevKeyByMapKey[mapKey]
-			if oldDevKey != devKey {
-				removedRegs[oldDevKey]++
-				addedRegs[devKey]++
-				mapDevKeyByMapKey[mapKey] = devKey
-				if hasHistByMapKey[mapKey] {
-					removedHists[oldDevKey]++
-					addedHists[devKey]++
-				}
-			}
-		} else {
-			newMapKey := fmt.Sprintf("new:%d:%s", idx, m.Name)
-			resolvedMapKeyByDocName[m.Name] = newMapKey
-			mapDevKeyByMapKey[newMapKey] = devKey
-			addedRegs[devKey]++
-		}
-	}
-
-	regDevKeys := make([]string, 0, len(addedRegs))
-	for k := range addedRegs {
-		regDevKeys = append(regDevKeys, k)
-	}
-	sort.Slice(regDevKeys, func(i, j int) bool {
-		return devDisplayNameByKey[regDevKeys[i]] < devDisplayNameByKey[regDevKeys[j]]
-	})
-	for _, devKey := range regDevKeys {
-		added := addedRegs[devKey]
-		if added == 0 {
+			resolvedMapKeyByDocName[m.Name] = existing.ID.String()
 			continue
 		}
-		cur := regCountByDevKey[devKey]
-		effectiveUsed := max(0, cur-removedRegs[devKey])
-		if rem, ok := checkRemainingBatchQuota(effectiveUsed, lim.maxRegsPerDevice, added); !ok {
-			return fmt.Errorf("%w: importing %d registers for device %q exceeds remaining device register quota (%d remaining, %d/%d used)",
-				ErrQuotaExceeded, added, devDisplayNameByKey[devKey], rem, cur, lim.maxRegsPerDevice)
-		}
+		newMaps++
+		resolvedMapKeyByDocName[m.Name] = fmt.Sprintf("new:%d:%s", idx, m.Name)
+	}
+	if rem, ok := checkRemainingBatchQuota(snap.curMapCount, lim.maxRegs, newMaps); !ok {
+		return fmt.Errorf("%w: importing %d registers exceeds remaining site register quota (%d remaining, %d/%d used)", ErrQuotaExceeded, newMaps, rem, snap.curMapCount, lim.maxRegs)
 	}
 
 	// 3. Dashboards
@@ -1085,7 +1029,8 @@ func precheckVConfImportQuotas(
 		return fmt.Errorf("%w: importing %d dashboards exceeds remaining site dashboard quota (%d remaining, %d/%d used)", ErrQuotaExceeded, newDashes, rem, snap.curDashCount, lim.maxDashboards)
 	}
 
-	// 4. History entries (per device)
+	// 4. History entries (aggregated site limit across all devices)
+	newHists := 0
 	for _, h := range batch.histories {
 		mapKey, ok := resolvedMapKeyByDocName[h.RegisterName]
 		if !ok {
@@ -1101,29 +1046,12 @@ func precheckVConfImportQuotas(
 			}
 			continue
 		}
-		devKey := mapDevKeyByMapKey[mapKey]
 		hasHistByMapKey[mapKey] = true
-		addedHists[devKey]++
+		newHists++
 	}
-
-	histDevKeys := make([]string, 0, len(addedHists))
-	for k := range addedHists {
-		histDevKeys = append(histDevKeys, k)
-	}
-	sort.Slice(histDevKeys, func(i, j int) bool {
-		return devDisplayNameByKey[histDevKeys[i]] < devDisplayNameByKey[histDevKeys[j]]
-	})
-	for _, devKey := range histDevKeys {
-		added := addedHists[devKey]
-		if added == 0 {
-			continue
-		}
-		cur := histCountByDevKey[devKey]
-		effectiveUsed := max(0, cur-removedHists[devKey])
-		if rem, ok := checkRemainingBatchQuota(effectiveUsed, lim.maxHistsPerDevice, added); !ok {
-			return fmt.Errorf("%w: importing %d history entries for device %q exceeds remaining device history quota (%d remaining, %d/%d used)",
-				ErrQuotaExceeded, added, devDisplayNameByKey[devKey], rem, cur, lim.maxHistsPerDevice)
-		}
+	if rem, ok := checkRemainingBatchQuota(snap.curHistCount, lim.maxHists, newHists); !ok {
+		return fmt.Errorf("%w: importing %d history entries exceeds remaining site history quota (%d remaining, %d/%d used)",
+			ErrQuotaExceeded, newHists, rem, snap.curHistCount, lim.maxHists)
 	}
 
 	// 5. Alarm rules
@@ -1168,10 +1096,10 @@ func (s *Service) ImportVConf(ctx context.Context, siteID uuid.UUID, netCfg VCon
 	if lim.MaxDevices != nil {
 		maxDevs = *lim.MaxDevices
 	}
-	maxRegsPerDevice := effectiveMaxMappingsPerDevice(lim)
+	maxRegs := effectiveMaxMappings(lim)
 	maxDashes := maxDashboardsPerSite
 	maxAlarms := maxAlarmRulesPerSite
-	maxHistsPerDevice := effectiveMaxHistoryPerDevice(lim)
+	maxHists := effectiveMaxHistoryEntries(lim)
 
 	result := &VConfImportResult{}
 	var deactivatedRules, changedRules []uuid.UUID
@@ -1226,15 +1154,11 @@ func (s *Service) ImportVConf(ctx context.Context, siteID uuid.UUID, netCfg VCon
 		assignedMapNameSet := make(map[string]struct{}, len(batch.mappings))
 		resolvedMapIDByDocName := make(map[string]uuid.UUID, len(curMaps)+len(batch.mappings))
 		usedMapNames := make(map[string]struct{}, len(curMaps)+len(doc.Mappings))
-		mapCountByDevice := make(map[uuid.UUID]int, len(curDevs)+len(batch.devices))
-		mapDeviceByID := make(map[uuid.UUID]uuid.UUID, len(curMaps)+len(batch.mappings))
 		for _, m := range curMaps {
 			existingMapByName[m.Name] = m
 			existingMapNameSet[m.Name] = struct{}{}
 			resolvedMapIDByDocName[m.Name] = m.ID
 			usedMapNames[m.Name] = struct{}{}
-			mapCountByDevice[m.DeviceID]++
-			mapDeviceByID[m.ID] = m.DeviceID
 		}
 		for _, m := range doc.Mappings {
 			usedMapNames[m.Name] = struct{}{}
@@ -1254,12 +1178,8 @@ func (s *Service) ImportVConf(ctx context.Context, siteID uuid.UUID, netCfg VCon
 		}
 
 		histByMapID := make(map[uuid.UUID]models.HistoryEntry, len(curHists))
-		histCountByDevice := make(map[uuid.UUID]int, len(curDevs)+len(batch.devices))
 		for _, h := range curHists {
 			histByMapID[h.RegisterMappingID] = h
-			if devID, ok := mapDeviceByID[h.RegisterMappingID]; ok {
-				histCountByDevice[devID]++
-			}
 		}
 
 		existingAlarmByName := make(map[string]models.AlarmRule, len(curAlarms))
@@ -1283,16 +1203,16 @@ func (s *Service) ImportVConf(ctx context.Context, siteID uuid.UUID, netCfg VCon
 			existingHistByMapID: histByMapID,
 			existingAlarmByName: existingAlarmByName,
 			curDevCount:         len(curDevs),
+			curMapCount:         len(curMaps),
 			curDashCount:        len(curDashes),
+			curHistCount:        len(curHists),
 			curAlarmCount:       len(curAlarms),
-			mapCountByDevice:    mapCountByDevice,
-			histCountByDevice:   histCountByDevice,
 		}, vconfQuotaLimits{
-			maxDevices:        maxDevs,
-			maxRegsPerDevice:  maxRegsPerDevice,
-			maxDashboards:     maxDashes,
-			maxHistsPerDevice: maxHistsPerDevice,
-			maxAlarms:         maxAlarms,
+			maxDevices:    maxDevs,
+			maxRegs:       maxRegs,
+			maxDashboards: maxDashes,
+			maxHists:      maxHists,
+			maxAlarms:     maxAlarms,
 		}); err != nil {
 			return err
 		}
@@ -1419,15 +1339,6 @@ func (s *Service) ImportVConf(ctx context.Context, siteID uuid.UUID, netCfg VCon
 			}
 
 			if exists && act == "overwrite" {
-				if existing.DeviceID != dev.ID {
-					if _, hasHist := histByMapID[existing.ID]; hasHist {
-						histCountByDevice[existing.DeviceID]--
-						histCountByDevice[dev.ID]++
-					}
-					mapCountByDevice[existing.DeviceID]--
-					mapCountByDevice[dev.ID]++
-					mapDeviceByID[existing.ID] = dev.ID
-				}
 				existing.DeviceID = dev.ID
 				existing.ProtocolAttributes = normAttrs
 				existing.IsActive = m.IsActive
@@ -1460,8 +1371,6 @@ func (s *Service) ImportVConf(ctx context.Context, siteID uuid.UUID, netCfg VCon
 				if _, err := tx.NewInsert().Model(&rec).Exec(ctx); err != nil {
 					return err
 				}
-				mapCountByDevice[dev.ID]++
-				mapDeviceByID[rec.ID] = dev.ID
 				resolvedMapIDByDocName[m.Name] = rec.ID
 				if exists && act == "rename" {
 					result.Renamed++
@@ -1631,7 +1540,6 @@ func (s *Service) ImportVConf(ctx context.Context, siteID uuid.UUID, netCfg VCon
 				histByMapID[mid] = existing
 				result.Overwritten++
 			} else {
-				devID := mapDeviceByID[mid]
 				rec := models.HistoryEntry{
 					ID:                  uuid.New(),
 					SiteID:              siteID,
@@ -1646,7 +1554,6 @@ func (s *Service) ImportVConf(ctx context.Context, siteID uuid.UUID, netCfg VCon
 					return err
 				}
 				histByMapID[mid] = rec
-				histCountByDevice[devID]++
 				result.Created++
 			}
 		}

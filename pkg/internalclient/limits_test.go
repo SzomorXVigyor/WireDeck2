@@ -28,7 +28,7 @@ func TestSiteLimitsValidate(t *testing.T) {
 				MaxVpnUsers:            intPtr(0),
 				MaxSubSites:            intPtr(0),
 				MaxRegisters:           intPtr(0),
-				MaxHistoryPerDevice:    intPtr(0),
+				MaxHistoryEntries:      intPtr(0),
 			},
 			wantErr: false,
 		},
@@ -40,8 +40,8 @@ func TestSiteLimitsValidate(t *testing.T) {
 				MaxVpnUsers:             intPtr(200),
 				MaxSubSites:             intPtr(10),
 				MaxDevices:              intPtr(100),
-				MaxRegisters:            intPtr(200),
-				MaxHistoryPerDevice:     intPtr(20),
+				MaxRegisters:            intPtr(2000),
+				MaxHistoryEntries:       intPtr(100),
 				MinHistoryPollSeconds:   intPtr(15),
 				MaxHistoryRetentionDays: intPtr(365),
 				MaxStorageMB:            int64Ptr(10240),
@@ -74,13 +74,13 @@ func TestSiteLimitsValidate(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:    "negative maxHistoryPerDevice",
-			limits:  SiteLimits{MaxHistoryPerDevice: intPtr(-1)},
+			name:    "negative maxHistoryEntries",
+			limits:  SiteLimits{MaxHistoryEntries: intPtr(-1)},
 			wantErr: true,
 		},
 		{
-			name:    "maxHistoryPerDevice exceeds ceiling of 100000",
-			limits:  SiteLimits{MaxHistoryPerDevice: intPtr(100001)},
+			name:    "maxHistoryEntries exceeds ceiling of 100000",
+			limits:  SiteLimits{MaxHistoryEntries: intPtr(100001)},
 			wantErr: true,
 		},
 		{
@@ -121,12 +121,12 @@ func TestSiteLimitsOmitZeroJSON(t *testing.T) {
 
 	b2, err := json.Marshal(SiteRuntimeState{
 		IsActive: true,
-		Limits:   SiteLimits{MaxRegisters: intPtr(100), MaxHistoryPerDevice: intPtr(25)},
+		Limits:   SiteLimits{MaxRegisters: intPtr(100), MaxHistoryEntries: intPtr(25)},
 	})
 	if err != nil {
 		t.Fatalf("marshal runtime state: %v", err)
 	}
-	if !strings.Contains(string(b2), `"maxRegisters":100`) || !strings.Contains(string(b2), `"maxHistoryPerDevice":25`) {
+	if !strings.Contains(string(b2), `"maxRegisters":100`) || !strings.Contains(string(b2), `"maxHistoryEntries":25`) {
 		t.Fatalf("expected populated limits in JSON, got %s", string(b2))
 	}
 }

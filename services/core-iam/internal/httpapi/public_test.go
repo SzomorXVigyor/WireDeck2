@@ -467,31 +467,25 @@ func TestAccessibleSiteDTOsParentID(t *testing.T) {
 	}
 }
 
-func TestSiteDTOSilentMaxRegistersOnlyForPlatformAdmin(t *testing.T) {
-	maxRegs := 250
-	maxHist := 30
+func TestSiteDTOLimitsExposedToAdminAndOperator(t *testing.T) {
+	maxRegs := 2500
+	maxHist := 150
 	site := models.Site{
 		ID: uuid.New(),
 		Limits: internalclient.SiteLimits{
-			MaxRegisters:        &maxRegs,
-			MaxHistoryPerDevice: &maxHist,
+			MaxRegisters:      &maxRegs,
+			MaxHistoryEntries: &maxHist,
 		},
 	}
 
-	adminDTO := toSiteDTO(site, models.RoleSiteOperator, true)
-	if adminDTO.Limits == nil || adminDTO.Limits.MaxRegisters == nil || *adminDTO.Limits.MaxRegisters != 250 {
-		t.Fatalf("expected Platform Admin DTO to include maxRegisters=250, got %+v", adminDTO.Limits)
-	}
-	if adminDTO.Limits.MaxHistoryPerDevice == nil || *adminDTO.Limits.MaxHistoryPerDevice != 30 {
-		t.Fatalf("expected Platform Admin DTO to include maxHistoryPerDevice=30, got %+v", adminDTO.Limits)
-	}
-
-	opDTO := toSiteDTO(site, models.RoleSiteOperator, false)
-	if opDTO.Limits == nil || opDTO.Limits.MaxRegisters != nil {
-		t.Fatalf("expected Site Operator DTO to omit silent maxRegisters, got %+v", opDTO.Limits)
-	}
-	if opDTO.Limits.MaxHistoryPerDevice == nil || *opDTO.Limits.MaxHistoryPerDevice != 30 {
-		t.Fatalf("expected Site Operator DTO to include maxHistoryPerDevice=30, got %+v", opDTO.Limits)
+	for _, includeWG := range []bool{true, false} {
+		dto := toSiteDTO(site, models.RoleSiteOperator, includeWG)
+		if dto.Limits == nil || dto.Limits.MaxRegisters == nil || *dto.Limits.MaxRegisters != 2500 {
+			t.Fatalf("includeWG=%v: expected maxRegisters=2500, got %+v", includeWG, dto.Limits)
+		}
+		if dto.Limits.MaxHistoryEntries == nil || *dto.Limits.MaxHistoryEntries != 150 {
+			t.Fatalf("includeWG=%v: expected maxHistoryEntries=150, got %+v", includeWG, dto.Limits)
+		}
 	}
 }
 

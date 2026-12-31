@@ -930,8 +930,7 @@
     "history": {
       "subtitle": "Select specific register keys to archive on a schedule. Registers without a history entry are only polled while a dashboard is open.",
       "addKeyButton": "Add Key",
-      "limitBadgeDevice": "{used} / {max} keys",
-      "limitBadgeAll": "{used} / {max} keys ({perDevice}/device)",
+      "limitBadge": "{used} / {max} keys",
       "pollPrefix": "Poll: {value}",
       "keepPrefix": "Keep: {value}",
       "removeAria": "Remove history entry",
@@ -1148,8 +1147,9 @@
     "resources": {
       "title": "Site Capacity & Resources",
       "subtitle": "Active resource counts against configured site limits.",
-      "historyPerDevice": "History Registers ({max}/device)",
-      "devices": "Modbus Devices",
+      "devices": "Devices",
+      "registers": "Registers",
+      "historyEntries": "History Keys",
       "siteRouters": "Site Routers",
       "mgmtRouters": "Management Routers",
       "vpnUsers": "VPN Users",

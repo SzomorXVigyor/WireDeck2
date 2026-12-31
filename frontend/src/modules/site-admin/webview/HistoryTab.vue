@@ -23,7 +23,7 @@ const props = defineProps<{
   historyEntries: HistoryEntry[]
   deviceMap: Record<string, WebviewDevice>
   mappingMap: Record<string, RegisterMapping>
-  maxHistoryPerDevice?: number
+  maxHistoryEntries?: number
   minHistoryPollSeconds?: number
   maxHistoryRetentionDays?: number
   onReload?: () => void | Promise<void>
@@ -67,50 +67,17 @@ watch(
   },
 )
 
-const DEFAULT_MAX_HISTORY_PER_DEVICE = 20
+const DEFAULT_MAX_HISTORY_ENTRIES = 100
 
-const effectiveMaxHistoryPerDevice = computed(() =>
-  props.maxHistoryPerDevice !== undefined ? props.maxHistoryPerDevice : DEFAULT_MAX_HISTORY_PER_DEVICE,
+const effectiveMaxHistoryEntries = computed(() =>
+  props.maxHistoryEntries !== undefined ? props.maxHistoryEntries : DEFAULT_MAX_HISTORY_ENTRIES,
 )
 
-const historyCountByDevice = computed<Record<string, number>>(() => {
-  const counts: Record<string, number> = {}
-  for (const he of props.historyEntries) {
-    const devId = props.mappingMap[he.registerMappingId]?.deviceId
-    if (devId) {
-      counts[devId] = (counts[devId] ?? 0) + 1
-    }
-  }
-  return counts
-})
-
-const filteredDeviceHistoryUsed = computed(() =>
-  deviceFilter.value ? (historyCountByDevice.value[deviceFilter.value] ?? 0) : props.historyEntries.length,
-)
-
-const totalHistoryCapacity = computed(() => props.devices.length * effectiveMaxHistoryPerDevice.value)
-
-const isFilteredDeviceFull = computed(
-  () => Boolean(deviceFilter.value) && filteredDeviceHistoryUsed.value >= effectiveMaxHistoryPerDevice.value,
-)
-
-const isHistoryLimitReached = computed(() => {
-  const limit = effectiveMaxHistoryPerDevice.value
-  if (deviceFilter.value) {
-    return filteredDeviceHistoryUsed.value >= limit
-  }
-  if (props.devices.length === 0) return false
-  return limit === 0 || props.devices.every((d) => (historyCountByDevice.value[d.id] ?? 0) >= limit)
-})
+const isHistoryLimitReached = computed(() => props.historyEntries.length >= effectiveMaxHistoryEntries.value)
 
 const availableHistoryMappings = computed(() => {
   const used = new Set(props.historyEntries.map((e) => e.registerMappingId))
-  const limit = effectiveMaxHistoryPerDevice.value
-  return props.mappings.filter((m) => {
-    if (used.has(m.id)) return false
-    if (!m.deviceId) return true
-    return (historyCountByDevice.value[m.deviceId] ?? 0) < limit
-  })
+  return props.mappings.filter((m) => !used.has(m.id))
 })
 
 const HIST_POLL_OPTIONS = computed<SelectOption<number>[]>(() => {
@@ -260,26 +227,19 @@ function confirmDeleteHistoryEntry(he: HistoryEntry) {
         </div>
         <div v-if="!isSubSite" class="flex w-full shrink-0 flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
           <span
-            v-if="devices.length > 0"
             class="font-mono text-xs tabular-nums"
             :class="isHistoryLimitReached ? 'text-amber-200' : 'text-slate-400'"
           >
             {{
-              deviceFilter
-                ? t('siteAdmin.webviewManage.history.limitBadgeDevice', {
-                    used: filteredDeviceHistoryUsed,
-                    max: effectiveMaxHistoryPerDevice,
-                  })
-                : t('siteAdmin.webviewManage.history.limitBadgeAll', {
-                    used: historyEntries.length,
-                    max: totalHistoryCapacity,
-                    perDevice: effectiveMaxHistoryPerDevice,
-                  })
+              t('siteAdmin.webviewManage.history.limitBadge', {
+                used: historyEntries.length,
+                max: effectiveMaxHistoryEntries,
+              })
             }}
           </span>
           <button
             type="button"
-            :disabled="availableHistoryMappings.length === 0 || isFilteredDeviceFull"
+            :disabled="availableHistoryMappings.length === 0 || isHistoryLimitReached"
             class="ml-auto inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:ml-0 sm:h-9"
             @click="openCreateHistoryEntry"
           >

@@ -45,22 +45,23 @@ type SiteStorageMetrics struct {
 	NewestSampleAt          *time.Time                    `json:"newestSampleAt,omitempty"`
 	AllocatedBytes               int64                         `json:"allocatedBytes"`
 	MaxStorageBytes              *int64                        `json:"maxStorageBytes,omitempty"`
-	TotalRegisters               int                           `json:"totalRegisters"`
-	TotalDevices                 int                           `json:"totalDevices"`
+	TotalRegisters          int                           `json:"totalRegisters"`
+	MaxRegisters            *int                          `json:"maxRegisters,omitempty"`
+	EffectiveMaxRegisters   int                           `json:"effectiveMaxRegisters"`
+	TotalDevices            int                           `json:"totalDevices"`
 	MaxDevices                   int                           `json:"maxDevices"`
 	TotalDashboards              int                           `json:"totalDashboards"`
 	MaxDashboards                int                           `json:"maxDashboards"`
 	TotalAlarmRules              int                           `json:"totalAlarmRules"`
 	MaxAlarmRules                int                           `json:"maxAlarmRules"`
-	ActiveHistoryEntries         int                           `json:"activeHistoryEntries"`
-	TotalHistoryEntries          int                           `json:"totalHistoryEntries"`
-	MaxHistoryPerDevice          *int                          `json:"maxHistoryPerDevice,omitempty"`
-	EffectiveMaxHistoryPerDevice int                           `json:"effectiveMaxHistoryPerDevice"`
-	EffectiveMaxHistory          int                           `json:"effectiveMaxHistory"`
-	MinHistoryPollSeconds        *int                          `json:"minHistoryPollSeconds,omitempty"`
-	MaxHistoryRetentionDays      *int                          `json:"maxHistoryRetentionDays,omitempty"`
-	Entries                      []HistoryEntryStorageEstimate `json:"entries"`
-	CollectedAt                  time.Time                     `json:"collectedAt"`
+	ActiveHistoryEntries    int                           `json:"activeHistoryEntries"`
+	TotalHistoryEntries     int                           `json:"totalHistoryEntries"`
+	MaxHistoryEntries       *int                          `json:"maxHistoryEntries,omitempty"`
+	EffectiveMaxHistory     int                           `json:"effectiveMaxHistory"`
+	MinHistoryPollSeconds   *int                          `json:"minHistoryPollSeconds,omitempty"`
+	MaxHistoryRetentionDays *int                          `json:"maxHistoryRetentionDays,omitempty"`
+	Entries                 []HistoryEntryStorageEstimate `json:"entries"`
+	CollectedAt             time.Time                     `json:"collectedAt"`
 }
 
 // EstimateHistoryEntryBytes estimates steady-state TimescaleDB storage (raw + 1m/1h rollups,
@@ -93,21 +94,24 @@ func EstimateHistoryEntryBytes(pollSec, retentionDays int) (rawBytes, aggBytes, 
 // GetSiteStorageMetrics returns history storage usage, projected steady-state allocation, and limits scoped to siteID.
 func (s *Service) GetSiteStorageMetrics(ctx context.Context, siteID uuid.UUID) (*SiteStorageMetrics, error) {
 	lim := s.siteLimits(siteID)
-	effMaxHistPerDev := effectiveMaxHistoryPerDevice(lim)
+	effMaxRegs := effectiveMaxMappings(lim)
+	effMaxHist := effectiveMaxHistoryEntries(lim)
 	effMaxDevs := maxDevicesPerSite
 	if lim.MaxDevices != nil {
 		effMaxDevs = *lim.MaxDevices
 	}
 	out := &SiteStorageMetrics{
-		MaxDevices:                   effMaxDevs,
-		MaxDashboards:                maxDashboardsPerSite,
-		MaxAlarmRules:                maxAlarmRulesPerSite,
-		MaxHistoryPerDevice:          lim.MaxHistoryPerDevice,
-		EffectiveMaxHistoryPerDevice: effMaxHistPerDev,
-		MinHistoryPollSeconds:        lim.MinHistoryPollSeconds,
-		MaxHistoryRetentionDays:      lim.MaxHistoryRetentionDays,
-		Entries:                      []HistoryEntryStorageEstimate{},
-		CollectedAt:                  time.Now().UTC(),
+		MaxRegisters:            lim.MaxRegisters,
+		EffectiveMaxRegisters:   effMaxRegs,
+		MaxDevices:              effMaxDevs,
+		MaxDashboards:           maxDashboardsPerSite,
+		MaxAlarmRules:           maxAlarmRulesPerSite,
+		MaxHistoryEntries:       lim.MaxHistoryEntries,
+		EffectiveMaxHistory:     effMaxHist,
+		MinHistoryPollSeconds:   lim.MinHistoryPollSeconds,
+		MaxHistoryRetentionDays: lim.MaxHistoryRetentionDays,
+		Entries:                 []HistoryEntryStorageEstimate{},
+		CollectedAt:             time.Now().UTC(),
 	}
 	if lim.MaxStorageMB != nil {
 		b := *lim.MaxStorageMB * 1024 * 1024
@@ -144,7 +148,6 @@ func (s *Service) GetSiteStorageMetrics(ctx context.Context, siteID uuid.UUID) (
 		return nil, err
 	}
 	out.TotalDevices = int(devCount)
-	out.EffectiveMaxHistory = out.TotalDevices * effMaxHistPerDev
 
 	dashCount, err := s.db.NewSelect().Model((*models.Dashboard)(nil)).Where("site_id = ?", siteID).Count(ctx)
 	if err != nil {

@@ -108,7 +108,7 @@ func (s *Service) ImportMappingsFromFile(
 	if err != nil {
 		return nil, err
 	}
-	maxRegs := effectiveMaxMappingsPerDevice(lim)
+	maxRegs := effectiveMaxMappings(lim)
 
 	result := &ImportMappingsFileResult{
 		DryRun:       dryRun,
@@ -128,16 +128,16 @@ func (s *Service) ImportMappingsFromFile(
 			}
 		}
 
-		deviceMapCount, err := tx.NewSelect().
+		siteMapCount, err := tx.NewSelect().
 			Model((*models.RegisterMapping)(nil)).
-			Where("site_id = ? AND device_id = ?", siteID, deviceID).
+			Where("site_id = ?", siteID).
 			Count(ctx)
 		if err != nil {
 			return err
 		}
 
-		if remaining, ok := checkRemainingBatchQuota(int(deviceMapCount), maxRegs, len(parsed.Registers)); !ok {
-			return fmt.Errorf("%w: importing %d registers exceeds remaining device register quota (%d remaining, %d/%d used)", ErrQuotaExceeded, len(parsed.Registers), remaining, deviceMapCount, maxRegs)
+		if remaining, ok := checkRemainingBatchQuota(int(siteMapCount), maxRegs, len(parsed.Registers)); !ok {
+			return fmt.Errorf("%w: importing %d registers exceeds remaining site register quota (%d remaining, %d/%d used)", ErrQuotaExceeded, len(parsed.Registers), remaining, siteMapCount, maxRegs)
 		}
 
 		var existingNames []string

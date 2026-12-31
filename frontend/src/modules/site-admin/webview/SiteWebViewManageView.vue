@@ -313,7 +313,7 @@ watch(
       :history-entries="historyEntries"
       :device-map="deviceMap"
       :mapping-map="mappingMap"
-      :max-history-per-device="siteLimits?.maxHistoryPerDevice"
+      :max-history-entries="siteLimits?.maxHistoryEntries"
       :min-history-poll-seconds="siteLimits?.minHistoryPollSeconds"
       :max-history-retention-days="siteLimits?.maxHistoryRetentionDays"
       :on-reload="loadAll"

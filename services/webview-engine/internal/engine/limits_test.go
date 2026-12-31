@@ -6,27 +6,27 @@ import (
 	"wiredeck/pkg/internalclient"
 )
 
-func TestEffectivePerDeviceLimits(t *testing.T) {
+func TestEffectiveSiteLimits(t *testing.T) {
 	intPtr := func(v int) *int { return &v }
 
-	if got := effectiveMaxMappingsPerDevice(internalclient.SiteLimits{}); got != 200 {
-		t.Fatalf("default effectiveMaxMappingsPerDevice = %d, want 200", got)
+	if got := effectiveMaxMappings(internalclient.SiteLimits{}); got != 2000 {
+		t.Fatalf("default effectiveMaxMappings = %d, want 2000", got)
 	}
-	if got := effectiveMaxMappingsPerDevice(internalclient.SiteLimits{MaxRegisters: intPtr(0)}); got != 0 {
-		t.Fatalf("zero effectiveMaxMappingsPerDevice = %d, want 0", got)
+	if got := effectiveMaxMappings(internalclient.SiteLimits{MaxRegisters: intPtr(0)}); got != 0 {
+		t.Fatalf("zero effectiveMaxMappings = %d, want 0", got)
 	}
-	if got := effectiveMaxMappingsPerDevice(internalclient.SiteLimits{MaxRegisters: intPtr(500)}); got != 500 {
-		t.Fatalf("override effectiveMaxMappingsPerDevice = %d, want 500", got)
+	if got := effectiveMaxMappings(internalclient.SiteLimits{MaxRegisters: intPtr(500)}); got != 500 {
+		t.Fatalf("override effectiveMaxMappings = %d, want 500", got)
 	}
 
-	if got := effectiveMaxHistoryPerDevice(internalclient.SiteLimits{}); got != 20 {
-		t.Fatalf("default effectiveMaxHistoryPerDevice = %d, want 20", got)
+	if got := effectiveMaxHistoryEntries(internalclient.SiteLimits{}); got != 100 {
+		t.Fatalf("default effectiveMaxHistoryEntries = %d, want 100", got)
 	}
-	if got := effectiveMaxHistoryPerDevice(internalclient.SiteLimits{MaxHistoryPerDevice: intPtr(0)}); got != 0 {
-		t.Fatalf("zero effectiveMaxHistoryPerDevice = %d, want 0", got)
+	if got := effectiveMaxHistoryEntries(internalclient.SiteLimits{MaxHistoryEntries: intPtr(0)}); got != 0 {
+		t.Fatalf("zero effectiveMaxHistoryEntries = %d, want 0", got)
 	}
-	if got := effectiveMaxHistoryPerDevice(internalclient.SiteLimits{MaxHistoryPerDevice: intPtr(50)}); got != 50 {
-		t.Fatalf("override effectiveMaxHistoryPerDevice = %d, want 50", got)
+	if got := effectiveMaxHistoryEntries(internalclient.SiteLimits{MaxHistoryEntries: intPtr(50)}); got != 50 {
+		t.Fatalf("override effectiveMaxHistoryEntries = %d, want 50", got)
 	}
 }
 

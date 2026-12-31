@@ -145,9 +145,6 @@ func toSiteDTO(s models.Site, role string, includeWG bool) SiteDTO {
 			dto.LanSubnets = s.WireguardMeta.LanSubnets
 		}
 		lim := s.Limits
-		if !includeWG {
-			lim.MaxRegisters = nil
-		}
 		dto.Limits = &lim
 	}
 	if includeWG {
@@ -183,9 +180,6 @@ func toAccessibleSiteDTO(item service.AccessibleSite, includeWG bool) SiteDTO {
 				dto.LanSubnets = item.LanSubnets
 			}
 			lim := item.Site.Limits
-			if !includeWG {
-				lim.MaxRegisters = nil
-			}
 			dto.Limits = &lim
 		}
 		return dto

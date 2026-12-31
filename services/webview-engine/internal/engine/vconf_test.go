@@ -252,19 +252,19 @@ func TestPrecheckVConfImportQuotas(t *testing.T) {
 			existingAlarmByName: map[string]models.AlarmRule{
 				"HighTemp": {ID: uuid.New(), Name: "HighTemp"},
 			},
-			curDevCount:       2,
-			curDashCount:      1,
-			curAlarmCount:     1,
-			mapCountByDevice:  map[uuid.UUID]int{devA.ID: 198, devB.ID: 200},
-			histCountByDevice: map[uuid.UUID]int{devA.ID: 19, devB.ID: 20},
+			curDevCount:   2,
+			curMapCount:   1997,
+			curDashCount:  1,
+			curHistCount:  98,
+			curAlarmCount: 1,
 		}
 	}
 	baseLim := vconfQuotaLimits{
-		maxDevices:        3,
-		maxRegsPerDevice:  200,
-		maxDashboards:     2,
-		maxHistsPerDevice: 20,
-		maxAlarms:         2,
+		maxDevices:    3,
+		maxRegs:       2000,
+		maxDashboards: 2,
+		maxHists:      100,
+		maxAlarms:     2,
 	}
 
 	t.Run("fits remaining quotas including overwrite and skip", func(t *testing.T) {
@@ -274,10 +274,10 @@ func TestPrecheckVConfImportQuotas(t *testing.T) {
 				{Name: "PLC-New"}, // +1 new (3/3)
 			},
 			mappings: []vconf.Mapping{
-				{Name: "A1", DeviceName: "PLC-A"}, // overwrite in place -> 0 new
-				{Name: "A2", DeviceName: "PLC-A"}, // +1 -> 199/200
-				{Name: "A3", DeviceName: "PLC-A"}, // +1 -> 200/200
-				{Name: "N1", DeviceName: "PLC-New"},
+				{Name: "A1", DeviceName: "PLC-A"},   // overwrite -> 0 new
+				{Name: "A2", DeviceName: "PLC-A"},   // +1 -> 1998/2000
+				{Name: "A3", DeviceName: "PLC-A"},   // +1 -> 1999/2000
+				{Name: "N1", DeviceName: "PLC-New"}, // +1 -> 2000/2000
 			},
 			dashboards: []vconf.Dashboard{
 				{Name: "Main"}, // skip -> 0 new
@@ -285,8 +285,8 @@ func TestPrecheckVConfImportQuotas(t *testing.T) {
 			},
 			histories: []vconf.HistoryEntry{
 				{RegisterName: "A1"}, // overwrite -> 0 new
-				{RegisterName: "A2"}, // +1 -> 20/20 on PLC-A
-				{RegisterName: "N1"}, // +1 -> 1/20 on PLC-New
+				{RegisterName: "A2"}, // +1 -> 99/100 aggregated site total
+				{RegisterName: "N1"}, // +1 -> 100/100 aggregated site total
 			},
 			alarms: []vconf.AlarmRule{
 				{Name: "HighTemp", RegisterName: "A1"}, // overwrite -> 0 new
@@ -305,12 +305,14 @@ func TestPrecheckVConfImportQuotas(t *testing.T) {
 		}
 	})
 
-	t.Run("rejects device register overflow up front", func(t *testing.T) {
+	t.Run("rejects aggregated site register overflow up front", func(t *testing.T) {
 		batch := &vconfSelectedBatch{
+			devices: []vconf.Device{{Name: "PLC-New"}},
 			mappings: []vconf.Mapping{
 				{Name: "A2", DeviceName: "PLC-A"},
 				{Name: "A3", DeviceName: "PLC-A"},
-				{Name: "A4", DeviceName: "PLC-A"}, // 198 + 3 > 200
+				{Name: "A4", DeviceName: "PLC-A"},
+				{Name: "N1", DeviceName: "PLC-New"}, // 1997 + 4 > 2000 site-wide
 			},
 		}
 		err := precheckVConfImportQuotas(batch, nil, baseSnap(), baseLim)
@@ -319,15 +321,20 @@ func TestPrecheckVConfImportQuotas(t *testing.T) {
 		}
 	})
 
-	t.Run("rejects device history overflow up front", func(t *testing.T) {
+	t.Run("rejects aggregated site history overflow across devices up front", func(t *testing.T) {
 		batch := &vconfSelectedBatch{
+			devices: []vconf.Device{
+				{Name: "PLC-New"},
+			},
 			mappings: []vconf.Mapping{
 				{Name: "A2", DeviceName: "PLC-A"},
 				{Name: "A3", DeviceName: "PLC-A"},
+				{Name: "N1", DeviceName: "PLC-New"},
 			},
 			histories: []vconf.HistoryEntry{
 				{RegisterName: "A2"},
-				{RegisterName: "A3"}, // 19 + 2 > 20
+				{RegisterName: "A3"},
+				{RegisterName: "N1"}, // 98 + 3 > 100 site-wide
 			},
 		}
 		err := precheckVConfImportQuotas(batch, nil, baseSnap(), baseLim)
@@ -336,17 +343,17 @@ func TestPrecheckVConfImportQuotas(t *testing.T) {
 		}
 	})
 
-	t.Run("rejects cross-device overwrite moving history onto full device", func(t *testing.T) {
+	t.Run("cross-device overwrite does not consume site register or history quota", func(t *testing.T) {
 		snap := baseSnap()
-		snap.mapCountByDevice[devB.ID] = 199 // register room exists, but history on PLC-B is 20/20
+		snap.curMapCount = 2000
+		snap.curHistCount = 100
 		batch := &vconfSelectedBatch{
 			mappings: []vconf.Mapping{
-				{Name: "A1", DeviceName: "PLC-B"}, // A1 has histA1
+				{Name: "A1", DeviceName: "PLC-B"}, // A1 has histA1, moving keeps site totals unchanged
 			},
 		}
-		err := precheckVConfImportQuotas(batch, map[string]string{"mapping:A1": "overwrite"}, snap, baseLim)
-		if !errors.Is(err, ErrQuotaExceeded) {
-			t.Fatalf("expected ErrQuotaExceeded for history move to full device, got %v", err)
+		if err := precheckVConfImportQuotas(batch, map[string]string{"mapping:A1": "overwrite"}, snap, baseLim); err != nil {
+			t.Fatalf("expected cross-device overwrite to keep site counts unchanged, got %v", err)
 		}
 	})
 
