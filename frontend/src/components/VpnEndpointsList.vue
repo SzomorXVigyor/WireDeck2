@@ -5,7 +5,7 @@ import { CornerDownRight, Download, KeyRound, Pencil, Plus, Router, Search, Tras
 import type { SiteLimits, VpnPeer, VpnPeerType } from '../types/iam'
 import { formatBytes, formatDurationSeconds } from '../utils/format'
 import { usePagination } from '../composables/usePagination'
-import { vpnUsage } from '../utils/vpnUsage'
+import { vpnUsage } from '../utils/siteLimits'
 import LimitCount from './LimitCount.vue'
 import ListRow from './ListRow.vue'
 import TablePagination from './TablePagination.vue'

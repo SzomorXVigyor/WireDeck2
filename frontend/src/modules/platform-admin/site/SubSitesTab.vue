@@ -6,6 +6,7 @@ import { ChevronRight, Plus } from '@lucide/vue'
 import { apiRequest } from '../../../services/api'
 import { useToastStore } from '../../../stores/toast'
 import type { PortalDetail, PortalSummary, Site } from '../../../types/iam'
+import { DEFAULT_MAX_SUB_SITES } from '../../../utils/siteLimits'
 import { SITE_SERVICES } from '../../../utils/siteServices'
 import { usePagination } from '../../../composables/usePagination'
 import LimitCount from '../../../components/LimitCount.vue'
@@ -29,7 +30,7 @@ const subSitesError = ref<string | null>(null)
 const subSites = ref<PortalSummary[]>([])
 const subSitesPag = usePagination(subSites)
 const showCreateSubSite = ref(false)
-const effectiveMaxSubSites = computed(() => props.site.limits?.maxSubSites ?? 1)
+const effectiveMaxSubSites = computed(() => props.site.limits?.maxSubSites ?? DEFAULT_MAX_SUB_SITES)
 
 async function loadSubSites() {
   loadingSubSites.value = true

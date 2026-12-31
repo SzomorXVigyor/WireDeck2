@@ -10,7 +10,7 @@ import type { PortalSummary, SiteVpnDetails } from '../../types/iam'
 import type { SiteStorageMetrics } from '../../types/webview'
 import LoadErrorBanner from '../../components/LoadErrorBanner.vue'
 import { formatBytes } from '../../utils/format'
-import { vpnUsage } from '../../utils/vpnUsage'
+import { DEFAULT_MAX_SUB_SITES, vpnUsage } from '../../utils/siteLimits'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -139,7 +139,7 @@ const capacityRows = computed<CapacityRow[]>(() => {
     })
   }
 
-  const maxSub = s?.limits?.maxSubSites ?? 1
+  const maxSub = s?.limits?.maxSubSites ?? DEFAULT_MAX_SUB_SITES
   rows.push({
     key: 'subSites',
     label: t('siteAdmin.metrics.resources.subSites'),

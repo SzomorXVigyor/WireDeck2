@@ -17,6 +17,7 @@ import { useAuthStore } from '../../stores/auth'
 import { useSiteStore } from '../../stores/sites'
 import { useToastStore } from '../../stores/toast'
 import type { PortalDetail, PortalSummary } from '../../types/iam'
+import { DEFAULT_MAX_SUB_SITES } from '../../utils/siteLimits'
 import LoadErrorBanner from '../../components/LoadErrorBanner.vue'
 import LimitCount from '../../components/LimitCount.vue'
 import ListRow from '../../components/ListRow.vue'
@@ -39,7 +40,7 @@ const loading = ref(false)
 const loadError = ref<string | null>(null)
 const showCreateModal = ref(false)
 
-const maxSubSites = computed(() => site.value?.limits?.maxSubSites ?? 1)
+const maxSubSites = computed(() => site.value?.limits?.maxSubSites ?? DEFAULT_MAX_SUB_SITES)
 const atSubSiteLimit = computed(() => portals.value.length >= maxSubSites.value)
 
 async function loadPortals() {

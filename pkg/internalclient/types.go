@@ -2,6 +2,7 @@ package internalclient
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -93,33 +94,17 @@ func (l SiteLimits) EffectiveMaxHistoryRetentionDays() int {
 // WithNewSiteDefaults populates any unset (nil) limit field with the default limits assigned to newly created sites.
 // Explicitly provided values (including 0) are preserved.
 func (l SiteLimits) WithNewSiteDefaults() SiteLimits {
-	setInt := func(cur *int, def int) *int {
-		if cur != nil {
-			v := *cur
-			return &v
-		}
-		v := def
-		return &v
-	}
-	setInt64 := func(cur *int64, def int64) *int64 {
-		if cur != nil {
-			v := *cur
-			return &v
-		}
-		v := def
-		return &v
-	}
 	return SiteLimits{
-		MaxRouters:              setInt(l.MaxRouters, 5),
-		MaxChildPeersPerRouter:  setInt(l.MaxChildPeersPerRouter, 3),
-		MaxVpnUsers:             setInt(l.MaxVpnUsers, 1),
-		MaxSubSites:             setInt(l.MaxSubSites, 1),
-		MaxDevices:              setInt(l.MaxDevices, 100),
-		MaxRegisters:            setInt(l.MaxRegisters, 2000),
-		MaxHistoryEntries:       setInt(l.MaxHistoryEntries, 100),
-		MinHistoryPollSeconds:   setInt(l.MinHistoryPollSeconds, 60),
-		MaxHistoryRetentionDays: setInt(l.MaxHistoryRetentionDays, 30),
-		MaxStorageMB:            setInt64(l.MaxStorageMB, 500),
+		MaxRouters:              cmp.Or(l.MaxRouters, new(5)),
+		MaxChildPeersPerRouter:  cmp.Or(l.MaxChildPeersPerRouter, new(3)),
+		MaxVpnUsers:             cmp.Or(l.MaxVpnUsers, new(1)),
+		MaxSubSites:             cmp.Or(l.MaxSubSites, new(DefaultMaxSubSites)),
+		MaxDevices:              cmp.Or(l.MaxDevices, new(100)),
+		MaxRegisters:            cmp.Or(l.MaxRegisters, new(2000)),
+		MaxHistoryEntries:       cmp.Or(l.MaxHistoryEntries, new(100)),
+		MinHistoryPollSeconds:   cmp.Or(l.MinHistoryPollSeconds, new(DefaultMinHistoryPollSeconds)),
+		MaxHistoryRetentionDays: cmp.Or(l.MaxHistoryRetentionDays, new(30)),
+		MaxStorageMB:            cmp.Or(l.MaxStorageMB, new(int64(500))),
 	}
 }
 
