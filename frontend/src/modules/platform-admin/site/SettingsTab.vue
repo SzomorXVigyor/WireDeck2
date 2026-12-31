@@ -364,7 +364,7 @@ async function confirmDeleteSite() {
               v-model="limitMaxSubSites"
               type="text"
               inputmode="numeric"
-              :placeholder="t('platformAdmin.siteDetail.settings.limitsUnlimitedPlaceholder')"
+              :placeholder="t('platformAdmin.siteDetail.settings.limitsDefaultSubSitesPlaceholder')"
               class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 font-mono text-sm text-white placeholder:font-sans placeholder:text-slate-600 focus:border-indigo-500"
             />
           </div>

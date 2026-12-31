@@ -133,6 +133,9 @@ func TestSiteLimitsOmitZeroJSON(t *testing.T) {
 
 func TestSiteLimitsHistoryDefaults(t *testing.T) {
 	empty := SiteLimits{}
+	if got := empty.EffectiveMaxSubSites(); got != 1 {
+		t.Fatalf("default EffectiveMaxSubSites = %d, want 1", got)
+	}
 	if got := empty.EffectiveMinHistoryPollSeconds(); got != 60 {
 		t.Fatalf("default EffectiveMinHistoryPollSeconds = %d, want 60", got)
 	}
@@ -140,7 +143,15 @@ func TestSiteLimitsHistoryDefaults(t *testing.T) {
 		t.Fatalf("default EffectiveMaxHistoryRetentionDays = %d, want 365", got)
 	}
 
-	custom := SiteLimits{MinHistoryPollSeconds: intPtr(5), MaxHistoryRetentionDays: intPtr(90)}
+	disabled := SiteLimits{MaxSubSites: intPtr(0)}
+	if got := disabled.EffectiveMaxSubSites(); got != 0 {
+		t.Fatalf("zero EffectiveMaxSubSites = %d, want 0", got)
+	}
+
+	custom := SiteLimits{MaxSubSites: intPtr(5), MinHistoryPollSeconds: intPtr(5), MaxHistoryRetentionDays: intPtr(90)}
+	if got := custom.EffectiveMaxSubSites(); got != 5 {
+		t.Fatalf("custom EffectiveMaxSubSites = %d, want 5", got)
+	}
 	if got := custom.EffectiveMinHistoryPollSeconds(); got != 5 {
 		t.Fatalf("custom EffectiveMinHistoryPollSeconds = %d, want 5", got)
 	}

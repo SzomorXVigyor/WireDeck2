@@ -1158,7 +1158,6 @@
       "vpnUsers": "VPN Users",
       "subSites": "Sub-Sites",
       "subSitesDisabled": "Disabled (0)",
-      "unlimited": "Unlimited",
       "ratio": "{used} / {max}"
     }
   },

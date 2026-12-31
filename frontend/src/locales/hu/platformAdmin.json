@@ -687,6 +687,7 @@
       "limitsDefaultRoutersPlaceholder": "Alapértelmezett (500 / 250)",
       "limitsDefaultChildPlaceholder": "Alapértelmezett (3)",
       "limitsDefaultVpnUsersPlaceholder": "Alapértelmezett (200)",
+      "limitsDefaultSubSitesPlaceholder": "Alapértelmezett (1)",
       "limitsDefaultDevicesPlaceholder": "Alapértelmezett (100)",
       "limitsDefaultRegistersPlaceholder": "Alapértelmezett (2000)",
       "limitsDefaultHistoryEntriesPlaceholder": "Alapértelmezett (100)",

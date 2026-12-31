@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onActivated, ref } from 'vue'
+import { computed, onActivated, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ChevronRight, Plus } from '@lucide/vue'
@@ -29,6 +29,7 @@ const subSitesError = ref<string | null>(null)
 const subSites = ref<PortalSummary[]>([])
 const subSitesPag = usePagination(subSites)
 const showCreateSubSite = ref(false)
+const effectiveMaxSubSites = computed(() => props.site.limits?.maxSubSites ?? 1)
 
 async function loadSubSites() {
   loadingSubSites.value = true
@@ -64,11 +65,11 @@ onActivated(() => {
         <div>
           <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.sites.subSitesTitle') }}</h2>
-            <LimitCount v-if="site.limits?.maxSubSites" :used="subSites.length" :max="site.limits.maxSubSites" message="platformAdmin.siteDetail.subSites.limitBadge" />
+            <LimitCount v-if="effectiveMaxSubSites > 0" :used="subSites.length" :max="effectiveMaxSubSites" message="platformAdmin.siteDetail.subSites.limitBadge" />
           </div>
           <p class="mt-0.5 text-xs text-slate-400">
             {{
-              site.limits?.maxSubSites === 0
+              effectiveMaxSubSites === 0
                 ? t('platformAdmin.siteDetail.subSites.disabledNotice')
                 : t('platformAdmin.siteDetail.subSites.subtitle')
             }}
@@ -76,7 +77,7 @@ onActivated(() => {
         </div>
         <button
           type="button"
-          :disabled="site.limits?.maxSubSites !== undefined && subSites.length >= site.limits.maxSubSites"
+          :disabled="subSites.length >= effectiveMaxSubSites"
           class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-indigo-500 px-3.5 text-xs font-semibold text-white transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-40 sm:h-9"
           @click="showCreateSubSite = true"
         >

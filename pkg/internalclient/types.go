@@ -50,6 +50,7 @@ type AlarmsCapability struct {
 }
 
 const (
+	DefaultMaxSubSites             = 1
 	DefaultMinHistoryPollSeconds   = 60
 	DefaultMaxHistoryRetentionDays = 365
 )
@@ -59,13 +60,20 @@ type SiteLimits struct {
 	MaxRouters              *int   `json:"maxRouters,omitempty"`              // Per-type cap applied separately to primary SITE (<=500) and MANAGEMENT (<=250) routers (nil = platform ceiling, 0 = none)
 	MaxChildPeersPerRouter  *int   `json:"maxChildPeersPerRouter,omitempty"`  // Extra child wgN peers per router (<=5; nil = default 3, 0 = none)
 	MaxVpnUsers             *int   `json:"maxVpnUsers,omitempty"`             // USER VPN client configs (<=200; nil = platform ceiling, 0 = none)
-	MaxSubSites             *int   `json:"maxSubSites,omitempty"`             // Sub-site portals (nil = unlimited, 0 = disabled)
+	MaxSubSites             *int   `json:"maxSubSites,omitempty"`             // Sub-site portals (nil = default 1, 0 = disabled)
 	MaxDevices              *int   `json:"maxDevices,omitempty"`              // Modbus devices per site (nil = default 100, 0 = none)
 	MaxRegisters            *int   `json:"maxRegisters,omitempty"`            // Site-wide aggregated register mappings cap across all devices (nil = default 2000, 0 = none)
 	MaxHistoryEntries       *int   `json:"maxHistoryEntries,omitempty"`       // Site-wide aggregated history entries cap across all devices (nil = default 100, 0 = none)
 	MinHistoryPollSeconds   *int   `json:"minHistoryPollSeconds,omitempty"`   // Minimum history poll interval in seconds (nil = default 60s / 1m)
 	MaxHistoryRetentionDays *int   `json:"maxHistoryRetentionDays,omitempty"` // Maximum history retention & lookback days (nil = default 365d)
 	MaxStorageMB            *int64 `json:"maxStorageMb,omitempty"`            // Soft TSDB storage budget in MB (nil = unlimited)
+}
+
+func (l SiteLimits) EffectiveMaxSubSites() int {
+	if l.MaxSubSites != nil {
+		return *l.MaxSubSites
+	}
+	return DefaultMaxSubSites
 }
 
 func (l SiteLimits) EffectiveMinHistoryPollSeconds() int {

@@ -563,17 +563,16 @@ func (s *IAMService) CreateSitePortal(ctx context.Context, siteID uuid.UUID, in 
 			}
 			return err
 		}
-		if site.Limits.MaxSubSites != nil {
-			portalCount, err := tx.NewSelect().Model((*models.SitePortal)(nil)).Where("site_id = ?", site.ID).Count(ctx)
-			if err != nil {
-				return err
+		maxSubSites := site.Limits.EffectiveMaxSubSites()
+		portalCount, err := tx.NewSelect().Model((*models.SitePortal)(nil)).Where("site_id = ?", site.ID).Count(ctx)
+		if err != nil {
+			return err
+		}
+		if int(portalCount) >= maxSubSites {
+			if maxSubSites == 0 {
+				return fmt.Errorf("%w: sub-sites are disabled for this site", ErrLimitExceeded)
 			}
-			if int(portalCount) >= *site.Limits.MaxSubSites {
-				if *site.Limits.MaxSubSites == 0 {
-					return fmt.Errorf("%w: sub-sites are disabled for this site", ErrLimitExceeded)
-				}
-				return fmt.Errorf("%w: sub-site limit reached (%d/%d)", ErrLimitExceeded, portalCount, *site.Limits.MaxSubSites)
-			}
+			return fmt.Errorf("%w: sub-site limit reached (%d/%d)", ErrLimitExceeded, portalCount, maxSubSites)
 		}
 
 		caps := capabilitiesFromFlags(in.VncEnabled, in.WebviewEnabled, site)

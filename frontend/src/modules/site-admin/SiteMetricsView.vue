@@ -139,17 +139,15 @@ const capacityRows = computed<CapacityRow[]>(() => {
     })
   }
 
-  const maxSub = s?.limits?.maxSubSites
+  const maxSub = s?.limits?.maxSubSites ?? 1
   rows.push({
     key: 'subSites',
     label: t('siteAdmin.metrics.resources.subSites'),
     valueLabel:
       maxSub === 0
         ? t('siteAdmin.metrics.resources.subSitesDisabled')
-        : maxSub !== undefined
-          ? t('siteAdmin.metrics.resources.ratio', { used: portals.value.length, max: maxSub })
-          : `${portals.value.length} (${t('siteAdmin.metrics.resources.unlimited')})`,
-    pct: maxSub !== undefined ? pctOf(portals.value.length, maxSub) : null,
+        : t('siteAdmin.metrics.resources.ratio', { used: portals.value.length, max: maxSub }),
+    pct: pctOf(portals.value.length, maxSub),
   })
 
   return rows

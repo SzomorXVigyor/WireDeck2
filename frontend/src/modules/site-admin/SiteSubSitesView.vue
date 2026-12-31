@@ -39,10 +39,8 @@ const loading = ref(false)
 const loadError = ref<string | null>(null)
 const showCreateModal = ref(false)
 
-const maxSubSites = computed(() => site.value?.limits?.maxSubSites)
-const atSubSiteLimit = computed(
-  () => maxSubSites.value !== undefined && portals.value.length >= maxSubSites.value,
-)
+const maxSubSites = computed(() => site.value?.limits?.maxSubSites ?? 1)
+const atSubSiteLimit = computed(() => portals.value.length >= maxSubSites.value)
 
 async function loadPortals() {
   if (!siteId.value) return

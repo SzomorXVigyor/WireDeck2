@@ -687,6 +687,7 @@
       "limitsDefaultRoutersPlaceholder": "Default (500 / 250)",
       "limitsDefaultChildPlaceholder": "Default (3)",
       "limitsDefaultVpnUsersPlaceholder": "Default (200)",
+      "limitsDefaultSubSitesPlaceholder": "Default (1)",
       "limitsDefaultDevicesPlaceholder": "Default (100)",
       "limitsDefaultRegistersPlaceholder": "Default (2000)",
       "limitsDefaultHistoryEntriesPlaceholder": "Default (100)",
