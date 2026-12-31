@@ -334,13 +334,21 @@ export interface HistoryEntryStorageEstimate {
   estimatedTotalBytes: number
 }
 
+/** Limits in force on a site. Dashboards, tiles and alarm rules are fixed by the platform. */
+export interface WebviewLimits {
+  maxDevices: number
+  maxRegisters: number
+  maxHistoryEntries: number
+  maxDashboards: number
+  maxWidgetsPerDashboard: number
+  maxAlarmRules: number
+  minHistoryPollSeconds: number
+  maxHistoryRetentionDays: number
+}
+
 export interface SiteStorageMetrics {
   historyAvailable: boolean
   usedBytes: number
-  usedRawBytes: number
-  usedAgg1mBytes: number
-  usedAgg1hBytes: number
-  rawSamples: number
   agg1mBuckets: number
   agg1hBuckets: number
   oldestSampleAt?: string
@@ -348,8 +356,7 @@ export interface SiteStorageMetrics {
   allocatedBytes: number
   maxStorageBytes?: number
   totalRegisters: number
-  maxRegisters?: number
-  effectiveMaxRegisters: number
+  maxRegisters: number
   totalDevices: number
   maxDevices: number
   totalDashboards: number
@@ -358,10 +365,7 @@ export interface SiteStorageMetrics {
   maxAlarmRules: number
   activeHistoryEntries: number
   totalHistoryEntries: number
-  maxHistoryEntries?: number
-  effectiveMaxHistory: number
-  minHistoryPollSeconds?: number
-  maxHistoryRetentionDays?: number
+  maxHistoryEntries: number
   entries: HistoryEntryStorageEstimate[]
   collectedAt: string
 }

@@ -15,8 +15,31 @@ import (
 	"wiredeck/services/webview-engine/internal/models"
 )
 
-// registerHistoryRoutes adds storage metrics, the write audit trail and history entries (Site Operator).
+// registerHistoryRoutes adds the site limits, storage metrics, the write audit trail and history entries (Site Operator).
 func registerHistoryRoutes(opGroup huma.API, svc *engine.Service, cache *sitecache.Cache) {
+	// Limits in force on the site. The UI disables its add buttons with them. Cheap, unlike the storage metrics.
+	type WebviewLimitsOutput struct {
+		Body engine.WebviewLimits
+	}
+	huma.Register(opGroup, huma.Operation{
+		OperationID: "webviewOperatorGetLimits",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/webview/sites/{siteId}/operator/limits",
+		Summary:     "Get the WebView limits in force on a site (Site Operator)",
+		Tags:        []string{"Site Operator - WebView"},
+		Security:    []map[string][]string{{"BearerAuth": {}}},
+	}, func(ctx context.Context, in *SiteIDInput) (*WebviewLimitsOutput, error) {
+		physSiteID, portalID, _ := resolveOpScope(ctx, in.SiteID)
+		if portalID != nil {
+			return nil, mapError(engine.ErrForbidden)
+		}
+		limits, err := svc.GetWebviewLimits(physSiteID)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &WebviewLimitsOutput{Body: limits}, nil
+	})
+
 	// Site history storage metrics (used, projected steady-state allocation, configured limits)
 	type SiteStorageMetricsOutput struct {
 		Body engine.SiteStorageMetrics

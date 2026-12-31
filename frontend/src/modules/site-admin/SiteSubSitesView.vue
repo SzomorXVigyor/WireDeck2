@@ -18,6 +18,7 @@ import { useSiteStore } from '../../stores/sites'
 import { useToastStore } from '../../stores/toast'
 import type { PortalDetail, PortalSummary } from '../../types/iam'
 import LoadErrorBanner from '../../components/LoadErrorBanner.vue'
+import LimitCount from '../../components/LimitCount.vue'
 import ListRow from '../../components/ListRow.vue'
 import PageActions from '../../components/PageActions.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
@@ -80,19 +81,9 @@ watch(siteId, loadPortals)
     <!-- Header -->
     <div class="wd-page-head">
       <div>
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
           <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('siteAdmin.subSites.title') }}</h1>
-          <span
-            v-if="maxSubSites !== undefined"
-            class="hidden font-mono text-xs tabular-nums lg:inline"
-            :class="
-              atSubSiteLimit
-                ? 'text-amber-200'
-                : 'text-slate-300'
-            "
-          >
-            {{ t('siteAdmin.subSites.limitBadge', { used: portals.length, max: maxSubSites }) }}
-          </span>
+          <LimitCount v-if="maxSubSites" :used="portals.length" :max="maxSubSites" message="siteAdmin.subSites.limitBadge" class="hidden lg:inline" />
         </div>
         <p class="mt-0.5 text-xs text-slate-400">
           {{
@@ -152,6 +143,7 @@ watch(siteId, loadPortals)
       <p class="mt-1 max-w-md text-xs text-slate-400">
         {{ maxSubSites === 0 ? t('siteAdmin.subSites.disabledNotice') : t('siteAdmin.subSites.emptyDesc') }}
       </p>
+      <LimitCount v-if="maxSubSites" :used="0" :max="maxSubSites" message="siteAdmin.subSites.limitBadge" class="mt-2 lg:hidden" />
       <button
         v-if="!atSubSiteLimit"
         type="button"
@@ -164,13 +156,9 @@ watch(siteId, loadPortals)
     </div>
 
     <div v-else class="wd-list">
-      <p
-        v-if="maxSubSites !== undefined"
-        class="border-b border-slate-800/80 px-4 py-2.5 text-xs tabular-nums lg:hidden"
-        :class="atSubSiteLimit ? 'text-amber-200' : 'text-slate-400'"
-      >
-        {{ t('siteAdmin.subSites.limitBadge', { used: portals.length, max: maxSubSites }) }}
-      </p>
+      <div v-if="maxSubSites" class="wd-toolbar lg:hidden">
+        <LimitCount :used="portals.length" :max="maxSubSites" message="siteAdmin.subSites.limitBadge" />
+      </div>
       <div class="wd-rows lg:hidden">
         <ListRow v-for="p in portals" :key="p.id" :title="p.name">
           <template #meta>

@@ -89,9 +89,7 @@ func (s *Service) PruneExpiredHistory(ctx context.Context) {
 	}
 	// A site's history retention limit caps the retention of each of its entries.
 	for i := range entries {
-		if maxRet := s.siteLimits(entries[i].SiteID).EffectiveMaxHistoryRetentionDays(); maxRet > 0 && maxRet < entries[i].RetentionDays {
-			entries[i].RetentionDays = maxRet
-		}
+		entries[i].RetentionDays = min(entries[i].RetentionDays, s.siteLimits(entries[i].SiteID).EffectiveMaxHistoryRetentionDays())
 	}
 	s.lastHistoryPrune = time.Now()
 	for _, p := range planHistoryPrunes(entries, time.Now()) {

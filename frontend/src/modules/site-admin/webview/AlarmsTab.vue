@@ -19,6 +19,7 @@ const props = defineProps<{
   mappingMap: Record<string, RegisterMapping>
   alarmRules: AlarmRule[]
   hasMappings: boolean
+  atLimit: boolean
   onReload?: () => void | Promise<void>
 }>()
 
@@ -146,7 +147,7 @@ function confirmDeleteAlarmRule(r: AlarmRule) {
         </div>
         <template v-if="!isSubSite">
           <RouterLink
-            v-if="hasMappings"
+            v-if="hasMappings && !atLimit"
             :to="`/sites/${siteId}/manage/webview/alarms/new`"
             class="ml-auto inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 sm:h-9"
           >

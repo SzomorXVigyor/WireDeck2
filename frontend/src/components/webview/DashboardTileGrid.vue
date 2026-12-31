@@ -21,6 +21,8 @@ const props = defineProps<{
   mappingsById: Record<string, RegisterMapping>
   samples?: Record<string, TelemetrySample>
   editing: boolean
+  /** The dashboard has no room for another tile. */
+  full?: boolean
   /** Static tiles for screens that show a dashboard without operating it. */
   preview?: boolean
 }>()
@@ -210,7 +212,8 @@ function cycleSize(w: WebviewWidget) {
       <!-- Inline Ghost Tile: Add New Tile -->
       <button
         type="button"
-        class="wd-tile-slot wd-tile-wide flex h-full w-full flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-slate-700/80 bg-slate-900/35 px-4 py-6 text-slate-400 transition hover:border-amber-400/75 hover:bg-amber-500/[0.06] hover:text-amber-200"
+        :disabled="full"
+        class="wd-tile-slot wd-tile-wide flex h-full w-full flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-slate-700/80 bg-slate-900/35 px-4 py-6 text-slate-400 transition enabled:hover:border-amber-400/75 enabled:hover:bg-amber-500/[0.06] enabled:hover:text-amber-200 disabled:opacity-40"
         @click="emit('add')"
       >
         <span class="flex h-10 w-10 items-center justify-center rounded-full border border-current/30 bg-slate-900/60">

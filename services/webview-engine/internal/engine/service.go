@@ -35,6 +35,48 @@ const (
 	maxJSONFieldBytes        = 16 * 1024 // 16 KiB per JSONB layout/style/extra field
 )
 
+// WebviewLimits are the limits in force on a site: its own settings, or the defaults. Dashboards, tiles and
+// alarm rules are fixed platform limits.
+type WebviewLimits struct {
+	MaxDevices              int `json:"maxDevices"`
+	MaxRegisters            int `json:"maxRegisters"`
+	MaxHistoryEntries       int `json:"maxHistoryEntries"`
+	MaxDashboards           int `json:"maxDashboards"`
+	MaxWidgetsPerDashboard  int `json:"maxWidgetsPerDashboard"`
+	MaxAlarmRules           int `json:"maxAlarmRules"`
+	MinHistoryPollSeconds   int `json:"minHistoryPollSeconds"`
+	MaxHistoryRetentionDays int `json:"maxHistoryRetentionDays"`
+}
+
+func effectiveLimits(lim internalclient.SiteLimits) WebviewLimits {
+	return WebviewLimits{
+		MaxDevices:              effectiveMaxDevices(lim),
+		MaxRegisters:            effectiveMaxMappings(lim),
+		MaxHistoryEntries:       effectiveMaxHistoryEntries(lim),
+		MaxDashboards:           maxDashboardsPerSite,
+		MaxWidgetsPerDashboard:  maxWidgetsPerDashboard,
+		MaxAlarmRules:           maxAlarmRulesPerSite,
+		MinHistoryPollSeconds:   lim.EffectiveMinHistoryPollSeconds(),
+		MaxHistoryRetentionDays: lim.EffectiveMaxHistoryRetentionDays(),
+	}
+}
+
+// GetWebviewLimits returns the limits that creating entries on the site is checked against.
+func (s *Service) GetWebviewLimits(siteID uuid.UUID) (WebviewLimits, error) {
+	lim, err := s.requireSiteLimits(siteID)
+	if err != nil {
+		return WebviewLimits{}, err
+	}
+	return effectiveLimits(lim), nil
+}
+
+func effectiveMaxDevices(lim internalclient.SiteLimits) int {
+	if lim.MaxDevices != nil {
+		return *lim.MaxDevices
+	}
+	return maxDevicesPerSite
+}
+
 func effectiveMaxMappings(lim internalclient.SiteLimits) int {
 	if lim.MaxRegisters != nil {
 		return *lim.MaxRegisters

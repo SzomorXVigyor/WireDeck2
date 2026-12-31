@@ -51,7 +51,7 @@ type AlarmsCapability struct {
 
 const (
 	DefaultMinHistoryPollSeconds   = 60
-	DefaultMaxHistoryRetentionDays = 30
+	DefaultMaxHistoryRetentionDays = 365
 )
 
 // SiteLimits defines optional tier-agnostic per-site resource limits (nil = platform default/ceiling unless noted).
@@ -64,7 +64,7 @@ type SiteLimits struct {
 	MaxRegisters            *int   `json:"maxRegisters,omitempty"`            // Site-wide aggregated register mappings cap across all devices (nil = default 2000, 0 = none)
 	MaxHistoryEntries       *int   `json:"maxHistoryEntries,omitempty"`       // Site-wide aggregated history entries cap across all devices (nil = default 100, 0 = none)
 	MinHistoryPollSeconds   *int   `json:"minHistoryPollSeconds,omitempty"`   // Minimum history poll interval in seconds (nil = default 60s / 1m)
-	MaxHistoryRetentionDays *int   `json:"maxHistoryRetentionDays,omitempty"` // Maximum history retention & lookback days (nil = default 30d)
+	MaxHistoryRetentionDays *int   `json:"maxHistoryRetentionDays,omitempty"` // Maximum history retention & lookback days (nil = default 365d)
 	MaxStorageMB            *int64 `json:"maxStorageMb,omitempty"`            // Soft TSDB storage budget in MB (nil = unlimited)
 }
 

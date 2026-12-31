@@ -8,6 +8,7 @@ import { useToastStore } from '../../../stores/toast'
 import type { PortalDetail, PortalSummary, Site } from '../../../types/iam'
 import { SITE_SERVICES } from '../../../utils/siteServices'
 import { usePagination } from '../../../composables/usePagination'
+import LimitCount from '../../../components/LimitCount.vue'
 import ListRow from '../../../components/ListRow.vue'
 import LoadErrorBanner from '../../../components/LoadErrorBanner.vue'
 import StatusBadge from '../../../components/StatusBadge.vue'
@@ -61,19 +62,9 @@ onActivated(() => {
     <section class="wd-list">
       <div class="wd-toolbar">
         <div>
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <h2 class="text-sm font-semibold text-white">{{ t('platformAdmin.sites.subSitesTitle') }}</h2>
-            <span
-              v-if="site.limits?.maxSubSites !== undefined"
-              class="font-mono text-xs tabular-nums"
-              :class="
-                subSites.length >= site.limits.maxSubSites
-                  ? 'text-amber-200'
-                  : 'text-slate-300'
-              "
-            >
-              {{ t('platformAdmin.siteDetail.subSites.limitBadge', { used: subSites.length, max: site.limits.maxSubSites }) }}
-            </span>
+            <LimitCount v-if="site.limits?.maxSubSites" :used="subSites.length" :max="site.limits.maxSubSites" message="platformAdmin.siteDetail.subSites.limitBadge" />
           </div>
           <p class="mt-0.5 text-xs text-slate-400">
             {{

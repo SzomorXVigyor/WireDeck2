@@ -33,6 +33,8 @@ const props = defineProps<{
   dashboards: WebviewDashboard[]
   mappingMap: Record<string, RegisterMapping>
   selectedDashId: string
+  atLimit: boolean
+  maxTiles?: number
   onReload?: () => void | Promise<void>
   onSelectDashId?: (id: string) => void
   onDashboardsReordered?: (ordered: WebviewDashboard[]) => void
@@ -62,6 +64,7 @@ const selectedDash = computed(
   () => orderedDashboards.value.find((d) => d.id === props.selectedDashId) ?? orderedDashboards.value[0] ?? null,
 )
 const renderedWidgets = computed(() => selectedDash.value?.widgets ?? [])
+const tilesFull = computed(() => props.maxTiles !== undefined && renderedWidgets.value.length >= props.maxTiles)
 
 function openCreateDashboard() {
   editingDash.value = null
@@ -367,7 +370,8 @@ function confirmDeleteWidget(w: WebviewWidget) {
         <button
           v-if="!isSubSite"
           type="button"
-          class="my-2 inline-flex h-10 shrink-0 items-center gap-1.5 self-center rounded-lg bg-amber-500 px-3 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 sm:h-9"
+          :disabled="atLimit"
+          class="my-2 inline-flex h-10 shrink-0 items-center gap-1.5 self-center rounded-lg bg-amber-500 px-3 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:h-9"
           @click="openCreateDashboard"
         >
           <Plus class="h-3.5 w-3.5" aria-hidden="true" />
@@ -384,7 +388,8 @@ function confirmDeleteWidget(w: WebviewWidget) {
           <button
             v-if="!isSubSite"
             type="button"
-            class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 sm:h-9"
+            :disabled="tilesFull"
+            class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:h-9"
             @click="openCreateWidget"
           >
             <Plus class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.dashboards.addTileButton') }}
@@ -454,6 +459,7 @@ function confirmDeleteWidget(w: WebviewWidget) {
         :layout="selectedDash.layout"
         :mappings-by-id="mappingMap"
         :editing="!isSubSite"
+        :full="tilesFull"
         :preview="isSubSite"
         @add="openCreateWidget"
         @edit="openEditWidget"

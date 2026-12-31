@@ -259,12 +259,13 @@ func TestPrecheckVConfImportQuotas(t *testing.T) {
 			curAlarmCount: 1,
 		}
 	}
-	baseLim := vconfQuotaLimits{
-		maxDevices:    3,
-		maxRegs:       2000,
-		maxDashboards: 2,
-		maxHists:      100,
-		maxAlarms:     2,
+	baseLim := WebviewLimits{
+		MaxDevices:             3,
+		MaxRegisters:           2000,
+		MaxDashboards:          2,
+		MaxWidgetsPerDashboard: 100,
+		MaxHistoryEntries:      100,
+		MaxAlarmRules:          2,
 	}
 
 	t.Run("fits remaining quotas including overwrite and skip", func(t *testing.T) {
@@ -294,11 +295,11 @@ func TestPrecheckVConfImportQuotas(t *testing.T) {
 			},
 		}
 		actions := map[string]string{
-			"device:PLC-A":     "overwrite",
-			"mapping:A1":       "overwrite",
-			"dashboard:Main":   "skip",
-			"history:A1":       "overwrite",
-			"alarm:HighTemp":   "overwrite",
+			"device:PLC-A":   "overwrite",
+			"mapping:A1":     "overwrite",
+			"dashboard:Main": "skip",
+			"history:A1":     "overwrite",
+			"alarm:HighTemp": "overwrite",
 		}
 		if err := precheckVConfImportQuotas(batch, actions, baseSnap(), baseLim); err != nil {
 			t.Fatalf("expected batch within remaining quotas to pass, got %v", err)

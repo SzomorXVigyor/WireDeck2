@@ -136,8 +136,8 @@ func TestSiteLimitsHistoryDefaults(t *testing.T) {
 	if got := empty.EffectiveMinHistoryPollSeconds(); got != 60 {
 		t.Fatalf("default EffectiveMinHistoryPollSeconds = %d, want 60", got)
 	}
-	if got := empty.EffectiveMaxHistoryRetentionDays(); got != 30 {
-		t.Fatalf("default EffectiveMaxHistoryRetentionDays = %d, want 30", got)
+	if got := empty.EffectiveMaxHistoryRetentionDays(); got != 365 {
+		t.Fatalf("default EffectiveMaxHistoryRetentionDays = %d, want 365", got)
 	}
 
 	custom := SiteLimits{MinHistoryPollSeconds: intPtr(5), MaxHistoryRetentionDays: intPtr(90)}

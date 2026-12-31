@@ -36,6 +36,7 @@ const props = defineProps<{
   mappings: RegisterMapping[]
   deviceMap: Record<string, WebviewDevice>
   testResults: Record<string, TelemetrySample>
+  atLimit: boolean
   onReload?: () => void | Promise<void>
   onTestResult?: (mappingId: string, sample: TelemetrySample) => void
 }>()
@@ -299,7 +300,7 @@ async function testRead(m: RegisterMapping) {
         <div v-if="!isSubSite" class="flex w-full shrink-0 items-center justify-end gap-2 sm:w-auto">
           <button
             type="button"
-            :disabled="devices.length === 0"
+            :disabled="devices.length === 0 || atLimit"
             class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 disabled:opacity-40 sm:h-9"
             @click="fileImportOpen = true"
           >
@@ -307,7 +308,7 @@ async function testRead(m: RegisterMapping) {
           </button>
           <button
             type="button"
-            :disabled="devices.length === 0"
+            :disabled="devices.length === 0 || atLimit"
             class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:h-9"
             @click="openCreateRegister"
           >

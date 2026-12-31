@@ -6,6 +6,7 @@ import { apiRequest } from '../../../services/api'
 import { useToastStore } from '../../../stores/toast'
 import type { HistoryEntry, RegisterMapping, WebviewDevice } from '../../../types/webview'
 import { formatPollInterval, formatRetention, POLL_INTERVALS, RETENTION_DAYS } from '../../../utils/format'
+import LimitCount from '../../../components/LimitCount.vue'
 import ListRow from '../../../components/ListRow.vue'
 import BaseModal from '../../../components/BaseModal.vue'
 import CustomSelect, { type SelectOption } from '../../../components/CustomSelect.vue'
@@ -23,6 +24,7 @@ const props = defineProps<{
   historyEntries: HistoryEntry[]
   deviceMap: Record<string, WebviewDevice>
   mappingMap: Record<string, RegisterMapping>
+  atLimit: boolean
   maxHistoryEntries?: number
   minHistoryPollSeconds?: number
   maxHistoryRetentionDays?: number
@@ -67,29 +69,19 @@ watch(
   },
 )
 
-const DEFAULT_MAX_HISTORY_ENTRIES = 100
-const DEFAULT_MIN_HISTORY_POLL_SECONDS = 60
-const DEFAULT_MAX_HISTORY_RETENTION_DAYS = 30
-
-const effectiveMaxHistoryEntries = computed(() =>
-  props.maxHistoryEntries !== undefined ? props.maxHistoryEntries : DEFAULT_MAX_HISTORY_ENTRIES,
-)
-
-const isHistoryLimitReached = computed(() => props.historyEntries.length >= effectiveMaxHistoryEntries.value)
-
 const availableHistoryMappings = computed(() => {
   const used = new Set(props.historyEntries.map((e) => e.registerMappingId))
   return props.mappings.filter((m) => !used.has(m.id))
 })
 
 const HIST_POLL_OPTIONS = computed<SelectOption<number>[]>(() => {
-  const min = props.minHistoryPollSeconds ?? DEFAULT_MIN_HISTORY_POLL_SECONDS
+  const min = props.minHistoryPollSeconds ?? 0
   const allowed = POLL_INTERVALS.filter((sec) => sec >= min)
   return (allowed.length > 0 ? allowed : [min]).map((value) => ({ value, label: formatPollInterval(value) }))
 })
 
 const HIST_RETENTION_OPTIONS = computed<SelectOption<number>[]>(() => {
-  const max = props.maxHistoryRetentionDays ?? DEFAULT_MAX_HISTORY_RETENTION_DAYS
+  const max = props.maxHistoryRetentionDays ?? Infinity
   const allowed = RETENTION_DAYS.filter((days) => days <= max)
   return (allowed.length > 0 ? allowed : [max]).map((value) => ({ value, label: formatRetention(value) }))
 })
@@ -121,8 +113,8 @@ function openCreateHistoryEntry() {
     ? availableHistoryMappings.value.find((m) => m.deviceId === deviceFilter.value)
     : undefined
   histMappingId.value = preferredMapping?.id || availableHistoryMappings.value[0]?.id || ''
-  const minPoll = props.minHistoryPollSeconds ?? DEFAULT_MIN_HISTORY_POLL_SECONDS
-  const maxDays = props.maxHistoryRetentionDays ?? DEFAULT_MAX_HISTORY_RETENTION_DAYS
+  const minPoll = props.minHistoryPollSeconds ?? 0
+  const maxDays = props.maxHistoryRetentionDays ?? Infinity
   const pollOpts = HIST_POLL_OPTIONS.value
   const defaultPoll = pollOpts.find((o) => o.value >= Math.max(60, minPoll))?.value ?? pollOpts[0]?.value ?? Math.max(60, minPoll)
   const retOpts = HIST_RETENTION_OPTIONS.value
@@ -227,22 +219,12 @@ function confirmDeleteHistoryEntry(he: HistoryEntry) {
             {{ t('siteAdmin.webviewManage.history.subtitle') }}
           </p>
         </div>
-        <div v-if="!isSubSite" class="flex w-full shrink-0 flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
-          <span
-            class="font-mono text-xs tabular-nums"
-            :class="isHistoryLimitReached ? 'text-amber-200' : 'text-slate-400'"
-          >
-            {{
-              t('siteAdmin.webviewManage.history.limitBadge', {
-                used: historyEntries.length,
-                max: effectiveMaxHistoryEntries,
-              })
-            }}
-          </span>
+        <div v-if="!isSubSite" class="flex w-full shrink-0 items-center justify-between gap-3 sm:w-auto">
+          <LimitCount v-if="maxHistoryEntries !== undefined" :used="historyEntries.length" :max="maxHistoryEntries" message="siteAdmin.webviewManage.history.limitBadge" />
           <button
             type="button"
-            :disabled="availableHistoryMappings.length === 0 || isHistoryLimitReached"
-            class="ml-auto inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:ml-0 sm:h-9"
+            :disabled="availableHistoryMappings.length === 0 || atLimit"
+            class="ml-auto inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:h-9"
             @click="openCreateHistoryEntry"
           >
             <Plus class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.history.addKeyButton') }}

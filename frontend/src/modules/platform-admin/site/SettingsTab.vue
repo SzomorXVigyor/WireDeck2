@@ -52,7 +52,7 @@ const limitMaxDevices = ref('')
 const limitMaxRegisters = ref('')
 const limitMaxHistoryEntries = ref('')
 const limitMinPollSec = ref('60')
-const limitMaxRetentionDays = ref('30')
+const limitMaxRetentionDays = ref('365')
 const limitMaxStorageMb = ref('')
 const savingLimits = ref(false)
 
@@ -99,7 +99,7 @@ function populateLimitsForm(lim?: SiteLimits) {
   limitMaxRegisters.value = lim?.maxRegisters !== undefined ? String(lim.maxRegisters) : ''
   limitMaxHistoryEntries.value = lim?.maxHistoryEntries !== undefined ? String(lim.maxHistoryEntries) : ''
   limitMinPollSec.value = lim?.minHistoryPollSeconds !== undefined ? String(lim.minHistoryPollSeconds) : '60'
-  limitMaxRetentionDays.value = lim?.maxHistoryRetentionDays !== undefined ? String(lim.maxHistoryRetentionDays) : '30'
+  limitMaxRetentionDays.value = lim?.maxHistoryRetentionDays !== undefined ? String(lim.maxHistoryRetentionDays) : '365'
   limitMaxStorageMb.value = lim?.maxStorageMb !== undefined ? String(lim.maxStorageMb) : ''
 }
 

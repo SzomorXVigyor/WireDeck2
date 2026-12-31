@@ -10,6 +10,7 @@ import type { PortalSummary, SiteVpnDetails } from '../../types/iam'
 import type { SiteStorageMetrics } from '../../types/webview'
 import LoadErrorBanner from '../../components/LoadErrorBanner.vue'
 import { formatBytes } from '../../utils/format'
+import { vpnUsage } from '../../utils/vpnUsage'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -57,25 +58,7 @@ const allocatedExceeded = computed(() => {
   return Boolean(maxB && maxB > 0 && (storageMetrics.value?.allocatedBytes || 0) > maxB)
 })
 
-const siteRouterCount = computed(
-  () => (vpnDetails.value?.peers || []).filter((p) => !p.isSystem && p.peerType === 'SITE' && !p.parentPeerId).length,
-)
-const mgmtRouterCount = computed(
-  () => (vpnDetails.value?.peers || []).filter((p) => !p.isSystem && p.peerType === 'MANAGEMENT' && !p.parentPeerId).length,
-)
-const vpnUserCount = computed(
-  () => (vpnDetails.value?.peers || []).filter((p) => !p.isSystem && p.peerType === 'USER').length,
-)
-
-const effectiveMaxSiteRouters = computed(() =>
-  site.value?.limits?.maxRouters !== undefined ? Math.min(500, site.value.limits.maxRouters) : 500,
-)
-const effectiveMaxMgmtRouters = computed(() =>
-  site.value?.limits?.maxRouters !== undefined ? Math.min(250, site.value.limits.maxRouters) : 250,
-)
-const effectiveMaxVpnUsers = computed(() =>
-  site.value?.limits?.maxVpnUsers !== undefined ? Math.min(200, site.value.limits.maxVpnUsers) : 200,
-)
+const vpn = computed(() => vpnUsage(vpnDetails.value?.peers || [], site.value?.limits))
 
 interface CapacityRow {
   key: string
@@ -112,14 +95,26 @@ const capacityRows = computed<CapacityRow[]>(() => {
     rows.push({
       key: 'registers',
       label: t('siteAdmin.metrics.resources.registers'),
-      valueLabel: t('siteAdmin.metrics.resources.ratio', { used: m.totalRegisters, max: m.effectiveMaxRegisters }),
-      pct: pctOf(m.totalRegisters, m.effectiveMaxRegisters),
+      valueLabel: t('siteAdmin.metrics.resources.ratio', { used: m.totalRegisters, max: m.maxRegisters }),
+      pct: pctOf(m.totalRegisters, m.maxRegisters),
+    })
+    rows.push({
+      key: 'dashboards',
+      label: t('siteAdmin.metrics.resources.dashboards'),
+      valueLabel: t('siteAdmin.metrics.resources.ratio', { used: m.totalDashboards, max: m.maxDashboards }),
+      pct: pctOf(m.totalDashboards, m.maxDashboards),
     })
     rows.push({
       key: 'history',
       label: t('siteAdmin.metrics.resources.historyEntries'),
-      valueLabel: t('siteAdmin.metrics.resources.ratio', { used: m.totalHistoryEntries, max: m.effectiveMaxHistory }),
-      pct: pctOf(m.totalHistoryEntries, m.effectiveMaxHistory),
+      valueLabel: t('siteAdmin.metrics.resources.ratio', { used: m.totalHistoryEntries, max: m.maxHistoryEntries }),
+      pct: pctOf(m.totalHistoryEntries, m.maxHistoryEntries),
+    })
+    rows.push({
+      key: 'alarmRules',
+      label: t('siteAdmin.metrics.resources.alarmRules'),
+      valueLabel: t('siteAdmin.metrics.resources.ratio', { used: m.totalAlarmRules, max: m.maxAlarmRules }),
+      pct: pctOf(m.totalAlarmRules, m.maxAlarmRules),
     })
   }
 
@@ -127,29 +122,20 @@ const capacityRows = computed<CapacityRow[]>(() => {
     rows.push({
       key: 'siteRouters',
       label: t('siteAdmin.metrics.resources.siteRouters'),
-      valueLabel: t('siteAdmin.metrics.resources.ratio', {
-        used: siteRouterCount.value,
-        max: effectiveMaxSiteRouters.value,
-      }),
-      pct: pctOf(siteRouterCount.value, effectiveMaxSiteRouters.value),
+      valueLabel: t('siteAdmin.metrics.resources.ratio', vpn.value.siteRouters),
+      pct: pctOf(vpn.value.siteRouters.used, vpn.value.siteRouters.max),
     })
     rows.push({
       key: 'mgmtRouters',
       label: t('siteAdmin.metrics.resources.mgmtRouters'),
-      valueLabel: t('siteAdmin.metrics.resources.ratio', {
-        used: mgmtRouterCount.value,
-        max: effectiveMaxMgmtRouters.value,
-      }),
-      pct: pctOf(mgmtRouterCount.value, effectiveMaxMgmtRouters.value),
+      valueLabel: t('siteAdmin.metrics.resources.ratio', vpn.value.mgmtRouters),
+      pct: pctOf(vpn.value.mgmtRouters.used, vpn.value.mgmtRouters.max),
     })
     rows.push({
       key: 'vpnUsers',
       label: t('siteAdmin.metrics.resources.vpnUsers'),
-      valueLabel: t('siteAdmin.metrics.resources.ratio', {
-        used: vpnUserCount.value,
-        max: effectiveMaxVpnUsers.value,
-      }),
-      pct: pctOf(vpnUserCount.value, effectiveMaxVpnUsers.value),
+      valueLabel: t('siteAdmin.metrics.resources.ratio', vpn.value.vpnUsers),
+      pct: pctOf(vpn.value.vpnUsers.used, vpn.value.vpnUsers.max),
     })
   }
 

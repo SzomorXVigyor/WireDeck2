@@ -105,6 +105,7 @@ Every page uses the same flat parts as the site import dialog. They are `wd-*` c
 | Rows | `wd-rows` | Hairline dividers and alternating surface. Cells use `px-4 py-2.5`, or `py-3` when a cell has two lines. |
 | Row actions | `wd-actions` around `wd-act` / `wd-act-danger` | One framed group at the right end with a vertical hairline between actions; icon-only buttons need `title` and `aria-label`. |
 | State | `wd-state`, `StatusBadge` | Dot plus text, shown once per row. Put text beside it in an `items-baseline` row, in the same font; a `<p>` under it in a table cell is indented to its text. |
+| Usage counter | `LimitCount` | `3 / 5 sub-sites`, amber when full, in an `items-baseline` row beside the title (below `lg` in the first toolbar of the list). For sub-sites, VPN endpoints, VPN users and history keys. Other limits are silent: a full list only disables its add buttons, and the numbers are on the Metrics page. |
 | Phone row | `ListRow` | See section 6. |
 
 A list has one table for wide screens and one `wd-rows` block with `ListRow` for narrow ones (`wd-rows lg:hidden` next to `hidden lg:block`; `md` for a small table, `xl` for a wide one). Both read the same paginated items.
