@@ -417,8 +417,8 @@ func (s *Scheduler) pollDue(ctx context.Context) {
 		if he, hasHist := s.historyEntries[id]; hasHist {
 			pollSec := he.PollIntervalSeconds
 			if s.cache != nil {
-				if lim := s.cache.GetSiteLimits(m.SiteID); lim.MinHistoryPollSeconds != nil && pollSec < *lim.MinHistoryPollSeconds {
-					pollSec = *lim.MinHistoryPollSeconds
+				if minPoll := s.cache.GetSiteLimits(m.SiteID).EffectiveMinHistoryPollSeconds(); pollSec < minPoll {
+					pollSec = minPoll
 				}
 			}
 			arch := time.Duration(pollSec) * time.Second

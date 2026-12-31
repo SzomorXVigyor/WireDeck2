@@ -319,6 +319,7 @@ type CreateSiteInput struct {
 }
 
 func (s *IAMService) CreateSite(ctx context.Context, in CreateSiteInput) (*models.Site, []string, error) {
+	in.Limits = in.Limits.WithNewSiteDefaults()
 	if err := in.Limits.Validate(); err != nil {
 		return nil, nil, api.WrapValidationError(err)
 	}

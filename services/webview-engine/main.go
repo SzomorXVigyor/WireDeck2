@@ -233,8 +233,8 @@ func main() {
 				return
 			}
 			pollSec := he.PollIntervalSeconds
-			if lim := cache.GetSiteLimits(sample.SiteID); lim.MinHistoryPollSeconds != nil && pollSec < *lim.MinHistoryPollSeconds {
-				pollSec = *lim.MinHistoryPollSeconds
+			if minPoll := cache.GetSiteLimits(sample.SiteID).EffectiveMinHistoryPollSeconds(); pollSec < minPoll {
+				pollSec = minPoll
 			}
 			histIngester.Record(sample.SiteID, sample.MappingID, sample.Timestamp, *sample.Value, pollSec)
 		})

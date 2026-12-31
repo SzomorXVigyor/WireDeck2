@@ -83,10 +83,7 @@ func (s *Service) CreateDevice(ctx context.Context, in CreateDeviceInput) (*mode
 	if err != nil {
 		return nil, err
 	}
-	maxDevs := maxDevicesPerSite
-	if lim.MaxDevices != nil {
-		maxDevs = *lim.MaxDevices
-	}
+	maxDevs := effectiveMaxDevices(lim)
 	now := time.Now().UTC()
 	dev := &models.Device{
 		ID:        uuid.New(),

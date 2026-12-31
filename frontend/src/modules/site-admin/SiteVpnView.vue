@@ -8,6 +8,8 @@ import { useSiteStore } from '../../stores/sites'
 import { useToastStore } from '../../stores/toast'
 import type { SiteVpnDetails, VpnPeer, VpnPeerConfigDownload, VpnPeerType } from '../../types/iam'
 import { formatBytes, formatDurationSeconds } from '../../utils/format'
+import { vpnUsage } from '../../utils/siteLimits'
+import LimitCount from '../../components/LimitCount.vue'
 import ListRow from '../../components/ListRow.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
 import VpnConfigModal from '../../components/VpnConfigModal.vue'
@@ -29,6 +31,16 @@ const editingPeer = ref<VpnPeer | null>(null)
 const togglingPeerIds = ref<Record<string, boolean>>({})
 
 let pollTimer: number | null = null
+
+const limitCounts = computed(() => {
+  if (!vpnDetails.value) return []
+  const usage = vpnUsage(vpnDetails.value.peers, site.value?.limits)
+  return [
+    { ...usage.siteRouters, message: 'siteAdmin.vpn.routerLimitBadge' },
+    { ...usage.mgmtRouters, message: 'siteAdmin.vpn.mgmtLimitBadge' },
+    { ...usage.vpnUsers, message: 'siteAdmin.vpn.vpnUserLimitBadge' },
+  ]
+})
 
 const filteredPeers = computed(() => {
   const list = vpnDetails.value?.peers || []
@@ -167,7 +179,10 @@ watch(siteId, async () => {
   <div class="w-full space-y-5 sm:space-y-6">
     <div class="wd-page-head">
       <div>
-        <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('siteAdmin.vpn.title') }}</h1>
+        <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          <h1 class="text-lg font-semibold tracking-tight text-white sm:text-xl">{{ t('siteAdmin.vpn.title') }}</h1>
+          <LimitCount v-for="c in limitCounts" :key="c.message" v-bind="c" class="hidden lg:inline" />
+        </div>
         <p class="mt-0.5 text-xs text-slate-400">
           {{ t('siteAdmin.vpn.subtitle') }}
         </p>
@@ -191,6 +206,9 @@ watch(siteId, async () => {
     </div>
 
     <section v-else class="wd-list">
+      <div v-if="limitCounts.length > 0" class="wd-toolbar justify-start gap-x-4 gap-y-1 lg:hidden">
+        <LimitCount v-for="c in limitCounts" :key="c.message" v-bind="c" />
+      </div>
       <div class="wd-toolbar">
         <div class="wd-seg">
           <button

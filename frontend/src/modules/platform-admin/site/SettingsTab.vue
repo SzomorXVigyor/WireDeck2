@@ -50,7 +50,8 @@ const limitMaxVpnUsers = ref('')
 const limitMaxSubSites = ref('')
 const limitMaxDevices = ref('')
 const limitMaxRegisters = ref('')
-const limitMinPollSec = ref('1')
+const limitMaxHistoryEntries = ref('')
+const limitMinPollSec = ref('60')
 const limitMaxRetentionDays = ref('365')
 const limitMaxStorageMb = ref('')
 const savingLimits = ref(false)
@@ -96,7 +97,8 @@ function populateLimitsForm(lim?: SiteLimits) {
   limitMaxSubSites.value = lim?.maxSubSites !== undefined ? String(lim.maxSubSites) : ''
   limitMaxDevices.value = lim?.maxDevices !== undefined ? String(lim.maxDevices) : ''
   limitMaxRegisters.value = lim?.maxRegisters !== undefined ? String(lim.maxRegisters) : ''
-  limitMinPollSec.value = lim?.minHistoryPollSeconds !== undefined ? String(lim.minHistoryPollSeconds) : '1'
+  limitMaxHistoryEntries.value = lim?.maxHistoryEntries !== undefined ? String(lim.maxHistoryEntries) : ''
+  limitMinPollSec.value = lim?.minHistoryPollSeconds !== undefined ? String(lim.minHistoryPollSeconds) : '60'
   limitMaxRetentionDays.value = lim?.maxHistoryRetentionDays !== undefined ? String(lim.maxHistoryRetentionDays) : '365'
   limitMaxStorageMb.value = lim?.maxStorageMb !== undefined ? String(lim.maxStorageMb) : ''
 }
@@ -165,6 +167,7 @@ async function saveSiteLimits() {
     { key: 'maxSubSites', raw: limitMaxSubSites.value, label: t('platformAdmin.siteDetail.settings.limitsMaxSubSites'), min: 0, max: 1000 },
     { key: 'maxDevices', raw: limitMaxDevices.value, label: t('platformAdmin.siteDetail.settings.limitsMaxDevices'), min: 0, max: 1000 },
     { key: 'maxRegisters', raw: limitMaxRegisters.value, label: t('platformAdmin.siteDetail.settings.limitsMaxRegisters'), min: 0, max: 100000 },
+    { key: 'maxHistoryEntries', raw: limitMaxHistoryEntries.value, label: t('platformAdmin.siteDetail.settings.limitsMaxHistoryEntries'), min: 0, max: 100000 },
     { key: 'minHistoryPollSeconds', raw: limitMinPollSec.value, label: t('platformAdmin.siteDetail.settings.limitsMinPollSec'), min: 1, max: 86400 },
     { key: 'maxHistoryRetentionDays', raw: limitMaxRetentionDays.value, label: t('platformAdmin.siteDetail.settings.limitsMaxRetentionDays'), min: 1, max: 365 },
     { key: 'maxStorageMb', raw: limitMaxStorageMb.value, label: t('platformAdmin.siteDetail.settings.limitsMaxStorageMb'), min: 1, max: 10485760 },
@@ -361,7 +364,7 @@ async function confirmDeleteSite() {
               v-model="limitMaxSubSites"
               type="text"
               inputmode="numeric"
-              :placeholder="t('platformAdmin.siteDetail.settings.limitsUnlimitedPlaceholder')"
+              :placeholder="t('platformAdmin.siteDetail.settings.limitsDefaultSubSitesPlaceholder')"
               class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 font-mono text-sm text-white placeholder:font-sans placeholder:text-slate-600 focus:border-indigo-500"
             />
           </div>
@@ -388,6 +391,19 @@ async function confirmDeleteSite() {
               type="text"
               inputmode="numeric"
               :placeholder="t('platformAdmin.siteDetail.settings.limitsDefaultRegistersPlaceholder')"
+              class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 font-mono text-sm text-white placeholder:font-sans placeholder:text-slate-600 focus:border-indigo-500"
+            />
+          </div>
+          <div>
+            <label for="site-limit-history-entries" class="mb-1 block text-xs text-slate-400">
+              {{ t('platformAdmin.siteDetail.settings.limitsMaxHistoryEntries') }}
+            </label>
+            <input
+              id="site-limit-history-entries"
+              v-model="limitMaxHistoryEntries"
+              type="text"
+              inputmode="numeric"
+              :placeholder="t('platformAdmin.siteDetail.settings.limitsDefaultHistoryEntriesPlaceholder')"
               class="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 font-mono text-sm text-white placeholder:font-sans placeholder:text-slate-600 focus:border-indigo-500"
             />
           </div>

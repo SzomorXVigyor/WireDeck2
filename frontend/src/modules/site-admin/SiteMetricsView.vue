@@ -5,17 +5,16 @@ import { useRoute } from 'vue-router'
 import { AlertTriangle, RefreshCw } from '@lucide/vue'
 import { apiRequest } from '../../services/api'
 import { useToastStore } from '../../stores/toast'
-import { useLocaleStore } from '../../stores/locale'
 import { useSiteStore } from '../../stores/sites'
 import type { PortalSummary, SiteVpnDetails } from '../../types/iam'
 import type { SiteStorageMetrics } from '../../types/webview'
 import LoadErrorBanner from '../../components/LoadErrorBanner.vue'
-import { formatBytes, formatPollInterval, formatRetention } from '../../utils/format'
+import { formatBytes } from '../../utils/format'
+import { DEFAULT_MAX_SUB_SITES, vpnUsage } from '../../utils/siteLimits'
 
 const { t } = useI18n()
 const route = useRoute()
 const toast = useToastStore()
-const localeStore = useLocaleStore()
 const siteStore = useSiteStore()
 
 const siteId = computed(() => String(route.params.siteId || ''))
@@ -59,25 +58,7 @@ const allocatedExceeded = computed(() => {
   return Boolean(maxB && maxB > 0 && (storageMetrics.value?.allocatedBytes || 0) > maxB)
 })
 
-const siteRouterCount = computed(
-  () => (vpnDetails.value?.peers || []).filter((p) => !p.isSystem && p.peerType === 'SITE' && !p.parentPeerId).length,
-)
-const mgmtRouterCount = computed(
-  () => (vpnDetails.value?.peers || []).filter((p) => !p.isSystem && p.peerType === 'MANAGEMENT' && !p.parentPeerId).length,
-)
-const vpnUserCount = computed(
-  () => (vpnDetails.value?.peers || []).filter((p) => !p.isSystem && p.peerType === 'USER').length,
-)
-
-const effectiveMaxSiteRouters = computed(() =>
-  site.value?.limits?.maxRouters !== undefined ? Math.min(500, site.value.limits.maxRouters) : 500,
-)
-const effectiveMaxMgmtRouters = computed(() =>
-  site.value?.limits?.maxRouters !== undefined ? Math.min(250, site.value.limits.maxRouters) : 250,
-)
-const effectiveMaxVpnUsers = computed(() =>
-  site.value?.limits?.maxVpnUsers !== undefined ? Math.min(200, site.value.limits.maxVpnUsers) : 200,
-)
+const vpn = computed(() => vpnUsage(vpnDetails.value?.peers || [], site.value?.limits))
 
 interface CapacityRow {
   key: string
@@ -106,16 +87,34 @@ const capacityRows = computed<CapacityRow[]>(() => {
 
   if (s?.webviewEnabled && m) {
     rows.push({
-      key: 'registers',
-      label: t('siteAdmin.metrics.resources.registers'),
-      valueLabel: t('siteAdmin.metrics.resources.ratio', { used: m.totalRegisters, max: m.effectiveMaxRegisters }),
-      pct: pctOf(m.totalRegisters, m.effectiveMaxRegisters),
-    })
-    rows.push({
       key: 'devices',
       label: t('siteAdmin.metrics.resources.devices'),
       valueLabel: t('siteAdmin.metrics.resources.ratio', { used: m.totalDevices, max: m.maxDevices }),
       pct: pctOf(m.totalDevices, m.maxDevices),
+    })
+    rows.push({
+      key: 'registers',
+      label: t('siteAdmin.metrics.resources.registers'),
+      valueLabel: t('siteAdmin.metrics.resources.ratio', { used: m.totalRegisters, max: m.maxRegisters }),
+      pct: pctOf(m.totalRegisters, m.maxRegisters),
+    })
+    rows.push({
+      key: 'dashboards',
+      label: t('siteAdmin.metrics.resources.dashboards'),
+      valueLabel: t('siteAdmin.metrics.resources.ratio', { used: m.totalDashboards, max: m.maxDashboards }),
+      pct: pctOf(m.totalDashboards, m.maxDashboards),
+    })
+    rows.push({
+      key: 'history',
+      label: t('siteAdmin.metrics.resources.historyEntries'),
+      valueLabel: t('siteAdmin.metrics.resources.ratio', { used: m.totalHistoryEntries, max: m.maxHistoryEntries }),
+      pct: pctOf(m.totalHistoryEntries, m.maxHistoryEntries),
+    })
+    rows.push({
+      key: 'alarmRules',
+      label: t('siteAdmin.metrics.resources.alarmRules'),
+      valueLabel: t('siteAdmin.metrics.resources.ratio', { used: m.totalAlarmRules, max: m.maxAlarmRules }),
+      pct: pctOf(m.totalAlarmRules, m.maxAlarmRules),
     })
   }
 
@@ -123,51 +122,36 @@ const capacityRows = computed<CapacityRow[]>(() => {
     rows.push({
       key: 'siteRouters',
       label: t('siteAdmin.metrics.resources.siteRouters'),
-      valueLabel: t('siteAdmin.metrics.resources.ratio', {
-        used: siteRouterCount.value,
-        max: effectiveMaxSiteRouters.value,
-      }),
-      pct: pctOf(siteRouterCount.value, effectiveMaxSiteRouters.value),
+      valueLabel: t('siteAdmin.metrics.resources.ratio', vpn.value.siteRouters),
+      pct: pctOf(vpn.value.siteRouters.used, vpn.value.siteRouters.max),
     })
     rows.push({
       key: 'mgmtRouters',
       label: t('siteAdmin.metrics.resources.mgmtRouters'),
-      valueLabel: t('siteAdmin.metrics.resources.ratio', {
-        used: mgmtRouterCount.value,
-        max: effectiveMaxMgmtRouters.value,
-      }),
-      pct: pctOf(mgmtRouterCount.value, effectiveMaxMgmtRouters.value),
+      valueLabel: t('siteAdmin.metrics.resources.ratio', vpn.value.mgmtRouters),
+      pct: pctOf(vpn.value.mgmtRouters.used, vpn.value.mgmtRouters.max),
     })
     rows.push({
       key: 'vpnUsers',
       label: t('siteAdmin.metrics.resources.vpnUsers'),
-      valueLabel: t('siteAdmin.metrics.resources.ratio', {
-        used: vpnUserCount.value,
-        max: effectiveMaxVpnUsers.value,
-      }),
-      pct: pctOf(vpnUserCount.value, effectiveMaxVpnUsers.value),
+      valueLabel: t('siteAdmin.metrics.resources.ratio', vpn.value.vpnUsers),
+      pct: pctOf(vpn.value.vpnUsers.used, vpn.value.vpnUsers.max),
     })
   }
 
-  const maxSub = s?.limits?.maxSubSites
+  const maxSub = s?.limits?.maxSubSites ?? DEFAULT_MAX_SUB_SITES
   rows.push({
     key: 'subSites',
     label: t('siteAdmin.metrics.resources.subSites'),
     valueLabel:
       maxSub === 0
         ? t('siteAdmin.metrics.resources.subSitesDisabled')
-        : maxSub !== undefined
-          ? t('siteAdmin.metrics.resources.ratio', { used: portals.value.length, max: maxSub })
-          : `${portals.value.length} (${t('siteAdmin.metrics.resources.unlimited')})`,
-    pct: maxSub !== undefined ? pctOf(portals.value.length, maxSub) : null,
+        : t('siteAdmin.metrics.resources.ratio', { used: portals.value.length, max: maxSub }),
+    pct: pctOf(portals.value.length, maxSub),
   })
 
   return rows
 })
-
-function formatNumber(n: number): string {
-  return n.toLocaleString(localeStore.intlLocale)
-}
 
 async function loadMetrics(silent = false) {
   const targetSiteId = siteId.value
@@ -365,27 +349,6 @@ watch(siteId, () => {
             :class="usedExceeded ? 'bg-rose-500' : 'bg-sky-400'"
             :style="{ width: `${usedBarWidth}%` }"
           />
-        </div>
-
-        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-          <span class="font-mono tabular-nums">
-            {{
-              t('siteAdmin.metrics.storage.breakdown', {
-                raw: formatBytes(storageMetrics.usedRawBytes),
-                agg1m: formatBytes(storageMetrics.usedAgg1mBytes),
-                agg1h: formatBytes(storageMetrics.usedAgg1hBytes),
-                samples: formatNumber(storageMetrics.rawSamples),
-              })
-            }}
-          </span>
-          <span class="font-mono tabular-nums text-slate-400">
-            {{
-              t('siteAdmin.metrics.storage.policySummary', {
-                poll: formatPollInterval(storageMetrics.minHistoryPollSeconds ?? 1),
-                retention: formatRetention(storageMetrics.maxHistoryRetentionDays ?? 365),
-              })
-            }}
-          </span>
         </div>
 
         <div

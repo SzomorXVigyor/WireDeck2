@@ -13,54 +13,22 @@ import (
 	"wiredeck/services/webview-engine/internal/models"
 )
 
-// GetTSDBUsage returns the TimescaleDB footprint and per-site sample/storage usage,
-// enriched with OLTP configured history_entries counts and cached in Valkey for 60s.
-// HistoryEntryStorageEstimate projects steady-state storage for a single archived register entry.
-type HistoryEntryStorageEstimate struct {
-	EntryID                uuid.UUID `json:"entryId"`
-	RegisterMappingID      uuid.UUID `json:"registerMappingId"`
-	DeviceName             string    `json:"deviceName"`
-	RegisterName           string    `json:"registerName"`
-	PollIntervalSeconds    int       `json:"pollIntervalSeconds"`
-	EffectivePollSeconds   int       `json:"effectivePollSeconds"`
-	RetentionDays          int       `json:"retentionDays"`
-	EffectiveRetentionDays int       `json:"effectiveRetentionDays"`
-	IsActive               bool      `json:"isActive"`
-	EstimatedRawBytes      int64     `json:"estimatedRawBytes"`
-	EstimatedAggBytes      int64     `json:"estimatedAggBytes"`
-	EstimatedTotalBytes    int64     `json:"estimatedTotalBytes"`
-}
-
 // SiteStorageMetrics reports a site's current history storage usage, projected steady-state allocation, and configured limits.
 type SiteStorageMetrics struct {
-	HistoryAvailable        bool                          `json:"historyAvailable"`
-	UsedBytes               int64                         `json:"usedBytes"`
-	UsedRawBytes            int64                         `json:"usedRawBytes"`
-	UsedAgg1mBytes          int64                         `json:"usedAgg1mBytes"`
-	UsedAgg1hBytes          int64                         `json:"usedAgg1hBytes"`
-	RawSamples              int64                         `json:"rawSamples"`
-	Agg1mBuckets            int64                         `json:"agg1mBuckets"`
-	Agg1hBuckets            int64                         `json:"agg1hBuckets"`
-	OldestSampleAt          *time.Time                    `json:"oldestSampleAt,omitempty"`
-	NewestSampleAt          *time.Time                    `json:"newestSampleAt,omitempty"`
-	AllocatedBytes          int64                         `json:"allocatedBytes"`
-	MaxStorageBytes         *int64                        `json:"maxStorageBytes,omitempty"`
-	TotalRegisters          int                           `json:"totalRegisters"`
-	MaxRegisters            *int                          `json:"maxRegisters,omitempty"`
-	EffectiveMaxRegisters   int                           `json:"effectiveMaxRegisters"`
-	TotalDevices            int                           `json:"totalDevices"`
-	MaxDevices              int                           `json:"maxDevices"`
-	TotalDashboards         int                           `json:"totalDashboards"`
-	MaxDashboards           int                           `json:"maxDashboards"`
-	TotalAlarmRules         int                           `json:"totalAlarmRules"`
-	MaxAlarmRules           int                           `json:"maxAlarmRules"`
-	ActiveHistoryEntries    int                           `json:"activeHistoryEntries"`
-	TotalHistoryEntries     int                           `json:"totalHistoryEntries"`
-	EffectiveMaxHistory     int                           `json:"effectiveMaxHistory"`
-	MinHistoryPollSeconds   *int                          `json:"minHistoryPollSeconds,omitempty"`
-	MaxHistoryRetentionDays *int                          `json:"maxHistoryRetentionDays,omitempty"`
-	Entries                 []HistoryEntryStorageEstimate `json:"entries"`
-	CollectedAt             time.Time                     `json:"collectedAt"`
+	HistoryAvailable    bool   `json:"historyAvailable"`
+	UsedBytes           int64  `json:"usedBytes"`
+	AllocatedBytes      int64  `json:"allocatedBytes"`
+	MaxStorageBytes     *int64 `json:"maxStorageBytes,omitempty"`
+	TotalRegisters      int    `json:"totalRegisters"`
+	MaxRegisters        int    `json:"maxRegisters"`
+	TotalDevices        int    `json:"totalDevices"`
+	MaxDevices          int    `json:"maxDevices"`
+	TotalDashboards     int    `json:"totalDashboards"`
+	MaxDashboards       int    `json:"maxDashboards"`
+	TotalAlarmRules     int    `json:"totalAlarmRules"`
+	MaxAlarmRules       int    `json:"maxAlarmRules"`
+	TotalHistoryEntries int    `json:"totalHistoryEntries"`
+	MaxHistoryEntries   int    `json:"maxHistoryEntries"`
 }
 
 // EstimateHistoryEntryBytes estimates steady-state TimescaleDB storage (raw + 1m/1h rollups,
@@ -93,27 +61,13 @@ func EstimateHistoryEntryBytes(pollSec, retentionDays int) (rawBytes, aggBytes, 
 // GetSiteStorageMetrics returns history storage usage, projected steady-state allocation, and limits scoped to siteID.
 func (s *Service) GetSiteStorageMetrics(ctx context.Context, siteID uuid.UUID) (*SiteStorageMetrics, error) {
 	lim := s.siteLimits(siteID)
-	effMaxRegs := maxMappingsPerSite
-	effMaxHist := maxHistoryEntriesPerSite
-	effMaxDevs := maxDevicesPerSite
-	if lim.MaxRegisters != nil {
-		effMaxRegs = *lim.MaxRegisters
-		effMaxHist = *lim.MaxRegisters
-	}
-	if lim.MaxDevices != nil {
-		effMaxDevs = *lim.MaxDevices
-	}
+	eff := effectiveLimits(lim)
 	out := &SiteStorageMetrics{
-		MaxRegisters:            lim.MaxRegisters,
-		EffectiveMaxRegisters:   effMaxRegs,
-		MaxDevices:              effMaxDevs,
-		MaxDashboards:           maxDashboardsPerSite,
-		MaxAlarmRules:           maxAlarmRulesPerSite,
-		EffectiveMaxHistory:     effMaxHist,
-		MinHistoryPollSeconds:   lim.MinHistoryPollSeconds,
-		MaxHistoryRetentionDays: lim.MaxHistoryRetentionDays,
-		Entries:                 []HistoryEntryStorageEstimate{},
-		CollectedAt:             time.Now().UTC(),
+		MaxDevices:        eff.MaxDevices,
+		MaxRegisters:      eff.MaxRegisters,
+		MaxHistoryEntries: eff.MaxHistoryEntries,
+		MaxDashboards:     eff.MaxDashboards,
+		MaxAlarmRules:     eff.MaxAlarmRules,
 	}
 	if lim.MaxStorageMB != nil {
 		b := *lim.MaxStorageMB * 1024 * 1024
@@ -122,18 +76,9 @@ func (s *Service) GetSiteStorageMetrics(ctx context.Context, siteID uuid.UUID) (
 
 	if report, err := s.GetTSDBUsage(ctx); err == nil && report != nil {
 		out.HistoryAvailable = report.Available
-		out.CollectedAt = report.CollectedAt
 		for _, su := range report.Sites {
 			if su.SiteID == siteID {
 				out.UsedBytes = su.EstimatedTotalBytes
-				out.UsedRawBytes = su.EstimatedRawBytes
-				out.UsedAgg1mBytes = su.EstimatedAgg1mBytes
-				out.UsedAgg1hBytes = su.EstimatedAgg1hBytes
-				out.RawSamples = su.RawSamples
-				out.Agg1mBuckets = su.Agg1mBuckets
-				out.Agg1hBuckets = su.Agg1hBuckets
-				out.OldestSampleAt = su.OldestSampleAt
-				out.NewestSampleAt = su.NewestSampleAt
 				break
 			}
 		}
@@ -164,84 +109,23 @@ func (s *Service) GetSiteStorageMetrics(ctx context.Context, siteID uuid.UUID) (
 	out.TotalAlarmRules = int(alarmCount)
 
 	var entries []models.HistoryEntry
-	if err := s.db.NewSelect().Model(&entries).Where("site_id = ?", siteID).Order("created_at ASC").Scan(ctx); err != nil {
+	if err := s.db.NewSelect().Model(&entries).
+		Column("poll_interval_seconds", "retention_days", "is_active").
+		Where("site_id = ?", siteID).Scan(ctx); err != nil {
 		return nil, err
 	}
 	out.TotalHistoryEntries = len(entries)
-	if len(entries) == 0 {
-		return out, nil
-	}
-
-	var mappings []models.RegisterMapping
-	if err := s.db.NewSelect().Model(&mappings).Where("site_id = ?", siteID).Scan(ctx); err != nil {
-		return nil, err
-	}
-	mapByID := make(map[uuid.UUID]models.RegisterMapping, len(mappings))
-	for _, m := range mappings {
-		mapByID[m.ID] = m
-	}
-
-	var devices []models.Device
-	if err := s.db.NewSelect().Model(&devices).Where("site_id = ?", siteID).Scan(ctx); err != nil {
-		return nil, err
-	}
-	devByID := make(map[uuid.UUID]models.Device, len(devices))
-	for _, d := range devices {
-		devByID[d.ID] = d
-	}
-
-	out.Entries = make([]HistoryEntryStorageEstimate, 0, len(entries))
 	for _, he := range entries {
-		m := mapByID[he.RegisterMappingID]
-		d := devByID[m.DeviceID]
-
-		effPoll := he.PollIntervalSeconds
-		if effPoll < 1 {
-			effPoll = 60
-		}
-		if lim.MinHistoryPollSeconds != nil && effPoll < *lim.MinHistoryPollSeconds {
-			effPoll = *lim.MinHistoryPollSeconds
-		}
-
-		effRet := he.RetentionDays
-		if effRet < 1 {
-			effRet = 30
-		}
-		if lim.MaxHistoryRetentionDays != nil && effRet > *lim.MaxHistoryRetentionDays {
-			effRet = *lim.MaxHistoryRetentionDays
-		}
-
-		rawB, aggB, totB := EstimateHistoryEntryBytes(effPoll, effRet)
 		if he.IsActive {
-			out.ActiveHistoryEntries++
-			out.AllocatedBytes += totB
+			_, _, total := EstimateHistoryEntryBytes(max(he.PollIntervalSeconds, eff.MinHistoryPollSeconds), min(he.RetentionDays, eff.MaxHistoryRetentionDays))
+			out.AllocatedBytes += total
 		}
-
-		out.Entries = append(out.Entries, HistoryEntryStorageEstimate{
-			EntryID:                he.ID,
-			RegisterMappingID:      he.RegisterMappingID,
-			DeviceName:             d.Name,
-			RegisterName:           m.Name,
-			PollIntervalSeconds:    he.PollIntervalSeconds,
-			EffectivePollSeconds:   effPoll,
-			RetentionDays:          he.RetentionDays,
-			EffectiveRetentionDays: effRet,
-			IsActive:               he.IsActive,
-			EstimatedRawBytes:      rawB,
-			EstimatedAggBytes:      aggB,
-			EstimatedTotalBytes:    totB,
-		})
 	}
-
-	sort.Slice(out.Entries, func(i, j int) bool {
-		if out.Entries[i].IsActive != out.Entries[j].IsActive {
-			return out.Entries[i].IsActive
-		}
-		return out.Entries[i].EstimatedTotalBytes > out.Entries[j].EstimatedTotalBytes
-	})
 	return out, nil
 }
 
+// GetTSDBUsage returns the TimescaleDB footprint and per-site sample/storage usage,
+// enriched with OLTP configured history_entries counts and cached in Valkey for 60s.
 func (s *Service) GetTSDBUsage(ctx context.Context) (*internalclient.TSDBUsageReport, error) {
 	if s.vk != nil {
 		if cached, ok, err := valkey.GetJSON[internalclient.TSDBUsageReport](ctx, s.vk, valkey.KeyTSDBUsageCache()); err == nil && ok {

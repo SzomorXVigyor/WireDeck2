@@ -95,6 +95,7 @@ export interface SiteLimits {
   maxSubSites?: number
   maxDevices?: number
   maxRegisters?: number
+  maxHistoryEntries?: number
   minHistoryPollSeconds?: number
   maxHistoryRetentionDays?: number
   maxStorageMb?: number

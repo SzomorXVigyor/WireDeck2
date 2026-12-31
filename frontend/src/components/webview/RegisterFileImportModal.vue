@@ -81,8 +81,7 @@ const canImport = computed(
     Boolean(selectedDeviceId.value) &&
     Boolean(selectedFormatId.value) &&
     Boolean(preview.value) &&
-    (preview.value?.totalParsed ?? 0) > 0 &&
-    !preview.value?.exceedsQuota,
+    (preview.value?.totalParsed ?? 0) > 0,
 )
 
 async function loadFormats() {
@@ -406,32 +405,6 @@ watch(selectedFormatId, () => {
               class="rounded-md border border-slate-800 bg-slate-950 px-2.5 py-1 font-mono tabular-nums text-slate-400"
             >
               {{ t('siteAdmin.webviewManage.registers.fileImport.summarySkipped', { count: preview.skippedCount }) }}
-            </span>
-            <span
-              class="ml-auto rounded-md border px-2.5 py-1 font-mono tabular-nums"
-              :class="
-                preview.exceedsQuota
-                  ? 'border-rose-500/40 bg-rose-500/15 text-rose-200'
-                  : 'border-slate-800 bg-slate-950 text-slate-400'
-              "
-            >
-              {{ t('siteAdmin.webviewManage.registers.fileImport.summaryQuota', { remaining: preview.remainingQuota }) }}
-            </span>
-          </div>
-
-          <div
-            v-if="preview.exceedsQuota"
-            role="alert"
-            class="flex items-start gap-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200"
-          >
-            <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
-            <span>
-              {{
-                t('siteAdmin.webviewManage.registers.fileImport.quotaExceeded', {
-                  count: preview.totalParsed,
-                  remaining: preview.remainingQuota,
-                })
-              }}
             </span>
           </div>
 

@@ -73,10 +73,7 @@ func (s *Service) CreateMapping(ctx context.Context, siteID, deviceID uuid.UUID,
 	if err != nil {
 		return nil, err
 	}
-	maxRegs := maxMappingsPerSite
-	if lim.MaxRegisters != nil {
-		maxRegs = *lim.MaxRegisters
-	}
+	maxRegs := effectiveMaxMappings(lim)
 
 	now := time.Now().UTC()
 	m := &models.RegisterMapping{
@@ -93,12 +90,13 @@ func (s *Service) CreateMapping(ctx context.Context, siteID, deviceID uuid.UUID,
 		if err := wdb.LockSiteQuota(ctx, tx, siteID, "mappings"); err != nil {
 			return err
 		}
-		mapCount, err := tx.NewSelect().Model((*models.RegisterMapping)(nil)).Where("site_id = ?", siteID).Count(ctx)
+		mapCount, err := tx.NewSelect().Model((*models.RegisterMapping)(nil)).
+			Where("site_id = ?", siteID).Count(ctx)
 		if err != nil {
 			return err
 		}
 		if int(mapCount) >= maxRegs {
-			return fmt.Errorf("%w: register limit reached (%d/%d)", ErrQuotaExceeded, mapCount, maxRegs)
+			return fmt.Errorf("%w: site register limit reached (%d/%d)", ErrQuotaExceeded, mapCount, maxRegs)
 		}
 		if _, err := tx.NewInsert().Model(m).Exec(ctx); err != nil {
 			if strings.Contains(err.Error(), "duplicate key") {

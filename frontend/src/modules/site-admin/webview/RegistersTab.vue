@@ -35,8 +35,8 @@ const props = defineProps<{
   devices: WebviewDevice[]
   mappings: RegisterMapping[]
   deviceMap: Record<string, WebviewDevice>
-  maxRegisters?: number
   testResults: Record<string, TelemetrySample>
+  atLimit: boolean
   onReload?: () => void | Promise<void>
   onTestResult?: (mappingId: string, sample: TelemetrySample) => void
 }>()
@@ -297,32 +297,23 @@ async function testRead(m: RegisterMapping) {
             {{ t('siteAdmin.webviewManage.registers.subtitle') }}
           </p>
         </div>
-        <div v-if="!isSubSite" class="flex w-full shrink-0 flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
-          <span
-            v-if="maxRegisters !== undefined"
-            class="font-mono text-xs tabular-nums"
-            :class="mappings.length >= maxRegisters ? 'text-amber-200' : 'text-slate-400'"
+        <div v-if="!isSubSite" class="flex w-full shrink-0 items-center justify-end gap-2 sm:w-auto">
+          <button
+            type="button"
+            :disabled="devices.length === 0 || atLimit"
+            class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 disabled:opacity-40 sm:h-9"
+            @click="fileImportOpen = true"
           >
-            {{ t('siteAdmin.webviewManage.registers.limitBadge', { used: mappings.length, max: maxRegisters }) }}
-          </span>
-          <div class="ml-auto flex shrink-0 items-center gap-2 sm:ml-0">
-            <button
-              type="button"
-              :disabled="devices.length === 0 || (maxRegisters !== undefined && mappings.length >= maxRegisters)"
-              class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 disabled:opacity-40 sm:h-9"
-              @click="fileImportOpen = true"
-            >
-              <Upload class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.registers.importFileButton') }}
-            </button>
-            <button
-              type="button"
-              :disabled="devices.length === 0 || (maxRegisters !== undefined && mappings.length >= maxRegisters)"
-              class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:h-9"
-              @click="openCreateRegister"
-            >
-              <Plus class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.registers.addButton') }}
-            </button>
-          </div>
+            <Upload class="h-3.5 w-3.5" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.registers.importFileButton') }}
+          </button>
+          <button
+            type="button"
+            :disabled="devices.length === 0 || atLimit"
+            class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:h-9"
+            @click="openCreateRegister"
+          >
+            <Plus class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.registers.addButton') }}
+          </button>
         </div>
       </div>
 

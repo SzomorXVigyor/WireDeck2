@@ -26,6 +26,7 @@ const props = defineProps<{
   isSubSite: boolean
   devices: WebviewDevice[]
   hostPlaceholder: string
+  atLimit: boolean
   onReload?: () => void | Promise<void>
 }>()
 
@@ -165,7 +166,8 @@ function confirmDeleteDevice(d: WebviewDevice) {
         <p class="hidden min-w-0 flex-1 text-xs text-slate-400 lg:block">{{ t('siteAdmin.webviewManage.devices.subtitle') }}</p>
         <button
           type="button"
-          class="ml-auto inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 sm:h-9"
+          :disabled="atLimit"
+          class="ml-auto inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40 sm:h-9"
           @click="openCreateDevice"
         >
           <Plus class="h-4 w-4" aria-hidden="true" /> {{ t('siteAdmin.webviewManage.devices.addButton') }}

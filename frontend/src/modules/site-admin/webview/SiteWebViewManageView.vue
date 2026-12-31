@@ -13,6 +13,7 @@ import type {
   TelemetrySample,
   WebviewDashboard,
   WebviewDevice,
+  WebviewLimits,
   WebviewWidget,
 } from '../../../types/webview'
 import { subnetPlaceholderIp } from '../../../utils/format'
@@ -36,7 +37,6 @@ const { t } = useI18n()
 
 const siteId = computed(() => String(route.params.siteId || ''))
 const site = computed(() => siteStore.byId(siteId.value))
-const siteLimits = computed(() => site.value?.limits)
 const isSubSite = computed(() => site.value?.scopeType === 'PORTAL')
 const deviceHostPlaceholder = computed(() =>
   subnetPlaceholderIp(site.value?.wireguard?.lanSubnets ?? site.value?.lanSubnets),
@@ -66,6 +66,18 @@ const mappings = ref<RegisterMapping[]>([])
 const dashboards = ref<WebviewDashboard[]>([])
 const historyEntries = ref<HistoryEntry[]>([])
 const alarmRules = ref<AlarmRule[]>([])
+const limits = ref<WebviewLimits | null>(null)
+// A full list disables its add buttons. Only history keys show a counter, the other numbers are on the Metrics page.
+const atLimit = computed(() => {
+  const l = limits.value
+  return {
+    devices: l !== null && devices.value.length >= l.maxDevices,
+    mappings: l !== null && mappings.value.length >= l.maxRegisters,
+    dashboards: l !== null && dashboards.value.length >= l.maxDashboards,
+    history: l !== null && historyEntries.value.length >= l.maxHistoryEntries,
+    alarms: l !== null && alarmRules.value.length >= l.maxAlarmRules,
+  }
+})
 const tabs = computed<{ id: TabKey; label: string; count: number }[]>(() => [
   { id: 'devices', label: t('siteAdmin.webviewManage.tabs.devices'), count: devices.value.length },
   { id: 'mappings', label: t('siteAdmin.webviewManage.tabs.mappings'), count: mappings.value.length },
@@ -145,18 +157,23 @@ async function runDeleteConfirm() {
 
 async function loadAll() {
   try {
-    const [dRes, mRes, dbRes, hRes, aRes] = await Promise.all([
+    const [dRes, mRes, dbRes, hRes, aRes, lRes] = await Promise.all([
       apiRequest<{ devices: WebviewDevice[] }>(`/api/v1/webview/sites/${siteId.value}/operator/devices`),
       apiRequest<{ mappings: RegisterMapping[] }>(`/api/v1/webview/sites/${siteId.value}/operator/mappings`),
       apiRequest<{ dashboards: WebviewDashboard[] }>(`/api/v1/webview/sites/${siteId.value}/operator/dashboards`),
       apiRequest<{ entries: HistoryEntry[] }>(`/api/v1/webview/sites/${siteId.value}/operator/history-entries`),
       apiRequest<{ rules: AlarmRule[] }>(`/api/v1/webview/sites/${siteId.value}/operator/alarm-rules`),
+      // Without the limits the buttons stay enabled and the server decides. Sub-sites are read-only and have none.
+      isSubSite.value
+        ? null
+        : apiRequest<WebviewLimits>(`/api/v1/webview/sites/${siteId.value}/operator/limits`).catch(() => null),
     ])
     devices.value = dRes.devices || []
     mappings.value = mRes.mappings || []
     dashboards.value = dbRes.dashboards || []
     historyEntries.value = hRes.entries || []
     alarmRules.value = aRes.rules || []
+    limits.value = lRes
 
     const queryDashId = typeof route.query.dashboard === 'string' ? route.query.dashboard : ''
     if (!selectedDashId.value && queryDashId && dashboards.value.some((d) => d.id === queryDashId)) {
@@ -270,6 +287,7 @@ watch(
       :is-sub-site="isSubSite"
       :devices="devices"
       :host-placeholder="deviceHostPlaceholder"
+      :at-limit="atLimit.devices"
       :on-reload="loadAll"
       @request-delete="handleRequestDelete"
     />
@@ -281,8 +299,8 @@ watch(
       :devices="devices"
       :mappings="mappings"
       :device-map="deviceMap"
-      :max-registers="siteLimits?.maxRegisters"
       :test-results="testResults"
+      :at-limit="atLimit.mappings"
       :on-reload="loadAll"
       :on-test-result="handleTestResult"
       @request-delete="handleRequestDelete"
@@ -297,6 +315,8 @@ watch(
       :mappings="mappings"
       :dashboards="dashboards"
       :mapping-map="mappingMap"
+      :at-limit="atLimit.dashboards"
+      :max-tiles="limits?.maxWidgetsPerDashboard"
       :on-reload="loadAll"
       :on-select-dash-id="handleSelectDashId"
       :on-dashboards-reordered="handleDashboardsReordered"
@@ -314,8 +334,10 @@ watch(
       :history-entries="historyEntries"
       :device-map="deviceMap"
       :mapping-map="mappingMap"
-      :min-history-poll-seconds="siteLimits?.minHistoryPollSeconds"
-      :max-history-retention-days="siteLimits?.maxHistoryRetentionDays"
+      :at-limit="atLimit.history"
+      :max-history-entries="limits?.maxHistoryEntries"
+      :min-history-poll-seconds="limits?.minHistoryPollSeconds"
+      :max-history-retention-days="limits?.maxHistoryRetentionDays"
       :on-reload="loadAll"
       @request-delete="handleRequestDelete"
     />
@@ -328,6 +350,7 @@ watch(
       :mapping-map="mappingMap"
       :alarm-rules="alarmRules"
       :has-mappings="mappings.length > 0"
+      :at-limit="atLimit.alarms"
       :on-reload="loadAll"
       @request-delete="handleRequestDelete"
     />

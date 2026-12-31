@@ -2,6 +2,7 @@ package internalclient
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -49,17 +50,62 @@ type AlarmsCapability struct {
 	HideOperatorIdentity bool `json:"hideOperatorIdentity"`
 }
 
+const (
+	DefaultMaxSubSites             = 1
+	DefaultMinHistoryPollSeconds   = 60
+	DefaultMaxHistoryRetentionDays = 365
+)
+
 // SiteLimits defines optional tier-agnostic per-site resource limits (nil = platform default/ceiling unless noted).
 type SiteLimits struct {
 	MaxRouters              *int   `json:"maxRouters,omitempty"`              // Per-type cap applied separately to primary SITE (<=500) and MANAGEMENT (<=250) routers (nil = platform ceiling, 0 = none)
 	MaxChildPeersPerRouter  *int   `json:"maxChildPeersPerRouter,omitempty"`  // Extra child wgN peers per router (<=5; nil = default 3, 0 = none)
 	MaxVpnUsers             *int   `json:"maxVpnUsers,omitempty"`             // USER VPN client configs (<=200; nil = platform ceiling, 0 = none)
-	MaxSubSites             *int   `json:"maxSubSites,omitempty"`             // Sub-site portals (nil = unlimited, 0 = disabled)
+	MaxSubSites             *int   `json:"maxSubSites,omitempty"`             // Sub-site portals (nil = default 1, 0 = disabled)
 	MaxDevices              *int   `json:"maxDevices,omitempty"`              // Modbus devices per site (nil = default 100, 0 = none)
-	MaxRegisters            *int   `json:"maxRegisters,omitempty"`            // Pooled register mappings & history entries (nil = default 2000, 0 = none)
-	MinHistoryPollSeconds   *int   `json:"minHistoryPollSeconds,omitempty"`   // Minimum history poll interval in seconds (nil = 1s)
-	MaxHistoryRetentionDays *int   `json:"maxHistoryRetentionDays,omitempty"` // Maximum history retention & lookback days (nil = 365d)
+	MaxRegisters            *int   `json:"maxRegisters,omitempty"`            // Site-wide aggregated register mappings cap across all devices (nil = default 2000, 0 = none)
+	MaxHistoryEntries       *int   `json:"maxHistoryEntries,omitempty"`       // Site-wide aggregated history entries cap across all devices (nil = default 100, 0 = none)
+	MinHistoryPollSeconds   *int   `json:"minHistoryPollSeconds,omitempty"`   // Minimum history poll interval in seconds (nil = default 60s / 1m)
+	MaxHistoryRetentionDays *int   `json:"maxHistoryRetentionDays,omitempty"` // Maximum history retention & lookback days (nil = default 365d)
 	MaxStorageMB            *int64 `json:"maxStorageMb,omitempty"`            // Soft TSDB storage budget in MB (nil = unlimited)
+}
+
+func (l SiteLimits) EffectiveMaxSubSites() int {
+	if l.MaxSubSites != nil {
+		return *l.MaxSubSites
+	}
+	return DefaultMaxSubSites
+}
+
+func (l SiteLimits) EffectiveMinHistoryPollSeconds() int {
+	if l.MinHistoryPollSeconds != nil && *l.MinHistoryPollSeconds > 0 {
+		return *l.MinHistoryPollSeconds
+	}
+	return DefaultMinHistoryPollSeconds
+}
+
+func (l SiteLimits) EffectiveMaxHistoryRetentionDays() int {
+	if l.MaxHistoryRetentionDays != nil && *l.MaxHistoryRetentionDays > 0 {
+		return *l.MaxHistoryRetentionDays
+	}
+	return DefaultMaxHistoryRetentionDays
+}
+
+// WithNewSiteDefaults populates any unset (nil) limit field with the default limits assigned to newly created sites.
+// Explicitly provided values (including 0) are preserved.
+func (l SiteLimits) WithNewSiteDefaults() SiteLimits {
+	return SiteLimits{
+		MaxRouters:              cmp.Or(l.MaxRouters, new(5)),
+		MaxChildPeersPerRouter:  cmp.Or(l.MaxChildPeersPerRouter, new(3)),
+		MaxVpnUsers:             cmp.Or(l.MaxVpnUsers, new(1)),
+		MaxSubSites:             cmp.Or(l.MaxSubSites, new(DefaultMaxSubSites)),
+		MaxDevices:              cmp.Or(l.MaxDevices, new(100)),
+		MaxRegisters:            cmp.Or(l.MaxRegisters, new(2000)),
+		MaxHistoryEntries:       cmp.Or(l.MaxHistoryEntries, new(100)),
+		MinHistoryPollSeconds:   cmp.Or(l.MinHistoryPollSeconds, new(DefaultMinHistoryPollSeconds)),
+		MaxHistoryRetentionDays: cmp.Or(l.MaxHistoryRetentionDays, new(30)),
+		MaxStorageMB:            cmp.Or(l.MaxStorageMB, new(int64(500))),
+	}
 }
 
 // Validate checks that every configured limit falls within safe platform bounds.
@@ -81,6 +127,9 @@ func (l SiteLimits) Validate() error {
 	}
 	if l.MaxRegisters != nil && (*l.MaxRegisters < 0 || *l.MaxRegisters > 100000) {
 		return fmt.Errorf("maxRegisters must be between 0 and 100000")
+	}
+	if l.MaxHistoryEntries != nil && (*l.MaxHistoryEntries < 0 || *l.MaxHistoryEntries > 100000) {
+		return fmt.Errorf("maxHistoryEntries must be between 0 and 100000")
 	}
 	if l.MinHistoryPollSeconds != nil && (*l.MinHistoryPollSeconds < 1 || *l.MinHistoryPollSeconds > 86400) {
 		return fmt.Errorf("minHistoryPollSeconds must be between 1 and 86400")

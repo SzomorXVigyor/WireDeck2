@@ -217,6 +217,9 @@
     "subtitle": "Felügyelt WireGuard végpontok, élő kapcsolati állapot, hozzáférés-kezelés, elnevezés és konfigurációk letöltése.",
     "externalServerNotice": "Ez a telephely külső WireGuard szervert használ. Felügyelt VPN végpontok nincsenek beállítva.",
     "onlineCount": "{connected} / {total} elérhető",
+    "routerLimitBadge": "{used} / {max} telephelyi router",
+    "mgmtLimitBadge": "{used} / {max} menedzsment router",
+    "vpnUserLimitBadge": "{used} / {max} VPN felhasználó",
     "filters": {
       "all": "Összes ({count})",
       "user": "Felhasználó",
@@ -796,7 +799,6 @@
       "subtitle": "Határozza meg az adatpaneleken, előzményekben és riasztásokban használt értékek protokollcímeit, adattípusait, mértékegységeit és hozzáférési módját.",
       "addButton": "Regiszter hozzáadása",
       "importFileButton": "Fájl importálása",
-      "limitBadge": "{used} / {max} regiszter",
       "fileImport": {
         "title": "Regisztertábla importálása",
         "subtitle": "Töltsön fel egy regiszter-export fájlt a regiszterek tömeges hozzáadásához egy meglévő eszközhöz.",
@@ -815,8 +817,6 @@
         "summaryRegisters": "{count} regiszter",
         "summaryRenamed": "{count} automatikusan átnevezve",
         "summarySkipped": "{count} üres sor mellőzve",
-        "summaryQuota": "{remaining} szabad hely",
-        "quotaExceeded": "A fájl {count} regisztert tartalmaz, de a telephely kvótájában már csak {remaining} szabad hely van.",
         "colAddress": "Cím",
         "colType": "Típus",
         "colUnitScale": "Mértékegység / Skála",
@@ -933,6 +933,7 @@
     "history": {
       "subtitle": "Válassza ki az ütemezetten naplózandó regiszterkulcsokat. Az előzménybejegyzés nélküli regisztereket a rendszer csak nyitott adatpanel mellett kérdezi le.",
       "addKeyButton": "Kulcs hozzáadása",
+      "limitBadge": "{used} / {max} kulcs",
       "pollPrefix": "Lekérdezés: {value}",
       "keepPrefix": "Megőrzés: {value}",
       "removeAria": "Előzménybejegyzés eltávolítása",
@@ -1141,22 +1142,22 @@
       "allocatedLabel": "Lefoglalt (várható)",
       "maxLabel": "Max.",
       "unlimited": "Korlátlan",
-      "breakdown": "Nyers {raw} | 1p {agg1m} | 1ó {agg1h} | {samples} nyers minta",
-      "policySummary": "Min. lekérdezés: {poll} | Max. megőrzés: {retention}",
       "warningUsedExceeded": "A jelenlegi előzmény-tárhely elérte vagy meghaladta a beállított telephelyi keretet.",
       "warningAllocatedExceeded": "A várható állandósult tárhelyigény ({allocated}) meghaladja a beállított keretet ({max}). Érdemes ritkítani a lekérdezést, rövidíteni a megőrzési időt vagy szüneteltetni a nem használt bejegyzéseket."
     },
     "resources": {
       "title": "Telephelyi kapacitás és erőforrások",
       "subtitle": "Aktív erőforrások a beállított telephelyi korlátokhoz viszonyítva.",
-      "registers": "Modbus regiszterek",
-      "devices": "Modbus eszközök",
+      "devices": "Eszközök",
+      "registers": "Regiszterek",
+      "dashboards": "Adatpanelek",
+      "historyEntries": "Előzménykulcsok",
+      "alarmRules": "Riasztási szabályok",
       "siteRouters": "Telephelyi routerek",
       "mgmtRouters": "Menedzsment routerek",
       "vpnUsers": "VPN felhasználók",
       "subSites": "Altelephelyek",
       "subSitesDisabled": "Tiltva (0)",
-      "unlimited": "Korlátlan",
       "ratio": "{used} / {max}"
     }
   },

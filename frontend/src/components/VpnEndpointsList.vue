@@ -5,6 +5,8 @@ import { CornerDownRight, Download, KeyRound, Pencil, Plus, Router, Search, Tras
 import type { SiteLimits, VpnPeer, VpnPeerType } from '../types/iam'
 import { formatBytes, formatDurationSeconds } from '../utils/format'
 import { usePagination } from '../composables/usePagination'
+import { vpnUsage } from '../utils/siteLimits'
+import LimitCount from './LimitCount.vue'
 import ListRow from './ListRow.vue'
 import TablePagination from './TablePagination.vue'
 
@@ -49,24 +51,7 @@ const filteredPeers = computed(() => {
 })
 const peersPag = usePagination(filteredPeers)
 
-const physicalRouterCount = computed(
-  () => props.peers.filter((p) => !p.isSystem && p.peerType === 'SITE' && !p.parentPeerId).length,
-)
-const managementRouterCount = computed(
-  () => props.peers.filter((p) => !p.isSystem && p.peerType === 'MANAGEMENT' && !p.parentPeerId).length,
-)
-const effectiveMaxSiteRouters = computed(() =>
-  props.siteLimits?.maxRouters !== undefined ? Math.min(500, props.siteLimits.maxRouters) : 500,
-)
-const effectiveMaxMgmtRouters = computed(() =>
-  props.siteLimits?.maxRouters !== undefined ? Math.min(250, props.siteLimits.maxRouters) : 250,
-)
-const effectiveMaxVpnUsers = computed(() =>
-  props.siteLimits?.maxVpnUsers !== undefined ? Math.min(200, props.siteLimits.maxVpnUsers) : 200,
-)
-const vpnUserCount = computed(
-  () => props.peers.filter((p) => !p.isSystem && p.peerType === 'USER').length,
-)
+const usage = computed(() => vpnUsage(props.peers, props.siteLimits))
 
 function isRouterCapablePeer(p: VpnPeer): boolean {
   const nt = p.peerType
@@ -118,39 +103,11 @@ function peerTypeBadge(peerType: VpnPeerType) {
       <div>
         <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h3 class="text-sm font-semibold text-white">{{ t('platformAdmin.vpnPanel.endpointsTitle') }}</h3>
-          <span
-            v-if="siteLimits?.maxRouters !== undefined"
-            class="font-mono text-xs tabular-nums"
-            :class="
-              physicalRouterCount >= effectiveMaxSiteRouters
-                ? 'text-amber-200'
-                : 'text-slate-300'
-            "
-          >
-            {{ t('platformAdmin.vpnPanel.routerLimitBadge', { used: physicalRouterCount, max: effectiveMaxSiteRouters }) }}
-          </span>
-          <span
-            v-if="siteLimits?.maxRouters !== undefined"
-            class="font-mono text-xs tabular-nums"
-            :class="
-              managementRouterCount >= effectiveMaxMgmtRouters
-                ? 'text-amber-200'
-                : 'text-slate-300'
-            "
-          >
-            {{ t('platformAdmin.vpnPanel.mgmtLimitBadge', { used: managementRouterCount, max: effectiveMaxMgmtRouters }) }}
-          </span>
-          <span
-            v-if="siteLimits?.maxVpnUsers !== undefined"
-            class="font-mono text-xs tabular-nums"
-            :class="
-              vpnUserCount >= effectiveMaxVpnUsers
-                ? 'text-amber-200'
-                : 'text-slate-300'
-            "
-          >
-            {{ t('platformAdmin.vpnPanel.vpnUserLimitBadge', { used: vpnUserCount, max: effectiveMaxVpnUsers }) }}
-          </span>
+          <template v-if="siteLimits?.maxRouters !== undefined">
+            <LimitCount v-bind="usage.siteRouters" message="platformAdmin.vpnPanel.routerLimitBadge" />
+            <LimitCount v-bind="usage.mgmtRouters" message="platformAdmin.vpnPanel.mgmtLimitBadge" />
+          </template>
+          <LimitCount v-if="siteLimits?.maxVpnUsers !== undefined" v-bind="usage.vpnUsers" message="platformAdmin.vpnPanel.vpnUserLimitBadge" />
         </div>
         <p class="mt-0.5 hidden text-[11px] text-slate-400 sm:block">
           {{ t('platformAdmin.vpnPanel.endpointsSubtitle') }}

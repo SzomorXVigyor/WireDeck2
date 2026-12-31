@@ -99,13 +99,11 @@ type UpdatePortalInput struct {
 // capabilitiesFromFlags maps normal-site module flags (vncEnabled, webviewEnabled) to
 // standard portal capabilities bounded by the parent physical site's enabled modules.
 func capabilitiesFromFlags(vncEnabled, webviewEnabled bool, site *models.Site) internalclient.PortalCapabilities {
-	maxLookbackDays := 365
+	maxLookbackDays := internalclient.DefaultMaxHistoryRetentionDays
 	if site != nil {
 		vncEnabled = vncEnabled && site.VncEnabled
 		webviewEnabled = webviewEnabled && site.WebviewEnabled
-		if site.Limits.MaxHistoryRetentionDays != nil && *site.Limits.MaxHistoryRetentionDays < maxLookbackDays {
-			maxLookbackDays = *site.Limits.MaxHistoryRetentionDays
-		}
+		maxLookbackDays = site.Limits.EffectiveMaxHistoryRetentionDays()
 	}
 	return internalclient.PortalCapabilities{
 		Vnc: internalclient.VncCapability{
@@ -565,17 +563,16 @@ func (s *IAMService) CreateSitePortal(ctx context.Context, siteID uuid.UUID, in 
 			}
 			return err
 		}
-		if site.Limits.MaxSubSites != nil {
-			portalCount, err := tx.NewSelect().Model((*models.SitePortal)(nil)).Where("site_id = ?", site.ID).Count(ctx)
-			if err != nil {
-				return err
+		maxSubSites := site.Limits.EffectiveMaxSubSites()
+		portalCount, err := tx.NewSelect().Model((*models.SitePortal)(nil)).Where("site_id = ?", site.ID).Count(ctx)
+		if err != nil {
+			return err
+		}
+		if int(portalCount) >= maxSubSites {
+			if maxSubSites == 0 {
+				return fmt.Errorf("%w: sub-sites are disabled for this site", ErrLimitExceeded)
 			}
-			if int(portalCount) >= *site.Limits.MaxSubSites {
-				if *site.Limits.MaxSubSites == 0 {
-					return fmt.Errorf("%w: sub-sites are disabled for this site", ErrLimitExceeded)
-				}
-				return fmt.Errorf("%w: sub-site limit reached (%d/%d)", ErrLimitExceeded, portalCount, *site.Limits.MaxSubSites)
-			}
+			return fmt.Errorf("%w: sub-site limit reached (%d/%d)", ErrLimitExceeded, portalCount, maxSubSites)
 		}
 
 		caps := capabilitiesFromFlags(in.VncEnabled, in.WebviewEnabled, site)
@@ -671,9 +668,7 @@ func (s *IAMService) UpdateSitePortal(ctx context.Context, siteID, portalID uuid
 				nextWebview = *in.WebviewEnabled && site.WebviewEnabled
 			}
 			caps := capabilitiesFromFlags(nextVnc, nextWebview, nil)
-			if site.Limits.MaxHistoryRetentionDays != nil && *site.Limits.MaxHistoryRetentionDays < caps.History.MaxLookbackDays {
-				caps.History.MaxLookbackDays = *site.Limits.MaxHistoryRetentionDays
-			}
+			caps.History.MaxLookbackDays = site.Limits.EffectiveMaxHistoryRetentionDays()
 			portal.Capabilities = caps
 			cols = append(cols, "capabilities")
 		}

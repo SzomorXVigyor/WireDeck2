@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"wiredeck/pkg/auth"
+	"wiredeck/pkg/internalclient"
 	"wiredeck/services/core-iam/internal/models"
 	"wiredeck/services/core-iam/internal/service"
 )
@@ -463,6 +464,28 @@ func TestAccessibleSiteDTOsParentID(t *testing.T) {
 	}
 	if both[0].ParentSiteName != "" || len(both[0].LanSubnets) != 0 {
 		t.Fatal("only the parent ID may be added for a member")
+	}
+}
+
+func TestSiteDTOLimitsExposedToAdminAndOperator(t *testing.T) {
+	maxRegs := 2500
+	maxHist := 150
+	site := models.Site{
+		ID: uuid.New(),
+		Limits: internalclient.SiteLimits{
+			MaxRegisters:      &maxRegs,
+			MaxHistoryEntries: &maxHist,
+		},
+	}
+
+	for _, includeWG := range []bool{true, false} {
+		dto := toSiteDTO(site, models.RoleSiteOperator, includeWG)
+		if dto.Limits == nil || dto.Limits.MaxRegisters == nil || *dto.Limits.MaxRegisters != 2500 {
+			t.Fatalf("includeWG=%v: expected maxRegisters=2500, got %+v", includeWG, dto.Limits)
+		}
+		if dto.Limits.MaxHistoryEntries == nil || *dto.Limits.MaxHistoryEntries != 150 {
+			t.Fatalf("includeWG=%v: expected maxHistoryEntries=150, got %+v", includeWG, dto.Limits)
+		}
 	}
 }
 
